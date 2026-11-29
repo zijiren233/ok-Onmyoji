@@ -2,7 +2,6 @@ import re
 import random
 from datetime import datetime, timedelta
 from src.tasks.BaseBattleTask import BaseBattleTask
-from datetime import datetime, timedelta
 class RealmRaidTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -133,8 +133,8 @@ class ExplorationTask(BuffBattleTask):
         if self._invite_one(self.config["Friend 1"], (0.83, 0.34), (0.73, 0.09, 0.94, 0.24),
                             findmode=self.config.get("FindMode"),base_tabs=["好友", "跨区", "寮友"]):
             return True
-            
-           
+        return False  # v47: 显式失败（此前隐式 None，靠调用方 falsy 判定碰巧成立）
+
     # ---------- 探索共用流程（v42：队长/队员/单人三份拷贝的收敛） ----------
     # 三份 final_battle 的宝箱收尾、两份 seek_target 合并扫描、两份 battle 曾各自复制，
     # v36~v40 期间多次漏改拷贝（v39 事故根因），统一抽到这里；模式差异只留参数与调用点。
@@ -419,9 +419,20 @@ class ExplorationTask(BuffBattleTask):
             # 单人胜后只等场景回落（v37 压短；上游 sleep(3) 是等队友，队长模式仍用 3）
             self._explore_battle_once(random.uniform(0.3, 0.5))
 
-        # laps=None 沿用 AttackNumber（独立任务语义不变）；传 1 = 只打一圈（困28突破循环每轮回一张图）
+        # laps=None 沿用 AttackNumber 场数（独立任务历史契约：count 每场 +1，见
+        # _explore_battle_once/_explore_final_battle）；laps=N 是**真圈数**（每圈≈4场：
+        # 3 普通怪+Boss）——v47 修正：旧实现把 N 当场数，循环任务 EXPLORE_MAX_LAPS=12
+        # 实际 ~3 圈就兜底收圈，「票满停圈」永远轮不到（票 0→27 需 ~27 圈）
         max_laps = self.AttackNumber if laps is None else laps
-        while self.count <= max_laps:
+        lap = 0
+        while True:
+            if laps is None:
+                if self.count > max_laps:
+                    break  # 独立任务：AttackNumber 场数语义不变
+            elif lap >= max_laps:
+                self.log_info(f"探索连打已打满 {max_laps} 圈（OCR 读不到票的死底兜底），收圈")
+                break
+            lap += 1
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
             # v45: 圈边界外接停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）——
             # 困28突破循环传「票满或时间将尽」实现开加成连续打圈、满票自动停

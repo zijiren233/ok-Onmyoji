@@ -183,8 +183,10 @@ class BaseBattleTask(BaseOmjTask):
             return False
     
 
+        switched = False  # v47: 显式成功/失败（此前成功路径隐式 None，switch_preset_team 无法感知失败重试）
         if self.wait_click_ocr(match='预设',
                             box=self.B('Home_Shikigami_Presets'),time_out=6,after_sleep=1):
+            switched = True
             self.sleep(1)
             self._swipe(0.91, 0.22, 0.91, 0.77, 0.5)
             self.sleep(0.5)
@@ -218,11 +220,12 @@ class BaseBattleTask(BaseOmjTask):
             if self.wait_click_feature('Back', threshold=0.7,
                                             box=self.B('Back'),
                                             raise_if_not_found=False, time_out=6, after_sleep=1):
-            
+
                 self.log_info('回家')
             else:
                 self.log_info('找不到Home_Shikigami_Chronicles')
         self.in_home_and_back()
+        return switched
 
 
 
@@ -378,13 +381,14 @@ class BaseBattleTask(BaseOmjTask):
         return None
 
     def switch_preset_team(self, preset):
-        """在式神录中按解析结果切换预设阵容，返回是否成功。"""
+        """在式神录中按解析结果切换预设阵容，返回是否成功。
+        v47: num 分支此前无视 SwitchSoul_by_num 结果恒 return True——换队失败也会被
+        调用方（_raid_alternation/_switch_preset 的 last_team 去重）记成已换、永不再试。"""
         if preset is None:
             self.log_warning("未配置队伍编号且未配置 Team Name，跳过换队")
             return False
         if preset[0] == 'num':
-            self.SwitchSoul_by_num(preset[1], preset[2])
-            return True
+            return self.SwitchSoul_by_num(preset[1], preset[2])
         if self.SwitchSoul_by_name(preset[1]):
             return True
         self.log_warning(f"按名字换队失败: {preset[1]}")

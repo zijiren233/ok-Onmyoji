@@ -13,9 +13,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         （免开加成白费）；票不足 → 进入 ②。
       ② 探索连打：探索大地图开加成 → 连续打困28圈（不逐圈关加成）；每圈结束回到
         详情页/落地页时顺路 OCR 票数（Alone_battle 的 stop_when 圈边界钩子），
-        票 ≥ Tickets 或时间将尽即停。圈数另有 EXPLORE_MAX_LAPS 兜底上限。
+        票 ≥ Tickets('full') 或时间将尽('time')即停。圈数另有 EXPLORE_MAX_LAPS 兜底上限。
       ③ 关加成 → 个人+寮突破交替（RealmRaidTask._raid_alternation 整段复用）打到票尽/
         盘面冷却；个人刷新冷却时转打寮突破消耗等待（ryou_may_have_work）。
+        v47 门控：仅确认「票满」停圈才进突破——圈数兜底收圈（票数读不到）时跳过，
+        防个人被门槛拒收还白烧寮突破次数；'time' 由循环顶部余量检查自然收尾。
       ④ 回到 ②，直到「Loop Minutes」到点，当前阶段打完收尾退出。
     替代原来「探索/突破两个任务按时间错峰调度」的用法，一个任务按需自动交替。
 
@@ -36,7 +38,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     RAID_FIGHT_SECONDS = 45
     # 剩余时间低于该秒数不再开启新阶段（当前阶段打完自然收尾）
     MIN_PHASE_MARGIN = 300
-    # 探索连打单阶段圈数硬上限（正常由票满/时间停止，此值只兜 OCR 长期读不到票的底）
+    # 探索连打单阶段圈数硬上限（v47 起是真圈数；正常由票满/时间停止，此值只兜 OCR 长期读不到票的底）
     EXPLORE_MAX_LAPS = 12
     # 每轮边界摸鱼概率（伪装人类层，动作见 BaseOmjTask.idle_humanize；此刻加成已关不白烧牌）
     IDLE_CHANCE = 0.4
@@ -113,7 +115,13 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 continue
             failures = 0
 
-            # ③ 突破（关加成 → 个人+寮交替打到票尽）
+            # ③ 突破（关加成 → 个人+寮交替打到票尽）——仅当探索阶段确认「票满」停圈才进：
+            # 圈数兜底收圈说明票数读不到，此时进突破只会被个人门槛拒收+白烧寮次数；
+            # 时间将尽('time')不进突破，由循环顶部余量检查自然收尾
+            if self._explore_stop_reason != 'full':
+                if self._explore_stop_reason != 'time':
+                    self.log_info("探索连打未确认票满（圈数兜底收圈），跳过突破继续刷困28回票")
+                continue
             remain = deadline - time.time()
             if remain < self.MIN_PHASE_MARGIN:
                 self.log_info(f"探索连打用完时间，循环收尾（共 {cycles} 轮）")
@@ -131,9 +139,14 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 探索连打 ----------
 
     def _explore_phase(self, deadline):
-        """② 探索连打：主页 → 探索大地图开加成 → 连续打困28圈（圈间不关加成），
-        圈边界 stop_when 票≥Tickets / 时间将尽自动停 → 关加成回主页。
+        """② 探索连打：确保主页 → 换队 → 探索大地图开加成 → 连续打困28圈（圈间不关加成），
+        圈边界 stop_when 票≥Tickets('full')/时间将尽('time')自动停 → 关加成回主页。
         返回 True=阶段正常结束（含开局即被停止条件打断的 0 圈情况）。"""
+        # 上一阶段失败路径（raid error / Alone_battle 失败）可能把画面留在探索大地图/章节页，
+        # 不先回主页则换队（底栏不在）与进探索（入口不在）必败，会白吃 3 次失败中止任务
+        if not self._home_visible():
+            self.Back_Home()
+        self._explore_stop_reason = None
         self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
         if not self.Exploration_page():
             self.log_warning("Exploration_page 失败")
@@ -146,17 +159,22 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         return True
 
     def _explore_stop_check(self, deadline):
-        """Alone_battle 圈边界停止条件（此刻在困28详情页/落地页，右上角票数 HUD 可见）：
-        时间将尽或票≥Tickets → True 停止连打；票数读不到 → False 继续打（EXPLORE_MAX_LAPS 兜底）。"""
+        """Alone_battle 圈边界停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）：
+        时间将尽或票≥Tickets → True 停止连打（同时在 _explore_stop_reason 记录停止原因，
+        供主循环门控是否进突破段）；票数读不到 → False 继续打（EXPLORE_MAX_LAPS 圈数兜底）。"""
         if time.time() >= deadline - self.MIN_PHASE_MARGIN:
             self.log_info("探索连打时间将尽，本阶段收圈")
+            self._explore_stop_reason = 'time'
             return True
         tickets = self._tickets_ocr_now()
         if tickets is None:
             return False
         threshold = int(self.config["Tickets"] or 27)
         self.log_info(f"圈边界读票：突破券 {tickets}/30，门槛 {threshold}")
-        return tickets >= threshold
+        if tickets >= threshold:
+            self._explore_stop_reason = 'full'
+            return True
+        return False
 
     # ---------- 突破 ----------
 
