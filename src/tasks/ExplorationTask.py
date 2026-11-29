@@ -233,6 +233,12 @@ class ExplorationTask(BuffBattleTask):
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
+                # 空扫描先看落地页：本圈 Boss 死后场景自动退出（含 Boss 被误按普通战斗击杀的兜底），
+                # 出现探索/二十八即本圈完成，交回循环顶导航进下一圈（v39）
+                if self.ocr(match=re.compile('探索|二十八'),
+                            box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
+                    boss_done = True
+                    return
                 empty_scans += 1
                 if empty_scans == 1:
                     # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
@@ -526,6 +532,12 @@ class ExplorationTask(BuffBattleTask):
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
+                # 空扫描先看落地页：本圈 Boss 死后场景自动退出（含 Boss 被误按普通战斗击杀的兜底），
+                # 出现探索/二十八即本圈完成，交回循环顶导航进下一圈（v39）
+                if self.ocr(match=re.compile('探索|二十八'),
+                            box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
+                    boss_done = True
+                    return
                 empty_scans += 1
                 if empty_scans == 1:
                     # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
