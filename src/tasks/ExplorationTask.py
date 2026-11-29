@@ -429,7 +429,8 @@ class ExplorationTask(BuffBattleTask):
                 if self.count > max_laps:
                     break  # 独立任务：AttackNumber 场数语义不变
             elif lap >= max_laps:
-                self.log_info(f"探索连打已打满 {max_laps} 圈（OCR 读不到票的死底兜底），收圈")
+                # 困28突破循环：到圈数上限回主页轮换一段（刻意的章节轮换，也兜票数 OCR 失效的底）
+                self.log_info(f"探索连打满 {max_laps} 圈，回庭院轮换一段，收圈")
                 break
             lap += 1
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页

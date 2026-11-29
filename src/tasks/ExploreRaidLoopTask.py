@@ -16,7 +16,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         票 ≥ Tickets('full') 或时间将尽('time')即停。圈数另有 EXPLORE_MAX_LAPS 兜底上限。
       ③ 关加成 → 个人+寮突破交替（RealmRaidTask._raid_alternation 整段复用）打到票尽/
         盘面冷却；个人刷新冷却时转打寮突破消耗等待（ryou_may_have_work）。
-        v47 门控：仅确认「票满」停圈才进突破——圈数兜底收圈（票数读不到）时跳过，
+        v47 门控：仅确认「票满」停圈才进突破——圈数轮换/票读不到而收圈时跳过，
         防个人被门槛拒收还白烧寮突破次数；'time' 由循环顶部余量检查自然收尾。
       ④ 回到 ②，直到「Loop Minutes」到点，当前阶段打完收尾退出。
     替代原来「探索/突破两个任务按时间错峰调度」的用法，一个任务按需自动交替。
@@ -30,16 +30,20 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     加成（Buff Enable）按探索连打阶段生效：进探索大地图开、阶段末关（票满停圈后）；
     突破不吃经验加成且加成牌是限时剩余时间制，挂着白烧时长。
 
-    伪装人类（v48 时间制）：Humanize 配置控制每隔 10~25 分钟一次人类行为，与战斗快慢无关——
-    轮边界在主页摸鱼（开聊天围观/庭院闲逛/瞄式神录/发呆，此刻加成已关），战斗间隙短休
-    20~60 秒（探索圈间+突破场间共用同一时钟）；按场数的 RandomSleep 在本任务线已废弃。
+    伪装人类（v48 时间制 / v49 双时钟）：Humanize 配置控制每隔 10~25 分钟一次人类行为，与战斗
+    快慢无关——主页摸鱼（开聊天围观/庭院闲逛/瞄式神录/发呆）与战斗间隙短休 20~60 秒各用
+    独立时钟；主页时机 = 循环轮边界 + 探索→突破过渡（每 ~26 分钟的章节轮换也回到这里）。
+    按场数的 RandomSleep 在本任务线已废弃。
     """
 
     # 每场突破战斗预估耗时（秒）：剩余时间不足 25 分钟时按它换算个人突破本轮最多打几场
     RAID_FIGHT_SECONDS = 45
     # 剩余时间低于该秒数不再开启新阶段（当前阶段打完自然收尾）
     MIN_PHASE_MARGIN = 300
-    # 探索连打单阶段圈数硬上限（v47 起是真圈数；正常由票满/时间停止，此值只兜 OCR 长期读不到票的底）
+    # 探索连打单阶段圈数上限（v47 起是真圈数）。双重身份（v49 明确）：
+    #   ① 刻意的「章节轮换」：实测一圈 ~2.2 分钟，12 圈 ≈ 26 分钟后关加成回庭院一段再回来
+    #      （每 ~26 分钟一次的主页时机，摸鱼时钟才有机会触发；加成牌只是开关，不额外耗时）
+    #   ② 票数 HUD 长期读不到时的兜底（此时同样回主页重新导航）
     EXPLORE_MAX_LAPS = 12
 
     def __init__(self, *args, **kwargs):
@@ -74,7 +78,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.in_home_and_back()
         self._last_preset = None  # 最近成功换上的预设（探索阶段换队去重；突破段同步见 _raid_phase）
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
-        failures = 0
+        # v49: 探索/突破两类失败分开计「连续」次数。此前共用一个计数且探索阶段一成功就清零——
+        # 票满时探索阶段 0 圈即停也算「成功」，于是突破每次 error 计数都被清掉，3 次保护永不触发：
+        # 突破入口持续失败时会以每 ~0.6 分钟一轮的节奏空转狂点导航直到 Loop Minutes 到点
+        # （仿真 F 场景：55 分钟 93 轮）。现在突破连续 error 3 次即中止，只由突破成功清零。
+        explore_fails = raid_fails = 0
         first_cycle = True
         cycles = 0
         while time.time() < deadline:
@@ -84,9 +92,12 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 self.log_info(f"剩余时间不足 5 分钟，循环收尾（共 {cycles} 轮）")
                 break
 
-            # v48: 轮边界摸鱼（时间制）：Humanize 间隔到期才动，不在主页自动跳过保留额度，
-            # 打破长循环的整体固定节奏且频率与战斗快慢无关
+            # 轮边界：先确保在主页（上一轮突破 error 路径不回主页），再按摸鱼时钟摸鱼。
+            # 不在主页时 idle_humanize 会保留额度，但那样日志每轮重复一条，不如先归位
+            if not self._home_visible():
+                self.Back_Home()
             self.idle_humanize()
+            remain = deadline - time.time()  # 摸鱼最长 ~40 秒，之后的余量重新取
 
             if first_cycle:
                 # ① 开局读票：满票直接突破（免开加成白费），否则进探索连打
@@ -94,45 +105,49 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 tickets = self._read_tickets_on_chapter_page()
                 if tickets is not None and tickets >= int(self.config["Tickets"] or 27):
                     self.log_info(f"开局突破券 {tickets}/30 已满，直接进突破")
-                    if self._raid_phase(remain) == 'error':
-                        failures += 1
-                        self.log_warning(f"突破阶段异常（连续失败 {failures} 次）")
-                    else:
-                        failures = 0
-                    if failures >= 3:
-                        self.log_warning("连续失败 3 次，结束循环任务")
+                    abort, raid_fails = self._raid_checked(deadline - time.time(), raid_fails)
+                    if abort:
                         return False
 
             # ② 探索连打（开加成 → 连续圈，圈边界票满/时间将尽自动停）
             if not self._explore_phase(deadline):
-                failures += 1
-                self.log_warning(f"探索连打未完成（连续失败 {failures} 次）")
-                if failures >= 3:
+                explore_fails += 1
+                self.log_warning(f"探索连打未完成（连续失败 {explore_fails} 次）")
+                if explore_fails >= 3:
                     self.log_warning("连续失败 3 次，结束循环任务")
                     return False
                 continue
-            failures = 0
+            explore_fails = 0
 
             # ③ 突破（关加成 → 个人+寮交替打到票尽）——仅当探索阶段确认「票满」停圈才进：
-            # 圈数兜底收圈说明票数读不到，此时进突破只会被个人门槛拒收+白烧寮次数；
+            # 圈数轮换收圈时票未必满，此时进突破可能被个人门槛拒收+白烧寮次数；
             # 时间将尽('time')不进突破，由循环顶部余量检查自然收尾
             if self._explore_stop_reason != 'full':
                 if self._explore_stop_reason != 'time':
-                    self.log_info("探索连打未确认票满（圈数兜底收圈），跳过突破继续刷困28回票")
+                    self.log_info("探索连打未确认票满（圈数轮换收圈），跳过突破继续刷困28回票")
                 continue
             remain = deadline - time.time()
             if remain < self.MIN_PHASE_MARGIN:
                 self.log_info(f"探索连打用完时间，循环收尾（共 {cycles} 轮）")
                 break
-            if self._raid_phase(remain) == 'error':
-                failures += 1
-                self.log_warning(f"突破阶段异常（连续失败 {failures} 次）")
-                if failures >= 3:
-                    self.log_warning("连续失败 3 次，结束循环任务")
-                    return False
-            else:
-                failures = 0
+            # 探索→突破过渡：此刻在主页且加成已关，是票满路径上唯一的主页时机（它不经循环顶）
+            self.idle_humanize()
+            abort, raid_fails = self._raid_checked(deadline - time.time(), raid_fails)
+            if abort:
+                return False
         return True
+
+    def _raid_checked(self, remain_s, raid_fails):
+        """调度一次突破段并维护连续 error 计数。返回 (应否中止循环, 新计数)。"""
+        if self._raid_phase(remain_s) == 'error':
+            raid_fails += 1
+            self.log_warning(f"突破阶段异常（连续 {raid_fails} 次）")
+            if raid_fails >= 3:
+                self.log_warning("突破阶段连续异常 3 次，结束循环任务")
+                return True, raid_fails
+        else:
+            raid_fails = 0
+        return False, raid_fails
 
     # ---------- 探索连打 ----------
 
