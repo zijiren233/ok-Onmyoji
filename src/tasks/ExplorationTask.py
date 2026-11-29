@@ -176,7 +176,8 @@ class ExplorationTask(BuffBattleTask):
                 self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
                 self.log_info("移动")
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
+            # 阈值与 seek_target 合并扫描一致（0.7）：合并扫描 0.7 命中而此处 0.9 漏掉会造成无限循环
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
                                     box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
                                     raise_if_not_found=False, time_out=3, after_sleep=2):
                 res = self.Find_finish(self.BattleTime)
@@ -218,6 +219,29 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
+        boss_done = False
+
+        def seek_target():
+            """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案，与单人模式同构）。
+            原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
+            两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。"""
+            nonlocal boss_done
+            boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
+                                      threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+            target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
+                          boxes[0] if boxes else None)
+            if target is None:
+                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
+                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
+                self.log_info("移动")
+                return
+            if target.name == 'Exploration_Final_Battle':
+                if final_battle():
+                    boss_done = True
+                return
+            battle()
+
         while self.count <= self.AttackNumber:
             self.handle_coop_invite()
             if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
@@ -242,9 +266,9 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(2):
                 battle()
             if not self.wait_until(
-            final_battle,
+            lambda: boss_done,
             time_out=600, settle_time=0,
-            pre_action=battle,
+            pre_action=seek_target,
             raise_if_not_found=False,
             ):
                 return False
@@ -478,6 +502,30 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
+        boss_done = False
+
+        def seek_target():
+            """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案）。
+            原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
+            两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。
+            特征匹配框带 name（FeatureSet.find_one_feature Box(..., category_name)），可区分命中。"""
+            nonlocal boss_done
+            boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
+                                      threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+            target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
+                          boxes[0] if boxes else None)
+            if target is None:
+                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
+                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
+                self.log_info("移动")
+                return
+            if target.name == 'Exploration_Final_Battle':
+                if final_battle():
+                    boss_done = True
+                return
+            battle()
+
         while self.count <= self.AttackNumber:
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
@@ -521,9 +569,9 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(3):
                 battle()
             if not self.wait_until(
-                    final_battle,
+                    lambda: boss_done,
                     time_out=600, settle_time=0,
-                    pre_action=battle,
+                    pre_action=seek_target,
                     raise_if_not_found=False,
             ):
                 return False
