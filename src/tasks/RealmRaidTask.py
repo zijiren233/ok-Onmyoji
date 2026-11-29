@@ -333,6 +333,10 @@ class RealmRaidTask(BaseBattleTask):
                 if res == 2:
                     if retry < 1:
                         retry += 1
+                        if self.config["Lock Team Enable"] and self.trigger_count == 1:
+                            # 解锁状态下点卡片「进攻」会停在准备界面等确认，重试路径没人点
+                            # 开战按钮会卡死；先上锁让重试直接开打（已锁时 Lock_team 是无操作）
+                            self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
                         self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/1 次）")
                         continue
                     dead_targets.add(target)
