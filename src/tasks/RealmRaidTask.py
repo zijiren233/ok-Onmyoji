@@ -43,6 +43,17 @@ class RealmRaidTask(BaseBattleTask):
 
         # 个人/寮交替循环：个人卡在刷新冷却就去打寮突破消耗等待时间，打完回来接着个人；
         # 寮突破「战斗结束」（对手全破）后不再去；只「次数耗尽」则下轮个人等待时再查是否恢复
+        #
+        # ⚠️ 跨方法共享 flag 生命周期（改循环结构前必读，防 v38 类"陈旧标志"事故）：
+        #   personal_wait_refresh  置位=realmraid_battle 整盘无目标且刷新冷却中（break 前）；
+        #                          消费=本函数读它决定 personal_pending 是否保留，读后立即清 False
+        #   ryou_may_have_work     置位=本函数（每轮寮阶段结束同步 ryou_pending）；消费=realmraid_battle
+        #                          的 try_refresh_board 决定冷却时"转寮"还是"原地等"
+        #   ryou_detoured          置位/消费都在 try_refresh_board（本轮冷却已转过寮就不再转）；
+        #                          刷新成功后由 try_refresh_board 自己清 False
+        #   ryou_certainly_done    置位=ryoutoppa_battle 打完（对手全破）；消费=本函数决定 ryou_pending；
+        #                          ryoutoppa_battle 每次进入先重置 False（次数耗尽不算全破）
+        # 局部: last_team=最近成功换上的预设（防重复换队）；guard<5 防个人↔寮无限交替
         self.personal_wait_refresh = False
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False

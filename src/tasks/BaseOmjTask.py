@@ -559,35 +559,30 @@ class BaseOmjTask(BaseTask):
             self.click_rect_random(btns[0])
             # self.click(btns[0], after_sleep=2)
             self.log_info('点击 Home_Button')
+            # v41: 先快速消可能的退出确认弹窗再探测主页——原顺序是先 In_Home 后消弹窗，
+            # 弹窗遮挡时 In_Home 全套探测（2×3s Fox + 3s 町中 + 底栏）13s+ 全部无效，
+            # 消弹窗还要再等 5s，实测弹窗挂 15s 无人点（01:53 日志）
+            self._dismiss_exit_confirm()
             if self.In_Home():
                 return True
-            else:
-                if self.wait_click_feature('Confirm_Ocr', threshold=0.8,
-                                               time_out=3, box=self.box_of_screen(0.45, 0.41, 0.74, 0.75),
-                                               raise_if_not_found=False):
-                    self.log_warning("点击确认")
-                else:
-                    self._dismiss_exit_confirm()
+            self._dismiss_exit_confirm()  # 探测失败=仍在过渡或弹窗未消干净，再兜一次
         self.sleep(0.3)
         if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
             self.click_rect_random(btns[0])
             # self.click(btns[0], after_sleep=0.5)
             self.log_info('点击 Back')
+            self._dismiss_exit_confirm()
             if self.In_Home():
                 return True
-            else:
-                if self.wait_click_feature('Confirm_Ocr', threshold=0.8,
-                                           time_out=3, box=self.box_of_screen(0.45, 0.41, 0.74, 0.75),
-                                           raise_if_not_found=False):
-                    self.log_warning("点击确认")
-                else:
-                    self._dismiss_exit_confirm()
+            self._dismiss_exit_confirm()
         self.sleep(0.3)
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
             self.click_rect_random(btns[0])
             self.log_info('点击 Home_Button')
+            self._dismiss_exit_confirm()
             if self.In_Home():
                 return True
+            self._dismiss_exit_confirm()
         if self.Back_Home_loop():
             return True
         else:
@@ -676,14 +671,15 @@ class BaseOmjTask(BaseTask):
     
     def ocr_and_click(self, match, sleep: float = 0.5,time_out :float =6, box=None, random_click: bool = True,raise_if_not_found=False) -> bool:
         """OCR 指定区域模糊匹配文字并点击。返回 True/False。
-        match: str 或 list[str]，内部合并为单个正则一次扫描（命中任一即点击），
-        避免旧版逐词轮询的多倍等待（N 个词最坏 N×time_out）。
+        match: str 或 list[str]，内部合并为单个正则一次扫描（命中任一即点击，
+        无逐词优先级），避免旧版逐词轮询的多倍等待（N 个词最坏 N×time_out）。
         random_click=True 时在识别框内随机选点点击，False 时点中心。
+        raise_if_not_found=True 时找不到会向上抛异常（透传框架 wait_ocr 行为）。
         """
         if isinstance(match, str):
             match = [match]
         results = self.wait_ocr(match=re.compile('|'.join(match)), box=box, threshold=0.7,
-                                time_out=time_out, raise_if_not_found=False)
+                                time_out=time_out, raise_if_not_found=raise_if_not_found)
         if results:
             r = results[0]
             if random_click:
