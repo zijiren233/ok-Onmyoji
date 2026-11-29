@@ -107,10 +107,10 @@ class BaseBattleTask(BaseOmjTask):
         name_box = self.box_of_screen(0.39, 0.12, 0.68, 0.92)
 
         def search_current_view():
-            # 先拨回列表顶部，再逐屏向下找；连续两屏内容相同视为到底
-            self._swipe(0.59, 0.72, 0.59, 0.25, 0.2)
-            self._swipe(0.59, 0.72, 0.59, 0.25, 0.2)
-            self.sleep(0.3)
+            # 手指下滑=回到列表顶部；每次翻页后等惯性停稳再 OCR，否则名单是糊的
+            for _ in range(2):
+                self._swipe(0.59, 0.30, 0.59, 0.74, 0.4)
+                self.sleep(random.uniform(0.9, 1.2))
             last = None
             for _ in range(5):
                 res = self.ocr(match=re.compile(team_name), box=name_box)
@@ -120,8 +120,9 @@ class BaseBattleTask(BaseOmjTask):
                 if names and names == last:
                     return None
                 last = names
-                self._swipe(0.59, 0.75, 0.59, 0.25, 0.6)
-                self.sleep(0.5)
+                # 轻拖约一屏（手指上滑=向后翻页），拖完等列表停稳
+                self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)
+                self.sleep(random.uniform(1.0, 1.4))
             return None
 
         target = search_current_view()
@@ -135,8 +136,8 @@ class BaseBattleTask(BaseOmjTask):
                         break
                 if target is not None:
                     break
-                self._swipe(0.91, 0.70, 0.91, 0.25, 0.5)
-                self.sleep(0.5)
+                self._swipe(0.91, 0.68, 0.91, 0.30, 0.4)
+                self.sleep(random.uniform(1.0, 1.3))
 
         found = target is not None
         if found:
@@ -318,15 +319,16 @@ class BaseBattleTask(BaseOmjTask):
                     if names and names == last:
                         break  # 该组列表到底
                     last = names
-                    self._swipe(0.40, 0.85, 0.40, 0.35, 0.6)
-                    self.sleep(0.5)
+                    self._swipe(0.40, 0.80, 0.40, 0.40, 0.5)
+                    self.sleep(random.uniform(1.0, 1.4))
                 if found:
                     break
-                self._swipe(0.40, 0.35, 0.40, 0.85, 0.2)  # 拨回顶部再换下一组
+                self._swipe(0.40, 0.40, 0.40, 0.80, 0.4)  # 手指下滑拨回顶部
+                self.sleep(random.uniform(0.9, 1.2))
             if found:
                 break
-            self._swipe(0.08, 0.90, 0.08, 0.40, 0.5)  # 分组列表上翻露出更多
-            self.sleep(0.5)
+            self._swipe(0.08, 0.85, 0.08, 0.45, 0.4)
+            self.sleep(random.uniform(1.0, 1.3))
         if found:
             if self.wait_click_ocr(match=re.compile("确定"),
                                    box=self.box_of_screen(0.26, 0.88, 0.40, 0.96),
