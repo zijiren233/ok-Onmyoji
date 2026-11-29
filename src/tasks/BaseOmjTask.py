@@ -372,10 +372,11 @@ class BaseOmjTask(BaseTask):
         return True
 
     def _kick_check(self):
-        """被挤下线检测：弹窗标题含「其他设备」（检测到账号在其他设备登录）。
+        """被挤下线检测：弹窗标题「检测到账号在其他设备登录」，匹配动词短语「在其他设备登录」
+        （比泛匹配「其他设备」更具体，避免设置/账号安全类页面文字误触发）。
         检测到则点「确定」弹开，并抛异常让当前任务立即终止（会话已失效，继续没有意义）。
         异常沿调用栈传给执行器停止当前任务；之后其他任务的点击也会再次触发本检测，同样终止。"""
-        if self.ocr(match=re.compile('其他设备'),
+        if self.ocr(match=re.compile('在其他设备登录'),
                     box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
             self.log_warning("检测到账号在其他设备登录（被挤下线），结束任务")
             self.ocr_and_click('确定', box=self.box_of_screen(0.30, 0.48, 0.70, 0.68),
@@ -395,13 +396,13 @@ class BaseOmjTask(BaseTask):
         try:
             # 单次 OCR 同时覆盖协作邀请标题（顶部）与被挤下线标题（中屏），不重复识别；
             # 命中后各处理函数内部用紧凑框复核再点击，宽框误报不会误点
-            hit = self.ocr(match=re.compile('协助悬赏封印|其他设备'),
+            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备登录'),
                            box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
             if hit:
                 texts = ' '.join(t.name for t in hit)
                 if '协助悬赏封印' in texts:
                     self.handle_coop_invite()
-                elif '其他设备' in texts:
+                elif '在其他设备登录' in texts:
                     self._kick_check()
         finally:
             self._coop_busy = False
