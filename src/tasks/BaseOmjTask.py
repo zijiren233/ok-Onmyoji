@@ -384,12 +384,15 @@ class BaseOmjTask(BaseTask):
             raise RuntimeError("检测到账号在其他设备登录，任务终止")
 
     def _coop_gate(self):
-        """所有点击/滑动/滚动前的拦截（每次操作前一次合并 OCR）：协作邀请弹窗（接受/拒绝）
-        + 被挤下线弹窗（终止任务）。0.5 秒节流，防重入。"""
+        """弹窗拦截门禁（协作邀请 + 被挤下线）。挂载点：
+        1. 所有点击/滑动类原语（click/swipe 等覆写）；
+        2. ocr/find_feature 覆写（框架 wait_ocr/wait_feature 的每轮轮询走 self 分发，
+           因此纯等待阶段没有点击也会持续检测，长等待不再被弹窗白白卡满超时）。
+        1.0 秒节流（等待轮询期间约 10% 开销），_coop_busy 防重入。"""
         if getattr(self, '_coop_busy', False):
             return
         now = time.time()
-        if now - getattr(self, '_coop_last_scan', 0.0) < 0.5:
+        if now - getattr(self, '_coop_last_scan', 0.0) < 1.0:
             return
         self._coop_last_scan = now
         self._coop_busy = True
@@ -406,6 +409,17 @@ class BaseOmjTask(BaseTask):
                     self._kick_check()
         finally:
             self._coop_busy = False
+
+    def ocr(self, *args, **kwargs):
+        # 框架 wait_ocr/wait_click_ocr 的每轮轮询都走 self.ocr（self 分发），挂上门禁后
+        # 纯等待阶段（无点击）也能持续检测弹窗；_coop_gate 内部用 busy 标志防递归
+        self._coop_gate()
+        return super().ocr(*args, **kwargs)
+
+    def find_feature(self, *args, **kwargs):
+        # wait_feature/wait_click_feature 轮询走 self.find_one -> self.find_feature，同样挂门禁
+        self._coop_gate()
+        return super().find_feature(*args, **kwargs)
 
     def click(self, *args, **kwargs):
         self._coop_gate()
