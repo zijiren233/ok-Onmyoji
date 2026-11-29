@@ -164,14 +164,14 @@ class GameEventsBattleTask(BaseBattleTask):
             self.next_sleep_count = random.randrange(*(self.count_range))
 
         while self.count < self.ap_tickets:
-            if self.config["Lock Team Enable"] and self.count == 2:
+            if self.config["Lock Team Enable"] and self.count == 1:  # v50: count 从 0 起，第二次战斗是 1
                 self.log_info("进入第二次战斗锁住阵容")
                 self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.96, 0.95)):
                 self.click_rect_random((0.88, 0.82, 0.96, 0.94))
-            if self.count == 1:
+            if self.count == 0:  # v50: count 从 0 起，首战检测在 0（同 SecretTask 的 1 起始语义）
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
                     self.Change_team(self.group, self.team)
@@ -179,7 +179,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
             self.count += 1
 
             if res := self.wait_feature('Battle_Finish', threshold=0.7,
@@ -239,14 +239,14 @@ class GameEventsBattleTask(BaseBattleTask):
             self.next_sleep_count = random.randrange(*(self.count_range))
 
         while self.count < self.general_tickets:
-            if self.config["Lock Team Enable"] and self.count == 2:
+            if self.config["Lock Team Enable"] and self.count == 1:  # v50: count 从 0 起，第二次战斗是 1
                 self.log_info("进入第二次战斗锁住阵容")
                 self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.97, 0.93)):
                 self.click_rect_random((0.89, 0.84, 0.96, 0.9))
-            if self.count == 1:
+            if self.count == 0:  # v50: count 从 0 起，首战检测在 0（同 SecretTask 的 1 起始语义）
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
                     self.Change_team(self.group, self.team)
@@ -254,7 +254,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
             self.count += 1
 
             if res := self.wait_feature('Soul_1', threshold=0.7,
@@ -438,7 +438,7 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_info("检测是否为自动")
             self.change_auto(self.green,self.GreenNum)
         else:
-            self.click_green(self.GreenNum)
+            self.click_green(self.green, self.GreenNum)
 
         if self.wait_until(check, time_out=self.BattleTime, settle_time=0, raise_if_not_found=False):
             return True

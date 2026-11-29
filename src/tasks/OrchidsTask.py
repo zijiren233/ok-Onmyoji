@@ -41,6 +41,9 @@ class OrchidsTask(BaseOmjTask):
             else:
                 self.log_info("没接收到邀请")
     def Orchids(self):
+        if not self.config["Friend 1"]:
+            self.log_warning("未配置 Friend 1，跳过赠送")  # v50: 空串会匹配列表里任意好友
+            return False
         if not self.wait_click_feature('Home_Friend', threshold=0.7,
                                        box=self.box_of_screen(0.66, 0.82, 0.76, 0.97),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):

@@ -130,7 +130,7 @@ class HeroTask(BuffBattleTask):
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
 
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
                                 time_out=6,raise_if_not_found=False):

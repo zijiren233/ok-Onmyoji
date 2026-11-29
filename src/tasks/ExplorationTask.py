@@ -75,9 +75,7 @@ class ExplorationTask(BuffBattleTask):
             return True
 
         else:  # 队员
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+            if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
                 self.log_warning("找不到探索 Home_Sign")
 
             if self.open_buff(self.config.get("Buff Enable", [])):

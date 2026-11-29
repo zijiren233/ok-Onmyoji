@@ -63,7 +63,7 @@ class TaskScheduler(BaseOmjTask):
                 continue
             
             self.log_info(f"--- [{i}] 开始: {name} ---")
-            t = task_cls(self.executor, self.scene)
+            t = task_cls(self.executor, self._app)  # v50: 框架 BaseTask(executor, app)，原先把 scene 传成了 app
             t.after_init(executor=self.executor, scene=self.scene)
             t._enabled = True
             self._active_task = t

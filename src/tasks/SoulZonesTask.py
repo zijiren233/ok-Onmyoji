@@ -59,20 +59,16 @@ class SoulZonesTask(BuffBattleTask):
                 self.log_warning("Invitation 失败")
                 return False
             self.log_info("进入battle")
-            self.Leader_battle()
-            return True
+            return self.Leader_battle()  # v50: 原先丢弃战斗结果恒返回成功
 
         elif self.config["UserStatus"] == "单人":
             if not self.SoulZones_page():
                 self.log_warning("SoulZones_page 失败")
                 return False
-            self.Alone_battle()
-            return True
+            return bool(self.Alone_battle())  # v50: 原先丢弃战斗结果恒返回成功
 
         else:  # 队员
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+            if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
                 self.log_warning("找不到探索 Home_Sign")
             self.info_set("步骤", "进入探索页面")
 
@@ -192,9 +188,7 @@ class SoulZonesTask(BuffBattleTask):
                                   box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
             self.log_info(f"OCR: {text}")
 
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
+        targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
 
         for i, f in enumerate(targets):
             if i == 0:
@@ -208,9 +202,7 @@ class SoulZonesTask(BuffBattleTask):
             
 
     def Leader_battle(self):
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
+        targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
         if self.config["Lock Team Enable"]:
             # 解锁状态 准备换队伍
             self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=False)
@@ -235,6 +227,8 @@ class SoulZonesTask(BuffBattleTask):
             #     ok = self.wait_feature("Is_Friend", threshold=0.9,
             #                            box=self.box_of_screen(0.81, 0.33, 0.86, 0.38),
             #                            raise_if_not_found=False, time_out=30)
+            if not targets:
+                ok = True  # v50: 未配置好友时不等队友直接开战
             for i, f in enumerate(targets):
                 if i == 0:
                     self.log_info("等待队友1")
@@ -263,7 +257,7 @@ class SoulZonesTask(BuffBattleTask):
                     self.log_info("检测是否为自动")
                     self.change_auto(self.green,self.GreenNum)
                 else:
-                    self.click_green(self.GreenNum)
+                    self.click_green(self.green, self.GreenNum)
 
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
@@ -317,24 +311,23 @@ class SoulZonesTask(BuffBattleTask):
         self.count = 1
         while(self.count <= self.AttackNumber):
             if self.ocr_and_click(['挑战'],box=self.box_of_screen(0.87,0.79,0.98,0.90)):
-                self.log_info('点击挑战')   
-            if self.count == 1:
-                result = self.Treasure()
-                if result == 'treasure':
-                    self.click_relative(0.1, 0.1, after_sleep=0.5)
-                    self.log_info(f"第 {self.count} 次战斗结束(宝藏) 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    continue
-                elif result == 'finish':
-                    self.wait_click_feature('Battle_Finish', threshold=0.7,
-                                                box=self.B('Battle_Finish'),
-                                                raise_if_not_found=False, time_out=5,
-                                                after_sleep=1)
-                    self.log_info(f"第 {self.count} 次战斗结束 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    continue
+                self.log_info('点击挑战')
+            result = self.Treasure()  # v50: 每场都等战斗结束；原先只有第 1 场等，第 2 场起 5 秒后直接 count+1
+            if result == 'treasure':
+                self.click_relative(0.1, 0.1, after_sleep=0.5)
+                self.log_info(f"第 {self.count} 次战斗结束(宝藏) 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
+                self.count += 1
+                self.trigger_count += 1
+                continue
+            elif result == 'finish':
+                self.wait_click_feature('Battle_Finish', threshold=0.7,
+                                            box=self.B('Battle_Finish'),
+                                            raise_if_not_found=False, time_out=5,
+                                            after_sleep=1)
+                self.log_info(f"第 {self.count} 次战斗结束 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
+                self.count += 1
+                self.trigger_count += 1
+                continue
             if res := self.wait_feature('Battle_Finish', threshold=0.7,
                                     box=self.B('Battle_Finish'),
                                     raise_if_not_found=False, time_out=5):
@@ -347,6 +340,7 @@ class SoulZonesTask(BuffBattleTask):
             self.trigger_count+=1
         self.wait_click_feature("Home_Button",box=self.B("Home_Button"),threshold=0.8,time_out=6,after_sleep=2)
         self.in_home_and_back()
+        return True
 
     def Member_battle(self):
         self.count = 1

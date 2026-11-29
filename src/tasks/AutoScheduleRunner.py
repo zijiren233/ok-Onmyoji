@@ -5,7 +5,7 @@ import re
 from src.tasks.BaseOmjTask import BaseOmjTask
 from datetime import datetime, timedelta
 
-from ok import TriggerTask
+from ok import TriggerTask, TaskDisabledException
 from ok.util.config import Config
 from src.globals import ALL_TASK_NAMES, TASK_MAP
 
@@ -145,6 +145,11 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 s["next_run"] = fmt_time(next_time)
 
                 changed = True
+                # v50: 调度器自身被停止（或子任务的停止指令已向上传播过）就不再启动下一个到期任务。
+                # 默认 last_run/next_run 都是 2000.1.1，应用启动后所有启用的行通常同时到期——
+                # 不在这里截断的话，"停止"只会停掉当前那一个，后面的照跑
+                if not self.enabled:
+                    break
                 ok = self._execute_task(name)
                 if not ok:
                     self.log_warning(
@@ -185,6 +190,10 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 from ok import og
                 og.my_app.schedule_failed = True  # 调度器额外标记
             return ok
+        except TaskDisabledException:
+            # v50: 停止指令不是"执行异常"。run_safe 故意重新抛出它，这里必须继续向上传播；
+            # 原先被下面的 except Exception 吞掉后 for 循环会接着执行下一个到期任务
+            raise
         except Exception as e:
             self.log_error(f"[调度] {name} 执行异常", e)
             from ok import og

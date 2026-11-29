@@ -67,9 +67,7 @@ class AwakeTask(BuffBattleTask):
             self.Alone_battle()
             return True
         else:  # 队员
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+            if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
                 self.log_warning("找不到探索 Home_Sign")
             self.info_set("步骤", "进入探索页面")
 
@@ -90,9 +88,7 @@ class AwakeTask(BuffBattleTask):
                 self.log_warning("等待邀请超时")
                 return False
     def awake_page(self):
-        if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                        box=self.B('Home_Explore'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
+        if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
             self.log_warning("找不到探索 Home_Sign")
         self.info_set("步骤", "进入探索页面")
 
@@ -161,9 +157,7 @@ class AwakeTask(BuffBattleTask):
                                   box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6,):
             self.log_info(f"OCR: {text}")
 
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
+        targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
 
         for i, f in enumerate(targets):
             if i == 0:
@@ -175,9 +169,7 @@ class AwakeTask(BuffBattleTask):
         return True
 
     def leader_battle(self):
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
+        targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
 
         if self.config["Lock Team Enable"]:
             # 解锁状态 准备换队伍
@@ -190,6 +182,8 @@ class AwakeTask(BuffBattleTask):
 
         while (self.count <= self.AttackNumber):
             ok = False
+            if not targets:
+                ok = True  # v50: 未配置好友时不等队友直接开战
             for i, f in enumerate(targets):
                 if i == 0:
                     ok = self.wait_ocr(box=self.box_of_screen(0.39, 0.07, 0.62, 0.28), time_out=30,
@@ -210,7 +204,7 @@ class AwakeTask(BuffBattleTask):
                         self.Change_team(self.group, self.team)
 
                     self.log_info("检测是否为自动")
-                    self.change_auto(self.GreenNum)
+                    self.change_auto(self.green, self.GreenNum)
                 else:
                     self.click_green(self.green,self.GreenNum)
 
@@ -308,7 +302,7 @@ class AwakeTask(BuffBattleTask):
                     self.Change_team(self.group, self.team)
 
                 self.log_info("检测是否为自动")
-                self.change_auto(self.GreenNum)
+                self.change_auto(self.green, self.GreenNum)
             else:
                 self.click_green(self.green, self.GreenNum)
 

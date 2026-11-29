@@ -61,6 +61,7 @@ class AreaBossTask(BaseBattleTask):
     def Battle(self):
         self.log_info("进入battle")
         self.count = 1
+        self.trigger_count = 1  # v50: 任务实例跨次启动复用，不重置则第二次运行首战 group_rows[N] KeyError
         while(self.count <= self.AttackNumber):
             if not (text := self.ocr_and_click(['收', '藏'],0.5, time_out=2, box=self.B('Areaboss_Filter_Page'))):
                 self.log_info(f"OCR: {text}")
@@ -80,7 +81,7 @@ class AreaBossTask(BaseBattleTask):
                 2: (0.84, 0.53, 0.9, 0.63),
                 3: (0.84, 0.75, 0.9, 0.84),
             }
-            self.click_rect_random(group_rows[self.trigger_count])
+            self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # v50: 三只鬼王轮换，越界取模
             if self.config["Lock Team Enable"]:#地域鬼王的锁定是放在循环内部的
                 # 解锁状态 准备换队伍
                 self.Lock_team((0.86,0.88,1,1), lock=False)

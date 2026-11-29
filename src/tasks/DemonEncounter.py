@@ -31,7 +31,7 @@ class DemonEncounter(BaseBattleTask):
             self.log_warning("找不到探索 Home_Town")
         if self.wait_feature('Home', threshold=0.7,
                                         box=self.box_of_screen(0.65, 0.17, 0.91, 0.73),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
+                                        raise_if_not_found=False, time_out=6):  # v50: wait_feature 无 after_sleep 参数（TypeError）
             self.log_info("Town")
             self.sleep(0.5)
             self.click_relative(0.5, 0.19)
@@ -60,7 +60,7 @@ class DemonEncounter(BaseBattleTask):
                             return True
             else:
                 return False
-            if self.config["Another_Encounter"]:
+            if self.config["Another_DemonEncounter"]:
                 self.click_relative(0.42, 0.24)
                 self.sleep(0.5)
                 if self.wait_ocr(match=re.compile("彼世|封魔"), time_out=6,

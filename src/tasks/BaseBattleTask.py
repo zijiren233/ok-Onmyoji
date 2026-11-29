@@ -541,8 +541,10 @@ class BaseBattleTask(BaseOmjTask):
         不同用户加成数量不同，OCR 自适应。"""
         if not selected:
             return True
-        if not self.find_one(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"], threshold=0.75,
-                             box=self.B('bottom')):
+        # v50: find_one 对多模板列表命中 ≥2 个会打 WARNING（探索页底栏三个页签同时可见，每次开加成必刷一条，
+        # 两天日志 30 条）；这里只需要"是否在探索页"，用 find_feature 判非空即可，语义相同、无噪音
+        if not self.find_feature(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"], threshold=0.75,
+                                 box=self.B('bottom')):
             self.log_info("不在探索页面，跳过加成")
             return False
 

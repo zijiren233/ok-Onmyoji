@@ -11,9 +11,13 @@ class WantedQuestsTask(BaseBattleTask):
         self.description = "自动完成悬赏封印，不会完成勾协，但会提示有勾协，勾协请手动完成"
     def run(self):
         self.in_home_and_back()
-        self.wanted_page()
+        if not self.wanted_page():  # v50: 原先忽略进页结果，失败后盲点
+            self.log_warning("找不到悬赏封印页面")
+            return False
         if not self.wanted_battle():
             self.log_warning("悬赏失败")
+            return False
+        return True
     def wanted_page(self):
         if self.wait_click_feature('Wanted', threshold=0.7,
                              box=self.box_of_screen(0.16, 0.17, 0.27, 0.6),
@@ -32,6 +36,8 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_warning("找不到悬赏封印")
             return False
         self.log_info("进入悬赏")
+        return True
+
     def wanted_battle(self):
         a= (0.11, 0.23, 0.32, 0.83)
         click_rows={
@@ -47,6 +53,7 @@ class WantedQuestsTask(BaseBattleTask):
         }
         self.count = 1 #打到第几个了
         self.trigger_count = 1 #战斗了几次
+        self.group, self.team = self._parse_preset(self.config["Preset Team"])  # v50: 原先从未赋值，Lock Team Enable 时 Change_team(0,0) KeyError
 
         while self.count <= 4:
 
@@ -86,66 +93,68 @@ class WantedQuestsTask(BaseBattleTask):
                 self.sleep(1)
                 self.count += 1
                 continue
-            if self.wait_feature('Shikigami_Challenge', threshold=0.7,
-                                 box=self.box_of_screen(0.37, 0.0, 0.42, 0.09),
-                                 raise_if_not_found=False, time_out=3):
-                self.log_info("进入式神碎片挑战页面")
-                self.sleep(2)
-                if self.config["Lock Team Enable"]:
-                    # 解锁状态 准备换队伍
-
-                    self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=False)
-                else:
-                    # 不换
-                    self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=True)
-                self.sleep(1)
-                self.click_rect_random((0.85, 0.84, 0.91, 0.9)) #开始战斗
-
-                if self.trigger_count == 1:
-                    self.log_info("进入检测1")
-                    if self.config["Lock Team Enable"]:
-                        self.Change_team(self.group, self.team)
-
-                    self.log_info("检测是否为自动")
-                    self.change_auto(self.green,self.GreenNum)
-                else:
-                    self.click_green(self.green,self.GreenNum)
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("战斗失败！！")
-                    return False
-                elif res == 3:
-                    self.log_warning("战斗超时！！")
-                    return False
-                self.trigger_count += 1
+            if not self.wait_feature('Shikigami_Challenge', threshold=0.7,
+                                     box=self.box_of_screen(0.37, 0.0, 0.42, 0.09),
+                                     raise_if_not_found=False, time_out=3):
+                self.log_warning("挑战页面未出现，跳过该悬赏")  # v50: 原先无 else，同一 count 无限重试直到手动停止
                 self.count += 1
-                if not self.wait_click_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8,
-                                               raise_if_not_found=False,
-                                               time_out=6):
-                    self.log_warning("找不到返回")
-                    return False
-                if self.count <=4:
-                    if self.In_Home():
-                        self.sleep(2)
-                        if self.wait_click_feature('Wanted', threshold=0.7,
-                                             box=self.box_of_screen(0.16, 0.17, 0.27, 0.6),
-                                             raise_if_not_found=False, time_out=3):
-                            self.log_info('点击悬赏封印')
-                            self.sleep(1)
-                        elif self.wait_click_feature('Wanted2', threshold=0.7,
-                                             box=self.box_of_screen(0.16, 0.17, 0.27, 0.6),
-                                             raise_if_not_found=False, time_out=3):
-                            self.log_info('点击悬赏封印')
-                            self.sleep(1)
+                continue
+            self.sleep(2)
+            if self.config["Lock Team Enable"]:
+                # 解锁状态 准备换队伍
+
+                self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=False)
+            else:
+                # 不换
+                self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=True)
+            self.sleep(1)
+            self.click_rect_random((0.85, 0.84, 0.91, 0.9)) #开始战斗
+
+            if self.trigger_count == 1:
+                self.log_info("进入检测1")
+                if self.config["Lock Team Enable"]:
+                    self.Change_team(self.group, self.team)
+
+                self.log_info("检测是否为自动")
+                self.change_auto(self.green,self.GreenNum)
+            else:
+                self.click_green(self.green,self.GreenNum)
+            res = self.Find_finish(self.BattleTime)
+            if res == 2:
+                self.log_warning("战斗失败！！")
+                return False
+            elif res == 3:
+                self.log_warning("战斗超时！！")
+                return False
+            self.trigger_count += 1
+            self.count += 1
+            if not self.wait_click_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8,
+                                           raise_if_not_found=False,
+                                           time_out=6):
+                self.log_warning("找不到返回")
+                return False
+            if self.count <=4:
+                if self.In_Home():
+                    self.sleep(2)
+                    if self.wait_click_feature('Wanted', threshold=0.7,
+                                         box=self.box_of_screen(0.16, 0.17, 0.27, 0.6),
+                                         raise_if_not_found=False, time_out=3):
+                        self.log_info('点击悬赏封印')
                         self.sleep(1)
-                    if not self.wait_feature('WantedQuests_Feature', threshold=0.7,
-                                             box=self.box_of_screen(0.42, 0.05, 0.59, 0.18),
-                                             raise_if_not_found=False, time_out=3):
-                        self.log_warning("找不到悬赏封印")
-                        return False
-                    self.log_info("进入悬赏")
-                    self.sleep(0.5)
-                    self.click_rect_random((0.09, 0.09, 0.87, 0.17))
+                    elif self.wait_click_feature('Wanted2', threshold=0.7,
+                                         box=self.box_of_screen(0.16, 0.17, 0.27, 0.6),
+                                         raise_if_not_found=False, time_out=3):
+                        self.log_info('点击悬赏封印')
+                        self.sleep(1)
+                    self.sleep(1)
+                if not self.wait_feature('WantedQuests_Feature', threshold=0.7,
+                                         box=self.box_of_screen(0.42, 0.05, 0.59, 0.18),
+                                         raise_if_not_found=False, time_out=3):
+                    self.log_warning("找不到悬赏封印")
+                    return False
+                self.log_info("进入悬赏")
+                self.sleep(0.5)
+                self.click_rect_random((0.09, 0.09, 0.87, 0.17))
         return True
 
 

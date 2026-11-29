@@ -46,9 +46,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
             self.Alone_battle()
         else:
             if self.config["Buff Enable"] and self.count == 1:
-                if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                               box=self.B('Home_Explore'),
-                                               raise_if_not_found=False, time_out=6, after_sleep=1):
+                if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
                     self.log_warning("找不到探索 Home_Sign")
                 self.info_set("步骤", "进入探索页面")
                 if self.open_buff(self.config.get("Buff Enable", [])):
@@ -58,17 +56,13 @@ class ExperienceYoukaiTask(BuffBattleTask):
                 self.log_info("not open buff")
 
             if not self.Member_battle():
-                return False
-            else:
-                self.log_warning("等待邀请超时")
+                self.log_warning("队员战斗失败")  # v50: 原实现两个分支都 return False，加成收尾永远走不到
                 return False
         self.log_info(self.config["Buff Enable"])
         if self.config["Buff Enable"]:
             self.log_info("关闭加成")
             self.Back_Home()
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+            if not self.click_explore_entrance(time_out=6):  # v50: 狐栖归处皮肤下 Home_Explore 模板永远不中（v33/v44 的跨皮肤单一实现）
                 self.log_warning("找不到探索 Home_Sign")
             self.info_set("步骤", "进入探索页面")
             if self.open_buff(self.config.get("Buff Enable", []), True):
@@ -93,9 +87,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
         #                          box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
         #     self.log_info(f"OCR: {text}")
 
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
+        targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
 
         for i, f in enumerate(targets):
             if i == 0:
@@ -128,14 +120,10 @@ class ExperienceYoukaiTask(BuffBattleTask):
                 self.log_warning("Invitation 失败")
                 return False
 
-            targets = [self.config["Friend 1"]]
-            if self.config["Friend 2"]:
-                targets.append(self.config["Friend 2"])
-            for i, f in enumerate(targets):
-                if i == 0:
-                    ok = self.ocr_and_click(f, time_out=30, box=self.box_of_screen(0.22, 0.14, 0.42, 0.28), )
-                else:
-                    ok = self.ocr_and_click(f, time_out=30, box=self.box_of_screen(0.42, 0.17, 0.61, 0.32), )
+            targets = [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]  # v50: 空串经 re.compile('') 匹配任意文本→误邀列表第一人（同 v44 Exploration 修复）
+            for i, f in enumerate(targets or [None]):  # v50: 未配置好友时不等队友直接开战
+                ok = True if f is None else self.ocr_and_click(
+                    f, time_out=30, box=self.box_of_screen(0.22, 0.14, 0.42, 0.28) if i == 0 else self.box_of_screen(0.42, 0.17, 0.61, 0.32))
                 if ok:
                     self.click_rect_random((0.93, 0.85, 0.98, 0.94))
                     self.log_info("进入battle")
@@ -230,10 +218,13 @@ class ExperienceYoukaiTask(BuffBattleTask):
     def Member_battle(self):
         self.count = 1
         while self.count <= self.AttackNumber:
-            self.log_info("等待邀请")
-            if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
-                                       box=self.B('Invitation_Confirm'),
-                                       raise_if_not_found=False, time_out=300, after_sleep=1):
+            if self.count == 1:  # v50: 只有第一场前有邀请；原实现每场都空等 300 秒
+                self.log_info("等待邀请")
+                if not self.wait_click_feature('Invitation_Confirm', threshold=0.7,
+                                               box=self.B('Invitation_Confirm'),
+                                               raise_if_not_found=False, time_out=300, after_sleep=1):
+                    self.log_warning("等待邀请超时")
+                    return False
                 self.log_info("进入队伍")
             # 金币副本的success是独立的
             if self.wait_ocr(match=re.compile("预设|加成"),

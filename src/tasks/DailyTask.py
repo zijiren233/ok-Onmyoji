@@ -123,12 +123,14 @@ class DailyTask(BaseOmjTask):
         else:
             self.log_info("找不到奖励")
 
-        if self.wait_click_feature('Home_Button', threshold=0.7,
+        if not self.wait_click_feature('Home_Button', threshold=0.7,
                                 box=self.B('Home_Button'),
-                                raise_if_not_found=False, time_out=6,after_sleep=2):
-            return True
+                                raise_if_not_found=False, time_out=6, after_sleep=2):
+            self.log_warning("礼包屋签到后找不到返回按钮")
+            return False
         # self.state.mark_done("gift_shop")  # 测试期间注释
-        self.log_info("礼包屋签到完成", notify=True)
+        self.log_info("礼包屋签到完成", notify=True)  # v50: 原先只在失败分支才通知
+        return True
 
 
 

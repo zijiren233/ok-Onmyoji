@@ -382,15 +382,15 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     retry = 0
                     refreshed_once = False
-                if res == 1 and (( self.forward == True and self.count % 3 == 0 ) or (self.forward == False and (self.count) % 3 ==0)):
+                if res == 1 and self.count % 3 == 0:
+                    # 上游在此等「勾玉结算」页的 Battle_Finish 最多 5 秒。全量日志 11/11 次超时、0 次命中
+                    # （结算页已被 Find_finish 处理掉），每 3 胜白等 5 秒还刷一条误导性 WARN。
+                    # v50: 改单帧尽力检测——真出现就点，没有立刻继续
                     self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
-                    if res := self.wait_feature('Battle_Finish', threshold=0.7,
-                                        box=self.box_of_screen(0.39,0.57,0.62,0.88),
-                                        raise_if_not_found=False, time_out=5):
+                    if res := self.find_one('Battle_Finish', threshold=0.7,
+                                            box=self.box_of_screen(0.39, 0.57, 0.62, 0.88)):
                         self.sleep(1)
-                        self.click(res,after_sleep=1)
-                    else:
-                        self.log_warning("找不到Battle_Finish 222")
+                        self.click(res, after_sleep=1)
 
             else:
                 empty_streak += 1
