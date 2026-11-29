@@ -262,7 +262,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.count = self.count % 9 + 1
                 if self.count == 1:
                     self.forward = (not self.forward)
-                    dead_targets.clear()
+                    # 绕盘不代表棋盘刷新（9/9 才会自动刷新），死亡标记保留，避免每圈白打硬骨头
                     retreated = False
                 continue
             x, y = self._rect_random_point(group_rows[target])
@@ -361,7 +361,7 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info(f"第 {self.count} 个挑战 总共{self.tickets} 第 {self.trigger_count} 次战斗")
             if self.count == 9:
                 self.forward = (not self.forward)
-                dead_targets.clear()
+                # 绕盘≠棋盘刷新（9/9 才自动刷新），死亡标记保留至真刷新（try_refresh_board）时清除
                 retreated = False
             self.count = self.count%9 + 1
             self.trigger_count+=1
