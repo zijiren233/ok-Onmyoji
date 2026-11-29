@@ -156,25 +156,30 @@ class RealmRaidTask(BaseBattleTask):
             #不换
             self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
 
-        dead_targets = set()   # 重试用尽且刷新不可用时才标记，本轮棋盘不再尝试
+        dead_targets = set()   # 重试用尽后标记跳过，整盘无目标随刷新清空
         retry = 0              # 当前目标已连败次数
         retreated = False      # 卡九退四每轮棋盘只做一次
         empty_streak = 0       # 连续无可挑战目标的次数
         refreshed_once = False # 卡盘时是否已尝试过刷新
 
         def try_refresh_board():
-            """棋盘上没有可挑战目标时点击「刷新」更换对手；刷新无效则返回 False。"""
-            nonlocal refreshed_once, empty_streak
+            """棋盘上没有可挑战目标时点击「刷新」更换对手；刷新无效则返回 False。
+            刷新会冷却（按钮文本形如「刷新 04:56」），刷新后整盘换新，等同打完9个自动刷新。"""
+            nonlocal refreshed_once, empty_streak, retreated
             if refreshed_once:
                 self.log_warning("刷新后仍无可挑战目标，提前结束个人突破")
                 return False
             refreshed_once = True
             self.log_warning("棋盘上已无可挑战目标，点击刷新更换对手")
-            if self.wait_click_ocr(match=re.compile("刷新"), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
+            # 冷却中按钮文本带数字后缀（如「刷新 04:56」），视为不可用
+            if self.wait_click_ocr(match=re.compile(r'刷新(?![\d:])'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
                                    raise_if_not_found=False, time_out=4, after_sleep=1.2):
                 self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
                 dead_targets.clear()
                 empty_streak = 0
+                self.count = 1
+                self.forward = True
+                retreated = False
                 self.sleep(random.uniform(1.0, 1.5))
                 return True
             return False
@@ -188,6 +193,7 @@ class RealmRaidTask(BaseBattleTask):
                 if empty_streak >= 9:
                     if not try_refresh_board():
                         break
+                    continue  # 刷新成功：整盘换新，从第1个重新开始
                 self.count = self.count % 9 + 1
                 if self.count == 1:
                     self.forward = (not self.forward)
@@ -281,8 +287,10 @@ class RealmRaidTask(BaseBattleTask):
             else:
                 empty_streak += 1
                 self.log_warning(f"没找到进攻，跳过该目标（已连续 {empty_streak} 个目标无法挑战）")
-                if empty_streak >= 9 and not try_refresh_board():
-                    break
+                if empty_streak >= 9:
+                    if not try_refresh_board():
+                        break
+                    continue  # 刷新成功：整盘换新，从第1个重新开始
 
             self.log_info(f"第 {self.count} 个挑战 总共{self.tickets} 第 {self.trigger_count} 次战斗")
             if self.count == 9:
