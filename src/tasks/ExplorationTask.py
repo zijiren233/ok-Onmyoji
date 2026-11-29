@@ -173,7 +173,7 @@ class ExplorationTask(BuffBattleTask):
                     self.sleep(3)  # 等等队友
             else:
                 self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.4, 0.8))
+                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
                 self.log_info("移动")
         def final_battle():
             if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
@@ -211,7 +211,7 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('获得奖励'),
                                 box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
                         self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
                         continue
                     self.sleep(0.4)
                 return True
@@ -322,7 +322,7 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('获得奖励'),
                                 box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
                         self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
                         continue
                     self.sleep(0.4)
                 return True
@@ -437,7 +437,7 @@ class ExplorationTask(BuffBattleTask):
                     self.sleep(random.uniform(0.8, 1.6))  # 战后随机停顿
             else:
                 self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.4, 0.8))
+                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
                 self.log_info("移动")
 
         def final_battle():
@@ -471,7 +471,7 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('获得奖励'),
                                 box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
                         self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
                         continue
                     self.sleep(0.4)
                 return True
@@ -555,8 +555,10 @@ class ExplorationTask(BuffBattleTask):
             self.click_box(btn[0], after_sleep=0.5)
             self.log_info("点击领奖按钮关闭宝箱奖励页面")
         else:
-            self.click_relative(0.5, 0.5, after_sleep=0.4)
-            self.log_info("点击屏幕中央关闭宝箱奖励页面")
+            # 参考 DailyTask 礼包屋「获得奖励」已有实现：点 (0.2,0.2) 空白区关闭；
+            # 屏幕中心是奖励物品图标，点它会弹出物品详情弹窗（v35 修正）
+            self.click_relative(0.2, 0.2, after_sleep=0.5)
+            self.log_info("点击空白区关闭宝箱奖励页面")
         return True
 
 
