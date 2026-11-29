@@ -219,7 +219,9 @@ class RealmRaidTask(BaseBattleTask):
             if not self.wait_click_ocr(match=re.compile(r'刷新(?![\d:])'), box=box,
                                        raise_if_not_found=False, time_out=4, after_sleep=1.2):
                 return False
-            self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
+            # 确认弹窗「刷新后攻破记录进度将重置，确定吗？」——正文也含「确定」二字，
+            # 搜索框必须收紧到按钮行（取消/确定 y≈0.59~0.65），否则会点到正文文字
+            self.ocr_and_click('确定', box=self.box_of_screen(0.35, 0.54, 0.70, 0.72), time_out=5)
             dead_targets.clear()
             empty_streak = 0
             self.count = 1
@@ -232,10 +234,26 @@ class RealmRaidTask(BaseBattleTask):
         while(self.trigger_count<=attack_num):
             self.handle_coop_invite()
 
+            # 每轮从画面上的「破」角标实时识别已破目标（角标在卡片右缘，按 3x3 网格归位），
+            # 命中即秒级跳过，不再点击空等 6 秒超时
+            broken_now = set()
+            for b in self.find_feature("Real_Raid_Finish",
+                                       box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7):
+                bx = (b.x + b.width / 2) / self.frame.shape[1]
+                by = (b.y + b.height / 2) / self.frame.shape[0]
+                col = 0 if bx < 0.38 else (1 if bx < 0.66 else 2)
+                row = 0 if by < 0.39 else (1 if by < 0.575 else 2)
+                broken_now.add(row * 3 + col + 1)
+
             target = self.count if self.forward else (10 - self.count)
+            skip_reason = None
             if target in dead_targets:
+                skip_reason = "此前挑战失败"
+            elif target in broken_now:
+                skip_reason = "已破"
+            if skip_reason:
                 empty_streak += 1
-                self.log_info(f"第 {target} 个此前挑战失败，跳过（已连续 {empty_streak} 个目标无法挑战）")
+                self.log_info(f"第 {target} 个{skip_reason}，跳过（已连续 {empty_streak} 个目标无法挑战）")
                 if empty_streak >= 9:
                     if not try_refresh_board():
                         self.personal_wait_refresh = True
