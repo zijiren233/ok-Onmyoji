@@ -286,7 +286,9 @@ class ExplorationTask(BuffBattleTask):
         while self.count <= self.AttackNumber:
             self._boss_done = False  # v38 关键修复：每圈重置（同单人模式）
             self.handle_coop_invite()
-            if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
+            # v44: Friend 1 留空时 re.compile('') 会匹配任意文本（队友名区域任何字都会误判
+            # 「队友进入战斗」并乱点挑战），未配置直接跳过等待
+            if self.config["Friend 1"] and self.wait_ocr(match=re.compile(self.config["Friend 1"]),
                              time_out=30,
                              raise_if_not_found=False,
                              box=self.box_of_screen(0.73, 0.09, 0.94, 0.24)):
@@ -467,11 +469,13 @@ class ExplorationTask(BuffBattleTask):
                 return False
             # Boss 战后领取完小纸人奖励，场景会自动退出，无需手动点击左上角关闭
 
-        if self.ocr_and_click("取消", box=self.box_of_screen(0.33, 0.55, 0.48, 0.66)):
-            self.Back_Home()
-            return True
-        else:
-            return False
+        # v44: 终圈退出尽力而为——「取消」OCR 在全量历史日志中 0 次命中（单人圈结束不存在该弹窗），
+        # 原失败路径 return False 会让独立任务误报失败、困28突破循环把已完成的圈计为失败连续中止；
+        # 改为尽力点取消（弹窗真出现时仍会关）→ 无条件 Back_Home（内部自带弹窗/循环兜底）→ True。
+        if self.ocr_and_click("取消", box=self.box_of_screen(0.33, 0.55, 0.48, 0.66), time_out=2):
+            self.log_info("关闭章节结算弹窗")
+        self.Back_Home()
+        return True
 
     def _claim_explore_chest(self):
         """领取左下角「宝箱」入口的探索宝箱（章节场景/章节详情/世界地图入口均可领）。

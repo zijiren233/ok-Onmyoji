@@ -11,18 +11,10 @@ from ok import BaseTask, Logger, og, CannotFindException, TaskDisabledException
 
 class BaseOmjTask(BaseTask):
     def into_explore(self):
-        if self.home_ui == 1:
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                            box=self.B('Home_Explore'),
-                                            raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_warning("找不到探索")
-                return False
-        elif self.home_ui == 2:
-            if not self.wait_click_feature('Fox_Home_Explore', threshold=0.7,
-                                            box=self.box_of_screen(0.55, 0.27, 0.63, 0.44),
-                                            raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_warning("找不到fox探索")
-                return False
+        """进探索页（按庭院皮肤选入口，失败交叉兜底另一皮肤特征）。
+        v44 起委托 click_explore_entrance 单一实现——原先这里是另一份不带交叉兜底的皮肤分支复制
+        （全项目 12 个调用方），home_ui 未及时置位时会选错入口且无兜底（v33 修过同类问题）。"""
+        return self.click_explore_entrance(time_out=6)
     def into_town(self):
         if self.home_ui == 1:
             if not self.wait_click_feature('Home_Town', threshold=0.8,
@@ -483,33 +475,34 @@ class BaseOmjTask(BaseTask):
                 self.log_info("退出闲庭模式")
                 self.sleep(1)
         self.log_info("寻找町中")
-        fox_town = self.wait_feature('Fox_Home_Explore', threshold=0.8,
-                                     time_out=3, box=self.box_of_screen(0.55, 0.27, 0.63, 0.44),
-                                     raise_if_not_found=False)
-        # fox_town = self.wait_feature('Fox_Home_Feature', threshold=0.9,
-        #                   time_out=3,box=self.box_of_screen(0.22, 0.24, 0.34, 0.57),
-        #                   raise_if_not_found=False)
-        fox_town1 = None
-        if not fox_town:
-            fox_town1 = self.wait_feature('Fox_Home_Explore', threshold=0.8,
-                                          time_out=3, box=self.box_of_screen(0.39, 0.18, 0.91, 0.63),
-                                          raise_if_not_found=False)
-            # fox_town1 = self.wait_feature('Fox_Home_Feature', threshold=0.9,
-            #                           time_out=3,box=self.box_of_screen(0.11, 0.16, 0.62, 0.7),
-            #                           raise_if_not_found=False)
+        # v44: 一次多模板轮询扫描合并原 3 次串行全屏探测（Fox紧框3s→Fox宽框3s→町中3s——
+        # B('Home_Town')/B('Home_Explore') 均不在 feature_boxes 定义=全屏框）。非主页调用
+        # （各任务开头 / Back_Home 到达探测）从最长 ~9s 降到 3s 上限，帧扫描 3 次并 1 次。
+        # wait_condition 返回条件真值（TaskExecutor.wait_condition），settle_time=0 首个命中帧即回。
+        hits = self.wait_until(
+            lambda: self.find_feature(['Fox_Home_Explore', 'Home_Town', 'Home_Explore'],
+                                      box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
+            time_out=3, settle_time=0, raise_if_not_found=False)
         town = town1 = None
-        if fox_town or fox_town1:
+        fox = next((b for b in hits if b.name == 'Fox_Home_Explore'), None) if hits else None
+        if fox is not None:
             self.home_ui = 2
             self.log_info("Fox")
-            town, town1 = fox_town, fox_town1
-        else:
-            if not (town := self.wait_feature('Home_Town', threshold=0.8,
-                          time_out=3,box=self.B('Home_Town'),
-                          raise_if_not_found=False)):
-                town = self.find_feature('Home_Explore', threshold=0.8, box=self.B('Home_Explore'))
-            if not town:
-                town1 = self.find_one(["Home_Town", "Home_Explore"], threshold=0.8, box=self.B('Home_Exp'))
-            if town or town1:
+            # Fox 紧框(0.55-0.63/0.27-0.44)内命中=入口在标准位；仅宽框可见=庭院偏位/遮挡，
+            # 沿用原 town1→reset() 恢复路径（按命中框中心位置区分，不丢原恢复分支）
+            w, h = self.frame.shape[1], self.frame.shape[0]
+            cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
+            if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
+                town = fox
+            else:
+                town1 = fox
+        elif hits:
+            town = hits[0]  # Home_Town / Home_Explore 任一命中即经典主页（列表按置信度序）
+            self.home_ui = 1
+            self.log_info("Home")
+        if town is None and town1 is None:
+            town1 = self.find_one(["Home_Town", "Home_Explore"], threshold=0.8, box=self.B('Home_Exp'))
+            if town1:
                 self.home_ui = 1
                 self.log_info("Home")
         self.sleep(1)
@@ -613,12 +606,8 @@ class BaseOmjTask(BaseTask):
         cancel_box = self.box_of_screen(0.5, 0, 1, 0.5)
 
         def try_back():
-            if btns := self.find_feature('Daily_New_Cancel',
-                                          box=cancel_box, threshold=0.8):
-                self.click_rect_random(btns[0])
-                self.log_info('关闭弹窗')
-                return
-            elif btns := self.find_feature( 'Cancel_Old',
+            # v44: 两个取消弹窗模板同框同阈值，合并为一次多模板扫描（原为两次串行全帧扫描）
+            if btns := self.find_feature(['Daily_New_Cancel', 'Cancel_Old'],
                                           box=cancel_box, threshold=0.8):
                 self.click_rect_random(btns[0])
                 self.log_info('关闭弹窗')

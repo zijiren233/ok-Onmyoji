@@ -62,7 +62,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self._last_preset = None  # 最近一次成功换上的预设（跨阶段去重，式神录换队一次 ~15-20s）
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         raid_paused_on_cooldown = False  # 盘面打空且刷新冷却中（票没花完）：先刷困28消磨 5 分钟冷却
-        unknown_reads = 0  # 章节页票数连读失败计数：连续 2 次失败改走突破页票数门槛兜底
+        unknown_reads = 0  # 章节页票数连读失败计数：连续 2 次失败改走突破页票数门槛兜底（门槛代决策后清零）
+        refused_streak = 0  # 突破入场门槛连续拒绝计数：≥2 强制刷一圈困28回票破环（章节页 OCR 偏高时会发生）
         failures = 0
         cycles = 0
         while time.time() < deadline:
@@ -73,6 +74,10 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 break
             if raid_paused_on_cooldown:
                 raid_paused_on_cooldown = False
+                phase = 'explore'
+            elif refused_streak >= 2:
+                self.log_warning("突破入场门槛连续拒绝（真实票数低于门槛），强制先刷一圈困28回票")
+                refused_streak = 0
                 phase = 'explore'
             else:
                 tickets = self._read_tickets_on_chapter_page()
@@ -89,12 +94,21 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                     phase = 'raid' if tickets >= threshold else 'explore'
             if phase == 'raid':
                 res = self._raid_phase(remain)
+                unknown_reads = 0  # 门槛已代为决策，重新计数（v44：防永久 raid 模式死循环）
                 if res == 'cooldown':
                     raid_paused_on_cooldown = True
-                failures = failures + 1 if res == 'error' else 0
+                    failures = 0
+                elif res == 'refused':
+                    # 门槛拒绝是健康决策不计失败；靠 refused_streak 强制刷图破环
+                    refused_streak += 1
+                elif res == 'error':
+                    failures += 1
+                else:  # fought
+                    failures = 0
             else:
                 if self._explore_phase():
                     failures = 0
+                    refused_streak = 0  # 刷完一圈票数只增，之前的偏高读数已无意义
                 else:
                     failures += 1
                     self.log_warning(f"困28一圈未完成（连续失败 {failures} 次）")
@@ -140,8 +154,10 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     def _raid_phase(self, remain_s):
         """一次个人突破会话：票尽 / 时间上限 / 盘面冷却，三者先到为止。
-        返回 'done'=正常结束（含票数不足未开打，交回主循环按票数再决策）；
+        返回 'fought'=正常打完（含被时间上限截断）；
         'cooldown'=盘面打空且刷新冷却中（票没花完，主循环先去刷困28）；
+        'refused'=入场票数门槛拒绝（realmraid_battle 唯一 False 出口=tickets<Tickets，
+        属健康决策非失败：不计失败，连续拒绝由主循环 refused_streak 强制刷图破环）；
         'error'=进不了突破页。"""
         self._switch_preset(self._resolve_preset(self.config["RealmRaid_Team"]))
         # 防御残留加成（正常流程困28圈末已关）：突破不吃经验加成，限时牌挂着白烧
@@ -168,8 +184,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.Back_Home()
         self.sleep(1)
         if not ok:
-            return 'done'
-        return 'cooldown' if paused else 'done'
+            return 'refused'
+        return 'cooldown' if paused else 'fought'
 
     # ---------- 公共 ----------
 
