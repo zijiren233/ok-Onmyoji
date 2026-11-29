@@ -23,6 +23,7 @@ class RealmRaidTask(BaseBattleTask):
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "AttackNumber":"对于结界突破无需填写",
+            "Team Name": "预设队伍名字：队伍编号留空时，按此名字在预设列表中自动搜索切换",
         })
     def run(self):
         self.in_home_and_back()
@@ -33,9 +34,8 @@ class RealmRaidTask(BaseBattleTask):
             return True
 
         if self.config["RealmRaid"]:
-            self.group, self.team = self._parse_preset(self.config["RealmRaid_Team"])
             if self.config["Preset Enable"]:
-                self.SwitchSoul_by_num(self.group, self.team)
+                self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
             if not self.RealmRaid_page():
                 self.log_warning("找不到结界页面")
                 return False
@@ -50,15 +50,13 @@ class RealmRaidTask(BaseBattleTask):
             self.sleep(1)
 
         if self.config["RyouToppa"]:
-            self.group, self.team = self._parse_preset(self.config["RealmRaid_Team"])
             if self.config["RealmRaid"]:
                 if self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
                     if self.config["Preset Enable"]:
-                        self.SwitchSoul_by_num(self.group, self.team)
+                        self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
             else:
-                if self.config["RealmRaid"]:
-                    group, team = self._parse_preset(self.config["RyouToppa_Team"])
-                    self.SwitchSoul_by_num(group, team)
+                if self.config["Preset Enable"]:
+                    self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
 
             if not self.RealmRaid_page():
                 self.log_warning("找不到结界页面")
@@ -211,7 +209,7 @@ class RealmRaidTask(BaseBattleTask):
                 if self.trigger_count == 1:
                     self.log_info("进入检测1")
                     if self.config["Lock Team Enable"]:
-                        self.Change_team(self.group, self.team)
+                        self.change_team_by_preset(self.config["RealmRaid_Team"])
 
                     self.log_info("检测是否为自动")
                     self.change_auto(self.green,self.GreenNum)
@@ -326,7 +324,7 @@ class RealmRaidTask(BaseBattleTask):
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
+                    self.change_team_by_preset(self.config["RyouToppa_Team"])
 
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)

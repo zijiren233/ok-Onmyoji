@@ -83,55 +83,81 @@ class BaseBattleTask(BaseOmjTask):
 
 
 
-    def SwitchSoul_by_name(self,group:int,team:int,team_name:str):
+    def SwitchSoul_by_name(self, team_name: str):
+        """按名字切换预设阵容：式神录→预设，在「队伍预设」列表中 OCR 查找名字并应用。
+        先搜当前列表，再依次用右栏分组过滤搜索，每组内自动翻页。"""
+        if not team_name:
+            return False
         if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
                                    box=self.B('bottom'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info("Home_Shikigami_Chronicles")
-            self.info_set("步骤", "进入Home_Shikigami_Chronicles")
-        elif text := self.ocr_and_click(['式神'], 1, box=self.B('Home_Shikigami_Chronicles')):
-            self.log_info(f"OCR: {text}")
-        else:
-            self.log_info('找不到Home_Shikigami_Chronicles')
+            self.log_info("进入式神录")
+        elif not self.ocr_and_click(['式神'], 1, box=self.B('Home_Shikigami_Chronicles')):
+            self.log_warning('找不到式神录入口')
             return False
 
-        if self.wait_click_ocr(match='预设',
-                               box=self.B('Home_Shikigami_Presets'), time_out=6, after_sleep=1):
-            self._swipe(0.91, 0.22, 0.91, 0.77, 0.5)
-            self.sleep(0.5)
+        if not self.wait_click_ocr(match='预设',
+                                   box=self.B('Home_Shikigami_Presets'), time_out=6, after_sleep=1):
+            self.log_warning('找不到预设页签')
+            self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
+                                    raise_if_not_found=False, time_out=3, after_sleep=1)
+            return False
+        self.sleep(1)
 
+        name_box = self.box_of_screen(0.39, 0.12, 0.68, 0.92)
 
-        group_rows = {1: 0.17, 2: 0.27, 3: 0.35, 4: 0.47, 5: 0.56, 6: 0.67, 7: 0.75}
-        self.click_nth('x', 0.91, group_rows, group, "预设组")
-
-        self._swipe(0.59, 0.19, 0.59, 0.81, 0.2)  # 从第一个开始
-        self._swipe(0.59, 0.19, 0.59, 0.81, 0.2)  # 从第一个开始
-        for i in range(2):
-            self._swipe(0.59, 0.81, 0.59, 0.19, 1)  # 从第一个开始
-            if res := self.ocr(match=re.compile(self.config["Team_Name"]),
-                               box=self.box_of_screen(0.4, 0.18, 0.65, 0.9)):
-                # 只有一个关键词，取第一个匹配结果，算 y 中心，从右列点击
-                h = self.frame.shape[0]
-                match = res[0]
-                center_y = (match.y + match.height / 2) / h
-                self.click_relative(0.77, center_y)
+        def search_current_view():
+            # 先拨回列表顶部，再逐屏向下找；连续两屏内容相同视为到底
+            self._swipe(0.59, 0.72, 0.59, 0.25, 0.2)
+            self._swipe(0.59, 0.72, 0.59, 0.25, 0.2)
+            self.sleep(0.3)
+            last = None
+            for _ in range(5):
+                res = self.ocr(match=re.compile(team_name), box=name_box)
+                if res:
+                    return res[0]
+                names = [b.name for b in (self.ocr(box=name_box) or [])]
+                if names and names == last:
+                    return None
+                last = names
+                self._swipe(0.59, 0.75, 0.59, 0.25, 0.6)
                 self.sleep(0.5)
-                if text := self.ocr('确认', box=self.box_of_screen(0.50, 0.53, 0.66, 0.63)):
-                    self.click(text[0], after_sleep=0.5)
-                if text := self.ocr('确认', box=self.box_of_screen(0.50, 0.53, 0.66, 0.63)):
-                    self.click(text[0], after_sleep=0.5)
-                break
-            elif i == 1:
-                self.log_warning("换御魂失败")
-                return  False
-        if not self.wait_click_feature('Back', threshold=0.7,
-                                       box=self.B('Back'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info('回家')
-            return True
+            return None
+
+        target = search_current_view()
+        if target is None:
+            # 右栏分组逐个过滤后再搜（滚动分组列可露出更多分组）
+            for _round in range(3):
+                for gy in (0.14, 0.22):
+                    self.click_relative(0.91, gy, after_sleep=0.8)
+                    target = search_current_view()
+                    if target is not None:
+                        break
+                if target is not None:
+                    break
+                self._swipe(0.91, 0.70, 0.91, 0.25, 0.5)
+                self.sleep(0.5)
+
+        found = target is not None
+        if found:
+            h = self.frame.shape[0]
+            self.click_relative(0.77, (target.y + target.height / 2) / h)
+            self.sleep(0.5)
+            for _ in range(2):  # 确认弹窗可能连弹两次
+                if t := self.ocr(match=re.compile('确认'), box=self.box_of_screen(0.50, 0.53, 0.66, 0.63)):
+                    self.click(t[0], after_sleep=0.5)
+            self.log_info(f"已应用预设队伍「{team_name}」")
         else:
-            self.log_info('找不到Home_Shikigami_Chronicles')
-            self.in_home_and_back()
+            self.log_warning(f"预设列表中未找到名为「{team_name}」的队伍")
+
+        if self.wait_click_feature('Back', threshold=0.7,
+                                   box=self.B('Back'),
+                                   raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_info('换队完成，回家')
+        else:
+            self.log_warning('找不到返回按钮')
+        self.in_home_and_back()
+        return found
 
     def SwitchSoul_by_num(self,group:int,team:int):
         """按编号切换预设队伍（从 config 读取 Preset Group / Preset Team)。"""
@@ -261,6 +287,96 @@ class BaseBattleTask(BaseOmjTask):
             self.click_relative(0.91, 0.79)
             self.log_warning("没有识别到预设")
             return False
+
+    def Change_team_by_name(self, team_name: str):
+        """战斗准备面板按名字选择预设队伍（Change_team 的按名字版本，结尾开战语义一致）。"""
+        if not team_name or not self.wait_click_ocr(match=re.compile("预设"),
+                                                    box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
+                                                    raise_if_not_found=False, time_out=120):
+            self.click_relative(0.91, 0.79)
+            self.log_warning("没有识别到预设")
+            return False
+        self.sleep(2)
+        list_box = self.box_of_screen(0.30, 0.30, 0.50, 0.90)
+        group_rects = {1: (0.04, 0.35, 0.11, 0.4), 2: (0.04, 0.43, 0.11, 0.49),
+                       3: (0.04, 0.52, 0.11, 0.57), 4: (0.04, 0.61, 0.11, 0.66),
+                       5: (0.04, 0.69, 0.11, 0.75), 6: (0.04, 0.78, 0.11, 0.83),
+                       7: (0.04, 0.87, 0.11, 0.93), 8: (0.04, 0.95, 0.11, 0.96)}
+        found = False
+        for _round in range(2):
+            for rect in group_rects.values():
+                self.click_rect_random(rect)
+                self.sleep(1)
+                last = None
+                for _ in range(3):
+                    res = self.ocr(match=re.compile(team_name), box=list_box)
+                    if res:
+                        self.click(res[0], after_sleep=0.5)
+                        found = True
+                        break
+                    names = [b.name for b in (self.ocr(box=list_box) or [])]
+                    if names and names == last:
+                        break  # 该组列表到底
+                    last = names
+                    self._swipe(0.40, 0.85, 0.40, 0.35, 0.6)
+                    self.sleep(0.5)
+                if found:
+                    break
+                self._swipe(0.40, 0.35, 0.40, 0.85, 0.2)  # 拨回顶部再换下一组
+            if found:
+                break
+            self._swipe(0.08, 0.90, 0.08, 0.40, 0.5)  # 分组列表上翻露出更多
+            self.sleep(0.5)
+        if found:
+            if self.wait_click_ocr(match=re.compile("确定"),
+                                   box=self.box_of_screen(0.26, 0.88, 0.40, 0.96),
+                                   raise_if_not_found=False, time_out=2):
+                self.click_relative(0.33, 0.93, after_sleep=0.5)
+                self.log_warning("御魂不一致！！")
+            else:
+                self.click_relative(0.33, 0.93, after_sleep=0.5)
+            self.log_info(f"已按名字选择预设队伍「{team_name}」")
+        else:
+            self.log_warning(f"预设面板中未找到「{team_name}」")
+        # 开战
+        self.click_relative(0.91, 0.79)
+        return found
+
+    def _resolve_preset(self, preset_str: str):
+        """解析预设配置 → ('num', 组, 阵容) / ('name', 名字) / None（没有有效配置）。
+        数字格式："组,阵容"（如 "3,2"）。数字无效且配置了 Team Name 时走按名字模式。"""
+        parts = (preset_str or "").split(",")
+        if len(parts) in (2, 6):
+            try:
+                vals = [int(p.strip()) for p in parts]
+                return ('num', vals[0], vals[1])
+            except ValueError:
+                pass
+        name = (self.config.get("Team Name") or "").strip()
+        if name:
+            return ('name', name)
+        return None
+
+    def switch_preset_team(self, preset):
+        """在式神录中按解析结果切换预设阵容。"""
+        if preset is None:
+            self.log_warning("未配置队伍编号且未配置 Team Name，跳过换队")
+            return
+        if preset[0] == 'num':
+            self.SwitchSoul_by_num(preset[1], preset[2])
+        elif not self.SwitchSoul_by_name(preset[1]):
+            self.log_warning(f"按名字换队失败: {preset[1]}")
+
+    def change_team_by_preset(self, preset_str: str):
+        """战斗准备面板按解析结果选择预设队伍（结尾统一开战）。"""
+        preset = self._resolve_preset(preset_str)
+        if preset and preset[0] == 'num':
+            self.Change_team(preset[1], preset[2])
+        elif preset and preset[0] == 'name':
+            self.Change_team_by_name(preset[1])
+        else:
+            self.click_relative(0.91, 0.79)
+            self.log_warning("未配置队伍编号且未配置 Team Name，直接开战")
 # endregion
     def Find_finish(self, battle_time, success_box='Battle_Success'):
         """
