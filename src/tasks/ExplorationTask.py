@@ -446,7 +446,7 @@ class ExplorationTask(BuffBattleTask):
                         f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
                     self.count += 1
                     self.trigger_count += 1
-                    self.sleep(random.uniform(0.8, 1.6))  # 战后随机停顿
+                    self.sleep(random.uniform(0.3, 0.5))  # 战后只等场景回落到地图（v37 压短，单人无队友无需久等；上游此处 sleep(3) 是等队友）
                 else:
                     self.log_info("第一次点到")
                     self.log_info("进入战斗")
@@ -458,7 +458,7 @@ class ExplorationTask(BuffBattleTask):
                         f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
                     self.count += 1
                     self.trigger_count += 1
-                    self.sleep(random.uniform(0.8, 1.6))  # 战后随机停顿
+                    self.sleep(random.uniform(0.3, 0.5))  # 战后只等场景回落到地图（v37 压短，单人无队友无需久等；上游此处 sleep(3) 是等队友）
             else:
                 self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
                 self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
