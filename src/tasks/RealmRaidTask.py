@@ -402,13 +402,8 @@ class RealmRaidTask(BaseBattleTask):
             4: (0.67, 0.39, 0.83, 0.53),
         }
         target = 1
-        # 11111111111111111111111111111111111111111111111111111
-        if self.config["Lock Team Enable"]:
-            #解锁状态 准备换队伍
-            self.Lock_team((0.14, 0.82, 0.2, 0.9),lock=False)
-        else:
-            #不换
-            self.Lock_team((0.14, 0.82, 0.2, 0.9), lock=True)
+        # 寮突破棋盘没有「锁定阵容」按钮（2026-11-29 截图核实：寮页左栏是进度/奖励/记录，全屏无锁切换），
+        # 个人阶段遗留的锁定状态自然继承；原来的 Lock_team 永远找不到图标，只会打「无法识别开锁解锁」WARN
 
         while True:
             self.handle_coop_invite()
@@ -430,9 +425,7 @@ class RealmRaidTask(BaseBattleTask):
             if target > 4:
                 self.log_warning("四个对手全部失败")
                 return False
-            if self.config["Lock Team Enable"] and self.trigger_count == 2:
-                self.log_info("进入第二次战斗锁住阵容")
-                self.Lock_team((0.14, 0.82, 0.2, 0.9), lock=True)
+            # 寮突破棋盘无锁定按钮，无需第二次战斗前上锁（见函数开头注释）
             x, y = self._rect_random_point(group_rows[target])
             self.sleep(1)
             self.click_relative(x, y, after_sleep=0.5)
