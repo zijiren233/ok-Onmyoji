@@ -41,27 +41,37 @@ class RealmRaidTask(BaseBattleTask):
             self.Back_Home()
             return True
 
-        # 个人/寮交替循环：个人卡在刷新冷却就去打寮突破消耗等待时间，打完回来接着个人；
-        # 寮突破「战斗结束」（对手全破）后不再去；只「次数耗尽」则下轮个人等待时再查是否恢复
-        #
-        # ⚠️ 跨方法共享 flag 生命周期（改循环结构前必读，防 v38 类"陈旧标志"事故）：
-        #   personal_wait_refresh  置位=realmraid_battle 整盘无目标且刷新冷却中（break 前）；
-        #                          消费=本函数读它决定 personal_pending 是否保留，读后立即清 False
-        #   ryou_may_have_work     置位=本函数（每轮寮阶段结束同步 ryou_pending）；消费=realmraid_battle
-        #                          的 try_refresh_board 决定冷却时"转寮"还是"原地等"
-        #   ryou_detoured          置位/消费都在 try_refresh_board（本轮冷却已转过寮就不再转）；
-        #                          刷新成功后由 try_refresh_board 自己清 False
-        #   ryou_certainly_done    置位=ryoutoppa_battle 打完（对手全破）；消费=本函数决定 ryou_pending；
-        #                          ryoutoppa_battle 每次进入先重置 False（次数耗尽不算全破）
-        # 局部: last_team=最近成功换上的预设（防重复换队）；guard<5 防个人↔寮无限交替
+        # 个人/寮交替 flag 初始化（生命周期见 _raid_alternation 注释）
         self.personal_wait_refresh = False
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
-        self.ryou_detoured = False  # 本轮刷新冷却是否已转过寮突破（防止反复空转）
+        self.ryou_detoured = False
+        return self._raid_alternation()
+
+    def _raid_alternation(self, max_attacks=None):
+        """个人/寮交替循环：个人卡在刷新冷却就去打寮突破消耗等待时间，打完回来接着个人；
+        寮突破「战斗结束」（对手全破）后不再去；只「次数耗尽」则下轮个人等待时再查是否恢复。
+        独立突破任务（run）与困28突破循环（ExploreRaidLoopTask._raid_phase）共用（v45 提取）。
+        max_attacks 透传 realmraid_battle（外层按剩余时间截断个人场数）。
+        返回 True=流程走完（个人可能因刷新冷却提前收尾，见 personal_wait_refresh）；
+        False=进不了结界页面。
+
+        ⚠️ 跨方法共享 flag 生命周期（改循环结构前必读，防 v38 类"陈旧标志"事故）：
+          personal_wait_refresh  置位=realmraid_battle 整盘无目标且刷新冷却中（break 前）；
+                                 消费=本函数读它决定 personal_pending 是否保留，读后立即清 False
+          ryou_may_have_work     置位=调用方（RyouToppa 开关）/本函数（每轮寮阶段结束同步 ryou_pending）；
+                                 消费=realmraid_battle 的 try_refresh_board 决定冷却时"转寮"还是"原地等"
+          ryou_detoured          置位/消费都在 try_refresh_board（本轮冷却已转过寮就不再转）；
+                                 刷新成功后由 try_refresh_board 自己清 False
+          ryou_certainly_done    置位=ryoutoppa_battle 打完（对手全破）；消费=本函数决定 ryou_pending；
+                                 ryoutoppa_battle 每次进入先重置 False（次数耗尽不算全破）
+        换队去重: self._raid_last_team=最近成功换上的预设（跨调用保留，换队失败不记录下轮重试）；
+        guard<5 防个人↔寮无限交替
+        """
         personal_pending = bool(self.config["RealmRaid"])
         ryou_pending = bool(self.config["RyouToppa"])
         guard = 0
-        last_team = None  # 最近一次成功换上的预设（换队失败不记录，下轮重试）
+        last_team = getattr(self, '_raid_last_team', None)
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             if personal_pending:
@@ -73,7 +83,7 @@ class RealmRaidTask(BaseBattleTask):
                 if not self.RealmRaid_page():
                     self.log_warning("找不到结界页面")
                     return False
-                if not self.realmraid_battle():
+                if not self.realmraid_battle(max_attacks=max_attacks):
                     self.log_warning("个人突破未能完成（票数不足或提前结束）")
                 if not self.personal_wait_refresh:
                     personal_pending = False
@@ -112,8 +122,9 @@ class RealmRaidTask(BaseBattleTask):
                                         raise_if_not_found=False)
                 self.Back_Home()
                 self.sleep(1)
+        self._raid_last_team = last_team
         return True
-        
+
     def RealmRaid_page(self):
         self.into_explore()
 

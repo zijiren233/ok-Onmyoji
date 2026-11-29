@@ -403,7 +403,7 @@ class ExplorationTask(BuffBattleTask):
         else:
             return False
 
-    def Alone_battle(self, laps=None):
+    def Alone_battle(self, laps=None, stop_when=None):
         #当没有发现任何宝物的时候 直接就返回到探索页面 发现宝物也是回到探索页面
 
         self.log_info("进入alone_battle")
@@ -419,6 +419,11 @@ class ExplorationTask(BuffBattleTask):
         max_laps = self.AttackNumber if laps is None else laps
         while self.count <= max_laps:
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
+            # v45: 圈边界外接停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）——
+            # 困28突破循环传「票满或时间将尽」实现开加成连续打圈、满票自动停
+            if stop_when is not None and stop_when():
+                self.log_info("探索连打停止条件触发（票满或时间将尽），提前收圈")
+                break
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景自动退出后可能停在章节详情页（右下角「探索」）或探索大地图（右侧「第二十八章」），
