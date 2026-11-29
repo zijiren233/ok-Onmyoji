@@ -381,7 +381,7 @@ class ExplorationTask(BuffBattleTask):
     def Alone_battle(self):
         #当没有发现任何宝物的时候 直接就返回到探索页面 发现宝物也是回到探索页面
 
-        self.log_info("进入leader_battle")
+        self.log_info("进入alone_battle")
         self.count = 1
 
         def battle():
@@ -466,7 +466,11 @@ class ExplorationTask(BuffBattleTask):
                                 box=self.box_of_screen(0.68, 0.62, 0.93, 0.94),
                                 raise_if_not_found=False)
             # 详情页左上角也有「第二十八章」标题（不在搜索框内），保险起见仍显式优先右下角「探索」
-            target = next((b for b in hit if '探索' in b.name), hit[0] if hit else None)
+            # 注意：框架 wait_ocr 超时返回 None 而非空列表（TaskExecutor.wait_condition return None），
+            # 直接迭代会 TypeError 当场崩溃——曾导致任务在第 36/100 战异常终止（v32 修复）
+            target = None
+            if hit:
+                target = next((b for b in hit if '探索' in b.name), hit[0])
             if target is not None and '二十八' in target.name:
                 self.log_info('回到探索页面 困二十八')
                 self.click_box(target, after_sleep=1)
@@ -522,10 +526,10 @@ class ExplorationTask(BuffBattleTask):
         h, w = self.frame.shape[:2]
         self.log_info("探索宝箱可领取，点击")
         self.click_relative((r.x + r.width / 2) / w, max((r.y - int(r.height * 3.0)) / h, 0.02), after_sleep=1.2)
-        # 关闭奖励页面：一次合并匹配领奖按钮（最多等1.5s，避免逐词轮询拖长）；
+        # 关闭奖励页面：一次合并匹配领奖按钮（最多等2s，奖励动画展开需要时间，1.5s 曾超时走错兜底）；
         # 没有按钮则点一次屏幕中央收尾（领取后的页面点击任意处关闭）
         btn = self.wait_ocr(match=re.compile("开心收下|确定|领取"), box=self.box_of_screen(0.30, 0.35, 0.70, 0.88),
-                            time_out=1.5, raise_if_not_found=False)
+                            time_out=2.0, raise_if_not_found=False)
         if btn:
             self.click_box(btn[0], after_sleep=0.5)
             self.log_info("点击领奖按钮关闭宝箱奖励页面")

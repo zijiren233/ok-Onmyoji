@@ -526,7 +526,17 @@ class BaseOmjTask(BaseTask):
             if self.reset():
                 return True
         return False
-       
+
+    def _dismiss_exit_confirm(self, time_out=2):
+        """退出/操作确认弹窗兜底：Confirm_Ocr 模板是「确认」形态，部分弹窗按钮是「确定」匹配不上
+        （探索左上角退出确认弹窗曾因此无人点击，卡死在回主页循环直到手动停止）。
+        OCR 在按钮行兜底点击；y≥0.55 避开含「确定」二字的弹窗正文（刷新弹窗 v15 教训）。"""
+        if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.55, 0.85, 0.78),
+                               raise_if_not_found=False, time_out=time_out, after_sleep=1):
+            self.log_warning("OCR 兜底点击确定/确认关闭弹窗")
+            return True
+        return False
+
     def Back_Home(self):
         """快速路径：Home_Button → Back → Home_Button。"""
         self.log_info('进入backhome')
@@ -541,6 +551,8 @@ class BaseOmjTask(BaseTask):
                                                time_out=3, box=self.box_of_screen(0.45, 0.41, 0.74, 0.75),
                                                raise_if_not_found=False):
                     self.log_warning("点击确认")
+                else:
+                    self._dismiss_exit_confirm()
         self.sleep(0.3)
         if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
             self.click_rect_random(btns[0])
@@ -553,6 +565,8 @@ class BaseOmjTask(BaseTask):
                                            time_out=3, box=self.box_of_screen(0.45, 0.41, 0.74, 0.75),
                                            raise_if_not_found=False):
                     self.log_warning("点击确认")
+                else:
+                    self._dismiss_exit_confirm()
         self.sleep(0.3)
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
             self.click_rect_random(btns[0])
@@ -598,6 +612,8 @@ class BaseOmjTask(BaseTask):
                                           box=cancel_box, threshold=0.8):
                 self.click_rect_random(btns[0])
                 self.log_info('关闭弹窗')
+                return
+            elif self._dismiss_exit_confirm(time_out=1):
                 return
             elif btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
                 self.click_rect_random(btns[0])
