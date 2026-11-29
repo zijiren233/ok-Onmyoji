@@ -50,11 +50,15 @@ class RealmRaidTask(BaseBattleTask):
         personal_pending = bool(self.config["RealmRaid"])
         ryou_pending = bool(self.config["RyouToppa"])
         guard = 0
+        last_team = None  # 最近一次成功换上的预设（换队失败不记录，下轮重试）
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             if personal_pending:
                 if self.config["Preset Enable"]:
-                    self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
+                    team_spec = self._resolve_preset(self.config["RealmRaid_Team"])
+                    # 队伍没变过（如原地等冷却后重新进入）就不重复进式神录换队
+                    if team_spec != last_team and self.switch_preset_team(team_spec):
+                        last_team = team_spec
                 if not self.RealmRaid_page():
                     self.log_warning("找不到结界页面")
                     return False
@@ -70,13 +74,13 @@ class RealmRaidTask(BaseBattleTask):
                 self.Back_Home()
                 self.sleep(1)
             if ryou_pending:
-                if self.config["RealmRaid"]:
-                    if self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
-                        if self.config["Preset Enable"]:
-                            self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
-                else:
-                    if self.config["Preset Enable"]:
-                        self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
+                # 仅当没开个人、或寮队与个人队配置不同才需要换队；换过的队不重复换
+                if self.config["Preset Enable"] and (
+                        not self.config["RealmRaid"]
+                        or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]):
+                    ryou_spec = self._resolve_preset(self.config["RyouToppa_Team"])
+                    if ryou_spec != last_team and self.switch_preset_team(ryou_spec):
+                        last_team = ryou_spec
 
                 if not self.RealmRaid_page():
                     self.log_warning("找不到结界页面")
@@ -187,6 +191,7 @@ class RealmRaidTask(BaseBattleTask):
         retreated = False      # 卡九退四每轮棋盘只做一次
         empty_streak = 0       # 连续无可挑战目标的次数
         refreshed_once = False # 卡盘时是否已尝试过刷新
+        team_ready = False     # 首战已选过队伍/检测过自动（重试同一目标不再重复换队）
 
         def try_refresh_board():
             """棋盘上没有可挑战目标时点击「刷新」更换对手；刷新无效则返回 False。
@@ -312,10 +317,11 @@ class RealmRaidTask(BaseBattleTask):
                 empty_streak = 0
                 self.log_info(f"点击第 {target} 个")
 
-                if self.trigger_count == 1:
+                if self.trigger_count == 1 and not team_ready:
                     self.log_info("进入检测1")
                     if self.config["Lock Team Enable"]:
                         self.change_team_by_preset(self.config["RealmRaid_Team"])
+                    team_ready = True
 
                     self.log_info("检测是否为自动")
                     self.change_auto(self.green,self.GreenNum)

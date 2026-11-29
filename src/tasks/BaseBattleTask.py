@@ -371,14 +371,17 @@ class BaseBattleTask(BaseOmjTask):
         return None
 
     def switch_preset_team(self, preset):
-        """在式神录中按解析结果切换预设阵容。"""
+        """在式神录中按解析结果切换预设阵容，返回是否成功。"""
         if preset is None:
             self.log_warning("未配置队伍编号且未配置 Team Name，跳过换队")
-            return
+            return False
         if preset[0] == 'num':
             self.SwitchSoul_by_num(preset[1], preset[2])
-        elif not self.SwitchSoul_by_name(preset[1]):
-            self.log_warning(f"按名字换队失败: {preset[1]}")
+            return True
+        if self.SwitchSoul_by_name(preset[1]):
+            return True
+        self.log_warning(f"按名字换队失败: {preset[1]}")
+        return False
 
     def change_team_by_preset(self, preset_str: str):
         """战斗准备面板按解析结果选择预设队伍（结尾统一开战）。"""
