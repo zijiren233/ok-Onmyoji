@@ -72,6 +72,22 @@ class RealmRaidTask(BaseBattleTask):
                                     raise_if_not_found=False)
             self.Back_Home()
             self.sleep(1)
+
+        # 寮突破打完后：若个人突破只是因「刷新」冷却提前收场，回头再试一次（此时冷却应已结束）
+        if getattr(self, 'personal_wait_refresh', False) and self.config["RealmRaid"]:
+            self.personal_wait_refresh = False
+            self.log_info("刷新冷却中，已先打完寮突破，现在回头再试个人突破")
+            if self.config["Preset Enable"] and self.config["RyouToppa"] \
+                    and self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
+                self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
+            if self.RealmRaid_page():
+                self.realmraid_battle()
+            self.wait_click_feature("Cancel_Old", time_out=3,
+                                    threshold=0.8,
+                                    box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
+                                    raise_if_not_found=False)
+            self.Back_Home()
+            self.sleep(1)
         return True
         
     def RealmRaid_page(self):
@@ -92,6 +108,7 @@ class RealmRaidTask(BaseBattleTask):
             return False
 
     def realmraid_battle(self):
+        self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供 run() 在寮突破后回头再试
         if self.is_sleep:
             self.next_sleep_count = random.randrange(*(self.count_range))
         if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.89,0.02,0.95,0.1),
@@ -192,6 +209,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_info(f"第 {target} 个此前挑战失败，跳过（已连续 {empty_streak} 个目标无法挑战）")
                 if empty_streak >= 9:
                     if not try_refresh_board():
+                        self.personal_wait_refresh = True
                         break
                     continue  # 刷新成功：整盘换新，从第1个重新开始
                 self.count = self.count % 9 + 1
@@ -289,6 +307,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_warning(f"没找到进攻，跳过该目标（已连续 {empty_streak} 个目标无法挑战）")
                 if empty_streak >= 9:
                     if not try_refresh_board():
+                        self.personal_wait_refresh = True
                         break
                     continue  # 刷新成功：整盘换新，从第1个重新开始
 
