@@ -756,9 +756,10 @@ class BaseOmjTask(BaseTask):
 
     def _idle_chat(self):
         """右上角聊天气泡：点开 → 标签列确认面板 → 围观（50% 在消息区内滑动）→ 关闭梯子。
-        关闭梯子每一步都用 chat_panel_open 复核，不做无验证的盲点：
-        气泡再点一次 → 右缘「◀」收起 → 点面板外的庭院空地。
-        返回：ok / not_opened / closed_by_collapse / closed_by_outside / left_open。
+        关闭梯子每一步都用 chat_panel_open 复核，只点聊天自己的 UI，不做无验证的盲点：
+        气泡再点一次 → 右缘「◀」收起；两步都没关上就明确告警（不再点庭院空地——那是没有证据
+        支持的假设：面板是非模态浮层，点空地大概率只是让角色走过去，还有误触 NPC/漂浮图标的风险）。
+        返回：ok / closed_by_collapse / not_opened / left_open。
         ⚠「气泡再点一次即收起」「◀ 收起」两项是推断，真实效果看日志命中哪条分支。"""
         self.click_relative(*self._CHAT_BUBBLE, after_sleep=1.2)  # 开
         if not self.chat_panel_open(2.5):
@@ -779,11 +780,7 @@ class BaseOmjTask(BaseTask):
         self.click_relative(*self._CHAT_COLLAPSE, after_sleep=1.0)
         if not self.chat_panel_open():
             return 'closed_by_collapse'
-        self.log_info("聊天面板仍未收起，点面板外的庭院空地")
-        self.click_relative(0.69, 0.62, after_sleep=1.0)
-        if not self.chat_panel_open():
-            return 'closed_by_outside'
-        self.log_warning("聊天面板仍未关闭，交由 _idle_recover 兜底")
+        self.log_warning("聊天面板仍未关闭（气泡与「◀」均未生效，UI 假设需校准），交由 _idle_recover 兜底")
         return 'left_open'
 
     def _idle_wander(self):

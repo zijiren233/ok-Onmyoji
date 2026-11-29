@@ -636,7 +636,7 @@ class VerifyBuffToggle(_VerifyBuffCloseBase):
 # ═══════════════════ 🐟 摸鱼 ═══════════════════
 class _VerifyIdleBase(VerifyTask):
     ACTION = ""
-    CHAT_OK = ("ok", "closed_by_collapse", "closed_by_outside")
+    CHAT_OK = ("ok", "closed_by_collapse")
 
     def verify(self):
         self.in_home_and_back()
@@ -646,7 +646,7 @@ class _VerifyIdleBase(VerifyTask):
         if action == "chat":
             self.check("聊天面板打开并成功关闭", status in self.CHAT_OK,
                        {"not_opened": "点了气泡但没识别到频道标签列——气泡坐标 (0.943,0.045) 需校准，看 verify_shots/ 里的截图",
-                        "left_open": "气泡/◀/点空地三种方式都没关上面板——看 verify_shots/ 里的截图"}.get(status, status))
+                        "left_open": "气泡和「◀」都没关上面板——看 verify_shots/ 里的截图"}.get(status, status))
             self.check("收尾后面板确实是关着的", not self.chat_panel_open(1.0))
         elif action == "shikigami":
             self.check("式神录进入后返回", status == "entered", status)
