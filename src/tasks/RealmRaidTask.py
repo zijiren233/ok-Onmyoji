@@ -35,6 +35,8 @@ class RealmRaidTask(BaseBattleTask):
         })
     def run(self):
         self.in_home_and_back()
+        self._activate_random_sleep()  # v46: 激活本任务里上游写好却从未生效的休息分支（is_sleep 恒 0 死代码）
+        self.idle_humanize(0.3)  # v46: 开局顺手摸鱼（伪装人类，见 BaseOmjTask.idle_humanize）
 
         if not (self.config["RealmRaid"] or self.config["RyouToppa"]):
             self.log_warning("没有选择任何突破")

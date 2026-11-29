@@ -632,6 +632,81 @@ class BaseOmjTask(BaseTask):
             raise_if_not_found=False,
         )
 
+    # ---------- 伪装人类：主页摸鱼（v46 反检测层） ----------
+    # 单次点击早已全量随机化（click_relative/click_box/swipe 抖动+插值），但长时间刷同一
+    # 内容的整体节奏仍是比微观抖动更明显的脚本特征。在天然停顿点（任务开局、循环轮边界）
+    # 按概率做一两件不痛不痒的事：开聊天围观（偶尔滚动消息）/庭院闲逛/瞄一眼式神录/原地发呆，
+    # 动作与时长全随机。每个动作都有已验证的退出路径，收尾统一主页验证 + Back_Home 兜底。
+
+    _HOME_PROBE_FEATURES = ['Fox_Home_Explore', 'Home_Town', 'Home_Explore']
+
+    def _home_visible(self, time_out=2.0):
+        """轻量主页判定（无副作用，摸鱼动作的前置/收尾验证）：任一庭院入口特征可见即 True。"""
+        return bool(self.wait_until(
+            lambda: self.find_feature(self._HOME_PROBE_FEATURES,
+                                      box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
+            time_out=time_out, settle_time=0, raise_if_not_found=False))
+
+    def idle_humanize(self, chance=0.4):
+        """按概率在主页做一次随机摸鱼小动作（动作/时长全随机，模拟人类走神）。
+        只应在天然停顿点调用：先掷骰子再验证当前在主页，不在则静默跳过，绝不干扰正常流程。"""
+        if random.random() >= chance:
+            return
+        if not self._home_visible():
+            self.log_info("摸鱼跳过：未确认在主页")
+            return
+        action = random.choice(('chat', 'wander', 'shikigami', 'stare'))
+        labels = {'chat': '开聊天围观', 'wander': '庭院闲逛',
+                  'shikigami': '瞄一眼式神录', 'stare': '原地发呆'}
+        self.log_info(f"摸鱼：{labels[action]}")
+        try:
+            getattr(self, '_idle_' + action)()
+        finally:
+            if not self._home_visible():
+                self.log_info("摸鱼后不在主页，Back_Home 恢复")
+                self.Back_Home()
+
+    def _idle_chat(self):
+        """点右上角聊天气泡围观一会儿（50% 概率滚动一下消息），再点一次收起。"""
+        chat_re = re.compile('世界|频道|聊天')
+        chat_box = self.box_of_screen(0.40, 0.0, 1.0, 0.55)
+        self.click_relative(0.955, 0.045, after_sleep=1.2)
+        if not self.wait_ocr(match=chat_re, box=chat_box, time_out=2.5, raise_if_not_found=False):
+            # 未确认打开也补一次点击复原（实际已开则关闭；确实没开则由收尾兜底验证处理）
+            self.log_info("聊天面板未确认打开，补点一次复原")
+            self.click_relative(0.955, 0.045, after_sleep=0.8)
+            return
+        self.sleep(random.uniform(2.0, 6.0))  # 围观消息
+        if random.random() < 0.5:
+            self.swipe(random.uniform(0.5, 0.7), random.uniform(0.30, 0.45),
+                       random.uniform(0.5, 0.7), random.uniform(0.55, 0.70),
+                       duration=random.uniform(0.3, 0.6), after_sleep=random.uniform(0.8, 2.0))
+        self.click_relative(0.955, 0.045, after_sleep=0.8)  # 气泡再点一次收起
+        if self.wait_ocr(match=chat_re, box=chat_box, time_out=1.5, raise_if_not_found=False):
+            self.log_info("聊天面板未收起，点 Back 关闭")
+            self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
+                                    raise_if_not_found=False, time_out=2, after_sleep=0.8)
+
+    def _idle_wander(self):
+        """在庭院随机点 1~2 个空地让角色走动（纯地面点击，无任何 UI 风险）。"""
+        for _ in range(random.randint(1, 2)):
+            self.click_relative(random.uniform(0.35, 0.62), random.uniform(0.55, 0.78),
+                                after_sleep=random.uniform(1.0, 2.5))
+
+    def _idle_shikigami(self):
+        """进式神录随手看一眼就 Back 退出（入口/退出路径与 SwitchSoul_by_name 同款已验证）。"""
+        if not self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
+                                       box=self.B('bottom'), raise_if_not_found=False,
+                                       time_out=4, after_sleep=1.2):
+            return
+        self.sleep(random.uniform(1.5, 3.5))
+        self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
+                                raise_if_not_found=False, time_out=3, after_sleep=1.0)
+
+    def _idle_stare(self):
+        """原地发呆：人类总要走神，最便宜的休息（只应在加成关闭时调用，纯等待无副作用）。"""
+        self.sleep(random.uniform(12.0, 40.0))
+
     def reset(self):
         """从阴阳寮返回主页。"""
         self.log_info("寻从阴阳寮返回主页")

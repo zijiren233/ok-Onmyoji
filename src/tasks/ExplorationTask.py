@@ -46,6 +46,8 @@ class ExplorationTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
+        self._activate_random_sleep()  # v46: 激活 RandomSleep（战斗连打休息，上游机制此前未在本任务激活）
+        self.idle_humanize(0.3)  # v46: 开局顺手摸鱼（伪装人类，见 BaseOmjTask.idle_humanize）
         if self.config["Preset Enable"]:
             self.group, self.team = self._parse_preset(self.config["Preset Team"])
             self.SwitchSoul_by_num(self.group, self.team)
@@ -410,6 +412,8 @@ class ExplorationTask(BuffBattleTask):
         self.count = 1
         self._boss_done = False
         self._empty_scans = 0
+        if self.is_sleep:  # v46: 圈间休息首次目标（与 ryoutoppa_battle 同款初始化）
+            self.next_sleep_count = random.randrange(*(self.count_range))
 
         def battle():
             # 单人胜后只等场景回落（v37 压短；上游 sleep(3) 是等队友，队长模式仍用 3）
@@ -472,6 +476,15 @@ class ExplorationTask(BuffBattleTask):
                     raise_if_not_found=False,
             ):
                 return False
+            # v46: 圈间休息（RandomSleep 激活后生效）——长连打的整体固定节奏比单次点击更易
+            # 被检测，每圈结束回到章节页是天然停顿点；加成牌限时，默认 30~60 秒白烧可接受。
+            # 队长/队员模式不加（队友会干等），所以只放单人圈流程里
+            self.trigger_count += 1
+            if self.is_sleep and self.trigger_count >= self.next_sleep_count:
+                rest = random.randrange(*(self.time_range))
+                self.next_sleep_count = self.trigger_count + random.randrange(*(self.count_range))
+                self.log_info(f"第 {self.count} 圈结束，休息 {rest} 秒（第 {self.next_sleep_count} 圈后再休息）")
+                self.sleep(rest)
             # Boss 战后领取完小纸人奖励，场景会自动退出，无需手动点击左上角关闭
 
         # v44: 终圈退出尽力而为——「取消」OCR 在全量历史日志中 0 次命中（单人圈结束不存在该弹窗），

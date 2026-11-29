@@ -80,6 +80,13 @@ class BaseBattleTask(BaseOmjTask):
                     [int(parts[3].strip()), int(parts[4].strip())])
         return 0,[0,0],[0,0]
 
+    def _activate_random_sleep(self):
+        """运行时激活 RandomSleep 休息机制（读当前配置，改配置即时生效）。
+        Duel/Hero/Hunt/UberBoss/GameEvents 各自激活过；RealmRaid/Exploration 的战斗循环里
+        上游早已写好 is_sleep 休息分支却从未激活（is_sleep 恒 0 的死代码，v46 修复），
+        统一改为各任务 run 入口调用本方法。队长/队员模式不加休息（队友会干等）。"""
+        self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
+
 
 
 
