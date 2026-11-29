@@ -21,6 +21,12 @@ class GoryouRealmTask(BuffBattleTask):
             },
         })
     def run(self):
+        try:
+            return self._run_impl()
+        finally:
+            self.close_buff_after_task()
+
+    def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
         self.group, self.team = self._parse_preset(self.config["Preset Team"])

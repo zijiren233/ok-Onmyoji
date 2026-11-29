@@ -586,6 +586,10 @@ class BaseBattleTask(BaseOmjTask):
                 # 两种颜色都识别不到（面板动画未完成/遮挡严重），宁可不动也不能误关
                 self.log_warning(f"{name} 时间牌颜色无法识别，跳过以免误操作")
                 continue
+            if close:
+                # close 模式只做减法：未开启的加成不碰（否则会把没开的误点成开启）
+                self.log_info(f"{name} 加成本就未开启，无需关闭")
+                continue
 
             # 3. 未开启 -> 点击右侧圆按钮开启，点击后复核牌色，失败再点一次
             for attempt in range(2):
@@ -602,6 +606,26 @@ class BaseBattleTask(BaseOmjTask):
         self.sleep(1)
         self.click_relative(0.32, 0.07)
         return True
+
+    def close_buff_after_task(self):
+        """任务结束统一关闭加成（与金币/经验妖怪的收尾一致）：
+        回家 → 进探索页 → 关闭配置里开启着的加成 → 回家。Buff Enable 未配置则什么都不做。"""
+        selected = self.config.get("Buff Enable", [])
+        if not selected:
+            return
+        self.log_info("关闭加成")
+        self.Back_Home()
+        if not self.wait_click_feature('Home_Explore', threshold=0.7,
+                                       box=self.B('Home_Explore'),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到探索 Home_Sign")
+            return
+        self.info_set("步骤", "进入探索页面")
+        if self.open_buff(selected, True):
+            self.log_info("任务结束，加成已全部关闭")
+        else:
+            self.log_warning("关闭加成未完成（不在探索页面）")
+        self.Back_Home()
 
     def change_auto(self,green,GreenNum=0,):
         def check():

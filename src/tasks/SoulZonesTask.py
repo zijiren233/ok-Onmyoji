@@ -37,6 +37,12 @@ class SoulZonesTask(BuffBattleTask):
         })
 
     def run(self):
+        try:
+            return self._run_impl()
+        finally:
+            self.close_buff_after_task()
+
+    def _run_impl(self):
         self.in_home_and_back()
         self.group, self.team = self._switch_preset_by_soul_zone()
         if self.config["Preset Enable"]:
