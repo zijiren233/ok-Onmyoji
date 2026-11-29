@@ -194,17 +194,14 @@ class RealmRaidTask(BaseBattleTask):
             if not hit:
                 return False
             m = re.search(r'刷新\D*(\d{1,2})[:：分]\s*(\d{1,2})?', hit[0].name)
-            if m:  # 冷却中：解析剩余 mm:ss
+            if m:  # 冷却中：解析剩余 mm:ss（固定5分钟冷却，OCR 误读也不会等超过5分半）
                 mm = int(m.group(1))
                 ss = int(m.group(2)) if m.group(2) else 0
                 if self.ryou_may_have_work:
                     # 寮突破还有可打的：转去打寮突破消耗冷却，回头再刷新
                     self.log_info(f"刷新冷却约 {mm}分{ss}秒，先转寮突破，回头再刷新")
                     return False
-                wait_s = mm * 60 + ss + 15
-                if wait_s > 600:
-                    self.log_warning(f"刷新冷却剩余约 {mm}分{ss}秒，超过等待上限")
-                    return False
+                wait_s = min(mm * 60 + ss + 15, 320)
                 self.log_info(f"刷新冷却中，原地等待 {wait_s} 秒后自动刷新")
                 self.sleep(wait_s)
             # 可用（或冷却已结束）：点击刷新
