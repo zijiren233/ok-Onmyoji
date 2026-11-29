@@ -89,7 +89,10 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
-    def Exploration_page(self, open_buff=True):
+    def Exploration_page(self, open_buff=True, enter=True):
+        """主页 → 探索大地图（可开加成）→ 点「二十八」进章节详情页；enter=True 再点「困难」进章节场景。
+        enter=False 停在详情页：右上角突破券 HUD 只在探索大地图/详情页可见，章节场景里没有
+        （26 张真实截图普查：场景内 7 张全无 x/30）——v51 修循环任务「开局读票」读的其实是场景。"""
         self.into_explore()
         # 循环任务（ExploreRaidLoopTask）决策导航传 open_buff=False：只进详情页读突破券，
         # 加成按圈开关由外层编排控制（open_buff 的底栏守卫只在探索大地图成立）
@@ -98,14 +101,21 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info("open buff")
             else:
                 self.log_info("not open buff")
-        if not (text:=self.ocr_and_click(['二十八'],1,box=self.box_of_screen(0.82, 0.62, 0.92, 0.68))):
+        if not (text := self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.82, 0.62, 0.92, 0.68))):
             self.log_info(f"OCR: {text}")
             self.log_info('找不到二十八')
-        if  (text:=self.ocr_and_click(['困难'],1,box=self.box_of_screen(0.01, 0.25, 0.13, 0.51))):
+        if not enter:
+            # 右下角「探索」按钮 = 详情页已落定
+            return bool(self.wait_ocr(match=re.compile("探索"), time_out=6,
+                                      box=self.box_of_screen(0.68, 0.79, 0.93, 0.94), raise_if_not_found=False))
+        return self.enter_chapter_scene()
+
+    def enter_chapter_scene(self):
+        """章节详情页 → 点左侧「困难」进入章节场景。"""
+        if text := self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
             return True
-        else:
-            self.log_info('找不到困难')
-            return False
+        self.log_info('找不到困难')
+        return False
 
     def Leader_page(self):
         if not (text:=self.ocr_and_click(['组队'],1,box=self.box_of_screen(0.68, 0.79, 0.93, 0.94))):

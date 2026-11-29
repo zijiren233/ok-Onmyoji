@@ -536,25 +536,23 @@ class BaseBattleTask(BaseOmjTask):
 
         self.log_warning("战斗结束超时")
         return 3
-    def open_buff(self, selected,close = False):
-        """根据 selected（buff 名列表），先 OCR 定位加成文字位置，再检查/点击对应开关。
-        不同用户加成数量不同，OCR 自适应。"""
-        if not selected:
-            return True
+
+    def _open_buff_panel(self, selected):
+        """探索大地图上打开加成面板并 OCR 出加成行（v51 从 open_buff 抽出，逻辑不变；验证任务复用）。
+        返回 OCR 框列表；不在探索页/找不到加成灯笼 → None；面板里没识别到任何加成文字 → []（已顺手关面板）。"""
         # v50: find_one 对多模板列表命中 ≥2 个会打 WARNING（探索页底栏三个页签同时可见，每次开加成必刷一条，
         # 两天日志 30 条）；这里只需要"是否在探索页"，用 find_feature 判非空即可，语义相同、无噪音
         if not self.find_feature(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"], threshold=0.75,
                                  box=self.B('bottom')):
             self.log_info("不在探索页面，跳过加成")
-            return False
+            return None
 
         self.sleep(1)
         if not self.wait_click_feature('Open_Buff', threshold=0.8,
                                        box=self.box_of_screen(0.15, 0.01, 0.47, 0.14),
                                        raise_if_not_found=False, time_out=6):
             self.log_warning("找不到探索 Home_Sign")
-            return False
-
+            return None
 
         # 1. 等待加成面板弹出完成再识别（面板有打开动画，点击后立即 OCR 会得到空结果；
         #    下边界取 0.85，覆盖面板底部行（如经验增加50），且不会扫到页面底部导航栏）
@@ -568,9 +566,41 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info("OCR 未检测到任何加成文字")
             self.sleep(1)
             self.click_relative(0.32, 0.07)  # 未找到加成也要关闭面板，避免遮挡后续识别
-            return True
+            return []
+        return results
 
+    def _buff_state(self, match):
+        """加成行开关状态：看行内「剩余时间牌」颜色（黄牌=生效中，红牌=未激活）。
+        牌远大于右侧圆按钮且颜色唯一（红牌rgb≈(190,10,20)、黄牌rgb≈(224,160,0)），比按钮颜色可靠。
+        返回 (state, 黄牌比例, 红牌比例, rel_y_top, rel_y_bot)；state True=开 / False=关 /
+        None=两种牌色都识别不到（面板动画未完成/遮挡），此时宁可不动也不能误操作。"""
         h = self.frame.shape[0]
+        rel_y_top = match.y / h
+        rel_y_bot = (match.y + match.height) / h
+        pill_box = self.box_of_screen(0.575, max(rel_y_top - 0.008, 0.0),
+                                      0.70, min(rel_y_bot + 0.008, 1.0))
+        red_ratio = self.calculate_color_percentage(
+            {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
+        yellow_ratio = self.calculate_color_percentage(
+            {"b": (0, 120), "g": (136, 215), "r": (195, 255)}, box=pill_box)
+        if yellow_ratio >= 0.10 and yellow_ratio >= red_ratio:
+            state = True
+        elif red_ratio < 0.10 and yellow_ratio < 0.10:
+            state = None
+        else:
+            state = False
+        return state, yellow_ratio, red_ratio, rel_y_top, rel_y_bot
+
+    def open_buff(self, selected,close = False):
+        """根据 selected（buff 名列表），先 OCR 定位加成文字位置，再检查/点击对应开关。
+        不同用户加成数量不同，OCR 自适应。"""
+        if not selected:
+            return True
+        results = self._open_buff_panel(selected)
+        if results is None:
+            return False
+        if not results:
+            return True
 
         for name in selected:
             # 找到这个 buff 的 OCR 结果
@@ -579,19 +609,12 @@ class BaseBattleTask(BaseOmjTask):
                 self.log_info(f"屏幕上未找到加成文字: {name}")
                 continue
 
-            # 2. 开关状态看行内「剩余时间牌」颜色：黄牌=生效中，红牌=未激活。
-            #    牌远大于右侧圆按钮且颜色唯一（红牌rgb≈(190,10,20)、黄牌rgb≈(224,160,0)），
-            #    比按钮颜色可靠（按钮颜色与状态无稳定关联，旧方案会误判并把已开启的加成点关）
-            rel_y_top = match.y / h
-            rel_y_bot = (match.y + match.height) / h
+            # 2. 开关状态看行内「剩余时间牌」颜色（_buff_state）
+            is_on, yellow_ratio, red_ratio, rel_y_top, rel_y_bot = self._buff_state(match)
             pill_box = self.box_of_screen(0.575, max(rel_y_top - 0.008, 0.0),
                                           0.70, min(rel_y_bot + 0.008, 1.0))
-            red_ratio = self.calculate_color_percentage(
-                {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
-            yellow_ratio = self.calculate_color_percentage(
-                {"b": (0, 120), "g": (136, 215), "r": (195, 255)}, box=pill_box)
             self.log_info(f"{name} 时间牌颜色: 黄牌比例={yellow_ratio:.2f} 红牌比例={red_ratio:.2f}")
-            is_on = yellow_ratio >= 0.10 and yellow_ratio >= red_ratio
+            is_on = is_on is True
 
             if is_on:
                 self.log_info(f"{name} 加成已开启")
@@ -599,7 +622,7 @@ class BaseBattleTask(BaseOmjTask):
                     self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=0.5)
                     self.log_info(f"{name} 加成已关闭")
                 continue
-            if red_ratio < 0.10 and yellow_ratio < 0.10:
+            if yellow_ratio < 0.10 and red_ratio < 0.10:
                 # 两种颜色都识别不到（面板动画未完成/遮挡严重），宁可不动也不能误关
                 self.log_warning(f"{name} 时间牌颜色无法识别，跳过以免误操作")
                 continue

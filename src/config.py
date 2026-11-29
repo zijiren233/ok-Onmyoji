@@ -4,6 +4,8 @@ import sys
 import numpy as np
 from ok import ConfigOption
 
+from src.tasks.VerifyTasks import VERIFY_CLASSES
+
 version = "dev"
 #不需要修改version, Github Action打包会自动修改
 
@@ -169,6 +171,10 @@ config = {
         # ── 其他 ──
         ["src.tasks.RestartGameTask", "RestartGameTask"],
         ["ok", "DiagnosisTask"],
+
+        # ── 验证（v51）：大型任务拆出的可独立运行/判定的最小功能单元，任务页「验证」分组 ──
+        # 不进 globals.TASK_MAP：调度器/一键多任务列表不收录验证项
+        *[["src.tasks.VerifyTasks", c.__name__] for c in VERIFY_CLASSES],
     ],
     'trigger_tasks': [  # 后台自动运行的调度任务
         ["src.tasks.AutoScheduleRunner", "ScheduleRunner"],

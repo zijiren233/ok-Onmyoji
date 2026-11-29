@@ -695,23 +695,33 @@ class BaseOmjTask(BaseTask):
                                       box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
             time_out=time_out, settle_time=0, raise_if_not_found=False))
 
-    def idle_humanize(self):
+    IDLE_ACTIONS = ('chat', 'wander', 'shikigami', 'stare')
+    IDLE_LABELS = {'chat': '开聊天围观', 'wander': '庭院闲逛',
+                   'shikigami': '瞄一眼式神录', 'stare': '原地发呆'}
+
+    def idle_humanize(self, force=None):
         """时间制摸鱼：Humanize 间隔到期且确认在主页时，做一次随机小动作（动作/时长全随机）。
-        只应在天然停顿点调用；不在主页不产生任何点击，绝不干扰正常流程。"""
-        if not self.humanize_due(self._IDLE_CLOCK):
-            return
+        只应在天然停顿点调用；不在主页不产生任何点击，绝不干扰正常流程。
+        force（v51，验证任务用）：None=按时间制；True=无视时钟立即随机一个；字符串=立即做指定动作。
+        强制执行不消耗摸鱼时钟。返回 (动作名, 结果说明)；没执行时动作名为 None、说明为原因。"""
+        if force is None:
+            if not self.humanize_due(self._IDLE_CLOCK):
+                return None, 'not_due'
+        elif not isinstance(force, str) or force not in self.IDLE_ACTIONS:
+            force = ''
         if not self._home_visible():
-            self.log_info("摸鱼到期但未确认在主页，保留额度下个边界再试")
-            return
-        action = random.choice(('chat', 'wander', 'shikigami', 'stare'))
-        labels = {'chat': '开聊天围观', 'wander': '庭院闲逛',
-                  'shikigami': '瞄一眼式神录', 'stare': '原地发呆'}
-        self.log_info(f"摸鱼：{labels[action]}")
+            self.log_info("摸鱼到期但未确认在主页" + ("，保留额度下个边界再试" if force is None else "，跳过"))
+            return None, 'not_home'
+        action = force or random.choice(self.IDLE_ACTIONS)
+        self.log_info(f"摸鱼：{self.IDLE_LABELS[action]}")
+        status = ''
         try:
-            getattr(self, '_idle_' + action)()
+            status = getattr(self, '_idle_' + action)() or ''
         finally:
             self._idle_recover()
-            self.humanize_done(self._IDLE_CLOCK)
+            if force is None:
+                self.humanize_done(self._IDLE_CLOCK)
+        return action, status
 
     def _idle_recover(self):
         """摸鱼动作统一收尾（退出/回归单一出口）：完整主页探测（In_Home 会顺手处理悬赏/闲庭
@@ -722,6 +732,7 @@ class BaseOmjTask(BaseTask):
         """右上角聊天气泡：点开 → OCR 验证 → 围观（50% 滚动）→ 气泡收起 → 复验 → Back 梯子。
         每一步都用 OCR「世界|频道|聊天」确认面板状态，不做无验证的盲点：
         v48 的「未确认打开也补点一次复原」在点击没生效时反而会把面板打开。
+        返回结果：ok / not_opened / closed_by_back / closed_by_retry / left_open。
         ⚠ 气泡坐标/面板文字/再点收起 三项 UI 假设来自主页截图推断，尚未经真实运行验证；
         首次运行看日志：命中哪条分支即知哪步假设需要校准。"""
         chat_re = re.compile('世界|频道|聊天')
@@ -733,7 +744,7 @@ class BaseOmjTask(BaseTask):
         self.click_relative(0.955, 0.045, after_sleep=1.2)  # 开
         if not panel_open(2.5):
             self.log_info("聊天面板未确认打开，跳过本次围观")
-            return
+            return 'not_opened'
         self.sleep(random.uniform(2.0, 6.0))  # 围观消息
         if random.random() < 0.5:
             self.swipe(random.uniform(0.5, 0.7), random.uniform(0.30, 0.45),
@@ -741,14 +752,17 @@ class BaseOmjTask(BaseTask):
                        duration=random.uniform(0.3, 0.6), after_sleep=random.uniform(0.8, 2.0))
         self.click_relative(0.955, 0.045, after_sleep=0.8)  # 关（气泡再点一次收起）
         if not panel_open():
-            return
+            return 'ok'
         self.log_info("聊天面板未收起，点 Back 关闭")
         self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
                                 raise_if_not_found=False, time_out=2, after_sleep=0.8)
-        if panel_open():
-            self.click_relative(0.955, 0.045, after_sleep=1.0)
-            if panel_open():
-                self.log_warning("聊天面板仍未关闭（UI 假设需校准），交由 _idle_recover 兜底")
+        if not panel_open():
+            return 'closed_by_back'
+        self.click_relative(0.955, 0.045, after_sleep=1.0)
+        if not panel_open():
+            return 'closed_by_retry'
+        self.log_warning("聊天面板仍未关闭（UI 假设需校准），交由 _idle_recover 兜底")
+        return 'left_open'
 
     def _idle_wander(self):
         """在庭院空地点 1~2 下让角色走动（纯地面点击，无面板，退出即结束）。
@@ -756,20 +770,25 @@ class BaseOmjTask(BaseTask):
         for _ in range(random.randint(1, 2)):
             self.click_relative(random.uniform(0.60, 0.72), random.uniform(0.58, 0.75),
                                 after_sleep=random.uniform(1.0, 2.5))
+        return 'ok'
 
     def _idle_shikigami(self):
-        """式神录：底栏特征入口（SwitchSoul_by_name 同款已验证）→ 看一眼 → Back 退出。"""
+        """式神录：底栏特征入口（SwitchSoul_by_name 同款已验证）→ 看一眼 → Back 退出。
+        返回 entered / entry_not_found。"""
         if not self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
                                        box=self.B('bottom'), raise_if_not_found=False,
                                        time_out=4, after_sleep=1.2):
-            return
+            return 'entry_not_found'
         self.sleep(random.uniform(1.5, 3.5))
         self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
                                 raise_if_not_found=False, time_out=3, after_sleep=1.0)
+        return 'entered'
 
     def _idle_stare(self):
         """原地发呆：人类总要走神，最便宜的休息（只应在加成关闭时调用，纯等待无副作用）。"""
-        self.sleep(random.uniform(12.0, 40.0))
+        secs = random.uniform(12.0, 40.0)
+        self.sleep(secs)
+        return f'{secs:.0f}s'
 
     def reset(self):
         """从阴阳寮返回主页。"""

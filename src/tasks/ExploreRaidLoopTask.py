@@ -161,11 +161,18 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             self.Back_Home()
         self._explore_stop_reason = None
         self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
-        if not self.Exploration_page():
+        if not self.Exploration_page(enter=False):
             self.log_warning("Exploration_page 失败")
             return False
-        if not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
-                                 stop_when=lambda: self._explore_stop_check(deadline)):
+        # v51: 详情页上就能读到票——已满/时间将尽就不进场景白打一圈（章节场景里 HUD 不可见，
+        # Alone_battle 第 1 圈顶部那次 stop_when 其实读不到票）
+        if self._explore_stop_check(deadline):
+            self.log_info("进入章节前已满足停止条件，不打圈直接收尾")
+        elif not self.enter_chapter_scene():
+            self.log_warning("enter_chapter_scene 失败")
+            return False
+        elif not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
+                                   stop_when=lambda: self._explore_stop_check(deadline)):
             self.log_warning("Alone_battle 未正常结束")
             return False
         self.close_buff_after_task()  # 阶段末关加成（票满转突破/时间收尾，加成牌是限时的）
@@ -220,9 +227,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 决策/公共 ----------
 
     def _read_tickets_on_chapter_page(self):
-        """进困28详情页读右上角突破券「x/30」（仅开局决策用）。返回票数 / None（读不到）。
-        决策导航不加 buff（open_buff 的底栏守卫只在探索大地图成立）；读完结 Back_Home。"""
-        if not self.Exploration_page(open_buff=False):
+        """进困28**详情页**读右上角突破券「x/30」（仅开局决策用）。返回票数 / None（读不到）。
+        决策导航不加 buff；enter=False 停在详情页——章节场景里 HUD 不可见（v51 修复）。读完结 Back_Home。"""
+        if not self.Exploration_page(open_buff=False, enter=False):
             self.log_warning("进困28详情页失败")
             return None
         tickets = self._tickets_ocr_now()
