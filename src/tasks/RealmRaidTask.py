@@ -331,12 +331,11 @@ class RealmRaidTask(BaseBattleTask):
                     self.log_info("进入检测1")
                     if self.config["Preset Enable"]:
                         # 队伍已在阶段外换好，锁定直进战斗；万一仍停在准备界面（解锁态），
-                        # 点右下角开战即可，不再进面板重复选队
-                        if self.wait_click_ocr(match=re.compile(r'预设'),
-                                               box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                                               raise_if_not_found=False, time_out=2, after_sleep=0.3):
-                            self.log_info("首战停在准备界面，直接开战")
-                            self.click_relative(0.91, 0.79, after_sleep=1)
+                        # OCR 点右下角「准备」按钮直接开战，不再进面板重复选队
+                        if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
+                                               box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
+                                               raise_if_not_found=False, time_out=2, after_sleep=1):
+                            self.log_info("首战停在准备界面，已点击准备开战")
                             relock_once = True
                     elif self.config["Lock Team Enable"]:
                         self.change_team_by_preset(self.config["RealmRaid_Team"])
@@ -510,12 +509,11 @@ class RealmRaidTask(BaseBattleTask):
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
                 if self.config["Preset Enable"]:
-                    # 队伍已在阶段外换好，锁定直进战斗；万一停在准备界面则直接开战
-                    if self.wait_click_ocr(match=re.compile(r'预设'),
-                                           box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                                           raise_if_not_found=False, time_out=2, after_sleep=0.3):
-                        self.log_info("首战停在准备界面，直接开战")
-                        self.click_relative(0.91, 0.79, after_sleep=1)
+                    # 队伍已在阶段外换好，锁定直进战斗；万一停在准备界面则点「准备」直接开战
+                    if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
+                                           box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
+                                           raise_if_not_found=False, time_out=2, after_sleep=1):
+                        self.log_info("首战停在准备界面，已点击准备开战")
                         # 解锁态开战，第二战前由既有 unlocked_by_us 逻辑点「阵容」锁回
                         unlocked_by_us = True
                 elif self.config["Lock Team Enable"]:
