@@ -220,22 +220,30 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
         boss_done = False
+        empty_scans = 0
 
         def seek_target():
             """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案，与单人模式同构）。
             原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
             两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。"""
-            nonlocal boss_done
+            nonlocal boss_done, empty_scans
             boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
                                       threshold=0.7,
                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
+                empty_scans += 1
+                if empty_scans == 1:
+                    # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
+                    self.sleep(1.2)
+                    self.log_info("等待目标出现")
+                    return
                 self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
                 self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
                 self.log_info("移动")
                 return
+            empty_scans = 0
             if target.name == 'Exploration_Final_Battle':
                 if final_battle():
                     boss_done = True
@@ -243,6 +251,7 @@ class ExplorationTask(BuffBattleTask):
             battle()
 
         while self.count <= self.AttackNumber:
+            boss_done = False  # v38 关键修复：每圈重置（同单人模式）
             self.handle_coop_invite()
             if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
                              time_out=30,
@@ -503,23 +512,31 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
         boss_done = False
+        empty_scans = 0
 
         def seek_target():
             """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案）。
             原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
             两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。
             特征匹配框带 name（FeatureSet.find_one_feature Box(..., category_name)），可区分命中。"""
-            nonlocal boss_done
+            nonlocal boss_done, empty_scans
             boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
                                       threshold=0.7,
                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
+                empty_scans += 1
+                if empty_scans == 1:
+                    # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
+                    self.sleep(1.2)
+                    self.log_info("等待目标出现")
+                    return
                 self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
                 self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
                 self.log_info("移动")
                 return
+            empty_scans = 0
             if target.name == 'Exploration_Final_Battle':
                 if final_battle():
                     boss_done = True
@@ -527,6 +544,7 @@ class ExplorationTask(BuffBattleTask):
             battle()
 
         while self.count <= self.AttackNumber:
+            boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景自动退出后可能停在章节详情页（右下角「探索」）或探索大地图（右侧「第二十八章」），
