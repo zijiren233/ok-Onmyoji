@@ -298,13 +298,13 @@ class RealmRaidTask(BaseBattleTask):
                 # 突破战斗失败不消耗挑战券：先重试同一目标，重试用尽才跳过；超时直接跳过
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
-                    if retry < 2:
+                    if retry < 1:
                         retry += 1
-                        self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/2 次）")
+                        self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/1 次）")
                         continue
                     dead_targets.add(target)
                     retry = 0
-                    self.log_warning(f"第 {target} 个重试用尽，跳过")
+                    self.log_warning(f"第 {target} 个重试后仍失败，跳过")
                 elif res == 3:
                     dead_targets.add(target)
                     retry = 0
