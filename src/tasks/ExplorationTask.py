@@ -206,6 +206,13 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('探索|二十八'),
                                 box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                         break
+                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
+                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
+                    if self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                        self.log_info("关闭获得奖励卷轴")
+                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        continue
                     self.sleep(0.4)
                 return True
             else:
@@ -310,6 +317,13 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('探索|二十八'),
                                 box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                         break
+                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
+                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
+                    if self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                        self.log_info("关闭获得奖励卷轴")
+                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        continue
                     self.sleep(0.4)
                 return True
             else:
@@ -452,6 +466,13 @@ class ExplorationTask(BuffBattleTask):
                     if self.ocr(match=re.compile('探索|二十八'),
                                 box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                         break
+                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
+                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
+                    if self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                        self.log_info("关闭获得奖励卷轴")
+                        self.click_relative(0.5, 0.5, after_sleep=0.8)
+                        continue
                     self.sleep(0.4)
                 return True
             else:
