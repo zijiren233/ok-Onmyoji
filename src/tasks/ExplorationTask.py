@@ -130,147 +130,158 @@ class ExplorationTask(BuffBattleTask):
             return True
             
            
+    # ---------- 探索共用流程（v42：队长/队员/单人三份拷贝的收敛） ----------
+    # 三份 final_battle 的宝箱收尾、两份 seek_target 合并扫描、两份 battle 曾各自复制，
+    # v36~v40 期间多次漏改拷贝（v39 事故根因），统一抽到这里；模式差异只留参数与调用点。
+
+    def _explore_scan(self):
+        """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案）。
+        原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
+        两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。
+        特征匹配框带 name（FeatureSet Box 第 6 构造参），可区分命中。返回 'boss'/'monster'/None。"""
+        boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
+                                  threshold=0.7,
+                                  box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+        if not boxes:
+            return None
+        return 'boss' if any(b.name == 'Exploration_Final_Battle' for b in boxes) else 'monster'
+
+    def _claim_sweep_chests(self):
+        """Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
+        谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航。"""
+        chest_count = 0
+        deadline = time.time() + 8
+        while time.time() < deadline and chest_count < 4:
+            chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
+                                  box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+            if chest:
+                chest_count += 1
+                self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
+                self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+                continue
+            if self.ocr(match=re.compile('探索|二十八'),
+                        box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
+                break
+            # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
+            # 章节场景空转到超时（落地页不出现）。点左上空白区关闭（v34/v35 修复，参考 DailyTask）
+            if self.ocr(match=re.compile('获得奖励'),
+                        box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                self.log_info("关闭获得奖励卷轴")
+                self.click_relative(0.2, 0.2, after_sleep=0.5)
+                continue
+            self.sleep(0.4)
+
+    def _explore_final_battle(self):
+        """打 Boss 战并领完小纸人奖励。三模式共用（v42 对齐）：
+        - 阈值与合并扫描一致（0.7）：合并扫描 0.7 命中而此处更高阈值漏掉会干等/无限循环（队员原 0.9）；
+        - 战败/超时返回 False，调用方保持 boss_done=False 继续扫描（单人路径原先忽略战败结果，
+          会把没打死的 Boss 误标成本圈完成，v42 对齐队长的 res 检查）。"""
+        if not self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
+                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                       raise_if_not_found=False, time_out=3, after_sleep=2):
+            return False
+        res = self.Find_finish(self.BattleTime)
+        if res == 2:
+            self.log_warning("战斗失败！！")
+            return False
+        elif res == 3:
+            self.log_warning("战斗超时！！")
+            return False
+        self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+        self.log_info("最后一次战斗结束")
+        self.count += 1
+        self.trigger_count += 1
+        self.sleep(random.uniform(1.2, 2.2))  # 等战斗结算窗口关闭
+        self._claim_sweep_chests()
+        return True
+
+    def _explore_battle_once(self, after_win_sleep):
+        """点普通怪打一场（没点中则滑动找怪）。after_win_sleep=胜后停顿：
+        队长模式传 3（sleep(3) 等队友），单人传 0.3-0.5s 只等场景回落（v37）。"""
+        if self.wait_click_feature('Exploration_Battle', threshold=0.7,
+                                   box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                   raise_if_not_found=False, time_out=2, after_sleep=0.5):
+            if self.wait_click_feature('Exploration_Battle', threshold=0.7,
+                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                       raise_if_not_found=False, time_out=2, after_sleep=0.5):
+                self.log_info("第一次没点到")
+            else:
+                self.log_info("第一次点到")
+            self.log_info("进入战斗")
+            if self.count == 1:
+                self.log_info("检测是否为自动")
+                self.change_auto(self.green, self.GreenNum)
+            self.Find_finish(self.BattleTime)
+            self.log_info(
+                f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.count += 1
+            self.trigger_count += 1
+            self.sleep(after_win_sleep)
+        else:
+            self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
+            self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
+            self.log_info("移动")
+
+    def _empty_scan_fallback(self):
+        """空扫描兜底阶梯（v39/v40）：
+        ① Boss 可能已被误按普通战斗击杀（两类按钮形似）：先清残留小纸人清扫奖励——
+           不清完奖励场景不会自动退出，落地页检测会永远等不到（v40，用户指出）；
+        ② 落地页：本圈 Boss 死后场景自动退出，出现探索/二十八即本圈完成（v39）；
+        ③ 首次空扫描原地等一拍（第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss），
+           之后大距离滑动找怪。
+        返回 'landing'=本圈完成（调用方置 boss_done），None=继续轮询。"""
+        chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
+                              box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+        if chest:
+            self.log_info("清扫残留小纸人奖励")
+            self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+            # 点宝箱可能弹「获得奖励」卷轴，点左上空白区关闭（参考 DailyTask 已有实现）
+            if self.ocr(match=re.compile('获得奖励'),
+                        box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                self.click_relative(0.2, 0.2, after_sleep=0.5)
+                self.log_info("关闭获得奖励卷轴")
+            return None
+        if self.ocr(match=re.compile('探索|二十八'),
+                    box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
+            return 'landing'
+        self._empty_scans += 1
+        if self._empty_scans == 1:
+            self.sleep(1.2)
+            self.log_info("等待目标出现")
+            return None
+        self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
+        self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
+        self.log_info("移动")
+        return None
+
+    def _seek_explore_target(self, battle):
+        """wait_until 的 pre_action：合并扫描分流 Boss/普通怪/空扫描（队长与单人共用，v36）。
+        状态在实例属性 self._boss_done / self._empty_scans；v38 教训：boss_done 必须每圈重置，
+        重置语句在两个调用方循环体的第一句。"""
+        kind = self._explore_scan()
+        if kind is None:
+            if self._empty_scan_fallback() == 'landing':
+                self._boss_done = True
+            return
+        self._empty_scans = 0
+        if kind == 'boss':
+            if self._explore_final_battle():
+                self._boss_done = True
+            return
+        battle()
+
     def Leader_battle(self):
         self.log_info("进入leader_battle")
         self.count = 1
+        self._boss_done = False
+        self._empty_scans = 0
 
         def battle():
-            # if self.wait_until(
-            #         condition=lambda: self.wait_ocr(match='妖术|普攻', box=self.box_of_screen(0.5, 0.9, 1, 1),
-            #                                         time_out=3),
-            #         pre_action=lambda: self.wait_click_feature('Exploration_Battle', threshold=0.7,
-            #                                                    box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-            #                                                    raise_if_not_found=False, time_out=3, after_sleep=0.5),
-            #         raise_if_not_found=False):
-            if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                        raise_if_not_found=False, time_out=2, after_sleep=0.5)):
-                if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                            box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                            raise_if_not_found=False, time_out=2, after_sleep=0.5)):
-                    self.log_info("第一次没点到")
-                    self.log_info("进入战斗")
-                    if self.count == 1:
-                        self.log_info("检测是否为自动")
-                        self.change_auto(self.green, self.GreenNum)
-                    self.Find_finish(self.BattleTime)
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    self.sleep(3)  # 等等队友
-                else:
-                    self.log_info("第一次点到")
-                    self.log_info("进入战斗")
-                    if self.count == 1:
-                        self.log_info("检测是否为自动")
-                        self.change_auto(self.green, self.GreenNum)
-                    self.Find_finish(self.BattleTime)
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    self.sleep(3)  # 等等队友
-            else:
-                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
-                self.log_info("移动")
-        def final_battle():
-            # 阈值与 seek_target 合并扫描一致（0.7）：合并扫描 0.7 命中而此处 0.9 漏掉会造成无限循环
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
-                                    box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                    raise_if_not_found=False, time_out=3, after_sleep=2):
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("战斗失败！！")
-                    return False
-                elif res == 3:
-                    self.log_warning("战斗超时！！")
-                    return False
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                self.log_info("最后一次战斗结束")
-                self.count+=1
-                self.trigger_count+=1
-                self.sleep(random.uniform(1.2, 2.2))  # 等战斗结算窗口关闭
-                # Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
-                # 谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航
-                chest_count = 0
-                deadline = time.time() + 8
-                while time.time() < deadline and chest_count < 4:
-                    chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                          box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                    if chest:
-                        chest_count += 1
-                        self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
-                        self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                        continue
-                    if self.ocr(match=re.compile('探索|二十八'),
-                                box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                        break
-                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
-                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
-                    if self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                        self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.2, 0.2, after_sleep=0.5)
-                        continue
-                    self.sleep(0.4)
-                return True
-            else:
-                return False
-
-        boss_done = False
-        empty_scans = 0
-
-        def seek_target():
-            """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案，与单人模式同构）。
-            原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
-            两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。"""
-            nonlocal boss_done, empty_scans
-            boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
-                                      threshold=0.7,
-                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-            target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
-                          boxes[0] if boxes else None)
-            if target is None:
-                # Boss 可能已被误按普通战斗击杀（两类按钮形似）：先清残留小纸人清扫奖励——
-                # 不清完奖励场景不会自动退出，落地页检测会永远等不到（v40，用户指出）
-                chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                if chest:
-                    self.log_info("清扫残留小纸人奖励")
-                    self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                    # 点宝箱可能弹「获得奖励」卷轴，点左上空白区关闭（参考 DailyTask 已有实现）
-                    if self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                        self.click_relative(0.2, 0.2, after_sleep=0.5)
-                        self.log_info("关闭获得奖励卷轴")
-                    return
-                # 空扫描再看落地页：本圈 Boss 死后场景自动退出，出现探索/二十八即本圈完成，
-                # 交回循环顶导航进下一圈（v39）
-                if self.ocr(match=re.compile('探索|二十八'),
-                            box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                    boss_done = True
-                    return
-                empty_scans += 1
-                if empty_scans == 1:
-                    # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
-                    self.sleep(1.2)
-                    self.log_info("等待目标出现")
-                    return
-                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
-                self.log_info("移动")
-                return
-            empty_scans = 0
-            if target.name == 'Exploration_Final_Battle':
-                if final_battle():
-                    boss_done = True
-                return
-            battle()
+            # 队长胜后 sleep(3) 等队友（单人模式为 0.3-0.5s，见 _explore_battle_once 注释）
+            self._explore_battle_once(3)
 
         while self.count <= self.AttackNumber:
-            boss_done = False  # v38 关键修复：每圈重置（同单人模式）
+            self._boss_done = False  # v38 关键修复：每圈重置（同单人模式）
             self.handle_coop_invite()
             if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
                              time_out=30,
@@ -285,7 +296,7 @@ class ExplorationTask(BuffBattleTask):
                 self.sleep(1)
                 self.log_info("进入战斗页面")
             if self.count == 1:
-                if self.calculate_color_percentage({"b": (200, 255), "g": (200, 255), "r": (200, 255)}, 
+                if self.calculate_color_percentage({"b": (200, 255), "g": (200, 255), "r": (200, 255)},
                                                 box=self.box_of_screen(0.09, 0.92, 0.11, 0.95)) > 0.2:
                     self.log_info("自动轮换已经开启")
                 else:
@@ -294,10 +305,10 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(2):
                 battle()
             if not self.wait_until(
-            lambda: boss_done,
-            time_out=600, settle_time=0,
-            pre_action=seek_target,
-            raise_if_not_found=False,
+                    lambda: self._boss_done,
+                    time_out=600, settle_time=0,
+                    pre_action=lambda: self._seek_explore_target(battle),
+                    raise_if_not_found=False,
             ):
                 return False
 
@@ -337,67 +348,7 @@ class ExplorationTask(BuffBattleTask):
             elif res == 3:
                 self.log_warning("战斗超时！！")
                 return False
-        def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                       raise_if_not_found=False, time_out=3, after_sleep=2):
-                self.log_info("找到了")
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("战斗失败！！")
-                    return False
-                elif res == 3:
-                    self.log_warning("战斗超时！！")
-                    return False
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                self.log_info("最后一次战斗结束")
-                self.count+=1
-                self.trigger_count+=1
-                self.sleep(random.uniform(1.2, 2.2))  # 等战斗结算窗口关闭
-                # Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
-                # 谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航
-                chest_count = 0
-                deadline = time.time() + 8
-                while time.time() < deadline and chest_count < 4:
-                    chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                          box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                    if chest:
-                        chest_count += 1
-                        self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
-                        self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                        continue
-                    if self.ocr(match=re.compile('探索|二十八'),
-                                box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                        break
-                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
-                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
-                    if self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                        self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.2, 0.2, after_sleep=0.5)
-                        continue
-                    self.sleep(0.4)
-                return True
-            else:
-                self.log_info("mei找到了")
-                return False
-            # if self.wait_feature('Exploration_Finish_Treasure', threshold=0.7,
-            #                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-            #                      raise_if_not_found=False, time_out=3, ):
 
-            # elif self.wait_feature('Exploration_Finish_Treasure', threshold=0.7,
-            #                         box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),time_out=6,):
-            #     if not self.wait_click_feature('Back', threshold=0.7,
-            #                                    box=self.B('Back'),
-            #                                    raise_if_not_found=False, time_out=5, after_sleep=1):
-            #         self.log_warning("找不到Back")
-            #         return False
-            #     self.ocr_and_click("确认", 1, box=self.box_of_screen(0.53, 0.5, 0.68, 0.62))
-            #     return True
-            # elif self.In_Home():
-            #     return True
-            # else:
-            #     return False
         self.count = 1
         while self.count <= self.AttackNumber:
             self.handle_coop_invite()
@@ -420,11 +371,14 @@ class ExplorationTask(BuffBattleTask):
                 for _ in range(2):
                     if not battle():
                         return False
-                if not self.wait_until(final_battle,
-                                    time_out=600, settle_time=0,
-                                    pre_action=battle,
-                                    raise_if_not_found=False,
-                                    ):
+                # Boss 检测/宝箱收尾与队长/单人共用 _explore_final_battle（v42 对齐：队员原
+                # 0.9 阈值漏检 Boss 会干等 600s；队员跟随队长进战不自行导航，故不用
+                # 合并扫描与空扫描滑动阶梯，仍保持「pre_action=battle 等战、condition 扫 Boss」轮询）
+                if not self.wait_until(self._explore_final_battle,
+                                       time_out=600, settle_time=0,
+                                       pre_action=battle,
+                                       raise_if_not_found=False,
+                                       ):
                     return False
                 if self.wait_click_feature('Back', threshold=0.7,
                                            box=self.B('Back'),
@@ -449,140 +403,15 @@ class ExplorationTask(BuffBattleTask):
 
         self.log_info("进入alone_battle")
         self.count = 1
+        self._boss_done = False
+        self._empty_scans = 0
 
         def battle():
-            # if self.wait_until(
-            #         condition=lambda: self.wait_ocr(match='妖术|普攻', box=self.box_of_screen(0.5, 0.9, 1, 1),
-            #                                         time_out=3),
-            #         pre_action=lambda: self.wait_click_feature('Exploration_Battle', threshold=0.7,
-            #                                                    box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-            #                                                    raise_if_not_found=False, time_out=3, after_sleep=0.5),
-            #         raise_if_not_found=False):
-            if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                        raise_if_not_found=False, time_out=2, after_sleep=0.5)):
-                if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                            box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                            raise_if_not_found=False, time_out=2, after_sleep=0.5)):
-                    self.log_info("第一次没点到")
-                    self.log_info("进入战斗")
-                    if self.count == 1:
-                        self.log_info("检测是否为自动")
-                        self.change_auto(self.green,self.GreenNum)
-                    self.Find_finish(self.BattleTime)
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    self.sleep(random.uniform(0.3, 0.5))  # 战后只等场景回落到地图（v37 压短，单人无队友无需久等；上游此处 sleep(3) 是等队友）
-                else:
-                    self.log_info("第一次点到")
-                    self.log_info("进入战斗")
-                    if self.count == 1:
-                        self.log_info("检测是否为自动")
-                        self.change_auto(self.green,self.GreenNum)
-                    self.Find_finish(self.BattleTime)
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    self.sleep(random.uniform(0.3, 0.5))  # 战后只等场景回落到地图（v37 压短，单人无队友无需久等；上游此处 sleep(3) 是等队友）
-            else:
-                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
-                self.log_info("移动")
-
-        def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                       raise_if_not_found=False, time_out=3, after_sleep=2):
-                self.Find_finish(self.BattleTime)
-                self.log_info(
-                    f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                self.log_info("最后一次战斗结束")
-                self.count += 1
-                self.trigger_count += 1
-                self.sleep(random.uniform(1.2, 2.2))  # 等战斗结算窗口关闭
-                # Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
-                # 谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航
-                chest_count = 0
-                deadline = time.time() + 8
-                while time.time() < deadline and chest_count < 4:
-                    chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                          box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                    if chest:
-                        chest_count += 1
-                        self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
-                        self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                        continue
-                    if self.ocr(match=re.compile('探索|二十八'),
-                                box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                        break
-                    # Boss 掉落/清扫奖励的「获得奖励」卷轴偶尔弹出并挡住后续流程，不点会一直停在
-                    # 章节场景空转到超时（落地页不出现）。点一次屏幕中央关闭卷轴（v34 修复）
-                    if self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                        self.log_info("关闭获得奖励卷轴")
-                        self.click_relative(0.2, 0.2, after_sleep=0.5)
-                        continue
-                    self.sleep(0.4)
-                return True
-            else:
-                return False
-
-        boss_done = False
-        empty_scans = 0
-
-        def seek_target():
-            """合并扫描：一次同框扫描 Boss 与普通怪，Boss 优先（v36 用户提案）。
-            原先 wait_until 轮询里 pre_action=battle 扫普通怪(2s)+condition=final_battle 扫 Boss(3s)
-            两次独立扫描各带门禁开销，无目标时每轮白耗 2~3s；现在单次扫描分流。
-            特征匹配框带 name（FeatureSet.find_one_feature Box(..., category_name)），可区分命中。"""
-            nonlocal boss_done, empty_scans
-            boxes = self.find_feature(['Exploration_Final_Battle', 'Exploration_Battle'],
-                                      threshold=0.7,
-                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-            target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
-                          boxes[0] if boxes else None)
-            if target is None:
-                # Boss 可能已被误按普通战斗击杀（两类按钮形似）：先清残留小纸人清扫奖励——
-                # 不清完奖励场景不会自动退出，落地页检测会永远等不到（v40，用户指出）
-                chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                if chest:
-                    self.log_info("清扫残留小纸人奖励")
-                    self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                    # 点宝箱可能弹「获得奖励」卷轴，点左上空白区关闭（参考 DailyTask 已有实现）
-                    if self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                        self.click_relative(0.2, 0.2, after_sleep=0.5)
-                        self.log_info("关闭获得奖励卷轴")
-                    return
-                # 空扫描再看落地页：本圈 Boss 死后场景自动退出，出现探索/二十八即本圈完成，
-                # 交回循环顶导航进下一圈（v39）
-                if self.ocr(match=re.compile('探索|二十八'),
-                            box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                    boss_done = True
-                    return
-                empty_scans += 1
-                if empty_scans == 1:
-                    # 首次空扫描先原地等一拍：第 3 怪死后 Boss 在原地延迟生成，立刻滑走会把视图滑过 Boss
-                    self.sleep(1.2)
-                    self.log_info("等待目标出现")
-                    return
-                self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
-                self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
-                self.log_info("移动")
-                return
-            empty_scans = 0
-            if target.name == 'Exploration_Final_Battle':
-                if final_battle():
-                    boss_done = True
-                return
-            battle()
+            # 单人胜后只等场景回落（v37 压短；上游 sleep(3) 是等队友，队长模式仍用 3）
+            self._explore_battle_once(random.uniform(0.3, 0.5))
 
         while self.count <= self.AttackNumber:
-            boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
+            self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景自动退出后可能停在章节详情页（右下角「探索」）或探索大地图（右侧「第二十八章」），
@@ -625,9 +454,9 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(3):
                 battle()
             if not self.wait_until(
-                    lambda: boss_done,
+                    lambda: self._boss_done,
                     time_out=600, settle_time=0,
-                    pre_action=seek_target,
+                    pre_action=lambda: self._seek_explore_target(battle),
                     raise_if_not_found=False,
             ):
                 return False
