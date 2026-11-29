@@ -156,13 +156,30 @@ class RealmRaidTask(BaseBattleTask):
             #不换
             self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
 
+        dead_targets = set()   # 重试用尽仍打不过的目标，本轮棋盘不再尝试
+        retry = 0              # 当前目标已连败次数
+        retreated = False      # 卡九退四每轮棋盘只做一次
+        empty_streak = 0       # 连续无可挑战目标的次数
         while(self.trigger_count<=attack_num):
 
             target = self.count if self.forward else (10 - self.count)
+            if target in dead_targets:
+                empty_streak += 1
+                self.log_info(f"第 {target} 个此前挑战失败，跳过（已连续 {empty_streak} 个目标无法挑战）")
+                if empty_streak >= 9:
+                    self.log_warning("棋盘上已无可挑战目标，提前结束个人突破")
+                    break
+                self.count = self.count % 9 + 1
+                if self.count == 1:
+                    self.forward = (not self.forward)
+                    dead_targets.clear()
+                    retreated = False
+                continue
             x, y = self._rect_random_point(group_rows[target])
 
             #退四
-            if(self.forward and self.count == 9):
+            if(self.forward and self.count == 9 and not retreated):
+                retreated = True
                 for i in range(4):
                     if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                          box=self.box_of_screen(0.40, 0, 0.65, 0.25),
@@ -202,6 +219,7 @@ class RealmRaidTask(BaseBattleTask):
             if self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
                                            box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
                                            raise_if_not_found=False, time_out=6):
+                empty_streak = 0
                 self.log_info(f"点击第 {target} 个")
 
                 if self.trigger_count == 1:
@@ -214,13 +232,23 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     self.click_green(self.green,self.GreenNum)
 
-                # 突破战斗失败/超时不消耗挑战券：跳过该目标继续下一个，绝不中断任务
+                # 突破战斗失败不消耗挑战券：先重试同一目标，重试用尽才跳过；超时直接跳过
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
-                    self.log_warning(f"第 {target} 个战斗失败，跳过")
+                    if retry < 2:
+                        retry += 1
+                        self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/2 次）")
+                        continue
+                    dead_targets.add(target)
+                    retry = 0
+                    self.log_warning(f"第 {target} 个重试用尽，跳过")
                 elif res == 3:
+                    dead_targets.add(target)
+                    retry = 0
                     self.log_warning(f"第 {target} 个战斗超时，跳过")
-                elif ( self.forward == True and self.count % 3 == 0 ) or (self.forward == False and (self.count) % 3 ==0):
+                else:
+                    retry = 0
+                if res == 1 and (( self.forward == True and self.count % 3 == 0 ) or (self.forward == False and (self.count) % 3 ==0)):
                     self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
                     if res := self.wait_feature('Battle_Finish', threshold=0.7,
                                         box=self.box_of_screen(0.39,0.57,0.62,0.88),
@@ -231,13 +259,17 @@ class RealmRaidTask(BaseBattleTask):
                         self.log_warning("找不到Battle_Finish 222")
 
             else:
-                self.log_warning("没找到进攻，跳过该目标")
-
-
+                empty_streak += 1
+                self.log_warning(f"没找到进攻，跳过该目标（已连续 {empty_streak} 个目标无法挑战）")
+                if empty_streak >= 9:
+                    self.log_warning("棋盘上已无可挑战目标，提前结束个人突破")
+                    break
 
             self.log_info(f"第 {self.count} 个挑战 总共{self.tickets} 第 {self.trigger_count} 次战斗")
             if self.count == 9:
                 self.forward = (not self.forward)
+                dead_targets.clear()
+                retreated = False
             self.count = self.count%9 + 1
             self.trigger_count+=1
             if self.is_sleep:
