@@ -419,30 +419,33 @@ class BaseBattleTask(BaseOmjTask):
             3  超时
         """
         result = 1
+        tip = re.compile("点击|屏幕|继续")
+        tip_box = self.box_of_screen(0.34, 0.87, 0.67, 1)
+
+        def tip_gone():
+            """结算面板的「点击屏幕继续」是否已消失。v56：原先是点完再 wait_ocr 等 1 秒看它还在不在——
+            点中了（文字已消失）反而每次等满 1 秒（真实日志 328/328 场如此，补点分支 0 次触发）。
+            改为等它消失：连续两帧都不在即返回；1 秒后还在才算没点上。"""
+            return self.wait_until(lambda: not self.ocr(match=tip, box=tip_box),
+                                   time_out=1, settle_time=0.1, raise_if_not_found=False)
 
         def finish():
-            if self.wait_ocr(match=re.compile("点击|屏幕|继续"),
-                             box=self.box_of_screen(0.34, 0.87, 0.67, 1),
-                             raise_if_not_found=False, time_out=3):
+            if self.wait_ocr(match=tip, box=tip_box, raise_if_not_found=False, time_out=3):
                 self.sleep(0.5)
                 if random.randint(1, 2) == 1:
                     self.click_rect_random((0.68, 0.1, 0.97, 0.19))
                 else:
                     self.click_rect_random((0.49, 0.89, 0.97, 0.96))
-                if self.wait_ocr(match=re.compile("点击|屏幕|继续"),
-                             box=self.box_of_screen(0.34, 0.87, 0.67, 1),
-                             raise_if_not_found=False, time_out=1):
-                    self.log_info("第一次没点到")
-                    self.sleep(0.5)
-                    if random.randint(1, 2) == 1:
-                        self.click_rect_random((0.68, 0.1, 0.97, 0.19))
-                        return True
-                    else:
-                        self.click_rect_random((0.49, 0.89, 0.97, 0.96))
-                        return True
-                else:
+                if tip_gone():
                     self.log_info("第一次点到Battle_Finish")
                     return True
+                self.log_info("第一次没点到")
+                self.sleep(0.5)
+                if random.randint(1, 2) == 1:
+                    self.click_rect_random((0.68, 0.1, 0.97, 0.19))
+                else:
+                    self.click_rect_random((0.49, 0.89, 0.97, 0.96))
+                return True
             if res := self.wait_feature('Battle_Finish', threshold=0.9,
                                         box=self.B('Battle_Finish'),
                                         raise_if_not_found=False, time_out=6):
@@ -466,9 +469,11 @@ class BaseBattleTask(BaseOmjTask):
 
         def check():
             nonlocal result
-            if self.wait_feature('Battle_Success', threshold=0.9,
-                                               box=self.B('success_box'),
-                                                raise_if_not_found=False, time_out=1,):
+            # v56: 战斗结束轮询的节奏。原先是 胜利横幅等满 1 秒 → 「通关|时间」再等满 1 秒，每轮 ~2.1 秒，
+            # 而这几样都只在战斗结束时出现：战斗进行中每轮都是空等不说，横幅出现后平均还要再等约半个周期
+            # 才被扫到（落在"通关|时间"那 1 秒盲区里时最久）。现在每轮单帧扫一遍全部结局标志，轮与轮之间
+            # 由外层 post_action 小睡 0.2 秒——扫描频率与原先持平（不给 CPU 加负担），但盲区从 1 秒缩到 0.35 秒
+            if self.find_one('Battle_Success', threshold=0.9, box=self.B('success_box')):
                 self.sleep(0.2)
                 self.click_rect_random((0.1, 0.1, 0.9, 0.47))
                 if res1 := self.find_one('Battle_Success', threshold=0.9,
@@ -495,8 +500,7 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     self.log_info("第一次点到1")
                     return True
-            if self.wait_ocr(match=re.compile("通关|时间"),box=self.box_of_screen(0.1, 0.77, 0.24, 0.86),
-                             time_out=1,raise_if_not_found=False):
+            if self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.1, 0.77, 0.24, 0.86)):  # v56: 常驻文字，单帧识别
                 self.sleep(1)
                 self.click_rect_random((0.36, 0.07, 0.61, 0.18))
                 self.log_info("通关")
@@ -531,7 +535,10 @@ class BaseBattleTask(BaseOmjTask):
                     return True
             return False
 
-        if self.wait_until(check, time_out=battle_time, settle_time=0, raise_if_not_found=False):
+        # post_action 只在 check() 没命中后执行（见框架 wait_condition）：轮间小睡 0.2 秒，
+        # 让单帧扫描的频率与原先的"每轮 7 次扫描 / 2.1 秒"持平；sleep 走任务自己的 sleep，停止按钮仍随时生效
+        if self.wait_until(check, time_out=battle_time, settle_time=0, raise_if_not_found=False,
+                           post_action=lambda: self.sleep(0.2)):
             return result
 
         self.log_warning("战斗结束超时")

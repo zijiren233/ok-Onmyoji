@@ -234,6 +234,9 @@ class ExplorationTask(BuffBattleTask):
         if self.wait_click_feature('Exploration_Battle', threshold=0.7,
                                    box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
                                    raise_if_not_found=False, time_out=2, after_sleep=0.5):
+            # 注：点怪后这 2 秒是"按钮还在就补点"。它几乎每次都等满（真实日志 276/276 场），看似空等，
+            # 但与战斗开场动画重叠（点怪→胜利横幅 ≈8.3 秒），不在关键路径上——v56 仿真证实改短它并不省时间，
+            # 所以保持原样，不要"修"它
             if self.wait_click_feature('Exploration_Battle', threshold=0.7,
                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
                                        raise_if_not_found=False, time_out=2, after_sleep=0.5):
@@ -279,8 +282,12 @@ class ExplorationTask(BuffBattleTask):
             return 'landing'
         self._empty_scans += 1
         if self._empty_scans == 1:
-            self.sleep(1.2)
             self.log_info("等待目标出现")
+            # v56: 原先盲等 1.2 秒再由外层重扫。改为这 1.2 秒里持续扫（每帧一次），目标一出现立刻交回外层；
+            # 满 1.2 秒仍没有才让外层走下面的滑动。「先不滑动」这一点不变——Boss 在原地延迟生成，
+            # 扫到就走不会滑过它；结算后地图晚回来半秒也不再白付一轮 1.6 秒的代价
+            self.wait_until(lambda: self._explore_scan() is not None, time_out=1.2, settle_time=0,
+                            raise_if_not_found=False)
             return None
         self._swipe(0.82, 0.45, 0.28, 0.45, 0.5)  # 大距离滑动找怪
         self.sleep(random.uniform(0.2, 0.4))  # 只等滑动动画落定，别久停（v35，上游此处 sleep(1)）
