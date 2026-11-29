@@ -298,18 +298,19 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning("没有识别到预设")
             return False
         self.sleep(2)
-        list_box = self.box_of_screen(0.30, 0.30, 0.50, 0.90)
-        group_rects = {1: (0.04, 0.35, 0.11, 0.4), 2: (0.04, 0.43, 0.11, 0.49),
-                       3: (0.04, 0.52, 0.11, 0.57), 4: (0.04, 0.61, 0.11, 0.66),
-                       5: (0.04, 0.69, 0.11, 0.75), 6: (0.04, 0.78, 0.11, 0.83),
-                       7: (0.04, 0.87, 0.11, 0.93), 8: (0.04, 0.95, 0.11, 0.96)}
+        # 面板实测布局（1440x810 截图校准）：分组列 x0.03~0.12（默认分组 y≈0.31、分组2 y≈0.41），
+        # 队伍卡片列表 x0.145~0.525，队伍名在卡片左上角 x≈0.20~0.28，出战按钮 (0.29~0.36, 0.885~0.93)
+        list_box = self.box_of_screen(0.17, 0.28, 0.52, 0.90)
+        group_rects = {1: (0.03, 0.28, 0.12, 0.35), 2: (0.03, 0.38, 0.12, 0.45),
+                       3: (0.03, 0.48, 0.12, 0.55), 4: (0.03, 0.58, 0.12, 0.65),
+                       5: (0.03, 0.68, 0.12, 0.75), 6: (0.03, 0.78, 0.12, 0.85)}
         found = False
         for _round in range(2):
             for rect in group_rects.values():
                 self.click_rect_random(rect)
                 self.sleep(1)
                 last = None
-                for _ in range(3):
+                for _ in range(4):
                     res = self.ocr(match=re.compile(team_name), box=list_box)
                     if res:
                         self.click(res[0], after_sleep=0.5)
@@ -319,11 +320,11 @@ class BaseBattleTask(BaseOmjTask):
                     if names and names == last:
                         break  # 该组列表到底
                     last = names
-                    self._swipe(0.40, 0.80, 0.40, 0.40, 0.5)
+                    self._swipe(0.33, 0.80, 0.33, 0.40, 0.5)
                     self.sleep(random.uniform(1.0, 1.4))
                 if found:
                     break
-                self._swipe(0.40, 0.40, 0.40, 0.80, 0.4)  # 手指下滑拨回顶部
+                self._swipe(0.33, 0.40, 0.33, 0.80, 0.4)  # 手指下滑拨回顶部
                 self.sleep(random.uniform(0.9, 1.2))
             if found:
                 break
@@ -333,10 +334,10 @@ class BaseBattleTask(BaseOmjTask):
             if self.wait_click_ocr(match=re.compile("确定"),
                                    box=self.box_of_screen(0.26, 0.88, 0.40, 0.96),
                                    raise_if_not_found=False, time_out=2):
-                self.click_relative(0.33, 0.93, after_sleep=0.5)
+                self.click_relative(0.32, 0.91, after_sleep=0.5)
                 self.log_warning("御魂不一致！！")
             else:
-                self.click_relative(0.33, 0.93, after_sleep=0.5)
+                self.click_relative(0.32, 0.91, after_sleep=0.5)
             self.log_info(f"已按名字选择预设队伍「{team_name}」")
         else:
             self.log_warning(f"预设面板中未找到「{team_name}」")
