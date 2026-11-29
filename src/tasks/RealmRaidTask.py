@@ -38,6 +38,7 @@ class RealmRaidTask(BaseBattleTask):
         self.personal_wait_refresh = False
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
+        self.ryou_detoured = False  # 本轮刷新冷却是否已转过寮突破（防止反复空转）
         personal_pending = bool(self.config["RealmRaid"])
         ryou_pending = bool(self.config["RyouToppa"])
         guard = 0
@@ -79,7 +80,7 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     self.log_warning("寮突破未完成，跳过")
                 if self.ryou_certainly_done or not personal_pending:
-                    # 确定全破不再来；或个人已彻底结束，本轮任务内次数不会恢复
+                    # 确定全破不再来；或个人已彻底结束——不为等寮次数恢复（每5分钟+1次）拖长任务，下次任务继续
                     ryou_pending = False
                 self.ryou_may_have_work = ryou_pending
                 self.wait_click_feature("Cancel_Old", time_out=3,
@@ -197,8 +198,10 @@ class RealmRaidTask(BaseBattleTask):
             if m:  # 冷却中：解析剩余 mm:ss（固定5分钟冷却，OCR 误读也不会等超过5分半）
                 mm = int(m.group(1))
                 ss = int(m.group(2)) if m.group(2) else 0
-                if self.ryou_may_have_work:
+                if self.ryou_may_have_work and not self.ryou_detoured:
                     # 寮突破还有可打的：转去打寮突破消耗冷却，回头再刷新
+                    # （每次冷却只转一次，防止寮没恢复时来回空跑耗尽轮次）
+                    self.ryou_detoured = True
                     self.log_info(f"刷新冷却约 {mm}分{ss}秒，先转寮突破，回头再刷新")
                     return False
                 wait_s = min(mm * 60 + ss + 15, 320)
@@ -214,6 +217,7 @@ class RealmRaidTask(BaseBattleTask):
             self.count = 1
             self.forward = True
             retreated = False
+            self.ryou_detoured = False  # 新盘新冷却，转寮机会重置
             self.sleep(random.uniform(1.0, 1.5))
             return True
 
