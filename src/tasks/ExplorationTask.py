@@ -233,8 +233,21 @@ class ExplorationTask(BuffBattleTask):
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
-                # 空扫描先看落地页：本圈 Boss 死后场景自动退出（含 Boss 被误按普通战斗击杀的兜底），
-                # 出现探索/二十八即本圈完成，交回循环顶导航进下一圈（v39）
+                # Boss 可能已被误按普通战斗击杀（两类按钮形似）：先清残留小纸人清扫奖励——
+                # 不清完奖励场景不会自动退出，落地页检测会永远等不到（v40，用户指出）
+                chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+                if chest:
+                    self.log_info("清扫残留小纸人奖励")
+                    self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+                    # 点宝箱可能弹「获得奖励」卷轴，点左上空白区关闭（参考 DailyTask 已有实现）
+                    if self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
+                        self.log_info("关闭获得奖励卷轴")
+                    return
+                # 空扫描再看落地页：本圈 Boss 死后场景自动退出，出现探索/二十八即本圈完成，
+                # 交回循环顶导航进下一圈（v39）
                 if self.ocr(match=re.compile('探索|二十八'),
                             box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                     boss_done = True
@@ -532,8 +545,21 @@ class ExplorationTask(BuffBattleTask):
             target = next((b for b in boxes if b.name == 'Exploration_Final_Battle'),
                           boxes[0] if boxes else None)
             if target is None:
-                # 空扫描先看落地页：本圈 Boss 死后场景自动退出（含 Boss 被误按普通战斗击杀的兜底），
-                # 出现探索/二十八即本圈完成，交回循环顶导航进下一圈（v39）
+                # Boss 可能已被误按普通战斗击杀（两类按钮形似）：先清残留小纸人清扫奖励——
+                # 不清完奖励场景不会自动退出，落地页检测会永远等不到（v40，用户指出）
+                chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+                if chest:
+                    self.log_info("清扫残留小纸人奖励")
+                    self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+                    # 点宝箱可能弹「获得奖励」卷轴，点左上空白区关闭（参考 DailyTask 已有实现）
+                    if self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
+                        self.log_info("关闭获得奖励卷轴")
+                    return
+                # 空扫描再看落地页：本圈 Boss 死后场景自动退出，出现探索/二十八即本圈完成，
+                # 交回循环顶导航进下一圈（v39）
                 if self.ocr(match=re.compile('探索|二十八'),
                             box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                     boss_done = True
