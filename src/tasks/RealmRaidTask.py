@@ -40,8 +40,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_warning("找不到结界页面")
                 return False
             if not self.realmraid_battle():
-                self.log_warning("个人突破失败")
-                return False
+                self.log_warning("个人突破未能完成（票数不足或提前结束），继续寮突破")
             self.wait_click_feature("Cancel_Old",time_out=3,
                                     threshold=0.8,
                                     box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
@@ -66,8 +65,7 @@ class RealmRaidTask(BaseBattleTask):
             if self.ryoutoppa_battle():
                 self.log_info("寮突破成功")
             else:
-                self.log_warning("寮突破失败")
-                return False
+                self.log_warning("寮突破未完成，跳过")
             self.wait_click_feature("Cancel_Old", time_out=3,
                                     threshold=0.8,
                                     box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
@@ -216,26 +214,24 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     self.click_green(self.green,self.GreenNum)
 
-            else:
-                self.log_info("没找到进攻")
-                return False
+                # 突破战斗失败/超时不消耗挑战券：跳过该目标继续下一个，绝不中断任务
+                res = self.Find_finish(self.BattleTime)
+                if res == 2:
+                    self.log_warning(f"第 {target} 个战斗失败，跳过")
+                elif res == 3:
+                    self.log_warning(f"第 {target} 个战斗超时，跳过")
+                elif ( self.forward == True and self.count % 3 == 0 ) or (self.forward == False and (self.count) % 3 ==0):
+                    self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
+                    if res := self.wait_feature('Battle_Finish', threshold=0.7,
+                                        box=self.box_of_screen(0.39,0.57,0.62,0.88),
+                                        raise_if_not_found=False, time_out=5):
+                        self.sleep(1)
+                        self.click(res,after_sleep=1)
+                    else:
+                        self.log_warning("找不到Battle_Finish 222")
 
-            res = self.Find_finish(self.BattleTime)
-            if res == 2:
-                self.log_warning("战斗失败！！")
-                return False
-            elif res == 3:
-                self.log_warning("战斗超时！！")
-                return False
-            if ( self.forward == True and self.count % 3 == 0 ) or (self.forward == False and (self.count) % 3 ==0):
-                self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
-                if res := self.wait_feature('Battle_Finish', threshold=0.7,
-                                    box=self.box_of_screen(0.39,0.57,0.62,0.88),
-                                    raise_if_not_found=False, time_out=5):
-                    self.sleep(1)
-                    self.click(res,after_sleep=1)
-                else:
-                    self.log_warning("找不到Battle_Finish 222")
+            else:
+                self.log_warning("没找到进攻，跳过该目标")
 
 
 
@@ -348,7 +344,6 @@ class RealmRaidTask(BaseBattleTask):
                 target += 1
                 self.trigger_count += 1
             elif res == 3:
-                self.log_warning(f"第{target}个 挑战超时")
-                self.Back_Home()
-                return False
-                # TODO: 用户自行处理超时逻辑
+                self.log_warning(f"第{target}个 挑战超时，换下一个")
+                target += 1
+                self.trigger_count += 1
