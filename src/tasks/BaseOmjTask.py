@@ -347,6 +347,62 @@ class BaseOmjTask(BaseTask):
             return True
         else:
             return False
+    def handle_coop_invite(self):
+        """检测「协助悬赏封印」协作邀请弹窗，按配置自动接受（默认）或拒绝。命中返回 True。
+        弹窗布局(1920x1080 实测)：标题协助悬赏封印 x0.42~0.61/y0.06~0.14，接受 (0.72~0.78, 0.66~0.72)，
+        拒绝在其正下方 (0.72~0.78, 0.78~0.84)。"""
+        if not self.wait_ocr(match=re.compile('协助悬赏封印'),
+                             box=self.box_of_screen(0.40, 0.03, 0.65, 0.15),
+                             raise_if_not_found=False, time_out=0.4):
+            return False
+        action = str(self.config.get("Coop Invite") or "接受").strip()
+        if action not in ("接受", "拒绝"):
+            action = "接受"
+        self.log_info(f"检测到协助悬赏封印邀请，自动{action}")
+        if self.wait_click_ocr(match=re.compile(action),
+                               box=self.box_of_screen(0.60, 0.58, 0.88, 0.92),
+                               raise_if_not_found=False, time_out=3, after_sleep=1.2):
+            self.log_info(f"已{action}协作邀请")
+        else:
+            self.log_warning(f"协作邀请{action}点击失败")
+        return True
+
+    def _coop_gate(self):
+        """所有点击/滑动/滚动前的协作邀请拦截。节流 0.5 秒（单次小框 OCR），防重入。"""
+        if getattr(self, '_coop_busy', False):
+            return
+        now = time.time()
+        if now - getattr(self, '_coop_last_scan', 0.0) < 0.5:
+            return
+        self._coop_last_scan = now
+        self._coop_busy = True
+        try:
+            if self.ocr(match=re.compile('协助悬赏封印'),
+                        box=self.box_of_screen(0.40, 0.03, 0.65, 0.15)):
+                self.handle_coop_invite()
+        finally:
+            self._coop_busy = False
+
+    def click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().click(*args, **kwargs)
+
+    def right_click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().right_click(*args, **kwargs)
+
+    def middle_click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().middle_click(*args, **kwargs)
+
+    def middle_click_relative(self, *args, **kwargs):
+        self._coop_gate()
+        return super().middle_click_relative(*args, **kwargs)
+
+    def swipe_relative(self, *args, **kwargs):
+        self._coop_gate()
+        return super().swipe_relative(*args, **kwargs)
+
     def in_home_and_back(self):
 
         if self.In_Home():
@@ -591,6 +647,7 @@ class BaseOmjTask(BaseTask):
         self.click_relative(x, y, after_sleep=1)
         self.log_info(f"选择第 {n} 个{label} ({x}, {y})")
     def click_relative(self, x, y, *args, **kwargs):
+        self._coop_gate()
         # 固定坐标点击加入小幅随机偏移，模拟人手（框架为精确像素点击，无随机）
         x = min(max(x + random.uniform(-0.0035, 0.0035), 0.0), 1.0)
         y = min(max(y + random.uniform(-0.005, 0.005), 0.0), 1.0)
@@ -598,6 +655,7 @@ class BaseOmjTask(BaseTask):
 
     def click_box(self, box=None, relative_x=0.5, relative_y=0.5, raise_if_not_found=False,
                   move_back=False, move=True, down_time=0.01, after_sleep=1):
+        self._coop_gate()
         # 框架 relative_with_variance 的方差恒为 ±0.1 像素（int 后等于无随机），
         # 这里改为在框内 15%~85% 范围真实随机取点
         if isinstance(box, list):
@@ -637,6 +695,7 @@ class BaseOmjTask(BaseTask):
         0.35~0.5 秒只有 3~5 步且总拖动时长不到 50ms，属于「瞬移甩动」，
         游戏会按快速轻扫处理（限速/惯性衰减），实际画面位移很小。
         这里按 ~60fps 真实插值移动，模拟人手拖动节奏。失败时回退框架实现。"""
+        self._coop_gate()
         self.executor.reset_scene()
         try:
             from pynput import mouse

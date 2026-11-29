@@ -15,11 +15,13 @@ class ExplorationTask(BuffBattleTask):
             "Friend 1": "",
             "Friend 2": "",
             "FindMode": "好友",
+            "Coop Invite": "接受",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Lock Team Enable":"困28的锁阵容为自动轮换，在使用之前请务必设置好自动轮换，任务会自动打开",
+            "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
 
         })
         self.config_type.update({
@@ -30,6 +32,10 @@ class ExplorationTask(BuffBattleTask):
             "FindMode": {
                 "type": "drop_down",
                 "options": ["好友", "跨区", "寮友"],
+            },
+            "Coop Invite": {
+                "type": "drop_down",
+                "options": ["接受", "拒绝"],
             },
         })
     def run(self):
@@ -200,6 +206,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
         while self.count <= self.AttackNumber:
+            self.handle_coop_invite()
             if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
                              time_out=30,
                              raise_if_not_found=False,
@@ -321,6 +328,7 @@ class ExplorationTask(BuffBattleTask):
             #     return False
         self.count = 1
         while self.count <= self.AttackNumber:
+            self.handle_coop_invite()
             self.log_info("等待邀请")
             if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
                                        box=self.B('Invitation_Confirm'),
@@ -444,6 +452,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
         while self.count <= self.AttackNumber:
+            self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景自动退出后可能停在章节详情页（右下角「探索」）或探索大地图（右侧「第二十八章」），
             # 一次合并匹配避免在落错页面上空等超时（大地图没有「探索」按钮，旧逻辑会白等6秒）

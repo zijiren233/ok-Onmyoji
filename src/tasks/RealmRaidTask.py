@@ -19,11 +19,19 @@ class RealmRaidTask(BaseBattleTask):
             "RyouToppa":False,
             "RealmRaid_Team":"1,1",
             "RyouToppa_Team": "1,1",
+            "Coop Invite": "接受",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "AttackNumber":"对于结界突破无需填写",
             "Team Name": "预设队伍名字：队伍编号留空时，按此名字在预设列表中自动搜索切换",
+            "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
+        })
+        self.config_type.update({
+            "Coop Invite": {
+                "type": "drop_down",
+                "options": ["接受", "拒绝"],
+            },
         })
     def run(self):
         self.in_home_and_back()
@@ -222,6 +230,7 @@ class RealmRaidTask(BaseBattleTask):
             return True
 
         while(self.trigger_count<=attack_num):
+            self.handle_coop_invite()
 
             target = self.count if self.forward else (10 - self.count)
             if target in dead_targets:
@@ -368,6 +377,7 @@ class RealmRaidTask(BaseBattleTask):
             self.Lock_team((0.14, 0.82, 0.2, 0.9), lock=True)
 
         while True:
+            self.handle_coop_invite()
             if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                  box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                                  raise_if_not_found=False, time_out=6):
