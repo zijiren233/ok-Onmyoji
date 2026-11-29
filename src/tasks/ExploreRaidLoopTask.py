@@ -55,6 +55,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "RyouToppa": True,  # 覆盖 RealmRaidTask 默认 False：突破段包含寮突破（用户要求）
             "UserStatus": "单人",
         })
+        # v55: 探索阶段换队去重记录。此前只在 _run_impl 里初始化——验证任务直接调 _explore_phase 时
+        # Preset Enable 开着会 AttributeError（_switch_preset 读它）
+        self._last_preset = None
         self.config_description.update({
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾，一个任务替代两个任务的错峰调度",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
@@ -69,6 +72,10 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 编排 ----------
 
     def run(self):
+        # v55: 摸鱼/休息时钟在 run 入口重置。界面点「启动」走框架 TaskExecutor.execute → task.run()，
+        # 根本不经过 run_safe（那只是三个调度器的入口）——v49 把重置放在 run_safe 里，界面启动这条
+        # 主路径上从未生效：任务实例被复用，上一轮的到期时间早已过去，一开局就摸鱼、第一圈末就休息
+        self._humanize_reset()
         try:
             return self._run_impl()
         finally:
@@ -161,16 +168,18 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             self.Back_Home()
         self._explore_stop_reason = None
         self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
-        if not self.Exploration_page(enter=False):
+        if not self.Exploration_page(hard=False):
             self.log_warning("Exploration_page 失败")
             return False
-        # v51: 详情页上就能读到票——已满/时间将尽就不进场景白打一圈（章节场景里 HUD 不可见，
-        # Alone_battle 第 1 圈顶部那次 stop_when 其实读不到票）
+        # v51: 详情页上就能读到票——已满/时间将尽就不进场景白打一圈
         if self._explore_stop_check(deadline):
             self.log_info("进入章节前已满足停止条件，不打圈直接收尾")
-        elif not self.enter_chapter_scene():
-            self.log_warning("enter_chapter_scene 失败")
+        elif not self.select_hard_mode():
+            self.log_warning("选中困难难度失败")
             return False
+        # ⚠️ 点「困难」只是选中左栏难度页签，画面仍在章节详情页（真实日志：alone_battle 开局 2 秒即点到
+        # 右下角「探索」）。进章节场景由 Alone_battle 每圈开头的导航完成——它的设计前提就是从详情页/
+        # 落地页出发。v51~v54 这里叫 enter_chapter_scene()、注释写"进章节场景"，是误判（v55 更正）
         elif not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
                                    stop_when=lambda: self._explore_stop_check(deadline)):
             self.log_warning("Alone_battle 未正常结束")
@@ -215,6 +224,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
+        # v55: 突破段的换队去重记录必须先反映探索阶段换上的阵容（此前只做突破→探索的单向同步）。
+        # 第 1 轮突破把 _raid_last_team 记成 B 后，第 2 轮探索换成 A，再进突破时 _raid_alternation 读到
+        # 的仍是 B → 判定「已是 B」不换队 → 个人+寮突破全程用探索阵容 A 打，之后每轮都错。
+        # _last_preset 只在换队成功时更新，所以它始终等于当前阵容；None(未知) → 突破段必换
+        self._raid_last_team = self._last_preset
         ok = self._raid_alternation(max_attacks=cap)
         paused = self.personal_wait_refresh
         self.personal_wait_refresh = False
@@ -229,7 +243,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     def _read_tickets_on_chapter_page(self):
         """进困28**详情页**读右上角突破券「x/30」（仅开局决策用）。返回票数 / None（读不到）。
         决策导航不加 buff；enter=False 停在详情页——章节场景里 HUD 不可见（v51 修复）。读完结 Back_Home。"""
-        if not self.Exploration_page(open_buff=False, enter=False):
+        if not self.Exploration_page(open_buff=False, hard=False):
             self.log_warning("进困28详情页失败")
             return None
         tickets = self._tickets_ocr_now()

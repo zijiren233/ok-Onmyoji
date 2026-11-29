@@ -127,9 +127,11 @@ class BaseOmjTask(BaseTask):
 # endregion
     def run_safe(self):
         """包装 run()：管理 fail_count + onetime_failed + failed_task。"""
-        # v49: 每轮运行入口重置摸鱼/休息时钟。任务实例跨轮复用（TaskScheduler/AutoScheduleRunner/
-        # AutoRecover 三条调度路径都从这里进入），不重置则隔很久再跑时上一轮的到期时间早已
-        # 过去，开局第一圈就摸鱼/休息（仿真 H 场景证实）
+        # v49: 摸鱼/休息时钟重置。任务实例跨轮复用，不重置则隔很久再跑时上一轮的到期时间早已
+        # 过去，开局第一圈就摸鱼/休息（仿真 H 场景证实）。
+        # v55 更正：run_safe 只是三个调度器（TaskScheduler/AutoScheduleRunner/AutoRecover）的入口，
+        # **界面点「启动」走框架 TaskExecutor.execute → task.run()，不经过这里**——所以用到的三个任务
+        # （探索/突破/循环）在各自 run() 入口也重置了一次；这里那次保留给其它经调度器运行的任务
         self._humanize_reset()
         if not self.logged_in:
             if not self.executor.device_manager.device_connected():
@@ -479,29 +481,32 @@ class BaseOmjTask(BaseTask):
                 self.log_info("退出闲庭模式")
                 self.sleep(1)
         self.log_info("寻找町中")
-        # v44: 一次多模板轮询扫描合并原 3 次串行全屏探测（Fox紧框3s→Fox宽框3s→町中3s——
-        # B('Home_Town')/B('Home_Explore') 均不在 feature_boxes 定义=全屏框）。非主页调用
-        # （各任务开头 / Back_Home 到达探测）从最长 ~9s 降到 3s 上限，帧扫描 3 次并 1 次。
-        # wait_condition 返回条件真值（TaskExecutor.wait_condition），settle_time=0 首个命中帧即回。
-        hits = self.wait_until(
-            lambda: self.find_feature(['Fox_Home_Explore', 'Home_Town', 'Home_Explore'],
-                                      box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
-            time_out=3, settle_time=0, raise_if_not_found=False)
+        # v55: 主页探测改以狐皮**静态装饰** Fox_Home_Feature 为主判据（_find_home_features）。
+        # 此前（上游与 v44）靠飘动的探索灯笼 Fox_Home_Explore @0.8 + 轮询等它飘过高分的那一帧：
+        # 两天日志 72 次探测里 41 次(61%) 耗时 >1.5s（中位 2.0s、最长 5.5s），4 次 6s 内都没等到
+        # 掉进 40s 回主页循环（即用户看到的「寻找町中」卡住）。32 张真实截图实测：静态装饰主页
+        # 0.97~0.98 / 非主页最高 0.70，首帧即中；灯笼主页 0.52~0.79 / 非主页 0.53，无区分度且逐帧波动。
+        # 一次全屏多模板扫描；wait_until 返回条件真值，settle_time=0 首个命中帧即回。
+        hits = self.wait_until(self._find_home_features, time_out=3, settle_time=0, raise_if_not_found=False)
         town = town1 = None
+        fox_feature = next((b for b in hits if b.name == self._HOME_STATIC_FEATURE), None) if hits else None
         fox = next((b for b in hits if b.name == 'Fox_Home_Explore'), None) if hits else None
-        if fox is not None:
+        if fox_feature is not None or fox is not None:
             self.home_ui = 2
             self.log_info("Fox")
-            # Fox 紧框(0.55-0.63/0.27-0.44)内命中=入口在标准位；仅宽框可见=庭院偏位/遮挡，
-            # 沿用原 town1→reset() 恢复路径（按命中框中心位置区分，不丢原恢复分支）
-            w, h = self.frame.shape[1], self.frame.shape[0]
-            cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
-            if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
-                town = fox
+            if fox_feature is not None:
+                town = fox_feature  # 静态装饰可见 = 庭院正常显示
             else:
-                town1 = fox
+                # 只有灯笼命中：紧框(0.55-0.63/0.27-0.44)内=入口在标准位；仅宽框可见=庭院偏位/遮挡，
+                # 沿用原 town1→reset() 恢复路径（按命中框中心位置区分）
+                w, h = self.frame.shape[1], self.frame.shape[0]
+                cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
+                if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
+                    town = fox
+                else:
+                    town1 = fox
         elif hits:
-            town = hits[0]  # Home_Town / Home_Explore 任一命中即经典主页（列表按置信度序）
+            town = hits[0]  # Home_Town / Home_Explore 任一命中即经典庭院（列表按置信度序）
             self.home_ui = 1
             self.log_info("Home")
         if town is None and town1 is None:
@@ -590,6 +595,10 @@ class BaseOmjTask(BaseTask):
                 ):
             self.logged_in = True
             self.log_info("游戏启动成功")
+            # v55: 成功恢复要返回 True——此前掉到函数末尾返回 None，调用方（Alone_battle 的
+            # elif Back_Home()、验证项「Back_Home 返回成功」）把一次成功的恢复当成失败；
+            # 下方重启分支的成功路径本来就是 return True
+            return True
         else:
             self.log_warning("出现未知错误！重启")
             self.restart_game()
@@ -645,13 +654,28 @@ class BaseOmjTask(BaseTask):
     #   · 在战斗间隙（圈末/突破场间）：_grind_rest 短休 20~60 秒（BaseBattleTask）
     # v49: 两者各用独立到期时钟（_idle_next_at / _rest_next_at）。v48 让二者共享一个时钟，
     # 高频的 _grind_rest（每圈/每场都检查）总是先把额度用掉，主页摸鱼几乎永远轮不到
-    # （仿真：57 分钟 0 次摸鱼）。两时钟都在每轮 run_safe 入口重置。
+    # （仿真：57 分钟 0 次摸鱼）。两时钟都在每次运行入口重置（探索/突破/循环任务各自的 run()；
+    # run_safe 里那次只覆盖调度器路径——界面启动不经过 run_safe，v55 更正）。
     # 每个动作的退出与回归路径单一出口 _idle_recover（完整 in_home_and_back：主页探测失败
     # 走 Back_Home 恢复）。
 
-    _HOME_PROBE_FEATURES = ['Fox_Home_Explore', 'Home_Town', 'Home_Explore']
+    # 主页特征（In_Home 与 _home_visible 共用一次全屏扫描 _find_home_features）：
+    #   Fox_Home_Feature  狐皮左上静态装饰 —— 主判据，主页 0.97~0.98 / 非主页最高 0.70 → 阈值 0.85，首帧即中
+    #   Fox_Home_Explore  狐皮探索灯笼 —— 飘动动画，主页 0.52~0.79 逐帧波动，仅作后备（@0.8）
+    #   Home_Town / Home_Explore  经典庭院（@0.8）
+    # （32 张真实截图 + 两天日志实测，见 In_Home 注释）
+    _HOME_STATIC_FEATURE = 'Fox_Home_Feature'
+    _HOME_STATIC_THRESHOLD = 0.85
+    _HOME_PROBE_FEATURES = ['Fox_Home_Feature', 'Fox_Home_Explore', 'Home_Town', 'Home_Explore']
     _IDLE_CLOCK = '_idle_next_at'
     _REST_CLOCK = '_rest_next_at'
+
+    def _find_home_features(self):
+        """一次全屏多模板扫描找主页特征；静态装饰单独用更高阈值。返回命中框列表（可能为空）。"""
+        hits = self.find_feature(self._HOME_PROBE_FEATURES,
+                                 box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8)
+        return [b for b in hits
+                if b.name != self._HOME_STATIC_FEATURE or b.confidence >= self._HOME_STATIC_THRESHOLD]
 
     def _humanize_gap_minutes(self):
         """解析 Humanize 配置（"1,10,25"）→ (下限, 上限) 分钟；关闭或格式非法返回 None。"""
@@ -689,11 +713,10 @@ class BaseOmjTask(BaseTask):
             setattr(self, clock, time.time() + random.uniform(*gap) * 60)
 
     def _home_visible(self, time_out=2.0):
-        """轻量主页判定（无副作用，摸鱼动作的前置验证）：任一庭院入口特征可见即 True。"""
-        return bool(self.wait_until(
-            lambda: self.find_feature(self._HOME_PROBE_FEATURES,
-                                      box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
-            time_out=time_out, settle_time=0, raise_if_not_found=False))
+        """轻量主页判定（无副作用，摸鱼动作的前置/收尾验证）：任一主页特征可见即 True
+        （与 In_Home 同一扫描 _find_home_features；v55 起首帧即回，不再等灯笼飘动）。"""
+        return bool(self.wait_until(self._find_home_features, time_out=time_out, settle_time=0,
+                                   raise_if_not_found=False))
 
     IDLE_ACTIONS = ('chat', 'wander', 'shikigami', 'stare')
     IDLE_LABELS = {'chat': '开聊天围观', 'wander': '庭院闲逛',

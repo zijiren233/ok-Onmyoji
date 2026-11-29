@@ -6,6 +6,11 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 
 
 class ExplorationTask(BuffBattleTask):
+    # 章节场景左下角「自动轮换」文字的 OCR 搜索框。v55 实测（8 张场景类截图）：旧框 (0.09,0.9,0.2,0.97)
+    # 只裁到 211x75px、4 个小字偶尔识别不出（6/8 命中，漏的 2 张每圈白等 10 秒并跳过宝箱领取）；
+    # 放宽到此框 8/8 命中、非场景页面零误命中、仅 +3ms
+    ROTATION_BOX = (0.06, 0.88, 0.24, 0.99)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -42,6 +47,7 @@ class ExplorationTask(BuffBattleTask):
             },
         })
     def run(self):
+        self._humanize_reset()  # v55: 界面启动不经 run_safe，圈间休息时钟必须在 run 入口重置（见 ExploreRaidLoopTask.run）
         try:
             return self._run_impl()
         finally:
@@ -89,10 +95,13 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
-    def Exploration_page(self, open_buff=True, enter=True):
-        """主页 → 探索大地图（可开加成）→ 点「二十八」进章节详情页；enter=True 再点「困难」进章节场景。
-        enter=False 停在详情页：右上角突破券 HUD 只在探索大地图/详情页可见，章节场景里没有
-        （26 张真实截图普查：场景内 7 张全无 x/30）——v51 修循环任务「开局读票」读的其实是场景。"""
+    def Exploration_page(self, open_buff=True, hard=True):
+        """主页 → 探索大地图（可开加成）→ 点「二十八」进章节详情页；hard=True 再点左栏「困难」选中难度页签。
+        ⚠️ 两种情况结束时画面都在**章节详情页**——点「困难」不进场景。进章节场景靠右下角「探索」按钮，
+        由 Alone_battle 每圈开头的导航去点（真实日志：alone_battle 开局 2 秒即点到「探索」）。
+        hard=False 连「困难」都不点，改用右下角「探索」按钮确认详情页已落定：右上角突破券 HUD 只在
+        探索大地图/详情页可见，章节场景里没有（26 张真实截图普查：场景内 7 张全无 x/30）。
+        （v51~v54 的参数名 enter / 方法名 enter_chapter_scene 暗示"进了场景"，是误判，v55 更正命名）"""
         self.into_explore()
         # 循环任务（ExploreRaidLoopTask）决策导航传 open_buff=False：只进详情页读突破券，
         # 加成按圈开关由外层编排控制（open_buff 的底栏守卫只在探索大地图成立）
@@ -104,14 +113,24 @@ class ExplorationTask(BuffBattleTask):
         if not (text := self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.82, 0.62, 0.92, 0.68))):
             self.log_info(f"OCR: {text}")
             self.log_info('找不到二十八')
-        if not enter:
+        if not hard:
             # 右下角「探索」按钮 = 详情页已落定
             return bool(self.wait_ocr(match=re.compile("探索"), time_out=6,
                                       box=self.box_of_screen(0.68, 0.79, 0.93, 0.94), raise_if_not_found=False))
-        return self.enter_chapter_scene()
+        return self.select_hard_mode()
 
     def enter_chapter_scene(self):
-        """章节详情页 → 点左侧「困难」进入章节场景。"""
+        """章节详情页 → 点右下角「探索」进入章节场景（与 Alone_battle 每圈开头的导航同一步）。"""
+        hit = self.wait_ocr(match=re.compile("探索"), time_out=6,
+                            box=self.box_of_screen(0.68, 0.79, 0.93, 0.94), raise_if_not_found=False)
+        if not hit:
+            self.log_info('找不到探索按钮（不在章节详情页）')
+            return False
+        self.click_box(hit[0], after_sleep=0.5)
+        return True
+
+    def select_hard_mode(self):
+        """章节详情页 → 点左栏「困难」选中困难难度页签。画面仍在详情页（v55 前误名为 enter_chapter_scene）。"""
         if text := self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
             return True
         self.log_info('找不到困难')
@@ -308,7 +327,7 @@ class ExplorationTask(BuffBattleTask):
                 self.click_relative(0.95,0.90,after_sleep=0.5)
                 self.log_info("点击挑战进入battle")
             if self.wait_ocr(match=re.compile('轮换'),
-                            box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=10):
+                            box=self.box_of_screen(*self.ROTATION_BOX), time_out=10):
                 self.sleep(1)
                 self.log_info("进入战斗页面")
             if self.count == 1:
@@ -374,7 +393,7 @@ class ExplorationTask(BuffBattleTask):
                                        raise_if_not_found=False, time_out=300, after_sleep=1):
                 self.log_info("进入组队页面")
                 if self.wait_ocr(match=re.compile('轮换'),
-                                 box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=30):
+                                 box=self.box_of_screen(*self.ROTATION_BOX), time_out=30):
                     self.log_info("进入战斗页面")
                 if self.count == 1:
                     if self.calculate_color_percentage({"b": (200, 255), "g": (200, 255), "r": (200, 255)},
@@ -475,7 +494,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
             if self.wait_ocr(match=re.compile('轮换'),
-                             box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=10):
+                             box=self.box_of_screen(*self.ROTATION_BOX), time_out=10):
                 self.sleep(1)
                 self.log_info("进入战斗页面")
                 self._claim_explore_chest()

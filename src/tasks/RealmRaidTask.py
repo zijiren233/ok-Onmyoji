@@ -9,6 +9,13 @@ class RealmRaidTask(BaseBattleTask):
 
         self.tickets = 0
         self.forward = True
+        # v55: 跨方法共享 flag 的实例默认值。realmraid_battle/ryoutoppa_battle 也会被验证任务直接调用
+        # （不经 run/_raid_phase 的初始化），此前盘面打空+刷新冷却时 try_refresh_board 读
+        # ryou_may_have_work/ryou_detoured 会 AttributeError（生命周期见 _raid_alternation 注释）
+        self.personal_wait_refresh = False
+        self.ryou_may_have_work = False
+        self.ryou_detoured = False
+        self.ryou_certainly_done = False
 
 
 
@@ -36,6 +43,7 @@ class RealmRaidTask(BaseBattleTask):
             },
         })
     def run(self):
+        self._humanize_reset()  # v55: 界面启动不经 run_safe，休息时钟在 run 入口重置（见 ExploreRaidLoopTask.run）
         self.in_home_and_back()
 
         if not (self.config["RealmRaid"] or self.config["RyouToppa"]):
@@ -48,6 +56,9 @@ class RealmRaidTask(BaseBattleTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
+        # v55: 独立任务每次运行开始时当前阵容未知——两次运行之间别的战斗任务（各自有预设）可能换过队，
+        # 沿用上一次运行留下的 _raid_last_team 会把"已是该队"的判断建在过期记录上，整轮用错阵容打
+        self._raid_last_team = None
         return self._raid_alternation()
 
     def _raid_alternation(self, max_attacks=None):
@@ -67,13 +78,24 @@ class RealmRaidTask(BaseBattleTask):
                                  刷新成功后由 try_refresh_board 自己清 False
           ryou_certainly_done    置位=ryoutoppa_battle 打完（对手全破）；消费=本函数决定 ryou_pending；
                                  ryoutoppa_battle 每次进入先重置 False（次数耗尽不算全破）
-        换队去重: self._raid_last_team=最近成功换上的预设（跨调用保留，换队失败不记录下轮重试）；
+        换队去重: self._raid_last_team=最近成功换上的预设（换队失败不记录下轮重试）。
+          调用方负责让它在调用前反映真实阵容：独立任务 run() 每次清空（阵容未知→必换）；
+          循环任务 _raid_phase 用探索阶段留下的 _last_preset 覆盖——此前只做了突破→探索的单向同步，
+          第 2 轮起突破段仍拿上一轮的队伍记录判断「已换过」，整个突破段用探索阵容打（v55 修复）
         guard<5 防个人↔寮无限交替
         """
         personal_pending = bool(self.config["RealmRaid"])
         ryou_pending = bool(self.config["RyouToppa"])
         guard = 0
         last_team = getattr(self, '_raid_last_team', None)
+        paused = False  # 最近一次个人阶段是否以「盘面打空且刷新冷却中」收尾
+
+        def bail():
+            # v55: 提前退出也要把已换上的队伍写回——此前两个 return False 跳过了末尾的记录，
+            # 换队成功后进页失败时调用方会把过期记录同步给探索阶段，下一阶段探索跳过换队用错阵容
+            self._raid_last_team = last_team
+            self.personal_wait_refresh = paused
+            return False
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             if personal_pending:
@@ -84,11 +106,15 @@ class RealmRaidTask(BaseBattleTask):
                         last_team = team_spec
                 if not self.RealmRaid_page():
                     self.log_warning("找不到结界页面")
-                    return False
+                    return bail()
                 if not self.realmraid_battle(max_attacks=max_attacks):
                     self.log_warning("个人突破未能完成（票数不足或提前结束）")
                 if not self.personal_wait_refresh:
                     personal_pending = False
+                # v55: realmraid_battle 每次进入都会重置该 flag，这里读完即清；是否「卡冷却收尾」记到
+                # paused，结束时写回——此前 _raid_phase 在本函数返回后读到的永远是 False，
+                # 文档承诺的 'cooldown' 返回值从未出现
+                paused = bool(self.personal_wait_refresh)
                 self.personal_wait_refresh = False
                 self.wait_click_feature("Cancel_Old",time_out=3,
                                         threshold=0.8,
@@ -107,7 +133,7 @@ class RealmRaidTask(BaseBattleTask):
 
                 if not self.RealmRaid_page():
                     self.log_warning("找不到结界页面")
-                    return False
+                    return bail()
                 self.click_relative(0.95,0.6)
                 self.sleep(0.5)
                 if self.ryoutoppa_battle():
@@ -125,6 +151,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.Back_Home()
                 self.sleep(1)
         self._raid_last_team = last_team
+        self.personal_wait_refresh = paused
         return True
 
     def RealmRaid_page(self):
@@ -146,6 +173,15 @@ class RealmRaidTask(BaseBattleTask):
 
     def realmraid_battle(self, max_attacks=None):
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供 run() 在寮突破后回头再试
+        # v55: 页签确认。个人/寮两页标题相同（RealmRaid_page 只认标题），从寮突破回头重进时游戏若停在
+        # 「阴阳寮」页签，这里会把寮页当个人页打：寮页没有右上角票数 HUD（沿用上一次的旧票数）、
+        # 2 列×4 行的卡面被按 3×3 归位。个人页独有右下角「刷新」按钮（寮页没有，两张真实截图实测）；
+        # 不在个人页签就点右侧「个人」页签 (0.955,0.43)（寮页签 (0.956,0.60) 即下方切寮用的 0.95,0.6）。
+        # 游戏是否记忆页签尚未实证——真触发时下面的日志会说明；误判后果=点一下已选中的页签，无副作用
+        if not self.wait_ocr(match=re.compile(r'刷新'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
+                             raise_if_not_found=False, time_out=1.5):
+            self.log_info("突破页未见「刷新」按钮，不在个人页签，点击「个人」页签")
+            self.click_relative(0.955, 0.43, after_sleep=1)
         if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.89,0.02,0.95,0.1),
                                  time_out=6):
             nums = re.findall(r'\d+', text[0].name)
@@ -192,7 +228,9 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info(f"时间余量限制本轮最多打 {max_attacks} 场（原计划 {attack_num} 场）")
             attack_num = max_attacks
         self.log_info(f"方向={'正' if self.forward else '倒'} lens={lens} tickets={self.tickets} 本轮打{attack_num}次")
-        self.count = (lens + 1)
+        # v55: 入场识别到 9 个「破」时 lens+1=10，下面 group_rows[10] 会 KeyError 中止任务并绕过连续失败保护
+        # （9/9 通常自动刷新，触发条件未实证；对 0~8 与原式完全等价）
+        self.count = lens % 9 + 1
         if self.config["Preset Enable"]:
             # 队伍已在阶段外用式神录预设换好（run() 每轮进阶段前切换），全程保持上锁直进战斗；
             # 这里兜底确保上锁（手动解锁过的首次运行也能被纠正），首战不再进准备面板换队
@@ -414,9 +452,33 @@ class RealmRaidTask(BaseBattleTask):
             self._grind_rest("结界突破")  # v48: 时间制短休（原 RandomSleep 按场数休息废弃）
         return True
 
+    # 寮页左下「阵容」木牌按钮（金色挂锁图标 ≈0.17,0.86；搜索框覆盖整个按钮）
+    _RYOU_LOCK_BOX = (0.12, 0.78, 0.30, 0.95)
+
+    def _ryou_lock_state(self, time_out=2.0):
+        """寮页阵容锁状态 → ('locked' | 'unlocked' | None, 命中框)。
+        成对专用模板（v55，2026-11-30 两张真实 1920x1080 截图同尺度裁剪，图标中心 (0.169,0.858)）：
+        已锁=蓝菱形底闭合挂锁、未锁=深色菱形底敞开挂锁。32 张截图实测：同状态 1.00 / 跨状态 ≤0.30 /
+        其它页面全屏最高 0.55 → 阈值 0.8。两种图标都没认出返回 (None, None)，调用方不动按钮。
+        ⚠️ 旧模板 RealmRaid_Ryou_Lock_1600x900_245_748 是从 3.6 倍放大调试图裁的、没除放大倍率，
+        比真实图标大 40%：已锁态也只有 0.63 < 0.8，两条分支的锁检测自 v25 起从未生效
+        （Preset 分支每轮白等 2 秒超时；面板换队分支永远"视为已解锁"，阵容已锁时寮队根本换不了）。"""
+        def scan():
+            hits = self.find_feature(['RealmRaid_Ryou_Lock', 'RealmRaid_Ryou_Not_Lock'], threshold=0.8,
+                                     box=self.box_of_screen(*self._RYOU_LOCK_BOX))
+            return max(hits, key=lambda b: b.confidence) if hits else None
+
+        hit = self.wait_until(scan, time_out=time_out, settle_time=0, raise_if_not_found=False)
+        if hit is None:
+            return None, None
+        return ('locked' if hit.name == 'RealmRaid_Ryou_Lock' else 'unlocked'), hit
+
     def ryoutoppa_battle(self):
         self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
         self.count = 1
+        # v55: trigger_count 此前不重置——个人阶段打完 k 场后它是 1+k，下面「进入检测1」(==1) 与
+        # 第二战补锁 (==2) 两道门全部错位/跳过（个人 0 场时恰好正常，所以一直没暴露）
+        self.trigger_count = 1
         group_rows = {
             1: (0.40, 0.20, 0.57, 0.35),
             2: (0.67, 0.21, 0.83, 0.35),
@@ -424,40 +486,39 @@ class RealmRaidTask(BaseBattleTask):
             4: (0.67, 0.39, 0.83, 0.53),
         }
         target = 1
-        # 寮突破的阵容锁是左下角木牌按钮（金色挂锁+「阵容」二字，≈0.15~0.24, 0.835~0.885）。
-        # 其图标渲染与个人突破的锁模板差异大（旧模板实测匹配度仅0.22/阈值0.8，Lock_team 永远
-        # 找不到才打「无法识别开锁解锁」WARN），改用寮版专用模板 RealmRaid_Ryou_Lock 检测状态：
-        # 检测到闭锁图标才点按钮解锁；没检测到说明已是解锁态（如手动解锁过的首次运行），不点，
-        # 避免反向把已解锁的点成上锁。第二战前用 OCR「阵容」点回上锁（解锁态图标会变，文字恒为「阵容」）
-        ryou_lock_box = (0.12, 0.78, 0.30, 0.95)
         unlocked_by_us = False
         if self.config["Preset Enable"]:
-            # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗；
-            # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗。
-            # v53: 不再「锁模板没到 0.8 就盲点『阵容』」——2026-11-30 完整寮页截图上该模板只有 0.63
-            # （11-29 裁剪时自匹配 0.937），盲点会把已上锁的阵容每轮解锁一次。改为与个人页 Lock_team
-            # 同一原则：只认图标、识别不到就不动。万一实际未锁：点卡片→进攻停在准备界面，由下方
-            # 「进入检测1」点准备开战，并在第二战前由 unlocked_by_us 逻辑补锁。
+            # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗；这里兜底确保上锁（手动解锁过也能纠正）。
+            # 只认图标：认出「未锁」才点（点的是图标自身的检测框=「阵容」按钮=上锁），两种都没认出就不动——
+            # 万一实际未锁：点卡片→进攻停在准备界面，由下方「进入检测1」点准备开战，
+            # 并在第二战前由 unlocked_by_us 逻辑补锁
             self.wait_feature('RealmRaid_Feature', threshold=0.7,
                               box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                               raise_if_not_found=False, time_out=6)
-            if self.wait_feature('RealmRaid_Ryou_Lock', threshold=0.8,
-                                 box=self.box_of_screen(*ryou_lock_box),
-                                 raise_if_not_found=False, time_out=2):
+            state, box = self._ryou_lock_state()
+            if state == 'locked':
                 self.log_info("寮阵容已锁定")
+            elif state == 'unlocked':
+                self.click(box, after_sleep=0.8)
+                if self._ryou_lock_state(time_out=3)[0] == 'locked':
+                    self.log_info("寮阵容原本未锁，已点击「阵容」上锁")
+                else:
+                    self.log_warning("点击「阵容」后未确认上锁图标；若停在准备界面会由「进入检测1」开战并补锁")
             else:
-                self.log_info("寮阵容锁图标未达阈值（<0.8），不盲点「阵容」；若实际未锁会走准备界面自动开战并补锁")
+                self.log_info("寮阵容锁图标未识别（两种图标都没到 0.8），不动；若实际未锁会走准备界面自动开战并补锁")
         elif (self.config["Lock Team Enable"]
               and (not self.config["RealmRaid"]
                    or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):
-            # 不走式神录预设时才在首战准备面板换寮队：先解锁（检测到闭锁才点，防反向误切）
-            if self.wait_click_feature('RealmRaid_Ryou_Lock', threshold=0.8,
-                                       box=self.box_of_screen(*ryou_lock_box),
-                                       raise_if_not_found=False, time_out=3, after_sleep=0.5):
+            # 不走式神录预设时才在首战准备面板换寮队：先解锁（认出闭锁图标才点，防反向误切）
+            state, box = self._ryou_lock_state(time_out=3)
+            if state == 'locked':
+                self.click(box, after_sleep=0.5)
                 unlocked_by_us = True
                 self.log_info("检测到寮阵容上锁，已点击阵容按钮解锁")
+            elif state == 'unlocked':
+                self.log_info("寮阵容已是解锁状态，不重复切换")
             else:
-                self.log_info("寮阵容未检测到闭锁图标，视为已解锁，不重复切换")
+                self.log_info("寮阵容锁图标未识别，不动（不盲目切换）")
 
         while True:
             self.handle_coop_invite()
@@ -482,7 +543,7 @@ class RealmRaidTask(BaseBattleTask):
             if unlocked_by_us and self.trigger_count == 2:
                 # 解锁是我们点的，第二次战斗前点回去锁住（后续战斗直进不再等准备面板）
                 if self.wait_click_ocr(match=re.compile(r'阵容'),
-                                       box=self.box_of_screen(*ryou_lock_box),
+                                       box=self.box_of_screen(*self._RYOU_LOCK_BOX),
                                        raise_if_not_found=False, time_out=3, after_sleep=0.5):
                     self.log_info("已点击阵容按钮重新锁住阵容")
                 unlocked_by_us = False

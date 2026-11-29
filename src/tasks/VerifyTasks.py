@@ -15,7 +15,8 @@
   VerifyMixin —— 与任意正式任务类混入：VerifyX(VerifyMixin, OwnerTask)。混入的 __init__ 先跑，
                  super().__init__() 链条跑完正式任务全部配置后，再覆盖 name/group/description。
   三张声明表（新增正式任务时只加一行；类名 = 配置文件名，必须稳定）：
-    PAGE_ITEMS —— 调 OwnerTask.xxx_page() 导航 → 核对到达特征 → 截图 → 回主页
+    PAGE_ITEMS —— 调 OwnerTask.xxx_page() 导航 → 核对页标题文字（v55：只认 OCR，入口页签特征不算到达证据）
+                  → 截图 → 回主页（结束时统一走 close_buff_after_task）
     STEP_ITEMS —— 调 OwnerTask 的某个步骤方法（可带前置页面）→ 核对返回 → 回主页
     ONCE_ITEMS —— 原样跑一遍 OwnerTask.run()（本次 AttackNumber=1、单人）→ 统一收尾与 ✓/✗
   手写项：循环任务相关、加成、摸鱼、主页入口、通用诊断（都依赖具体流程，无法表驱动）。
@@ -29,7 +30,7 @@ from datetime import datetime
 
 import cv2
 
-from ok import TaskDisabledException, get_path_relative_to_exe
+from ok import TaskDisabledException, communicate, get_path_relative_to_exe
 
 from src.tasks.AreaBossTask import AreaBossTask
 from src.tasks.AwakeTask import AwakeTask
@@ -160,7 +161,9 @@ class VerifyMixin:
         return boxes
 
     def arrived(self, features=(), ocr=None, box=(0, 0, 1, 0.35)):
-        """到达判据：任一特征匹配 或 OCR 命中正则。会把命中情况写进日志。"""
+        """到达判据。给了 OCR 正则就**只认文字**：页面表里的特征（Exploration_Awake 等）是探索大地图
+        底部的入口页签，子页面没打开时也照样可见，不能当到达证据（v55：此前"特征或文字任一命中即
+        通过"，页面根本没打开也报 ✓）。没给正则才退回特征匹配。命中情况写进日志。"""
         hits = [f for f in features if self.find_one(f, threshold=0.7)]
         text = None
         if ocr:
@@ -168,7 +171,7 @@ class VerifyMixin:
                                  raise_if_not_found=False)
         self.log_info(f"  到达判据: 特征命中 {hits or '无'}；文字「{ocr or '-'}」→ "
                      f"{[b.name for b in text] if text else '无'}")
-        return bool(hits or text)
+        return bool(text) if ocr else bool(hits)
 
     def back_home_checked(self, why="收尾"):
         if not self._home_visible():
@@ -232,7 +235,9 @@ ONCE_ITEMS = [
     ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「觉醒材料」任务单人模式打 1 场（AttackNumber=1）。消耗体力。"),
     ("VerifyOnceGoryou", "GoryouRealmTask", "御灵打一场", "按正式「御灵」任务单人模式打 1 场。消耗体力。"),
     ("VerifyOnceHero", "HeroTask", "英杰试炼打一场", "按正式「英杰试炼」任务单人模式打 1 场。消耗体力。"),
-    ("VerifyOnceSecret", "SecretTask", "秘闻副本打一场", "按正式「秘闻副本」任务打 1 场。消耗体力。"),
+    # v55 更正：SecretTask.run 不看 AttackNumber，secret_battle 逐个打「未通关」章节直到打完（最多 10 场）
+    ("VerifyOnceSecret", "SecretTask", "秘闻副本：跑一遍未通关章节",
+     "按正式「秘闻副本」任务跑一遍：正式任务不看 AttackNumber，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
     ("VerifyOnceSoulZones", "SoulZonesTask", "御魂副本打一场", "按正式「御魂」任务单人模式打 1 场。消耗体力。"),
     ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
     ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
@@ -259,12 +264,19 @@ def _page_verify(item):
 
     def verify(self):
         self.in_home_and_back()
-        ret = getattr(self, method)()
-        self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
-        self.check("到达页面（特征/文字可见）", self.arrived(features, ocr, box))
-        self.report_ocr()
-        self.snapshot()
-        self.Back_Home()
+        try:
+            ret = getattr(self, method)()
+            self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
+            self.check("到达页面（页标题文字可见）", self.arrived(features, ocr, box))
+            self.report_ocr()
+            self.snapshot()
+        finally:
+            # v55: 觉醒/英杰/御魂/御灵/金币妖怪的页面方法内部走 Exploration_page(open_buff=True)，
+            # 会把配置里的限时加成打开；此前只 Back_Home 不关——批量运行/收藏把 Buff Enable 复制给
+            # 每个子项后，第一个这类项就把加成全开了，之后无人关，白烧时长。委派/结界卡不是战斗任务，没有该方法
+            closer = getattr(self, "close_buff_after_task", None)
+            if closer is not None:
+                closer()
         self.back_home_checked()
         return self.passed
     return cls_name, owner, title, desc, verify, True, "", True
@@ -276,7 +288,9 @@ def _step_verify(item):
     def verify(self):
         self.in_home_and_back()
         for m in pre:
-            getattr(self, m)()
+            # v55: 前置页面没进去就别在错误画面上执行步骤（收取/发布委派开头是无条件滑动）
+            if getattr(self, m)() is False:
+                return self.check(f"前置页面 {m}() 失败，跳过步骤", False)
         ret = getattr(self, method)()
         self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
         self.snapshot()
@@ -421,13 +435,17 @@ class VerifyChapterDetail(VerifyTask):
 
 class VerifyEnterScene(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "进困28章节场景再退出（从主页）"
-    DESC = "主页→探索→详情页→点「困难」进章节场景，核对左下角「轮换」与怪物入口，再走退出确认弹窗回主页。"
+    DESC = "主页→探索→详情页→点右下角「探索」进章节场景，核对左下角「轮换」，再走退出确认弹窗回主页。"
 
     def verify(self):
         self.in_home_and_back()
-        self.check("进入困28章节场景", self.Exploration_page(open_buff=False))
+        # ⚠️ Exploration_page 结束在章节详情页（「困难」只是难度页签）；进场景=点右下角「探索」（v55 更正）
+        if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=False)):
+            return False
+        if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):
+            return False
         self.check("左下角「轮换」可见", self.wait_ocr(
-            match=re.compile("轮换"), box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=10,
+            match=re.compile("轮换"), box=self.box_of_screen(*self.ROTATION_BOX), time_out=10,
             raise_if_not_found=False))
         self.snapshot()
         self.Back_Home()
@@ -467,9 +485,10 @@ class VerifyRyouPage(VerifyTask):
         lock_box = self.box_of_screen(0.12, 0.78, 0.30, 0.95)
         self.check("寮页左下角「阵容」文字", self.wait_ocr(
             match=re.compile("阵容"), box=lock_box, time_out=6, raise_if_not_found=False))
-        lock = self.find_one('RealmRaid_Ryou_Lock', threshold=0.3, box=lock_box)
-        # 低阈值只为把真实置信度打进日志：代码判定阈值 0.8，2026-11-30 完整寮页截图实测只有 0.63
-        self.log_info(f"  阵容锁模板置信度: {lock.confidence:.2f}（代码阈值 0.8）" if lock else "  阵容锁模板置信度: <0.3")
+        # v55: 成对模板判定（已锁=蓝菱形闭合挂锁 / 未锁=深色菱形敞开挂锁，阈值 0.8，真实截图同状态 1.00）
+        state, box = self._ryou_lock_state()
+        self.log_info(f"  阵容锁状态: {state}" + (f"（置信度 {box.confidence:.2f}）" if box else "（两种图标都没到 0.8）"))
+        self.check("阵容锁图标可识别（已锁或未锁）", state is not None, f"state={state}")
         self.report_ocr()
         self.snapshot()
         self.Back_Home()
@@ -497,10 +516,15 @@ class VerifyHomeProbe(VerifyTask):
     DESC = "停在主页运行。逐个报告主页相关模板的匹配度，以及皮肤判定 home_ui（1=经典庭院 2=狐栖归处）。"
 
     def verify(self):
-        for f in ("Fox_Home_Explore", "Home_Town", "Home_Explore", "Home_Shikigami_Chronicles",
+        # v55: 主判据=狐皮左上静态装饰 Fox_Home_Feature（主页 0.97~0.98/非主页 ≤0.70，阈值 0.85）；
+        # 探索灯笼 Fox_Home_Explore 是飘动动画，主页也只有 0.52~0.79，仅作后备
+        for f in ("Fox_Home_Feature", "Fox_Home_Explore", "Home_Town", "Home_Explore", "Home_Shikigami_Chronicles",
                   "Home_Team", "Home_Friend", "Home_Email", "Home_Collection", "YinYang_Lodge", "Home_Store"):
             box = self.find_one(f, threshold=0.3)
             self.log_info(f"  {f:28} {'匹配 %.2f' % box.confidence if box else '无'}")
+        hits = self._find_home_features()
+        self.log_info(f"  合并探测 _find_home_features: {[(b.name, round(b.confidence, 2)) for b in hits]}")
+        self.check("轻量主页探测通过", self._home_visible())
         self.check("In_Home 完整探测通过", self.In_Home(), f"home_ui={self.home_ui}")
         return self.passed
 
@@ -511,10 +535,12 @@ class VerifySceneProbe(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        if not self.check("进入困28章节场景", self.Exploration_page(open_buff=False)):
+        if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=False)):
+            return False
+        if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):  # v55: 此前停在详情页找「轮换」
             return False
         if not self.check("左下角「轮换」可见", self.wait_ocr(
-                match=re.compile("轮换"), box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=10,
+                match=re.compile("轮换"), box=self.box_of_screen(*self.ROTATION_BOX), time_out=10,
                 raise_if_not_found=False)):
             self.Back_Home()
             return False
@@ -602,6 +628,7 @@ class VerifyBuffCloseHere(_VerifyBuffCloseBase):
     ICON, SECTION, TITLE = "⚡", "加成", "关闭加成（从当前位置，不先回主页）"
     DESC = ("先手动切到任意位置再运行（章节场景 / 突破页 / 式神录 / 加成面板开着 / 探索大地图…）："
             "验证 close_buff_after_task 自带的 Back_Home 能否从那里恢复并把加成关掉。")
+    IN_ALL = False    # v55: 全量自检里它紧跟「关闭加成（从主页）」执行，此刻必在主页，纯属重复；需手动切到非主页后单独跑
 
     def verify(self):
         self.log_info("运行前主页探测: %s（False 是预期的：本项专门验证从非主页恢复）" % self._home_visible())
@@ -673,6 +700,7 @@ class VerifyIdleShikigami(_VerifyIdleBase):
 class VerifyIdleStare(_VerifyIdleBase):
     ICON, SECTION, TITLE, ACTION = "🐟", "摸鱼", "原地发呆", "stare"
     DESC = "停在主页运行。原地等待 12~40 秒（验证只是确认这段时间里停止按钮仍然有效）。"
+    IN_ALL = False    # v55: 纯等待 12~40 秒，按模块约定（纯等待类不进全量自检）排除
 
 
 class VerifyIdleRandom(_VerifyIdleBase):
@@ -739,7 +767,14 @@ class VerifyLoopExplore(VerifyTask):
         self.in_home_and_back()
         self._last_preset = None
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 10)) * 60
-        ok = self._explore_phase(deadline)
+        ok = False
+        try:
+            ok = self._explore_phase(deadline)
+        finally:
+            # v55: 正式任务的 run() 有 finally 关加成，这里直接调 _explore_phase 绕过了它——
+            # 进详情页失败/异常/手动停止时加成会一直挂着（成功路径 _explore_phase 自己已关）
+            if not ok:
+                self.close_buff_after_task()
         self.check("探索阶段正常结束", ok, f"停止原因: {self._explore_stop_reason}")
         self.back_home_checked()
         return self.passed
@@ -771,10 +806,14 @@ class VerifyOneFight(VerifyTask):
         self.in_home_and_back()
         self.count = 1
         try:
-            if not self.check("进入困28章节场景", self.Exploration_page(open_buff=True)):
+            # Exploration_page 结束在章节详情页（「困难」只是难度页签）；进场景=点右下角「探索」
+            # （v55 更正：此前以为已在场景里，直接找「轮换」必然 10 秒超时后判 ✗ 且打不了）
+            if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=True)):
+                return False
+            if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):
                 return False
             self.check("左下角「轮换」可见", self.wait_ocr(
-                match=re.compile("轮换"), box=self.box_of_screen(0.09, 0.9, 0.2, 0.97), time_out=10,
+                match=re.compile("轮换"), box=self.box_of_screen(*self.ROTATION_BOX), time_out=10,
                 raise_if_not_found=False))
             if self.calculate_color_percentage({"b": (200, 255), "g": (200, 255), "r": (200, 255)},
                                                box=self.box_of_screen(0.09, 0.92, 0.11, 0.95)) > 0.2:
@@ -801,15 +840,16 @@ class VerifyOneLap(VerifyTask):
         self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
         before = after = None
         try:
-            if not self.check("进入困28详情页", self.Exploration_page(open_buff=True, enter=False)):
+            if not self.check("进入困28详情页", self.Exploration_page(open_buff=True, hard=False)):
                 return False
             before = self._tickets_ocr_now()
-            self.check("进入章节场景", self.enter_chapter_scene())
+            self.check("选中困难难度页签（画面仍在详情页）", self.select_hard_mode())
+            # Alone_battle 每圈开头自己点右下角「探索」进场景，必须从详情页出发
             self.check("一圈打完并回到主页", self.Alone_battle(laps=1))
         finally:
             self.close_buff_after_task()
         self.in_home_and_back()
-        if self.Exploration_page(open_buff=False, enter=False):
+        if self.Exploration_page(open_buff=False, hard=False):
             after = self._tickets_ocr_now()
             self.Back_Home()
         self.log_info(f"突破券 {before} → {after}")
@@ -1023,6 +1063,11 @@ class VerifyRunner(VerifyTask):
             t._quiet = True      # 子项不单独弹桌面通知
             t._enabled = True
             ok = False
+            # v55: 与 TaskScheduler 一致——子项运行期间把执行器的当前任务指向子项并广播，子项的
+            # 日志/步骤/Error 行才会进它自己的任务卡片（此前全挂在运行器名下，卡片里看不到细节）
+            prev_task = self.executor.current_task
+            self.executor.current_task = t
+            communicate.task.emit(t)
             try:
                 ok = bool(t.run())
             except TaskDisabledException:
@@ -1030,6 +1075,9 @@ class VerifyRunner(VerifyTask):
                 raise
             except Exception as e:
                 self.log_error(f"{cls.TITLE} 异常: {type(e).__name__}: {e}")
+            finally:
+                self.executor.current_task = prev_task
+                communicate.task.emit(self)
             results.append((cls.TITLE, ok, [item for item, passed in getattr(t, "_results", []) if not passed]))
             if not ok and stop_on_fail:
                 self.log_warning(f"{cls.TITLE} 未通过，按配置遇失败即停")
@@ -1048,6 +1096,8 @@ class VerifyFavorites(VerifyRunner):
     DESC = ("把常用/正在排查的验证项勾进「收藏的验证项」（框架会记住），以后一键按顺序跑完并给汇总。"
             "加成/预设等配置在本任务里配一次即可，会同步给每个子项。")
     SAFE = False
+    # v55: 子项的首次确认提示在批量运行时不会弹出——收藏夹自己必须有提示，否则勾了战斗项就无确认直接消耗资源
+    ALERT = "收藏夹会按顺序实际运行你勾选的验证项——其中可能包含消耗体力/突破券/勾玉/卡片的战斗类项，确认继续？"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1080,7 +1130,8 @@ class VerifyAll(VerifyRunner):
         self.config_description.update({"遇失败继续": "某一项失败时是否继续跑后面的（默认继续，拿完整汇总）"})
 
     def verify(self):
-        return self._run_list([c for c in RUNNABLE if c.SAFE and c.IN_ALL], stop_on_fail=False)
+        # v55: 此前写死 stop_on_fail=False，「遇失败继续」配置形同虚设；改为读取配置（默认继续）
+        return self._run_list([c for c in RUNNABLE if c.SAFE and c.IN_ALL])
 
 
 # ═══════════════════ 组装注册表 ═══════════════════
