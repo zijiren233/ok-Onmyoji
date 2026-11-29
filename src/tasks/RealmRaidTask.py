@@ -433,7 +433,11 @@ class RealmRaidTask(BaseBattleTask):
         unlocked_by_us = False
         if self.config["Preset Enable"]:
             # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗；
-            # 防御首次运行手动解锁过：检测到闭锁图标=已锁；没检测到则点「阵容」锁上
+            # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗。
+            # v53: 不再「锁模板没到 0.8 就盲点『阵容』」——2026-11-30 完整寮页截图上该模板只有 0.63
+            # （11-29 裁剪时自匹配 0.937），盲点会把已上锁的阵容每轮解锁一次。改为与个人页 Lock_team
+            # 同一原则：只认图标、识别不到就不动。万一实际未锁：点卡片→进攻停在准备界面，由下方
+            # 「进入检测1」点准备开战，并在第二战前由 unlocked_by_us 逻辑补锁。
             self.wait_feature('RealmRaid_Feature', threshold=0.7,
                               box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                               raise_if_not_found=False, time_out=6)
@@ -441,10 +445,8 @@ class RealmRaidTask(BaseBattleTask):
                                  box=self.box_of_screen(*ryou_lock_box),
                                  raise_if_not_found=False, time_out=2):
                 self.log_info("寮阵容已锁定")
-            elif self.wait_click_ocr(match=re.compile(r'阵容'),
-                                     box=self.box_of_screen(*ryou_lock_box),
-                                     raise_if_not_found=False, time_out=2, after_sleep=0.5):
-                self.log_info("寮阵容未锁定，已点击阵容按钮锁住")
+            else:
+                self.log_info("寮阵容锁图标未达阈值（<0.8），不盲点「阵容」；若实际未锁会走准备界面自动开战并补锁")
         elif (self.config["Lock Team Enable"]
               and (not self.config["RealmRaid"]
                    or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):

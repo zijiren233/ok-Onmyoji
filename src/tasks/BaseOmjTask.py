@@ -726,6 +726,13 @@ class BaseOmjTask(BaseTask):
     def _idle_recover(self):
         """摸鱼动作统一收尾（退出/回归单一出口）：完整主页探测（In_Home 会顺手处理悬赏/闲庭
         等已知覆盖层），不在主页则 Back_Home 恢复。"""
+        if self.chat_panel_open(1.0):
+            # 聊天面板是左半屏浮层，开着时主页底栏照常可见 → In_Home/_home_visible 都判不出来，
+            # 只能在这里显式兜一层（_idle_chat 自己的关闭梯子都失败才会走到这）
+            self.log_warning("摸鱼收尾时聊天面板仍开着，再点一次收起按钮")
+            self.click_relative(*self._CHAT_COLLAPSE, after_sleep=1.0)
+            if self.chat_panel_open(1.0):      # 「◀」没关上才再点气泡（关上了再点气泡会重新打开）
+                self.click_relative(*self._CHAT_BUBBLE, after_sleep=1.0)
         self.in_home_and_back()
 
     def snapshot(self, label=""):
@@ -733,49 +740,58 @@ class BaseOmjTask(BaseTask):
         verify_shots/，用于在关键节点（如聊天面板打开时）自动留图。"""
         return None
 
+    # 聊天面板真实布局（2026-11-30 用户截图，1920x1080）：占左半屏的浮层（x 0~0.50 全高），
+    # 最左侧一列频道标签（x≈0.04），中间消息区（x 0.08~0.49, y 0.13~0.85），底部输入栏+「送信」，
+    # 右缘中部「◀」收起按钮；面板开着时右侧庭院、底栏、右上角图标照常可见。
+    _CHAT_TABS = re.compile('系统|世界|阴阳寮|附近|守护|回归|密友|应援寮')
+    _CHAT_BUBBLE = (0.943, 0.045)      # 右上角聊天气泡中心（图标范围 x 0.924~0.960, y 0.014~0.074）
+    _CHAT_COLLAPSE = (0.516, 0.551)    # 面板右缘「◀」收起按钮
+
+    def chat_panel_open(self, wait=1.5):
+        """聊天面板是否打开：只看最左侧频道标签列（x 0~0.10）有没有频道名。
+        15 张真实截图验证：面板打开 2/2 命中，主页/各页面 0 误命中。
+        （v46~v52 的旧判据「世界|频道|聊天」@ 右上半屏在实际布局上 0 命中，摸鱼从未生效。）"""
+        return bool(self.wait_ocr(match=self._CHAT_TABS, box=self.box_of_screen(0.0, 0.08, 0.10, 1.0),
+                                  time_out=wait, raise_if_not_found=False))
+
     def _idle_chat(self):
-        """右上角聊天气泡：点开 → OCR 验证 → 围观（50% 滚动）→ 气泡收起 → 复验 → Back 梯子。
-        每一步都用 OCR「世界|频道|聊天」确认面板状态，不做无验证的盲点：
-        v48 的「未确认打开也补点一次复原」在点击没生效时反而会把面板打开。
-        返回结果：ok / not_opened / closed_by_back / closed_by_retry / left_open。
-        ⚠ 气泡坐标/面板文字/再点收起 三项 UI 假设来自主页截图推断，尚未经真实运行验证；
-        首次运行看日志：命中哪条分支即知哪步假设需要校准。"""
-        chat_re = re.compile('世界|频道|聊天')
-        chat_box = self.box_of_screen(0.40, 0.0, 1.0, 0.55)
-
-        def panel_open(wait=1.5):
-            return bool(self.wait_ocr(match=chat_re, box=chat_box, time_out=wait, raise_if_not_found=False))
-
-        self.click_relative(0.955, 0.045, after_sleep=1.2)  # 开
-        if not panel_open(2.5):
+        """右上角聊天气泡：点开 → 标签列确认面板 → 围观（50% 在消息区内滑动）→ 关闭梯子。
+        关闭梯子每一步都用 chat_panel_open 复核，不做无验证的盲点：
+        气泡再点一次 → 右缘「◀」收起 → 点面板外的庭院空地。
+        返回：ok / not_opened / closed_by_collapse / closed_by_outside / left_open。
+        ⚠「气泡再点一次即收起」「◀ 收起」两项是推断，真实效果看日志命中哪条分支。"""
+        self.click_relative(*self._CHAT_BUBBLE, after_sleep=1.2)  # 开
+        if not self.chat_panel_open(2.5):
             self.log_info("聊天面板未确认打开，跳过本次围观")
             self.snapshot('聊天面板未确认打开')      # 验证任务混入会覆盖 snapshot 存图；正式任务里是空操作
             return 'not_opened'
         self.snapshot('聊天面板打开')
         self.sleep(random.uniform(2.0, 6.0))  # 围观消息
         if random.random() < 0.5:
-            self.swipe(random.uniform(0.5, 0.7), random.uniform(0.30, 0.45),
-                       random.uniform(0.5, 0.7), random.uniform(0.55, 0.70),
-                       duration=random.uniform(0.3, 0.6), after_sleep=random.uniform(0.8, 2.0))
-        self.click_relative(0.955, 0.045, after_sleep=0.8)  # 关（气泡再点一次收起）
-        if not panel_open():
+            # 必须落在面板的消息区内（旧坐标 x 0.5~0.7 在面板外，会去拖庭院）
+            self.swipe(random.uniform(0.20, 0.38), random.uniform(0.62, 0.72),
+                       random.uniform(0.20, 0.38), random.uniform(0.30, 0.42),
+                       duration=random.uniform(0.3, 0.6), after_sleep=random.uniform(1.0, 3.0))
+        self.click_relative(*self._CHAT_BUBBLE, after_sleep=1.0)  # 关：气泡再点一次
+        if not self.chat_panel_open():
             return 'ok'
-        self.log_info("聊天面板未收起，点 Back 关闭")
-        self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
-                                raise_if_not_found=False, time_out=2, after_sleep=0.8)
-        if not panel_open():
-            return 'closed_by_back'
-        self.click_relative(0.955, 0.045, after_sleep=1.0)
-        if not panel_open():
-            return 'closed_by_retry'
-        self.log_warning("聊天面板仍未关闭（UI 假设需校准），交由 _idle_recover 兜底")
+        self.log_info("聊天面板未收起，点右缘「◀」收起")
+        self.click_relative(*self._CHAT_COLLAPSE, after_sleep=1.0)
+        if not self.chat_panel_open():
+            return 'closed_by_collapse'
+        self.log_info("聊天面板仍未收起，点面板外的庭院空地")
+        self.click_relative(0.69, 0.62, after_sleep=1.0)
+        if not self.chat_panel_open():
+            return 'closed_by_outside'
+        self.log_warning("聊天面板仍未关闭，交由 _idle_recover 兜底")
         return 'left_open'
 
     def _idle_wander(self):
         """在庭院空地点 1~2 下让角色走动（纯地面点击，无面板，退出即结束）。
-        区域取主页截图角色右侧的空地，避开角色/宠物/地面摆件与顶部入口。"""
+        区域取角色右上方的一片空地（主页截图实测：x 0.63~0.74, y 0.56~0.67），
+        避开角色/宠物、地面灯笼 (0.625,0.70)、各入口与底栏。"""
         for _ in range(random.randint(1, 2)):
-            self.click_relative(random.uniform(0.60, 0.72), random.uniform(0.58, 0.75),
+            self.click_relative(random.uniform(0.63, 0.74), random.uniform(0.56, 0.67),
                                 after_sleep=random.uniform(1.0, 2.5))
         return 'ok'
 

@@ -467,8 +467,9 @@ class VerifyRyouPage(VerifyTask):
         lock_box = self.box_of_screen(0.12, 0.78, 0.30, 0.95)
         self.check("寮页左下角「阵容」文字", self.wait_ocr(
             match=re.compile("阵容"), box=lock_box, time_out=6, raise_if_not_found=False))
-        lock = self.find_one('RealmRaid_Ryou_Lock', threshold=0.8, box=lock_box)
-        self.log_info(f"  阵容锁模板: {'匹配 %.2f（已锁定）' % lock.confidence if lock else '未匹配（视为未锁）'}")
+        lock = self.find_one('RealmRaid_Ryou_Lock', threshold=0.3, box=lock_box)
+        # 低阈值只为把真实置信度打进日志：代码判定阈值 0.8，2026-11-30 完整寮页截图实测只有 0.63
+        self.log_info(f"  阵容锁模板置信度: {lock.confidence:.2f}（代码阈值 0.8）" if lock else "  阵容锁模板置信度: <0.3")
         self.report_ocr()
         self.snapshot()
         self.Back_Home()
@@ -635,7 +636,7 @@ class VerifyBuffToggle(_VerifyBuffCloseBase):
 # ═══════════════════ 🐟 摸鱼 ═══════════════════
 class _VerifyIdleBase(VerifyTask):
     ACTION = ""
-    CHAT_OK = ("ok", "closed_by_back", "closed_by_retry")
+    CHAT_OK = ("ok", "closed_by_collapse", "closed_by_outside")
 
     def verify(self):
         self.in_home_and_back()
@@ -644,8 +645,9 @@ class _VerifyIdleBase(VerifyTask):
         self.check("动作被执行", action is not None, f"action={action} status={status}")
         if action == "chat":
             self.check("聊天面板打开并成功关闭", status in self.CHAT_OK,
-                       {"not_opened": "点了气泡但没识别到面板——气泡坐标或面板文字「世界|频道|聊天」需校准，看 verify_shots/ 里的截图",
-                        "left_open": "面板没能关上——收起方式需校准"}.get(status, status))
+                       {"not_opened": "点了气泡但没识别到频道标签列——气泡坐标 (0.943,0.045) 需校准，看 verify_shots/ 里的截图",
+                        "left_open": "气泡/◀/点空地三种方式都没关上面板——看 verify_shots/ 里的截图"}.get(status, status))
+            self.check("收尾后面板确实是关着的", not self.chat_panel_open(1.0))
         elif action == "shikigami":
             self.check("式神录进入后返回", status == "entered", status)
         self.back_home_checked("动作后")
