@@ -383,8 +383,8 @@ class BaseOmjTask(BaseTask):
             raise RuntimeError("检测到账号在其他设备登录，任务终止")
 
     def _coop_gate(self):
-        """所有点击/滑动/滚动前的拦截（与协作邀请同节奏，每次操作前都检测）：协作邀请弹窗
-        （接受/拒绝）+ 被挤下线弹窗（检测到直接终止任务）。0.5 秒节流，防重入。"""
+        """所有点击/滑动/滚动前的拦截（每次操作前一次合并 OCR）：协作邀请弹窗（接受/拒绝）
+        + 被挤下线弹窗（终止任务）。0.5 秒节流，防重入。"""
         if getattr(self, '_coop_busy', False):
             return
         now = time.time()
@@ -393,10 +393,16 @@ class BaseOmjTask(BaseTask):
         self._coop_last_scan = now
         self._coop_busy = True
         try:
-            if self.ocr(match=re.compile('协助悬赏封印'),
-                        box=self.box_of_screen(0.40, 0.03, 0.65, 0.15)):
-                self.handle_coop_invite()
-            self._kick_check()
+            # 单次 OCR 同时覆盖协作邀请标题（顶部）与被挤下线标题（中屏），不重复识别；
+            # 命中后各处理函数内部用紧凑框复核再点击，宽框误报不会误点
+            hit = self.ocr(match=re.compile('协助悬赏封印|其他设备'),
+                           box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
+            if hit:
+                texts = ' '.join(t.name for t in hit)
+                if '协助悬赏封印' in texts:
+                    self.handle_coop_invite()
+                elif '其他设备' in texts:
+                    self._kick_check()
         finally:
             self._coop_busy = False
 
