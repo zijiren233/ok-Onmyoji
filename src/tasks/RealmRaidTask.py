@@ -289,12 +289,13 @@ class RealmRaidTask(BaseBattleTask):
 
                     if  self.wait_click_feature('Battle_Back', threshold=0.7,
                                     box=self.box_of_screen(0,0,0.1,0.1),
-                                    raise_if_not_found=False, time_out=5, after_sleep=0.5):
+                                    raise_if_not_found=False, time_out=5, after_sleep=0.1):
+                        # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画
                         if res := self.ocr_and_click('确定',box=self.box_of_screen(0.54,0.55,0.62,0.70)):
                             self.info_set("步骤", "点击 确认")
                             if  self.wait_click_feature('Battle_Failure', threshold=0.7,
                                         box=self.B('Battle_Failure'),
-                                        raise_if_not_found=False, time_out=10, after_sleep=1):
+                                        raise_if_not_found=False, time_out=10, after_sleep=0.5):
                                 self.log_info(f"Battle_Failure found, i={i}")
                                 self.info_set("步骤", "返回结界突破")
                             else:
