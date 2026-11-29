@@ -88,12 +88,15 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
-    def Exploration_page(self):
+    def Exploration_page(self, open_buff=True):
         self.into_explore()
-        if self.open_buff(self.config.get("Buff Enable", [])):
-            self.log_info("open buff")
-        else:
-            self.log_info("not open buff")
+        # 循环任务（ExploreRaidLoopTask）决策导航传 open_buff=False：只进详情页读突破券，
+        # 加成按圈开关由外层编排控制（open_buff 的底栏守卫只在探索大地图成立）
+        if open_buff:
+            if self.open_buff(self.config.get("Buff Enable", [])):
+                self.log_info("open buff")
+            else:
+                self.log_info("not open buff")
         if not (text:=self.ocr_and_click(['二十八'],1,box=self.box_of_screen(0.82, 0.62, 0.92, 0.68))):
             self.log_info(f"OCR: {text}")
             self.log_info('找不到二十八')
@@ -398,7 +401,7 @@ class ExplorationTask(BuffBattleTask):
         else:
             return False
 
-    def Alone_battle(self):
+    def Alone_battle(self, laps=None):
         #当没有发现任何宝物的时候 直接就返回到探索页面 发现宝物也是回到探索页面
 
         self.log_info("进入alone_battle")
@@ -410,7 +413,9 @@ class ExplorationTask(BuffBattleTask):
             # 单人胜后只等场景回落（v37 压短；上游 sleep(3) 是等队友，队长模式仍用 3）
             self._explore_battle_once(random.uniform(0.3, 0.5))
 
-        while self.count <= self.AttackNumber:
+        # laps=None 沿用 AttackNumber（独立任务语义不变）；传 1 = 只打一圈（困28突破循环每轮回一张图）
+        max_laps = self.AttackNumber if laps is None else laps
+        while self.count <= max_laps:
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))

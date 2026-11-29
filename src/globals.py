@@ -13,6 +13,7 @@ from src.tasks.DelegationTask import DelegationTask
 from src.tasks.SoulZonesTask import SoulZonesTask
 from src.tasks.AreaBossTask import AreaBossTask
 from src.tasks.RealmRaidTask import RealmRaidTask
+from src.tasks.ExploreRaidLoopTask import ExploreRaidLoopTask
 from src.tasks.GameEventsBattleTask import GameEventsBattleTask
 from src.tasks.UtilizeTask import UtilizeTask
 from src.tasks.OrchidsTask import OrchidsTask
@@ -37,6 +38,7 @@ TASK_MAP = {
     "日常-寮内-狩猎战": HuntTask,
     "战斗-魂土": SoulZonesTask,
     "战斗-困难二十八": ExplorationTask,
+    "战斗-困28突破循环": ExploreRaidLoopTask,
     "战斗-御灵": GoryouRealmTask,
     "周常-秘闻竞速":SecretTask,
     "活动-战斗-当期爬塔": GameEventsBattleTask,

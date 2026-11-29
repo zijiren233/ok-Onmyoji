@@ -131,7 +131,7 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info('找不到突破')
             return False
 
-    def realmraid_battle(self):
+    def realmraid_battle(self, max_attacks=None):
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供 run() 在寮突破后回头再试
         if self.is_sleep:
             self.next_sleep_count = random.randrange(*(self.count_range))
@@ -187,7 +187,10 @@ class RealmRaidTask(BaseBattleTask):
             attack_num = self.tickets
         else:
             attack_num = self.tickets - 1
-        
+        if max_attacks is not None and attack_num > max_attacks:
+            # 外层长任务（困28突破循环）按剩余时间截断本轮场数，打完交回外层决策
+            self.log_info(f"时间余量限制本轮最多打 {max_attacks} 场（原计划 {attack_num} 场）")
+            attack_num = max_attacks
         self.log_info(f"方向={'正' if self.forward else '倒'} lens={lens} tickets={self.tickets} 本轮打{attack_num}次")
         self.count = (lens + 1)
         if self.config["Preset Enable"]:
