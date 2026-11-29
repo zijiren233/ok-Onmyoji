@@ -181,25 +181,40 @@ class RealmRaidTask(BaseBattleTask):
 
         def try_refresh_board():
             """棋盘上没有可挑战目标时点击「刷新」更换对手；刷新无效则返回 False。
-            刷新会冷却（按钮文本形如「刷新 04:56」），刷新后整盘换新，等同打完9个自动刷新。"""
+            刷新会冷却（按钮文本形如「刷新 04:56」）：解析倒计时原地等待后再点；
+            刷新后整盘换新，等同打完9个自动刷新。"""
             nonlocal refreshed_once, empty_streak, retreated
             if refreshed_once:
                 self.log_warning("刷新后仍无可挑战目标，提前结束个人突破")
                 return False
             refreshed_once = True
             self.log_warning("棋盘上已无可挑战目标，点击刷新更换对手")
-            # 冷却中按钮文本带数字后缀（如「刷新 04:56」），视为不可用
-            if self.wait_click_ocr(match=re.compile(r'刷新(?![\d:])'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1.2):
-                self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
-                dead_targets.clear()
-                empty_streak = 0
-                self.count = 1
-                self.forward = True
-                retreated = False
-                self.sleep(random.uniform(1.0, 1.5))
-                return True
-            return False
+            box = self.box_of_screen(0.70, 0.76, 0.92, 0.95)
+            hit = self.wait_ocr(match=re.compile(r'刷新'), box=box, raise_if_not_found=False, time_out=4)
+            if not hit:
+                return False
+            m = re.search(r'刷新\D*(\d{1,2})[:：分]\s*(\d{1,2})?', hit[0].name)
+            if m:  # 冷却中：解析剩余 mm:ss，原地等待（上限10分钟）
+                mm = int(m.group(1))
+                ss = int(m.group(2)) if m.group(2) else 0
+                wait_s = mm * 60 + ss + 15
+                if wait_s > 600:
+                    self.log_warning(f"刷新冷却剩余约 {mm}分{ss}秒，超过等待上限，交给寮突破后回头机制")
+                    return False
+                self.log_info(f"刷新冷却中，原地等待 {wait_s} 秒后自动刷新")
+                self.sleep(wait_s)
+            # 可用（或冷却已结束）：点击刷新
+            if not self.wait_click_ocr(match=re.compile(r'刷新(?![\d:])'), box=box,
+                                       raise_if_not_found=False, time_out=4, after_sleep=1.2):
+                return False
+            self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
+            dead_targets.clear()
+            empty_streak = 0
+            self.count = 1
+            self.forward = True
+            retreated = False
+            self.sleep(random.uniform(1.0, 1.5))
+            return True
 
         while(self.trigger_count<=attack_num):
 
