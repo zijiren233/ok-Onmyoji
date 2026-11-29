@@ -402,8 +402,22 @@ class RealmRaidTask(BaseBattleTask):
             4: (0.67, 0.39, 0.83, 0.53),
         }
         target = 1
-        # 寮突破棋盘没有「锁定阵容」按钮（2026-11-29 截图核实：寮页左栏是进度/奖励/记录，全屏无锁切换），
-        # 个人阶段遗留的锁定状态自然继承；原来的 Lock_team 永远找不到图标，只会打「无法识别开锁解锁」WARN
+        # 寮突破的阵容锁是左下角木牌按钮（金色挂锁+「阵容」二字，≈0.15~0.24, 0.835~0.885）。
+        # 其图标渲染与个人突破的锁模板不同（实测匹配度仅0.22/阈值0.8，Lock_team 永远找不到，
+        # 这就是「无法识别开锁解锁」WARN 的来源），改用 OCR 定位「阵容」点击切换。
+        # 仅当需要换寮队（没开个人、或两队配置不同）才解锁；同队时保持个人阶段的上锁直进战斗
+        ryou_lock_box = (0.12, 0.78, 0.30, 0.95)
+        unlocked_by_us = False
+        if (self.config["Lock Team Enable"]
+                and (not self.config["RealmRaid"]
+                     or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):
+            # 个人阶段结束时必为上锁状态，点一下阵容按钮即解锁，首战才能进准备面板换队伍；
+            # 极端情况（首次运行且手动解锁过）点错方向也无碍：只影响首战是否出现准备面板
+            if self.wait_click_ocr(match=re.compile(r'阵容'),
+                                   box=self.box_of_screen(*ryou_lock_box),
+                                   raise_if_not_found=False, time_out=3, after_sleep=0.5):
+                unlocked_by_us = True
+                self.log_info("已点击阵容按钮解锁")
 
         while True:
             self.handle_coop_invite()
@@ -425,7 +439,13 @@ class RealmRaidTask(BaseBattleTask):
             if target > 4:
                 self.log_warning("四个对手全部失败")
                 return False
-            # 寮突破棋盘无锁定按钮，无需第二次战斗前上锁（见函数开头注释）
+            if unlocked_by_us and self.trigger_count == 2:
+                # 解锁是我们点的，第二次战斗前点回去锁住（后续战斗直进不再等准备面板）
+                if self.wait_click_ocr(match=re.compile(r'阵容'),
+                                       box=self.box_of_screen(*ryou_lock_box),
+                                       raise_if_not_found=False, time_out=3, after_sleep=0.5):
+                    self.log_info("已点击阵容按钮重新锁住阵容")
+                unlocked_by_us = False
             x, y = self._rect_random_point(group_rows[target])
             self.sleep(1)
             self.click_relative(x, y, after_sleep=0.5)
