@@ -362,13 +362,29 @@ class BaseOmjTask(BaseTask):
         if self.wait_click_ocr(match=re.compile(action),
                                box=self.box_of_screen(0.60, 0.58, 0.88, 0.92),
                                raise_if_not_found=False, time_out=3, after_sleep=1.2):
-            self.log_info(f"已{action}协作邀请")
+            if action == "接受":
+                # 接受了协作邀请要发通知提醒（会打断当前任务流程）
+                self.log_info("已接受协作邀请", notify=True)
+            else:
+                self.log_info("已拒绝协作邀请")
         else:
             self.log_warning(f"协作邀请{action}点击失败")
         return True
 
+    def _kick_check(self):
+        """被挤下线检测：弹窗标题含「其他设备」（检测到账号在其他设备登录）。
+        检测到则点「确定」弹开，并抛异常让当前任务立即终止（会话已失效，继续没有意义）。
+        异常沿调用栈传给执行器停止当前任务；之后其他任务的点击也会再次触发本检测，同样终止。"""
+        if self.ocr(match=re.compile('其他设备'),
+                    box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
+            self.log_warning("检测到账号在其他设备登录（被挤下线），结束任务")
+            self.ocr_and_click('确定', box=self.box_of_screen(0.30, 0.48, 0.70, 0.68),
+                               raise_if_not_found=False, time_out=3)
+            raise RuntimeError("检测到账号在其他设备登录，任务终止")
+
     def _coop_gate(self):
-        """所有点击/滑动/滚动前的协作邀请拦截。节流 0.5 秒（单次小框 OCR），防重入。"""
+        """所有点击/滑动/滚动前的拦截（与协作邀请同节奏，每次操作前都检测）：协作邀请弹窗
+        （接受/拒绝）+ 被挤下线弹窗（检测到直接终止任务）。0.5 秒节流，防重入。"""
         if getattr(self, '_coop_busy', False):
             return
         now = time.time()
@@ -380,6 +396,7 @@ class BaseOmjTask(BaseTask):
             if self.ocr(match=re.compile('协助悬赏封印'),
                         box=self.box_of_screen(0.40, 0.03, 0.65, 0.15)):
                 self.handle_coop_invite()
+            self._kick_check()
         finally:
             self._coop_busy = False
 
