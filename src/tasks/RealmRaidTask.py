@@ -403,21 +403,22 @@ class RealmRaidTask(BaseBattleTask):
         }
         target = 1
         # 寮突破的阵容锁是左下角木牌按钮（金色挂锁+「阵容」二字，≈0.15~0.24, 0.835~0.885）。
-        # 其图标渲染与个人突破的锁模板不同（实测匹配度仅0.22/阈值0.8，Lock_team 永远找不到，
-        # 这就是「无法识别开锁解锁」WARN 的来源），改用 OCR 定位「阵容」点击切换。
-        # 仅当需要换寮队（没开个人、或两队配置不同）才解锁；同队时保持个人阶段的上锁直进战斗
+        # 其图标渲染与个人突破的锁模板差异大（旧模板实测匹配度仅0.22/阈值0.8，Lock_team 永远
+        # 找不到才打「无法识别开锁解锁」WARN），改用寮版专用模板 RealmRaid_Ryou_Lock 检测状态：
+        # 检测到闭锁图标才点按钮解锁；没检测到说明已是解锁态（如手动解锁过的首次运行），不点，
+        # 避免反向把已解锁的点成上锁。第二战前用 OCR「阵容」点回上锁（解锁态图标会变，文字恒为「阵容」）
         ryou_lock_box = (0.12, 0.78, 0.30, 0.95)
         unlocked_by_us = False
         if (self.config["Lock Team Enable"]
                 and (not self.config["RealmRaid"]
                      or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):
-            # 个人阶段结束时必为上锁状态，点一下阵容按钮即解锁，首战才能进准备面板换队伍；
-            # 极端情况（首次运行且手动解锁过）点错方向也无碍：只影响首战是否出现准备面板
-            if self.wait_click_ocr(match=re.compile(r'阵容'),
-                                   box=self.box_of_screen(*ryou_lock_box),
-                                   raise_if_not_found=False, time_out=3, after_sleep=0.5):
+            if self.wait_click_feature('RealmRaid_Ryou_Lock', threshold=0.8,
+                                       box=self.box_of_screen(*ryou_lock_box),
+                                       raise_if_not_found=False, time_out=3, after_sleep=0.5):
                 unlocked_by_us = True
-                self.log_info("已点击阵容按钮解锁")
+                self.log_info("检测到寮阵容上锁，已点击阵容按钮解锁")
+            else:
+                self.log_info("寮阵容未检测到闭锁图标，视为已解锁，不重复切换")
 
         while True:
             self.handle_coop_invite()
