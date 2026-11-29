@@ -615,9 +615,9 @@ class BaseBattleTask(BaseOmjTask):
             return
         self.log_info("关闭加成")
         self.Back_Home()
-        if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                       box=self.B('Home_Explore'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+        # 入口按庭院皮肤分支：home_ui=2 是狐栖归处皮肤（Fox_Home_Explore），经典庭院才是 Home_Explore；
+        # 此前写死 Home_Explore，狐皮肤下永远匹配不上→「找不到探索 Home_Sign」→加成没关就返回（v33 修复）
+        if not self.click_explore_entrance():
             self.log_warning("找不到探索 Home_Sign")
             return
         self.info_set("步骤", "进入探索页面")

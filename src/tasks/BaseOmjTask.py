@@ -35,6 +35,21 @@ class BaseOmjTask(BaseTask):
             self.click_rect_random((0.79, 0.45, 0.81, 0.53))
             self.log_info("进入町中")
 
+    def click_explore_entrance(self, time_out=4):
+        """进探索页：按庭院皮肤选入口特征（In_Home 会置 home_ui），失败再交叉兜底另一特征。
+        收尾关加成曾写死经典庭院的 Home_Explore，狐栖归处皮肤下入口位置外观不同永远匹配不上，
+        导致「找不到探索 Home_Sign」且加成没关就返回（v33 修复）。"""
+        fox_box = self.box_of_screen(0.55, 0.27, 0.63, 0.44)
+        if getattr(self, 'home_ui', 1) == 2:
+            pairs = [('Fox_Home_Explore', fox_box), ('Home_Explore', self.B('Home_Explore'))]
+        else:
+            pairs = [('Home_Explore', self.B('Home_Explore')), ('Fox_Home_Explore', fox_box)]
+        for name, box in pairs:
+            if self.wait_click_feature(name, threshold=0.7, box=box,
+                                       raise_if_not_found=False, time_out=time_out, after_sleep=1):
+                return True
+        return False
+
 
 
     def wait_click_feature(self, feature, *args, relative_x=None, relative_y=None, **kwargs):
