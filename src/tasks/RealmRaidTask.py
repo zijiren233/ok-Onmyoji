@@ -33,61 +33,61 @@ class RealmRaidTask(BaseBattleTask):
             self.Back_Home()
             return True
 
-        if self.config["RealmRaid"]:
-            if self.config["Preset Enable"]:
-                self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
-            if not self.RealmRaid_page():
-                self.log_warning("找不到结界页面")
-                return False
-            if not self.realmraid_battle():
-                self.log_warning("个人突破未能完成（票数不足或提前结束），继续寮突破")
-            self.wait_click_feature("Cancel_Old",time_out=3,
-                                    threshold=0.8,
-                                    box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
-                                    raise_if_not_found=False)
-            self.Back_Home()
-            self.sleep(1)
-
-        if self.config["RyouToppa"]:
-            if self.config["RealmRaid"]:
-                if self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
+        # 个人/寮交替循环：个人卡在刷新冷却就去打寮突破消耗等待时间，打完回来接着个人；
+        # 寮突破「战斗结束」（对手全破）后不再去；只「次数耗尽」则下轮个人等待时再查是否恢复
+        self.personal_wait_refresh = False
+        self.ryou_may_have_work = bool(self.config["RyouToppa"])
+        self.ryou_certainly_done = False
+        personal_pending = bool(self.config["RealmRaid"])
+        ryou_pending = bool(self.config["RyouToppa"])
+        guard = 0
+        while (personal_pending or ryou_pending) and guard < 5:
+            guard += 1
+            if personal_pending:
+                if self.config["Preset Enable"]:
+                    self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
+                if not self.RealmRaid_page():
+                    self.log_warning("找不到结界页面")
+                    return False
+                if not self.realmraid_battle():
+                    self.log_warning("个人突破未能完成（票数不足或提前结束）")
+                if not self.personal_wait_refresh:
+                    personal_pending = False
+                self.personal_wait_refresh = False
+                self.wait_click_feature("Cancel_Old",time_out=3,
+                                        threshold=0.8,
+                                        box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
+                                        raise_if_not_found=False)
+                self.Back_Home()
+                self.sleep(1)
+            if ryou_pending:
+                if self.config["RealmRaid"]:
+                    if self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
+                        if self.config["Preset Enable"]:
+                            self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
+                else:
                     if self.config["Preset Enable"]:
                         self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
-            else:
-                if self.config["Preset Enable"]:
-                    self.switch_preset_team(self._resolve_preset(self.config["RyouToppa_Team"]))
 
-            if not self.RealmRaid_page():
-                self.log_warning("找不到结界页面")
-                return False
-            self.click_relative(0.95,0.6)
-            self.sleep(0.5)
-            if self.ryoutoppa_battle():
-                self.log_info("寮突破成功")
-            else:
-                self.log_warning("寮突破未完成，跳过")
-            self.wait_click_feature("Cancel_Old", time_out=3,
-                                    threshold=0.8,
-                                    box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
-                                    raise_if_not_found=False)
-            self.Back_Home()
-            self.sleep(1)
-
-        # 寮突破打完后：若个人突破只是因「刷新」冷却提前收场，回头再试一次（此时冷却应已结束）
-        if getattr(self, 'personal_wait_refresh', False) and self.config["RealmRaid"]:
-            self.personal_wait_refresh = False
-            self.log_info("刷新冷却中，已先打完寮突破，现在回头再试个人突破")
-            if self.config["Preset Enable"] and self.config["RyouToppa"] \
-                    and self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]:
-                self.switch_preset_team(self._resolve_preset(self.config["RealmRaid_Team"]))
-            if self.RealmRaid_page():
-                self.realmraid_battle()
-            self.wait_click_feature("Cancel_Old", time_out=3,
-                                    threshold=0.8,
-                                    box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
-                                    raise_if_not_found=False)
-            self.Back_Home()
-            self.sleep(1)
+                if not self.RealmRaid_page():
+                    self.log_warning("找不到结界页面")
+                    return False
+                self.click_relative(0.95,0.6)
+                self.sleep(0.5)
+                if self.ryoutoppa_battle():
+                    self.log_info("寮突破成功")
+                else:
+                    self.log_warning("寮突破未完成，跳过")
+                if self.ryou_certainly_done or not personal_pending:
+                    # 确定全破不再来；或个人已彻底结束，本轮任务内次数不会恢复
+                    ryou_pending = False
+                self.ryou_may_have_work = ryou_pending
+                self.wait_click_feature("Cancel_Old", time_out=3,
+                                        threshold=0.8,
+                                        box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
+                                        raise_if_not_found=False)
+                self.Back_Home()
+                self.sleep(1)
         return True
         
     def RealmRaid_page(self):
@@ -194,12 +194,16 @@ class RealmRaidTask(BaseBattleTask):
             if not hit:
                 return False
             m = re.search(r'刷新\D*(\d{1,2})[:：分]\s*(\d{1,2})?', hit[0].name)
-            if m:  # 冷却中：解析剩余 mm:ss，原地等待（上限10分钟）
+            if m:  # 冷却中：解析剩余 mm:ss
                 mm = int(m.group(1))
                 ss = int(m.group(2)) if m.group(2) else 0
+                if self.ryou_may_have_work:
+                    # 寮突破还有可打的：转去打寮突破消耗冷却，回头再刷新
+                    self.log_info(f"刷新冷却约 {mm}分{ss}秒，先转寮突破，回头再刷新")
+                    return False
                 wait_s = mm * 60 + ss + 15
                 if wait_s > 600:
-                    self.log_warning(f"刷新冷却剩余约 {mm}分{ss}秒，超过等待上限，交给寮突破后回头机制")
+                    self.log_warning(f"刷新冷却剩余约 {mm}分{ss}秒，超过等待上限")
                     return False
                 self.log_info(f"刷新冷却中，原地等待 {wait_s} 秒后自动刷新")
                 self.sleep(wait_s)
@@ -343,6 +347,7 @@ class RealmRaidTask(BaseBattleTask):
         return True
 
     def ryoutoppa_battle(self):
+        self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
         self.count = 1
         if self.is_sleep:
             self.next_sleep_count = random.randrange(*(self.count_range))
@@ -375,6 +380,7 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info(f"当前已经检测到{lens}已经击破")
             if target + lens >=9:
                 self.log_info("战斗结束")
+                self.ryou_certainly_done = True
                 return True
             if target > 4:
                 self.log_warning("四个对手全部失败")
