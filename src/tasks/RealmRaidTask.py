@@ -258,27 +258,13 @@ class RealmRaidTask(BaseBattleTask):
                         retry += 1
                         self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/2 次）")
                         continue
+                    dead_targets.add(target)
                     retry = 0
-                    self.log_warning(f"第 {target} 个重试用尽，点击刷新更换对手")
-                    if not self.wait_click_ocr(match=re.compile("刷新"), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
-                                               raise_if_not_found=False, time_out=4, after_sleep=1.2):
-                        dead_targets.add(target)
-                        self.log_warning(f"刷新不可用，第 {target} 个标记跳过")
-                    else:
-                        self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
-                        dead_targets.clear()
-                        self.sleep(random.uniform(1.0, 1.5))
+                    self.log_warning(f"第 {target} 个重试用尽，跳过")
                 elif res == 3:
+                    dead_targets.add(target)
                     retry = 0
-                    self.log_warning(f"第 {target} 个战斗超时，点击刷新更换对手")
-                    if not self.wait_click_ocr(match=re.compile("刷新"), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
-                                               raise_if_not_found=False, time_out=4, after_sleep=1.2):
-                        dead_targets.add(target)
-                        self.log_warning(f"刷新不可用，第 {target} 个标记跳过")
-                    else:
-                        self.ocr_and_click('确定', box=self.box_of_screen(0.40, 0.50, 0.62, 0.80), time_out=3)
-                        dead_targets.clear()
-                        self.sleep(random.uniform(1.0, 1.5))
+                    self.log_warning(f"第 {target} 个战斗超时，跳过")
                 else:
                     retry = 0
                     refreshed_once = False
