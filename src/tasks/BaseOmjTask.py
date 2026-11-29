@@ -728,6 +728,11 @@ class BaseOmjTask(BaseTask):
         等已知覆盖层），不在主页则 Back_Home 恢复。"""
         self.in_home_and_back()
 
+    def snapshot(self, label=""):
+        """把当前画面存档。正式任务里是空操作；验证任务混入（VerifyMixin）会覆盖它把画面写到
+        verify_shots/，用于在关键节点（如聊天面板打开时）自动留图。"""
+        return None
+
     def _idle_chat(self):
         """右上角聊天气泡：点开 → OCR 验证 → 围观（50% 滚动）→ 气泡收起 → 复验 → Back 梯子。
         每一步都用 OCR「世界|频道|聊天」确认面板状态，不做无验证的盲点：
@@ -744,7 +749,9 @@ class BaseOmjTask(BaseTask):
         self.click_relative(0.955, 0.045, after_sleep=1.2)  # 开
         if not panel_open(2.5):
             self.log_info("聊天面板未确认打开，跳过本次围观")
+            self.snapshot('聊天面板未确认打开')      # 验证任务混入会覆盖 snapshot 存图；正式任务里是空操作
             return 'not_opened'
+        self.snapshot('聊天面板打开')
         self.sleep(random.uniform(2.0, 6.0))  # 围观消息
         if random.random() < 0.5:
             self.swipe(random.uniform(0.5, 0.7), random.uniform(0.30, 0.45),
