@@ -632,13 +632,47 @@ class BaseOmjTask(BaseTask):
             raise_if_not_found=False,
         )
 
-    # ---------- 伪装人类：主页摸鱼（v46 反检测层） ----------
+    # ---------- 伪装人类：摸鱼+休息（v48 时间制反检测层） ----------
     # 单次点击早已全量随机化（click_relative/click_box/swipe 抖动+插值），但长时间刷同一
-    # 内容的整体节奏仍是比微观抖动更明显的脚本特征。在天然停顿点（任务开局、循环轮边界）
-    # 按概率做一两件不痛不痒的事：开聊天围观（偶尔滚动消息）/庭院闲逛/瞄一眼式神录/原地发呆，
-    # 动作与时长全随机。每个动作都有已验证的退出路径，收尾统一主页验证 + Back_Home 兜底。
+    # 内容的整体节奏仍是比微观抖动更明显的脚本特征。v46 的按概率/按场数触发已废弃——
+    # 突破一场 ~45s、困28 普通怪更快，按次数算会让休息频率随内容速度失衡——统一改时间制：
+    # Humanize 配置 "1,10,25" = 开启，每隔 10~25 分钟做一次人类行为（与战斗快慢无关）：
+    #   · 在主页（循环轮边界等）：idle_humanize 摸鱼（聊天/闲逛/式神录/发呆，动作全随机）
+    #   · 在战斗间隙（圈末/突破场间）：_grind_rest 短休 20~60 秒（BaseBattleTask）
+    # 两者共享同一个到期时钟（humanize_due/humanize_done），总频率恒定、互不叠加。
+    # 每个动作的退出与回归路径单一出口 _idle_recover（主页验证失败 Back_Home 兜底）。
 
     _HOME_PROBE_FEATURES = ['Fox_Home_Explore', 'Home_Town', 'Home_Explore']
+
+    def _humanize_gap_minutes(self):
+        """解析 Humanize 配置（"1,10,25"）→ (下限, 上限) 分钟；关闭或格式非法返回 None。"""
+        parts = str(self.config.get("Humanize") or "").split(",")
+        if len(parts) == 3 and parts[0].strip() == "1":
+            try:
+                lo, hi = float(parts[1]), float(parts[2])
+                if 0 < lo <= hi:
+                    return lo, hi
+            except ValueError:
+                pass
+        return None
+
+    def humanize_due(self):
+        """时间制到期判断：首次调用排期一个随机间隔后（开局不立即摸鱼），到期返回 True。
+        不在主页跳过时不消费额度（下个边界再试）；消费一律走 humanize_done。"""
+        gap = self._humanize_gap_minutes()
+        if gap is None:
+            return False
+        nxt = getattr(self, '_humanize_next_at', None)
+        if nxt is None:
+            self._humanize_next_at = time.time() + random.uniform(*gap) * 60
+            return False
+        return time.time() >= nxt
+
+    def humanize_done(self):
+        """消费本次人类行为额度并排期下一次随机间隔。"""
+        gap = self._humanize_gap_minutes()
+        if gap is not None:
+            self._humanize_next_at = time.time() + random.uniform(*gap) * 60
 
     def _home_visible(self, time_out=2.0):
         """轻量主页判定（无副作用，摸鱼动作的前置/收尾验证）：任一庭院入口特征可见即 True。"""
@@ -647,13 +681,13 @@ class BaseOmjTask(BaseTask):
                                       box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8),
             time_out=time_out, settle_time=0, raise_if_not_found=False))
 
-    def idle_humanize(self, chance=0.4):
-        """按概率在主页做一次随机摸鱼小动作（动作/时长全随机，模拟人类走神）。
-        只应在天然停顿点调用：先掷骰子再验证当前在主页，不在则静默跳过，绝不干扰正常流程。"""
-        if random.random() >= chance:
+    def idle_humanize(self):
+        """时间制摸鱼：Humanize 间隔到期且确认在主页时，做一次随机小动作（动作/时长全随机）。
+        只应在天然停顿点调用；不在主页不产生任何点击，绝不干扰正常流程。"""
+        if not self.humanize_due():
             return
         if not self._home_visible():
-            self.log_info("摸鱼跳过：未确认在主页")
+            self.log_info("摸鱼到期但未确认在主页，保留额度下个边界再试")
             return
         action = random.choice(('chat', 'wander', 'shikigami', 'stare'))
         labels = {'chat': '开聊天围观', 'wander': '庭院闲逛',
@@ -662,15 +696,20 @@ class BaseOmjTask(BaseTask):
         try:
             getattr(self, '_idle_' + action)()
         finally:
-            if not self._home_visible():
-                self.log_info("摸鱼后不在主页，Back_Home 恢复")
-                self.Back_Home()
+            self._idle_recover()
+            self.humanize_done()
+
+    def _idle_recover(self):
+        """摸鱼动作统一收尾（退出/回归单一出口）：主页验证失败 → Back_Home 兜底。"""
+        if not self._home_visible():
+            self.log_info("摸鱼后不在主页，Back_Home 恢复")
+            self.Back_Home()
 
     def _idle_chat(self):
-        """点右上角聊天气泡围观一会儿（50% 概率滚动一下消息），再点一次收起。"""
+        """右上角聊天气泡：点开 → OCR 验证 → 围观（50% 滚动）→ 气泡收起 → 复验 → Back 梯子。"""
         chat_re = re.compile('世界|频道|聊天')
         chat_box = self.box_of_screen(0.40, 0.0, 1.0, 0.55)
-        self.click_relative(0.955, 0.045, after_sleep=1.2)
+        self.click_relative(0.955, 0.045, after_sleep=1.2)  # 开
         if not self.wait_ocr(match=chat_re, box=chat_box, time_out=2.5, raise_if_not_found=False):
             # 未确认打开也补一次点击复原（实际已开则关闭；确实没开则由收尾兜底验证处理）
             self.log_info("聊天面板未确认打开，补点一次复原")
@@ -681,20 +720,20 @@ class BaseOmjTask(BaseTask):
             self.swipe(random.uniform(0.5, 0.7), random.uniform(0.30, 0.45),
                        random.uniform(0.5, 0.7), random.uniform(0.55, 0.70),
                        duration=random.uniform(0.3, 0.6), after_sleep=random.uniform(0.8, 2.0))
-        self.click_relative(0.955, 0.045, after_sleep=0.8)  # 气泡再点一次收起
+        self.click_relative(0.955, 0.045, after_sleep=0.8)  # 关（气泡再点一次收起）
         if self.wait_ocr(match=chat_re, box=chat_box, time_out=1.5, raise_if_not_found=False):
             self.log_info("聊天面板未收起，点 Back 关闭")
             self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
                                     raise_if_not_found=False, time_out=2, after_sleep=0.8)
 
     def _idle_wander(self):
-        """在庭院随机点 1~2 个空地让角色走动（纯地面点击，无任何 UI 风险）。"""
+        """在庭院随机点 1~2 个空地让角色走动（纯地面点击，无面板，退出即结束）。"""
         for _ in range(random.randint(1, 2)):
             self.click_relative(random.uniform(0.35, 0.62), random.uniform(0.55, 0.78),
                                 after_sleep=random.uniform(1.0, 2.5))
 
     def _idle_shikigami(self):
-        """进式神录随手看一眼就 Back 退出（入口/退出路径与 SwitchSoul_by_name 同款已验证）。"""
+        """式神录：底栏特征入口（SwitchSoul_by_name 同款已验证）→ 看一眼 → Back 退出。"""
         if not self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
                                        box=self.B('bottom'), raise_if_not_found=False,
                                        time_out=4, after_sleep=1.2):

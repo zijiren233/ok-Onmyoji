@@ -19,12 +19,15 @@ class RealmRaidTask(BaseBattleTask):
             "RealmRaid_Team":"1,1",
             "RyouToppa_Team": "1,1",
             "Coop Invite": "接受",
+            "Humanize": "1,10,25",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "AttackNumber":"对于结界突破无需填写",
             "Team Name": "预设队伍名字：队伍编号留空时，按此名字在预设列表中自动搜索切换",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
+            "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
+            "RandomSleep": "（本任务休息已改为 Humanize 时间制，此项不再生效）",
         })
         self.config_type.update({
             "Coop Invite": {
@@ -34,8 +37,6 @@ class RealmRaidTask(BaseBattleTask):
         })
     def run(self):
         self.in_home_and_back()
-        self._activate_random_sleep()  # v46: 激活本任务里上游写好却从未生效的休息分支（is_sleep 恒 0 死代码）
-        self.idle_humanize(0.3)  # v46: 开局顺手摸鱼（伪装人类，见 BaseOmjTask.idle_humanize）
 
         if not (self.config["RealmRaid"] or self.config["RyouToppa"]):
             self.log_warning("没有选择任何突破")
@@ -145,8 +146,6 @@ class RealmRaidTask(BaseBattleTask):
 
     def realmraid_battle(self, max_attacks=None):
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供 run() 在寮突破后回头再试
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
         if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.89,0.02,0.95,0.1),
                                  time_out=6):
             nums = re.findall(r'\d+', text[0].name)
@@ -412,20 +411,12 @@ class RealmRaidTask(BaseBattleTask):
                 retreated = False
             self.count = self.count%9 + 1
             self.trigger_count+=1
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.trigger_count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
+            self._grind_rest("结界突破")  # v48: 时间制短休（原 RandomSleep 按场数休息废弃）
         return True
 
     def ryoutoppa_battle(self):
         self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
         self.count = 1
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
         group_rows = {
             1: (0.40, 0.20, 0.57, 0.35),
             2: (0.67, 0.21, 0.83, 0.35),
@@ -544,13 +535,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_info(f"第{target}个 挑战成功，继续")
                 self.count += 1
                 self.trigger_count += 1
-                if self.is_sleep:
-                    self.log_info(f"下次会在第{self.next_sleep_count}次休息")
-                    if self.trigger_count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                self._grind_rest("寮突破")  # v48: 时间制短休（原 RandomSleep 按场数休息废弃）
             elif res == 2:
                 self.log_warning(f"第{target}个 挑战失败，换下一个")
                 target += 1

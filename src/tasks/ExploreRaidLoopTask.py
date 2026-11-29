@@ -30,8 +30,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     加成（Buff Enable）按探索连打阶段生效：进探索大地图开、阶段末关（票满停圈后）；
     突破不吃经验加成且加成牌是限时剩余时间制，挂着白烧时长。
 
-    伪装人类（v46）：轮边界按概率摸鱼（开聊天围观/庭院闲逛/瞄式神录/发呆，此刻加成已关），
-    战斗侧激活 RandomSleep 休息（探索圈间+突破内置分支，加成阶段内只白烧 30~60 秒）。
+    伪装人类（v48 时间制）：Humanize 配置控制每隔 10~25 分钟一次人类行为，与战斗快慢无关——
+    轮边界在主页摸鱼（开聊天围观/庭院闲逛/瞄式神录/发呆，此刻加成已关），战斗间隙短休
+    20~60 秒（探索圈间+突破场间共用同一时钟）；按场数的 RandomSleep 在本任务线已废弃。
     """
 
     # 每场突破战斗预估耗时（秒）：剩余时间不足 25 分钟时按它换算个人突破本轮最多打几场
@@ -40,8 +41,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     MIN_PHASE_MARGIN = 300
     # 探索连打单阶段圈数硬上限（v47 起是真圈数；正常由票满/时间停止，此值只兜 OCR 长期读不到票的底）
     EXPLORE_MAX_LAPS = 12
-    # 每轮边界摸鱼概率（伪装人类层，动作见 BaseOmjTask.idle_humanize；此刻加成已关不白烧牌）
-    IDLE_CHANCE = 0.4
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -73,7 +72,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._activate_random_sleep()  # v46: 激活 RandomSleep（探索圈间休息+突破内置休息分支共用）
         self._last_preset = None  # 最近成功换上的预设（探索阶段换队去重；突破段同步见 _raid_phase）
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         failures = 0
@@ -86,9 +84,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 self.log_info(f"剩余时间不足 5 分钟，循环收尾（共 {cycles} 轮）")
                 break
 
-            # v46: 轮边界摸鱼（伪装人类）：按概率开聊天围观/庭院闲逛/瞄式神录/发呆，
-            # 打破长循环的整体固定节奏；不在主页会自动跳过，绝不干扰后续导航
-            self.idle_humanize(self.IDLE_CHANCE)
+            # v48: 轮边界摸鱼（时间制）：Humanize 间隔到期才动，不在主页自动跳过保留额度，
+            # 打破长循环的整体固定节奏且频率与战斗快慢无关
+            self.idle_humanize()
 
             if first_cycle:
                 # ① 开局读票：满票直接突破（免开加成白费），否则进探索连打
