@@ -17,6 +17,7 @@ class GateTask(BaseBattleTask):
 
         })
     def run(self):
+        self._humanize_reset()
         pass
     def gate_page(self):
         if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,

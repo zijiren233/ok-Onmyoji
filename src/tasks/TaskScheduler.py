@@ -46,6 +46,7 @@ class TaskScheduler(BaseOmjTask):
 
     def run(self):
 
+        self._humanize_reset()
         enabled = self.config.get("任务列表", [])
 
         tasks = []

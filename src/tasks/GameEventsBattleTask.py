@@ -40,6 +40,7 @@ class GameEventsBattleTask(BaseBattleTask):
         })
 
     def run(self):
+        self._humanize_reset()
         if self.config["ApMode"]:
             self.in_home_and_back()
             self.group, self.team = self._parse_preset(self.config["古迹演武预设"])

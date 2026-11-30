@@ -39,6 +39,7 @@ class DelegationTask(BaseOmjTask):
         })
 
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if not self.Delegation_page():
             self.log_warning("Delegation_page 失败")

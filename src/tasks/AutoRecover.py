@@ -14,6 +14,7 @@ class AutoRecover(TriggerTask, BaseOmjTask):
         self._enabled = False
 
     def run(self):
+        self._humanize_reset()
         need = self.onetime_failed or self.schedule_failed
         self.log_info(f"如果onetime={self.onetime_failed} "
                       f"schedule={self.schedule_failed} task={self.failed_task}")

@@ -36,6 +36,7 @@ class UberBossTask(BaseBattleTask):
         self.level = 0
         self.battle_mode = "consume"
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         self.level = int(self.config["Level"])
         self.group, self.team = self._parse_preset(self.config["Preset Team"])

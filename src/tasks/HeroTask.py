@@ -24,6 +24,7 @@ class HeroTask(BuffBattleTask):
         })
         self.israikou = True
     def run(self):
+        self._humanize_reset()
         try:
             return self._run_impl()
         finally:

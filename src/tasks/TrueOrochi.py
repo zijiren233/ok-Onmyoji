@@ -40,6 +40,7 @@ class TrueOrochiTask(BaseBattleTask):
         }
 
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         self.group, self.team = self._switch_preset_by_soul_zone()
         if self.config["Preset Enable"]:

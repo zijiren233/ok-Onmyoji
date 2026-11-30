@@ -27,6 +27,7 @@ class HuntTask(BaseBattleTask):
             6: (0.2, 0.71),
         }
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
         if self.config["Preset Enable"]:

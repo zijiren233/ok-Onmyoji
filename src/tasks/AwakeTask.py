@@ -35,6 +35,7 @@ class AwakeTask(BuffBattleTask):
             },
         })
     def run(self):
+        self._humanize_reset()
         try:
             return self._run_impl()
         finally:

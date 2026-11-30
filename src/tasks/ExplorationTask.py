@@ -18,7 +18,6 @@ class ExplorationTask(BuffBattleTask):
         self.default_config.update({
             "UserStatus": "队长",
             "Friend 1": "",
-            "Friend 2": "",
             "FindMode": "好友",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",

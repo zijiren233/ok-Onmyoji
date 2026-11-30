@@ -98,6 +98,7 @@ class VerifyMixin:
         return bool(self._results) and all(ok for _, ok in self._results)
 
     def run(self):
+        self._humanize_reset()
         self._results = []
         ok = False
         try:

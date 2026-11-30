@@ -24,6 +24,7 @@ class DemonEncounter(BaseBattleTask):
             "Monday": "每天的队伍",
         })
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         pass
     def DemonEncounter_page(self):

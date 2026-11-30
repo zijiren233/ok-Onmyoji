@@ -8,6 +8,7 @@ class DailyTask(BaseOmjTask):
         self.name = "日常-签到"
         self.description = "签到，黑蛋"
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if not self.Sign():
             return False

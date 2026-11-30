@@ -17,4 +17,5 @@ class GateTask(BaseBattleTask):
 
         })
     def run(self):
+        self._humanize_reset()
         pass

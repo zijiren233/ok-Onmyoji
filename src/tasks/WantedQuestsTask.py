@@ -11,6 +11,7 @@ class WantedQuestsTask(BaseBattleTask):
         self.name = "日常-悬赏封印"
         self.description = "自动完成悬赏封印，不会完成勾协，但会提示有勾协，勾协请手动完成"
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if not self.wanted_page():  # v50: 原先忽略进页结果，失败后盲点
             self.log_warning("找不到悬赏封印页面")

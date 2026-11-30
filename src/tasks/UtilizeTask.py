@@ -44,6 +44,7 @@ class UtilizeTask(BaseOmjTask):
         self.kekkai_expire_time = None  # 格式: "HH:MM:SS"
 
     def run(self):
+        self._humanize_reset()
         if self.in_home_and_back():
             self.Utilize_page()
             if self.config.get("KekkaiActivation"):

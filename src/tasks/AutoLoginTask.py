@@ -20,6 +20,7 @@ class AutoLoginTask(TriggerTask, BaseOmjTask):
         self.recovery_needed = False
 
     def run(self):
+        self._humanize_reset()
         if self.logged_in:
             self.log_info(f"{self.logged_in} logged in")
             self.log_info(f"logged in: {self.logged_in}")

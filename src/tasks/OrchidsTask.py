@@ -20,6 +20,7 @@ class OrchidsTask(BaseOmjTask):
         })
 
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if self.config["First"]:
             self.log_info("，开始邀请")
