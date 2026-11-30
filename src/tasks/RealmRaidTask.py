@@ -50,6 +50,8 @@ class RealmRaidTask(BaseBattleTask):
                           "退完点刷新换盘（-1 级/页，刷新固定 5 分钟冷却、冷却中原地等待），降到不高于目标为止。"
                           "只在完整新盘（一张破标都没有）判级/开始降级：进盘判一次，此后每换新盘（打完 9/9"
                           " 自动刷新或手动刷新）再判一次，续盘中途不打断。"
+                          "低于目标且读数可信（≥3 张完全一致）时自动暂停退四、打满升级，到目标恢复保级；"
+                          "读数不足/不一致则维持退四保级。"
                           "退战不消耗突破券，降级零票耗。0/留空=不检测只保级；等级读不到会告警跳过"
                           "（先用验证项「突破盘等级识别」校准）",
             "AttackNumber":"对于结界突破无需填写",
@@ -430,6 +432,9 @@ class RealmRaidTask(BaseBattleTask):
                     if picked is not None:
                         levels.append(picked)
                         break   # 该徽章已读出，不必再试第二组中心
+            # v71：读数明细暴露给爬升判定（_raid_climb）——「确定低于目标」需要一致性证据，
+            # 只看众数不够（众数对了但读数少/有杂音时不算高信任）
+            self._last_level_reads = list(levels)
             if not levels:
                 return None
             most = max(set(levels), key=levels.count)
@@ -491,19 +496,36 @@ class RealmRaidTask(BaseBattleTask):
         → 对盘上未破卡逐张各退一次（全新盘=退九）。退战不消耗突破券 → 零票耗，只有时间成本。
         刷新固定 5 分钟冷却：降级期间原地等待（不绕寮，保持降级序列连续；退出恢复原标志）。
         返回 'ok'=已到目标/无需降级；'skip'=等级读不到（已告警）；'stuck'=刷新不可用；
-        'cap'=连降 max_pages 页仍未到目标（防等级识别卡死空转）。"""
+        'cap'=连降 max_pages 页仍未到目标（防等级识别卡死空转）。
+        v71：lv < 目标且读数高信任（≥3 张且完全一致）→ 置 _raid_climb=True（本盘暂停退四，
+        打满 9/9 升级——退四保级会把等级永远按在当前值，目标更高时永远爬不上去）；等于目标、
+        读不到、或读数不足/有杂音 → _raid_climb=False（维持退四保级，安全默认与 v70 前一致）。"""
         saved = self.ryou_may_have_work
         self.ryou_may_have_work = False
         try:
             for page in range(1, max_pages + 1):
                 lv = self._board_level_majority()
                 if lv is None:
+                    self._raid_climb = False   # 读不到：不冒险，维持保级
                     self.log_warning("盘面结界等级读不到，跳过主动降级（先用验证项「突破盘等级识别」校准）")
                     return 'skip'
                 if lv <= target:
-                    if page > 1:
-                        self.log_info(f"结界等级已降到 {lv}（≤ 目标 {target}），恢复保级")
+                    if lv < target:
+                        reads = getattr(self, '_last_level_reads', [])
+                        confident = len(reads) >= 3 and len(set(reads)) == 1
+                        self._raid_climb = confident
+                        if confident:
+                            self.log_info(f"结界等级 {lv} 低于目标 {target}"
+                                          f"（{len(reads)}/9 张读数完全一致）→ 本盘不退四，打满升级")
+                        else:
+                            self.log_info(f"结界等级 {lv} 低于目标 {target}，但读数不足或不一致"
+                                          f"（{len(reads)} 张：{sorted(set(reads))}）→ 维持退四保级")
+                    else:
+                        self._raid_climb = False
+                        if page > 1:
+                            self.log_info(f"结界等级已降到 {lv}（≤ 目标 {target}），恢复保级")
                     return 'ok'
+                self._raid_climb = False   # 高于目标走降级流程，保级/爬升语义都退出
                 self.log_info(f"盘面结界等级 {lv} 高于目标 {target}，降级第 {page} 页：未破卡逐张进入即退"
                               f"（每人退一次），退完刷新（-1 级/页）")
                 retreats = 0
@@ -660,6 +682,10 @@ class RealmRaidTask(BaseBattleTask):
         # 「有破标→无破标」=真换新盘（9/9 自动刷新/手动刷新成功）再判一次，正反向无关。
         # dg_block 只在「本盘已判过（ok）/暂时降不动（stuck 刷新不可用、cap 连降 6 页未达）」时挡住
         # 本盘的重复判级，换新盘自动恢复资格——防「退完 9 张但刷新失败→空扫→再退 9 张」死转。
+        # v71：_raid_climb=确定低于目标时本盘暂停退四改打满升级（判定在 _personal_downgrade 内，
+        # 置位/复位只在每次真实判级处——进盘这里与循环内每个新盘的判级点；默认 False=保级，
+        # Raid Level=0 或续盘跳过判级时保持 False，行为与 v70 前完全一致）。
+        self._raid_climb = False
         if self._num_config("Raid Level", 0) > 0:
             if lens == 0:
                 _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
@@ -731,7 +757,9 @@ class RealmRaidTask(BaseBattleTask):
             #新条件：其余未破卡全部已标记不可挑战（或没有其余未破卡）= 当前这张就是「打最后一个」；
             #全新盘行为不变（正向走到 9 号位时同样命中）。方向判定保留原样（只管访问顺序；v20 定论勿改）。
             others_unbroken = [c for c in group_rows if c not in broken_now and c != target]
-            if all(c in dead_targets for c in others_unbroken) and not retreated:
+            # v71：_raid_climb（判级确定低于目标）时跳过退四，直接击杀打满 9/9 → 等级+1；
+            # 到目标后判级复位 _raid_climb=False，退四保级自动恢复。置位在 _personal_downgrade。
+            if all(c in dead_targets for c in others_unbroken) and not retreated and not self._raid_climb:
                 retreated = True
                 # v66：退四的「进去就退」与降级退战是同一段流程（点卡→进攻→战斗返回→确定→失败结算），
                 # 此前是两份独立实现且已经漂移——v64 只加固了降级那份（点空补点+OCR 兜底/没进攻早退/
