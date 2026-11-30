@@ -36,7 +36,7 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",
-            "Swipe Mode": "后台消息",
+            "Swipe Mode": "真实鼠标",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
@@ -46,8 +46,8 @@ class RealmRaidTask(BaseBattleTask):
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标。"
-                          "后台消息在真机上是否有效尚未实测——若发现该滑动的地方没动（找怪不走、列表不翻页），改成「真实鼠标」",
+            "Swipe Mode": "滑动方式：真实鼠标（默认）=用光标拖动，会抢占鼠标；后台消息=用窗口消息滑动，不占鼠标"
+                          "——2026-11-30 真机实测在本客户端上拖不动，请保持「真实鼠标」",
         })
         self.config_type.update({
             "Coop Invite": {
