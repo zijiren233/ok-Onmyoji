@@ -213,7 +213,7 @@ class SoulZonesTask(BuffBattleTask):
     
         self.count = 1
 
-        while(self.count <= self.AttackNumber):
+        while(self.count <= self.AttackNumber) and not self._time_up():
             ok = False
             ok1 = False
             ok2 = False
@@ -300,7 +300,7 @@ class SoulZonesTask(BuffBattleTask):
 
     def Alone_battle(self):
         self.count = 1
-        while(self.count <= self.AttackNumber):
+        while(self.count <= self.AttackNumber) and not self._time_up():
             if self.ocr_and_click(['挑战'],box=self.box_of_screen(0.87,0.79,0.98,0.90)):
                 self.log_info('点击挑战')
             result = self.Treasure()  # v50: 每场都等战斗结束；原先只有第 1 场等，第 2 场起 5 秒后直接 count+1
@@ -341,7 +341,7 @@ class SoulZonesTask(BuffBattleTask):
         else:
             # 不换
             self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=True)
-        while self.count <= self.AttackNumber :
+        while self.count <= self.AttackNumber and not self._time_up():
             if self.count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:

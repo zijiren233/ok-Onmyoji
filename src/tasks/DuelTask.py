@@ -122,7 +122,7 @@ class DuelTask(BaseBattleTask):
         self.count = 1
         while True:
             if target_idx == 0:
-                if self.count > self.AttackNumber:
+                if self.count > self.AttackNumber or self._time_up():
                     break
             else:
                 cur_idx = self._current_rank_idx()
