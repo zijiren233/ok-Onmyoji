@@ -54,6 +54,10 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Tickets": 27,  # 覆盖 RealmRaidTask 默认 1：接近满票才进突破循环
             "RyouToppa": True,  # 覆盖 RealmRaidTask 默认 False：突破段包含寮突破（用户要求）
             "UserStatus": "单人",
+            # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
+            "Rest Window": "",
+            "Daily Active Hours": "0",
+            "Long Rest Minutes": "120",
         })
         # v55: 探索阶段换队去重记录。此前只在 _run_impl 里初始化——验证任务直接调 _explore_phase 时
         # Preset Enable 开着会 AttributeError（_switch_preset 读它）
@@ -67,6 +71,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Preset Team": "困28预设队伍：\"组,阵容\"（如 1,1）；留空则按 Team Name 名字搜索",
             "UserStatus": "（循环任务固定单人刷困28，忽略此开关）",
             "AttackNumber": "（循环任务忽略此项：打多少由突破券存量与 Loop Minutes 决定）",
+            "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
+            "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
+            "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",
         })
 
     # ---------- 编排 ----------
@@ -76,10 +83,12 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         # 根本不经过 run_safe（那只是三个调度器的入口）——v49 把重置放在 run_safe 里，界面启动这条
         # 主路径上从未生效：任务实例被复用，上一轮的到期时间早已过去，一开局就摸鱼、第一圈末就休息
         self._humanize_reset()
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             self.close_buff_after_task()  # 兜底：任何退出路径不带加成（异常/手动停止同理）
+            self._record_active(time.time() - t0)   # v57: 记入当日活跃累计（供「每日活跃上限」使用）
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -94,6 +103,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         cycles = 0
         while time.time() < deadline:
             cycles += 1
+            # v57 宏观作息（默认关闭）：处在夜间休息窗 / 当日活跃已满时在轮边界原地休息。
+            # 只在轮边界检查——正在进行的阶段照常打完收尾；休息期间 Loop Minutes 仍在流逝，醒来后自然收尾
+            self.humanize_schedule_pause()
             remain = deadline - time.time()
             if remain < self.MIN_PHASE_MARGIN:
                 self.log_info(f"剩余时间不足 5 分钟，循环收尾（共 {cycles} 轮）")

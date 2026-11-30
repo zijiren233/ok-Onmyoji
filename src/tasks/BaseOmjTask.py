@@ -9,6 +9,17 @@ import numpy as np
 
 from ok import BaseTask, Logger, og, CannotFindException, TaskDisabledException
 
+
+def _ease_in_out_quad(t):
+    """慢-快-慢（人手拖动最常见的速度曲线；峰值速度为平均的 2 倍）"""
+    return 2 * t ** 2 if t < 0.5 else 1 - (-2 * t + 2) ** 2 / 2
+
+
+def _ease_out_quad(t):
+    """先快后慢（抬手前已经减速）"""
+    return 1 - (1 - t) ** 2
+
+
 class BaseOmjTask(BaseTask):
     def into_explore(self):
         """进探索页（按庭院皮肤选入口，失败交叉兜底另一皮肤特征）。
@@ -44,17 +55,41 @@ class BaseOmjTask(BaseTask):
 
 
 
+    # v57（借鉴同类项目 OAS / SmartOnmyoji 的拟人输入设计）：
+    #   · 点击落点：围绕目标中心的截断正态（人手落点是钟形分布，边缘远少于中心），而不是均匀铺满整个按钮
+    #   · 按压时长：每次随机 50~120ms（框架默认恒为 10ms——每一次触摸的按压时长都是同一个常数）
+    #   · 滑动：慢-快-慢的速度曲线 + 轻微弧度（人手拖动不是匀速直线），总时长不变
+    #   · 等待抖动：开启 Humanize 时任务级固定等待乘以随机系数，操作间隔不再是常数
+    _CLICK_SIGMA = 0.15      # 落点标准差（占目标框尺寸的比例）
+    _CLICK_RANGE = (0.15, 0.85)
+    _PRESS_RANGE = (0.05, 0.12)
+    # 滑动速度曲线及权重。只保留「收尾慢」的两种（抬手时速度接近 0）——先慢后快的曲线抬手瞬间速度是平均的 3 倍，
+    # 会被游戏当成甩动产生惯性，翻页找预设时直接滑过头（OAS 有这一档，占 10%，对我们的用法风险大于收益）
+    _EASES = (_ease_in_out_quad, _ease_out_quad)
+    _EASE_WEIGHTS = (0.7, 0.3)
+    _last_click_rel = (0.5, 0.5)   # 最近一次 click_box 实际使用的落点（wait_click_feature 写日志用）
+
+    @staticmethod
+    def _gauss_rel(center, sigma=0.15, lo=0.15, hi=0.85):
+        """截断正态：围绕 center 的钟形分布，越界重抽，兜底回 center。"""
+        for _ in range(8):
+            v = random.gauss(center, sigma)
+            if lo <= v <= hi:
+                return v
+        return min(max(center, lo), hi)
+
     def wait_click_feature(self, feature, *args, relative_x=None, relative_y=None, **kwargs):
-        """重写框架方法：默认在匹配框内随机位置点击，而非固定中心。"""
+        """重写框架方法：落点由 click_box 按截断正态散布在匹配框内（框架固定点中心）。
+        没指定相对位置时取框中心作为散布中心；指定了就围绕指定位置散布。"""
         if relative_x is None:
-            relative_x = random.uniform(0.15, 0.85)
+            relative_x = 0.5
         if relative_y is None:
-            relative_y = random.uniform(0.15, 0.85)
+            relative_y = 0.5
         result = super().wait_click_feature(feature, *args,
                                             relative_x=relative_x,
                                             relative_y=relative_y, **kwargs)
         if result:
-            self.log_info(f"随机点击相对位置: {relative_x:.3f}, {relative_y:.3f}")
+            self.log_info(f"随机点击相对位置: {self._last_click_rel[0]:.3f}, {self._last_click_rel[1]:.3f}")
         return result
 
     def wait_click_ocr(self, *args, after_sleep=0, recheck_time=0, **kwargs):
@@ -127,6 +162,14 @@ class BaseOmjTask(BaseTask):
 # endregion
     def run_safe(self):
         """包装 run()：管理 fail_count + onetime_failed + failed_task。"""
+        # v57: 把本次运行时长记入当日活跃累计（供「每日活跃上限」使用，默认不限）
+        t0 = time.time()
+        try:
+            return self._run_safe_body()
+        finally:
+            self._record_active(time.time() - t0)
+
+    def _run_safe_body(self):
         # v49: 摸鱼/休息时钟重置。任务实例跨轮复用，不重置则隔很久再跑时上一轮的到期时间早已
         # 过去，开局第一圈就摸鱼/休息（仿真 H 场景证实）。
         # v55 更正：run_safe 只是三个调度器（TaskScheduler/AutoScheduleRunner/AutoRecover）的入口，
@@ -436,6 +479,12 @@ class BaseOmjTask(BaseTask):
 
     def click(self, *args, **kwargs):
         self._coop_gate()
+        # v57: 框架默认按下 10~20ms 就抬起——每次触摸的按压时长都是同一个常数（真人手指 50~150ms，每次不同）。
+        # 全项目的点击最终都汇到这里；调用方没有特意指定按压时长（仍是框架默认的短按）时换成随机值，
+        # 已经是随机值（>30ms）的原样透传，不会二次随机
+        dt = kwargs.get('down_time')
+        if dt is None or dt <= 0.03:
+            kwargs['down_time'] = random.uniform(*self._PRESS_RANGE)
         return super().click(*args, **kwargs)
 
     def right_click(self, *args, **kwargs):
@@ -712,6 +761,99 @@ class BaseOmjTask(BaseTask):
         if gap is not None:
             setattr(self, clock, time.time() + random.uniform(*gap) * 60)
 
+    def sleep(self, timeout):
+        """v57 拟人等待抖动（Humanize 开启时生效）：≥0.25s 的任务级等待乘以随机系数。
+        原先各处固定的 0.5/1.0 秒停顿，让「两次可观测操作之间的间隔」几乎是常数（只剩扫描耗时的那点波动），
+        而真人的操作间隔是宽分布的。<0.25s 的等待不动；≥30s 的长等待只向上 ×1.0~1.2——
+        它们多半是「至少等到某个时刻」（如刷新冷却），不能提前。平均多花约 10% 的等待时间（约总时长 3%）"""
+        if timeout >= 0.25 and self._humanize_gap_minutes() is not None:
+            timeout *= random.uniform(1.0, 1.2) if timeout >= 30 else random.uniform(0.9, 1.3)
+        return super().sleep(timeout)
+
+    # ---------- 宏观作息（v57，借鉴同类项目 OAS 的「防风控作息看守器」；默认全部关闭） ----------
+    # 24 小时不间断、每天都一样的运行强度，是比任何点击抖动都显眼的宏观特征。两个开关是每个任务的配置项
+    # （与 Humanize 同处）；循环任务在每轮开头、调度器在启动每个子任务前检查：
+    #   Rest Window         夜间休息窗，如 "2:00-8:00"（跨夜写 "23:30-6:30"）；处在窗口内就不开工，原地等到窗口结束
+    #   Daily Active Hours  每日活跃上限（小时，0=不限）：当天累计运行达到上限后长休息 Long Rest Minutes，再清零继续
+    # 累计时长在进程内共享（所有任务实例、调度器与被调度任务之间），应用重启后重新计数。
+    _SCHEDULE_STATE = {'date': None, 'active': 0.0}
+
+    @staticmethod
+    def _hm_range(text):
+        """'2:00-8:00' → ((2, 0), (8, 0))；空或格式非法 → None（=关闭）。"""
+        m = re.match(r'^\s*(\d{1,2})\s*[:：]\s*(\d{1,2})\s*[-~—至到]\s*(\d{1,2})\s*[:：]\s*(\d{1,2})\s*$',
+                     str(text or ''))
+        if not m:
+            return None
+        h1, m1, h2, m2 = map(int, m.groups())
+        if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59 or (h1, m1) == (h2, m2):
+            return None
+        return (h1, m1), (h2, m2)
+
+    def _record_active(self, seconds):
+        """把一次运行的时长记入当天的活跃累计（状态在类属性 _SCHEDULE_STATE 上，所有任务实例共享）。"""
+        state = BaseOmjTask._SCHEDULE_STATE
+        today = datetime.now().date()
+        if state['date'] != today:
+            state['date'] = today
+            state['active'] = 0.0
+        state['active'] += max(0.0, seconds)
+
+    def _num_config(self, key, default):
+        try:
+            return float(self.config.get(key) or default)
+        except (TypeError, ValueError):
+            return default
+
+    def _schedule_wake(self, now=None):
+        """→ (该休息到的时间点 datetime 或 None, 原因文本)。有副作用：触发长休息时把当日累计清零。"""
+        now = now or datetime.now()
+        wake, why = None, ''
+        rng = self._hm_range(self.config.get("Rest Window"))
+        if rng:
+            (h1, m1), (h2, m2) = rng
+            cur, start, end = now.hour * 60 + now.minute, h1 * 60 + m1, h2 * 60 + m2
+            in_window = start <= cur < end if start < end else (cur >= start or cur < end)   # 同日窗 / 跨夜窗
+            if in_window:
+                wake = now.replace(hour=h2, minute=m2, second=0, microsecond=0)
+                if wake <= now:
+                    wake += timedelta(days=1)
+                why = '夜间休息窗'
+        today = now.date()
+        if self._SCHEDULE_STATE['date'] != today:
+            self._SCHEDULE_STATE['date'] = today
+            self._SCHEDULE_STATE['active'] = 0.0
+        limit = self._num_config("Daily Active Hours", 0)
+        if limit > 0 and self._SCHEDULE_STATE['active'] >= limit * 3600:
+            until = now + timedelta(minutes=max(1.0, self._num_config("Long Rest Minutes", 120)))
+            wake = max(wake, until) if wake else until
+            why = f'当日活跃已满 {limit:g} 小时，长休息'
+            self._SCHEDULE_STATE['active'] = 0.0
+        if wake is not None and (wake - now).total_seconds() < 60:
+            wake = None                                          # 马上就结束的窗口不值得进休息
+        return wake, why
+
+    def humanize_schedule_blocked(self, now=None):
+        """非阻塞版（每秒触发的调度器用）：现在是否应当休息。返回 (是否休息, 原因文本)。"""
+        wake, why = self._schedule_wake(now)
+        return (False, '') if wake is None else (True, f'{why}，休息到 {wake:%m-%d %H:%M}')
+
+    def humanize_schedule_pause(self, now=None):
+        """阻塞版（长循环任务在轮边界调用）：处在夜间休息窗、或当日活跃已到上限 → 原地休息
+        （每 30 秒检查一次停止），返回实际休息的秒数；不需要休息返回 0。默认两项都关闭，直接返回 0。"""
+        wake, why = self._schedule_wake(now)
+        if wake is None:
+            return 0.0
+        total = max(0.0, (wake - (now or datetime.now())).total_seconds())
+        self.log_info(f"作息：{why}，休息到 {wake:%m-%d %H:%M}（随时可停止）", notify=True)
+        done = 0.0
+        while done < total and self.enabled:
+            step = min(30.0, total - done)
+            super().sleep(step)                          # 不走抖动：作息休息按准确时长
+            done += step
+        self.log_info(f"作息：休息结束（{done / 60:.0f} 分钟）")
+        return done
+
     def _home_visible(self, time_out=2.0):
         """轻量主页判定（无副作用，摸鱼动作的前置/收尾验证）：任一主页特征可见即 True
         （与 In_Home 同一扫描 _find_home_features；v55 起首帧即回，不再等灯笼飘动）。"""
@@ -901,11 +1043,24 @@ class BaseOmjTask(BaseTask):
         x, y = (fixed, coord) if axis == 'x' else (coord, fixed)
         self.click_relative(x, y, after_sleep=1)
         self.log_info(f"选择第 {n} 个{label} ({x}, {y})")
+    @staticmethod
+    def _gauss_offset(sigma, cap):
+        """均值为 0、标准差 sigma 的正态偏移；越出 ±cap 就重抽（截断正态）。
+        不能用"超出就压到上限"的硬截断：cap 只有 1.6σ 时会有 10% 的落点被压到正好 ±cap，等于人为造出两条固定的落点线"""
+        for _ in range(8):
+            v = random.gauss(0, sigma)
+            if abs(v) <= cap:
+                return v
+        return random.uniform(-cap, cap)
+
     def click_relative(self, x, y, *args, **kwargs):
         self._coop_gate()
-        # 固定坐标点击加入小幅随机偏移，模拟人手（框架为精确像素点击，无随机）
-        x = min(max(x + random.uniform(-0.0035, 0.0035), 0.0), 1.0)
-        y = min(max(y + random.uniform(-0.005, 0.005), 0.0), 1.0)
+        # 固定坐标点击加入小幅随机偏移，模拟人手（框架为精确像素点击，无随机）。
+        # v57: 偏移改为正态（钟形，多数贴着目标、偶尔偏一点）。σ 按像素各向同性（≈2.3~2.9px，与真人点小图标的
+        # 落点散布相当），最坏情况与原先的均匀偏移完全一致：x ±0.35% 屏宽、y ±0.5% 屏高——上限设在 2.3σ 之外，
+        # 靠近上限处自然稀疏（越界重抽，见 _gauss_offset）
+        x = min(max(x + self._gauss_offset(0.0015, 0.0035), 0.0), 1.0)
+        y = min(max(y + self._gauss_offset(0.0021, 0.005), 0.0), 1.0)
         return super().click_relative(x, y, *args, **kwargs)
 
     def click_box(self, box=None, relative_x=0.5, relative_y=0.5, raise_if_not_found=False,
@@ -923,8 +1078,11 @@ class BaseOmjTask(BaseTask):
             if raise_if_not_found:
                 raise Exception("click_box box is None")
             return
-        rx = min(max(relative_x + random.uniform(-0.15, 0.15), 0.15), 0.85)
-        ry = min(max(relative_y + random.uniform(-0.15, 0.15), 0.15), 0.85)
+        # v57: 落点围绕请求的相对位置（默认框中心）做截断正态散布，仍严格落在框内 15%~85%
+        # （原先是 ±0.15 的均匀抖动，再叠加 wait_click_feature 传入的 0.15~0.85 均匀值 → 整个按钮被均匀铺满）
+        rx = self._gauss_rel(relative_x, self._CLICK_SIGMA, *self._CLICK_RANGE)
+        ry = self._gauss_rel(relative_y, self._CLICK_SIGMA, *self._CLICK_RANGE)
+        self._last_click_rel = (rx, ry)
         x, y = int(box.x + box.width * rx), int(box.y + box.height * ry)
         return self.click(x, y, name=box.name, move_back=move_back, move=move,
                           down_time=down_time, after_sleep=after_sleep)
@@ -964,9 +1122,21 @@ class BaseOmjTask(BaseTask):
             controller.press(mouse.Button.left)
             time.sleep(random.uniform(0.03, 0.06))
             steps = max(8, int(duration / 0.016))
+            # v57（借鉴 OAS 的贝塞尔滑动）：人手拖动是「起步慢-中间快-收尾慢」且略带弧度，原先是匀速直线。
+            # 速度曲线两选一（七成慢-快-慢，三成先快后慢；都以低速抬手），见 _EASES 的说明；
+            # 轨迹是过起终点的二次贝塞尔，
+            # 控制点在中点基础上沿垂直方向偏移拖动长度的 2%~8%（曲线本身的最大偏离是它的一半，即 1%~4%）。
+            # 总步数、每步间隔、终点都不变
+            ease = random.choices(self._EASES, weights=self._EASE_WEIGHTS, k=1)[0]
+            length = math.hypot(ax2 - ax1, ay2 - ay1)
+            bow = length * random.uniform(0.02, 0.08) * random.choice((-1, 1))
+            nx, ny = (-(ay2 - ay1) / length, (ax2 - ax1) / length) if length > 1 else (0.0, 0.0)
+            cx, cy = (ax1 + ax2) / 2 + nx * bow, (ay1 + ay2) / 2 + ny * bow
             for i in range(1, steps + 1):
-                t = i / steps
-                controller.position = (int(ax1 + (ax2 - ax1) * t), int(ay1 + (ay2 - ay1) * t))
+                u = ease(i / steps)
+                px = (1 - u) ** 2 * ax1 + 2 * (1 - u) * u * cx + u ** 2 * ax2
+                py = (1 - u) ** 2 * ay1 + 2 * (1 - u) * u * cy + u ** 2 * ay2
+                controller.position = (int(px), int(py))
                 time.sleep(0.016)
             time.sleep(random.uniform(0.03, 0.06))
             controller.release(mouse.Button.left)

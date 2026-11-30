@@ -18,12 +18,17 @@ class TaskScheduler(BaseOmjTask):
 
         self.default_config.update({
             "任务列表": self.ALL_TASKS.copy(),
+            # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
+            "Rest Window": "", "Daily Active Hours": "0", "Long Rest Minutes": "120",
         })
         for name in self.ALL_TASKS:
             self.default_config.update({f"{name}": 20})
 
         self.config_description.update({
             "任务列表": "勾选要执行的任务，数字越小，越快执行。",
+            "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内每个任务开工前先原地等到时段结束（可随时停止）",
+            "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
+            "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",
         })
 
         self.config_type.update({
@@ -61,7 +66,12 @@ class TaskScheduler(BaseOmjTask):
             if task_cls is None:
                 self.log_warning(f"未找到任务: {name}")
                 continue
-            
+            # v57 宏观作息（默认关闭）：每个任务开工前检查夜间休息窗 / 每日活跃上限（与 OAS 的 Script 任务一致：
+            # 到了休息时间就等到点再继续；这里子任务经 run_safe 运行，时长自动记入当日累计）
+            self.humanize_schedule_pause()
+            if not self.enabled:                      # 休息途中被停止
+                self.log_info("一键多任务已停止")
+                break
             self.log_info(f"--- [{i}] 开始: {name} ---")
             t = task_cls(self.executor, self._app)  # v50: 框架 BaseTask(executor, app)，原先把 scene 传成了 app
             t.after_init(executor=self.executor, scene=self.scene)

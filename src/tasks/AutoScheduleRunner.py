@@ -83,9 +83,15 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         self.name = "后台调度器"
         self.description = "按设定的时间表自动执行日常任务"
         self.trigger_count = 0
+        self._sched_rest_log = ''      # v57: 作息提示只在新状态时打一次（调度器每秒触发）
         self.default_config = {'_enabled': True}
-        self.default_config.update({"轮询间隔(秒)": 1 })
-        self.config_description.update({"轮询间隔(秒)": "检查间隔，默认 1 秒。"})
+        self.default_config.update({"轮询间隔(秒)": 1,
+                                    # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
+                                    "Rest Window": "", "Daily Active Hours": "0", "Long Rest Minutes": "120"})
+        self.config_description.update({"轮询间隔(秒)": "检查间隔，默认 1 秒。",
+            "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不启动到期任务，留到时段结束后再跑",
+            "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天经本调度器运行的子任务累计时长达标后长休息一次",
+            "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）"})
 
     def enable(self):
         super().enable()
@@ -134,6 +140,15 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 if not og.my_app.logged_in:
                     self.log_info(f"  {name}: 未登录，跳过（等待 AutoLoginTask）")
                     continue                                     # 不更新 next_run，下一轮再试
+                # v57 宏观作息（默认关闭）：处在休息窗 / 当日活跃已满时不启动子任务。
+                # 同样不更新 next_run——休息结束后的下一次触发会再轮到它（放在写回之后拦截会把任务整整推迟一个间隔）
+                blocked, why = self.humanize_schedule_blocked()
+                if blocked:
+                    if self._sched_rest_log != why:
+                        self._sched_rest_log = why
+                        self.log_info(f"作息：{why}，暂不启动 {name}", notify=True)
+                    continue
+                self._sched_rest_log = ''
                 s["last_run"] = fmt_time(now)
 
                 next_time = now + timedelta(
@@ -147,7 +162,7 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 changed = True
                 # v50: 调度器自身被停止（或子任务的停止指令已向上传播过）就不再启动下一个到期任务。
                 # 默认 last_run/next_run 都是 2000.1.1，应用启动后所有启用的行通常同时到期——
-                # 不在这里截断的话，"停止"只会停掉当前那一个，后面的照跑
+                # 不在这里截断的话，"停止"只会停掉当前那个，后面的照跑
                 if not self.enabled:
                     break
                 ok = self._execute_task(name)
