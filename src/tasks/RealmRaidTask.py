@@ -45,10 +45,11 @@ class RealmRaidTask(BaseBattleTask):
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
-            "Raid Level": "结界等级目标（默认 57，黄金等级：勋章基本满、防守练度低）：进个人突破盘时识别对手"
+            "Raid Level": "结界等级目标（默认 57，黄金等级：勋章基本满、防守练度低）：识别对手"
                           "等级，多数高于目标就自动降级——未破卡逐张进入即退（每人退一次，退九比退八稳），"
                           "退完点刷新换盘（-1 级/页，刷新固定 5 分钟冷却、冷却中原地等待），降到不高于目标为止。"
-                          "只在完整新盘（一张破标都没有）开始降级，续盘跳过继续打。"
+                          "只在完整新盘（一张破标都没有）判级/开始降级：进盘判一次，此后每换新盘（打完 9/9"
+                          " 自动刷新或手动刷新）再判一次，续盘中途不打断。"
                           "退战不消耗突破券，降级零票耗。0/留空=不检测只保级；等级读不到会告警跳过"
                           "（先用验证项「突破盘等级识别」校准）",
             "AttackNumber":"对于结界突破无需填写",
@@ -305,15 +306,18 @@ class RealmRaidTask(BaseBattleTask):
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
                 self.log_warning("点中预设卡片后找不到「出战」按钮")
                 return False
-            # v62/v63：点「出战」后可能连续弹两层确认，都点「确定」（=按预设装配御魂并出战，与用
-            # 预设的意图一致；2026-11-30 21:47 / 21:50 实测两张截图，按钮位置相同）：
+            # v62/v63：点「出战」后可能弹确认，点「确定」（=按预设装配御魂并出战，与用预设的意图
+            # 一致；2026-11-30 21:47 / 21:50 实测两张截图，按钮位置相同），见过两种正文：
             #   ① 「检测到当前式神与队伍预设设置的御魂不一致，是否自动装配御魂并出战?」
             #   ② 「即将更换式神XX的预设御魂」（自动装配会覆盖该式神已保存的预设御魂）
-            # 按钮行收紧：取消/确定 ≈ x0.38~0.72、y0.55~0.70；两层正文都无独立的「确定」行
+            # 按钮行收紧：取消/确定 ≈ x0.38~0.72、y0.55~0.70；正文都无独立的「确定」行
             # （①正文含「出战」二字——v15 刷新弹窗同类教训，锚定+收紧框双保险）。
+            # v65：用户实测一次出战只弹一层（两张截图是两次不同的出战，不是连弹两层）——
+            # 第二层探针降为 1 秒：真出现时是客户端连续弹、立即渲染，1 秒足够；平时省 1 秒。
             for _dlg in range(2):
                 if not self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(0.38, 0.52, 0.72, 0.72),
-                                           raise_if_not_found=False, time_out=2, after_sleep=0.8):
+                                           raise_if_not_found=False, time_out=2 if _dlg == 0 else 1,
+                                           after_sleep=0.8):
                     break   # 这一层没有弹窗（后面也不会再有）
                 self.log_info("预设出战确认弹窗：已点「确定」")
             if self.wait_until(lambda: not self._page_preset_open(), time_out=3, settle_time=0,
@@ -557,6 +561,8 @@ class RealmRaidTask(BaseBattleTask):
         refreshed_once = False # 卡盘时是否已尝试过刷新
         team_ready = False     # 首战已选过队伍/检测过自动（重试同一目标不再重复换队）
         relock_once = False    # 首战意外停在准备界面直接开战后，回棋盘补一次上锁
+        saw_broken = False     # v65：本盘是否见过破标（用于识别「真换新盘」的过渡）
+        dg_block = False       # v65：本盘已判过级/暂时降不动 → 暂停重复判级，换新盘自动恢复
 
         def try_refresh_board():
             """棋盘上没有可挑战目标时点击「刷新」更换对手；刷新无效则返回 False。
@@ -601,21 +607,27 @@ class RealmRaidTask(BaseBattleTask):
             self.sleep(random.uniform(1.0, 1.5))
             return True
 
-        # v60z：主动降级（用户需求）。配置 Raid Level（默认 57）：进盘识别对手等级，多数高于目标
+        def downgrade_refresh():
+            nonlocal refreshed_once
+            refreshed_once = False   # 降级的每页刷新独立有效（try_refresh_board 的 once 护栏只防正常循环死转）
+            return try_refresh_board()
+
+        # v60z：主动降级（用户需求）。配置 Raid Level（默认 57）：识别对手等级，多数高于目标
         # 就自动降级（未破卡逐张退一次 + 刷新，-1 级/页），到目标恢复 8胜4退保级。0/留空=不检测。
         # v64：只在完整新盘（lens==0，一张「破」都没有）才允许开始降级——2026-11-30 21:57 用户实测
         # 中途盘（lens=3）开降：已打进度混进来，退八/退九的「整页退满再刷新」序列被污染（胜负比例
-        # 结算不再是纯退八），且退战刷新会丢掉已打的进度。续盘跳过降级继续正常打；本盘打完自动
-        # 刷新/下次进盘看到全新盘时才会降级（用户明确要求的行为）。
+        # 结算不再是纯退八），且退战刷新会丢掉已打的进度。续盘跳过降级继续正常打。
+        # v65：判级不再只在进盘——用户实测（22:16 那次）进盘 lens=3 跳过后，打完两整盘（9/9 自动
+        # 刷新两次、正反向都走了）全程零判级。现在每个新盘都判一次：进盘 lens==0 判一次；循环里
+        # 「有破标→无破标」=真换新盘（9/9 自动刷新/手动刷新成功）再判一次，正反向无关。
+        # dg_block 只在「本盘已判过（ok）/暂时降不动（stuck 刷新不可用、cap 连降 6 页未达）」时挡住
+        # 本盘的重复判级，换新盘自动恢复资格——防「退完 9 张但刷新失败→空扫→再退 9 张」死转。
         if self._num_config("Raid Level", 0) > 0:
             if lens == 0:
-                def downgrade_refresh():
-                    nonlocal refreshed_once
-                    refreshed_once = False   # 降级的每页刷新独立有效（try_refresh_board 的 once 护栏只防正常循环死转）
-                    return try_refresh_board()
-                self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
-                                         {self._personal_card_of(b) for b in res},
-                                         self._raid_retreat_once, downgrade_refresh)
+                _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
+                                              {self._personal_card_of(b) for b in res},
+                                              self._raid_retreat_once, downgrade_refresh)
+                dg_block = _r in ('ok', 'stuck', 'cap')
             else:
                 self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
 
@@ -630,8 +642,20 @@ class RealmRaidTask(BaseBattleTask):
             # 注：个人页上也有同一种失败标记，但这里刻意不按它跳过（v60e 加过，用户纠正后撤回）——用户说明个人突破里
             # 打输过的卡仍能点、能再打；2026-11-29 23:02 那次"没找到进攻"的「春相续」之前已被连输两次，分不清是
             # "连输后被锁"还是别的状态，按标记跳过可能把还能再打的卡跳掉。个人页只跳过：本轮重试仍败的（dead_targets）和已破的
-            if not broken_now:
-                retreated = False   # v60l：盘面已自动刷新（一张破标都没有）→ 恢复退四资格，新一盘的「最后一张」还能退
+            if broken_now:
+                saw_broken = True
+            else:
+                retreated = False   # v60l：盘面无破标 → 恢复退四资格，新一盘的「最后一张」还能退
+                if saw_broken:
+                    # v65：有破标→无破标 = 真换新盘（9/9 自动刷新或手动刷新成功）——恢复判级资格
+                    saw_broken = False
+                    dg_block = False
+                # v65：每个新盘都判一次降级（不分正反向；机制与防死转见入口处 v65 注释）
+                if not dg_block and self._num_config("Raid Level", 0) > 0:
+                    _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
+                                                  set(), self._raid_retreat_once, downgrade_refresh)
+                    if _r in ('stuck', 'cap'):
+                        dg_block = True
 
             target = self.count if self.forward else (10 - self.count)
             skip_reason = None
