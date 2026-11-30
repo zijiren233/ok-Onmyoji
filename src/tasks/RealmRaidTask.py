@@ -304,6 +304,14 @@ class RealmRaidTask(BaseBattleTask):
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
                 self.log_warning("点中预设卡片后找不到「出战」按钮")
                 return False
+            # v62：点「出战」后游戏可能弹「检测到当前式神与队伍预设设置的御魂不一致，是否自动装配
+            # 御魂并出战?」（切换过御魂配置后首次按预设出战，2026-11-30 21:47 实测截图）——没人点它
+            # 面板就永远收不起来，后续进攻点击全落在弹窗上（用户实测卡死）。点「确定」=按预设自动
+            # 装配御魂并出战（与用预设的意图一致）。搜索框收紧到按钮行：取消/确定 ≈ x0.38~0.72、
+            # y0.55~0.70；正文含「出战」二字但无独立的「确定」行（v15 刷新弹窗同类教训）。
+            if self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(0.38, 0.52, 0.72, 0.72),
+                                   raise_if_not_found=False, time_out=2, after_sleep=0.8):
+                self.log_info("御魂与预设不一致弹窗：已点「确定」自动装配御魂并出战")
             if self.wait_until(lambda: not self._page_preset_open(), time_out=3, settle_time=0,
                                raise_if_not_found=False):
                 self.log_info(f"已在突破页「队伍预设」里选中「{team_name}」并出战")
