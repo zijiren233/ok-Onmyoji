@@ -33,6 +33,7 @@ class RealmRaidTask(BaseBattleTask):
 
         self.default_config.update({
             "Tickets": 1,
+            "Raid Level": "57",
             "RealmRaid":True,
             "RyouToppa":False,
             "RealmRaid_Team":"1,1",
@@ -44,6 +45,11 @@ class RealmRaidTask(BaseBattleTask):
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
+            "Raid Level": "结界等级目标（默认 57，黄金等级：勋章基本满、防守练度低）：进个人突破盘时识别对手"
+                          "等级，多数高于目标就自动降级——未破卡逐张进入即退（每人退一次，退九比退八稳），"
+                          "退完点刷新换盘（-1 级/页，刷新固定 5 分钟冷却、冷却中原地等待），降到不高于目标为止。"
+                          "退战不消耗突破券，降级零票耗。0/留空=不检测只保级；等级读不到会告警跳过"
+                          "（先用验证项「突破盘等级识别」校准）",
             "AttackNumber":"对于结界突破无需填写",
             "Team Name": "突破队伍名字：RealmRaid_Team / RyouToppa_Team 留空时，按此名字在突破页右下角「队伍预设」面板里选队并出战（突破换队不走式神录）",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
@@ -356,6 +362,89 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info('找不到突破')
             return False
 
+    def _board_level_majority(self):
+        """v60z：读个人突破盘上各对手的结界等级，返回众数；读不到返回 None。
+        一次全盘 OCR，只认带 LV/等级 前缀的数字（防玩家名里的数字误判）。"""
+        hits = self.wait_ocr(match=re.compile(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})'),
+                             box=self.box_of_screen(0.11, 0.16, 0.88, 0.76),
+                             raise_if_not_found=False, time_out=2)
+        levels = []
+        for b in hits or []:   # v32 教训：wait_ocr 超时返回 None 不是空列表
+            m = re.search(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})', b.name)
+            if m:
+                levels.append(int(m.group(1)))
+        if not levels:
+            return None
+        most = max(set(levels), key=levels.count)
+        self.log_info(f"盘面结界等级识别：{sorted(set(levels))}（众数 {most}，{len(levels)} 张）")
+        return most
+
+    def _raid_retreat_once(self, x, y):
+        """v60z：进入一张卡并立刻退战（主动降级用）：点卡 → 进攻 → 战斗返回 → 确定 → 等失败结算。
+        退战不消耗突破券（战败不扣券，见退四块注释）。返回 True=完成一次退战（看到失败结算）。"""
+        if not self.wait_feature('RealmRaid_Feature', threshold=0.7,
+                                 box=self.box_of_screen(0.40, 0, 0.65, 0.25),
+                                 raise_if_not_found=False, time_out=6):
+            return False
+        self.click_relative(x, y, after_sleep=1)
+        if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
+                                       box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
+                                       raise_if_not_found=False, time_out=self._ATTACK_WAIT):
+            self.log_info("没有识别到进攻")
+        if self.wait_click_feature('Battle_Back', threshold=0.7,
+                                   box=self.box_of_screen(0, 0, 0.1, 0.1),
+                                   raise_if_not_found=False, time_out=5, after_sleep=0.1):
+            # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画（v21 教训）
+            if self.ocr_and_click('确定', box=self.box_of_screen(0.54, 0.55, 0.62, 0.70)):
+                if self.wait_click_feature('Battle_Failure', threshold=0.7,
+                                           box=self.B('Battle_Failure'),
+                                           raise_if_not_found=False, time_out=10, after_sleep=0.5):
+                    self._bump('retreat')  # v60 运行小结：主动退战与真败分开计
+                    return True
+        return False
+
+    def _personal_downgrade(self, target, group_rows, broken_cards, retreat_fn, refresh_fn, max_pages=6):
+        """v60z：主动降级（用户需求：结界等级目标如 57，盘面多数对手高于目标时自动降）。
+        规则（2026-11-30 攻略多源核实：网易大神/17173/B站/腾讯新闻/百度经验）：退八刷新 =
+        进入 8 个不同结界各退一次再刷新 → 结界等级 -1；有玩家反馈退八偶尔不生效，退九更稳妥
+        → 对盘上未破卡逐张各退一次（全新盘=退九）。退战不消耗突破券 → 零票耗，只有时间成本。
+        刷新固定 5 分钟冷却：降级期间原地等待（不绕寮，保持降级序列连续；退出恢复原标志）。
+        返回 'ok'=已到目标/无需降级；'skip'=等级读不到（已告警）；'stuck'=刷新不可用；
+        'cap'=连降 max_pages 页仍未到目标（防等级识别卡死空转）。"""
+        saved = self.ryou_may_have_work
+        self.ryou_may_have_work = False
+        try:
+            for page in range(1, max_pages + 1):
+                lv = self._board_level_majority()
+                if lv is None:
+                    self.log_warning("盘面结界等级读不到，跳过主动降级（先用验证项「突破盘等级识别」校准）")
+                    return 'skip'
+                if lv <= target:
+                    if page > 1:
+                        self.log_info(f"结界等级已降到 {lv}（≤ 目标 {target}），恢复保级")
+                    return 'ok'
+                self.log_info(f"盘面结界等级 {lv} 高于目标 {target}，降级第 {page} 页：未破卡逐张进入即退"
+                              f"（每人退一次），退完刷新（-1 级/页）")
+                retreats = 0
+                for card, rect in group_rows.items():
+                    if card in broken_cards:
+                        continue   # 已破卡点不开；全新盘 9 张全退（退九比退八稳）
+                    x, y = self._rect_random_point(rect)
+                    for _try in range(2):
+                        if retreat_fn(x, y):
+                            retreats += 1
+                            self.log_info(f"降级退战 {retreats}：第 {card} 张")
+                            break
+                        self.log_info(f"第 {card} 张退战没完成，重试一次")
+                self.log_info(f"本页共退 {retreats} 次，刷新换盘（冷却固定 5 分钟，冷却中原地等待）")
+                if not refresh_fn():
+                    self.log_warning("刷新不可用，提前结束降级")
+                    return 'stuck'
+            self.log_warning(f"连降 {max_pages} 页仍未到目标等级，停止降级（防等级识别卡死空转）")
+            return 'cap'
+        finally:
+            self.ryou_may_have_work = saved
+
     def realmraid_battle(self, max_attacks=None):
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供 run() 在寮突破后回头再试
         # v55: 页签确认。个人/寮两页标题相同（RealmRaid_page 只认标题），从寮突破回头重进时游戏若停在
@@ -472,6 +561,17 @@ class RealmRaidTask(BaseBattleTask):
             self.ryou_detoured = False  # 新盘新冷却，转寮机会重置
             self.sleep(random.uniform(1.0, 1.5))
             return True
+
+        # v60z：主动降级（用户需求）。配置 Raid Level（默认 57）：进盘识别对手等级，多数高于目标
+        # 就自动降级（未破卡逐张退一次 + 刷新，-1 级/页），到目标恢复 8胜4退保级。0/留空=不检测。
+        if self._num_config("Raid Level", 0) > 0:
+            def downgrade_refresh():
+                nonlocal refreshed_once
+                refreshed_once = False   # 降级的每页刷新独立有效（try_refresh_board 的 once 护栏只防正常循环死转）
+                return try_refresh_board()
+            self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
+                                     {self._personal_card_of(b) for b in res},
+                                     self._raid_retreat_once, downgrade_refresh)
 
         while(self.trigger_count<=attack_num):
             self.handle_coop_invite()

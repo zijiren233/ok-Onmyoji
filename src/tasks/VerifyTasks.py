@@ -946,6 +946,30 @@ class VerifyOneLap(VerifyTask):
         return self.passed
 
 
+class VerifyRaidLevel(VerifyTask):
+    ICON, SECTION, TITLE = "🔍", "战斗", "突破盘等级识别（降级校准）"
+    SAFE = True
+    DESC = ("进个人突破盘，一次全盘 OCR 识别各对手的结界等级（只认 LV/等级 前缀的数字），报告众数与原文明细并截图。"
+            "这是「结界等级目标」自动降级功能的校准项：这里读不到或读错，降级功能不会生效（正式流程会告警跳过）。"
+            "只看盘面不点卡，零消耗。")
+
+    def verify(self):
+        self.in_home_and_back()
+        self._raid_page_teams = None
+        if not self.check("进入突破页", self.RealmRaid_page()):
+            return False
+        lv = self._board_level_majority()
+        hits = self.wait_ocr(match=re.compile(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})'),
+                             box=self.box_of_screen(0.11, 0.16, 0.88, 0.76),
+                             raise_if_not_found=False, time_out=2)
+        raw = [b.name for b in (hits or [])]
+        self.check("盘面结界等级读到", lv is not None, f"众数 {lv}，原文 {raw}")
+        self.snapshot("突破盘等级识别")
+        self.Back_Home()
+        self.back_home_checked()
+        return self.passed
+
+
 class VerifyRaidOne(VerifyTask):
     ICON, SECTION, TITLE = "⚔️", "战斗", "个人突破打一个目标"
     SAFE = False
@@ -1242,7 +1266,7 @@ del _cls
 RUNNABLE = [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig] + \
            [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")] + \
            [VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene, VerifySceneProbe,
-            VerifyRaidPage, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
+            VerifyRaidPage, VerifyRaidLevel, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
             VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
             VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
             VerifySwipeMode,
