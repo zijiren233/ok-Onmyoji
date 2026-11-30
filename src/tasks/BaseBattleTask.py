@@ -27,7 +27,6 @@ class BaseBattleTask(BaseOmjTask):
         # v59: 上游的按次数休息机制（is_sleep / next_sleep_count / count_range / time_range / _random_sleep）
         # 全部移除——所有战斗任务的休息统一为 Humanize 时间制（_grind_rest），多人模式一律不休息（humanize_allowed）
         self.default_config.update({
-            "RandomSleep":"1,3,10,30,60",   # 已废弃（保留键避免旧配置文件出现未知项），见下方说明
             "Humanize": "1,10,25",
             "Lock Team Enable": False,
             "Preset Enable": False,
@@ -39,7 +38,6 @@ class BaseBattleTask(BaseOmjTask):
         })
 
         self.config_description.update({
-            "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Humanize": "伪装人类（时间制）：单人模式下每隔下限~上限分钟在战斗间隙随机休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）；队长/队员等多人模式一律不休息",
             "Lock Team Enable": "不开启时默认锁定阵容，开启后第一次将切换阵容第二次锁定",
             "Preset Enable": "开启后战斗前自动切换到指定的预设队伍。",

@@ -12,7 +12,6 @@ class AreaBossTask(BaseBattleTask):
             "Area Boss": "悬赏",
         })
         self.config_description.update({
-            "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Area Boss": "打谁，强烈建议打收藏",
             "Lock Team Enable": "地域鬼王很特殊，为了避免出现打鬼王限定式神建议不要勾选此项，锁定阵容打1级自动战斗即可",
         })

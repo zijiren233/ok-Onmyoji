@@ -108,12 +108,6 @@ class BaseOmjTask(BaseTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config.update({
-            "User": "",
-        })
-        self.config_description.update({
-            "User": "当前控制哪个角色，帮助多开时识别",
-        })
 # region global
     @property
     def home_ui(self):
@@ -236,12 +230,6 @@ class BaseOmjTask(BaseTask):
         self.click_relative(x, y, after_sleep=after_sleep)
         self.log_info(f"点击{x:.2f},{y:.2f}")
 # region Logged
-    def wait_home(self):
-        if not self.logged_in:
-            if self.base_scene():
-                self.logged_in = True
-                return True
-        return False
     def log_page(self):
         if self.base_scene():
             self.logged_in = True
@@ -335,7 +323,7 @@ class BaseOmjTask(BaseTask):
         self.failed_task = ""
         
     
-    def restart_game(self, wait_load=True):
+    def restart_game(self):
         """通过 ADB 强制停止并重新启动游戏。返回 True 表示重启成功。"""
         pkg = self.executor.config.get('adb', {}).get('packages', [''])[0]
         if not pkg:
