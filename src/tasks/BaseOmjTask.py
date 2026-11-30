@@ -554,7 +554,9 @@ class BaseOmjTask(BaseTask):
             if town1:
                 self.home_ui = 1
                 self.log_info("Home")
-        self.sleep(1)
+        # v60w：删掉底栏扫描前的固定 sleep(1)——庭院装饰命中即主页已渲染完成，底栏同帧可见；
+        # 真有卷轴收起的情况走下方「卷轴没有打开」分支自愈（点开卷轴后复核），In_Home 调用极频
+        # （每次 Back_Home 台阶/入口检查都进来），1 秒×每次日积月累
         home = self.find_one(["Home_Store","Home_Shikigami_Chronicles","YinYang_Lodge"], threshold=0.75, box=self.B('bottom'))
 
 
@@ -584,10 +586,12 @@ class BaseOmjTask(BaseTask):
                 return True
         return False
 
-    def _dismiss_exit_confirm(self, time_out=2):
+    def _dismiss_exit_confirm(self, time_out=1):
         """退出/操作确认弹窗兜底：Confirm_Ocr 模板是「确认」形态，部分弹窗按钮是「确定」匹配不上
         （探索左上角退出确认弹窗曾因此无人点击，卡死在回主页循环直到手动停止）。
-        OCR 在按钮行兜底点击；y≥0.55 避开含「确定」二字的弹窗正文（刷新弹窗 v15 教训）。"""
+        OCR 在按钮行兜底点击；y≥0.55 避开含「确定」二字的弹窗正文（刷新弹窗 v15 教训）。
+        v60w：默认等待 2s→1s——确认弹窗在点击后即时渲染，1 秒内首轮扫描必中；更慢的弹窗由
+        In_Home 失败后的第二次兜底与 Back_Home_loop 接住，不丢。"""
         if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.55, 0.85, 0.78),
                                raise_if_not_found=False, time_out=time_out, after_sleep=1):
             self.log_warning("OCR 兜底点击确定/确认关闭弹窗")

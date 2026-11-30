@@ -538,7 +538,8 @@ class ExplorationTask(BuffBattleTask):
         # v44: 终圈退出尽力而为——「取消」OCR 在全量历史日志中 0 次命中（单人圈结束不存在该弹窗），
         # 原失败路径 return False 会让独立任务误报失败、困28突破循环把已完成的圈计为失败连续中止；
         # 改为尽力点取消（弹窗真出现时仍会关）→ 无条件 Back_Home（内部自带弹窗/循环兜底）→ True。
-        if self.ocr_and_click("取消", box=self.box_of_screen(0.33, 0.55, 0.48, 0.66), time_out=2):
+        # v60w：等待 2s→1s——纯防御扫描，历史 0 命中；真弹窗在结束瞬间即渲染，1 秒首轮必中
+        if self.ocr_and_click("取消", box=self.box_of_screen(0.33, 0.55, 0.48, 0.66), time_out=1):
             self.log_info("关闭章节结算弹窗")
         self.Back_Home()
         return True

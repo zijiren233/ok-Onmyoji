@@ -625,7 +625,8 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info("不在探索页面，跳过加成")
             return None
 
-        self.sleep(1)
+        # v60w：删掉这里的固定 sleep(1)——底栏页签刚匹配到即大地图已渲染，加成灯笼由下面的
+        # wait_click_feature 自带轮询等待（原先先睡 1 秒再开始找，纯多等）
         if not self.wait_click_feature('Open_Buff', threshold=0.8,
                                        box=self.box_of_screen(0.15, 0.01, 0.47, 0.14),
                                        raise_if_not_found=False, time_out=6):
@@ -757,6 +758,13 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning("关闭加成未完成（不在探索页面）")
         return True
 
+    def _ensure_home_for_buff(self):
+        """v60w：加成收尾的回主页——大多调用点此刻已在主页（阶段末 Alone_battle 收尾/上一段
+        收尾刚回去），先轻探测（~0.5 秒）确认，免吃一次全套 Back_Home（点击+消弹窗 OCR+主页
+        探测 ~3.5 秒）；不在主页照样走 Back_Home，v60k 的停止打断补试契约不变。"""
+        if not self._home_visible():
+            self.Back_Home()
+
     def close_buff_after_task(self):
         """任务结束统一关闭加成（与金币/经验妖怪的收尾一致）：
         回家 → 进探索页 → 关闭配置里开启着的加成 → 回家。Buff Enable 未配置则什么都不做。
@@ -767,12 +775,12 @@ class BaseBattleTask(BaseOmjTask):
             return
         self.log_info("关闭加成")
         try:
-            self.Back_Home()
+            self._ensure_home_for_buff()
             self._close_buff_steps(selected)
         except Exception as e:
             self.log_info(f"关加成收尾被打断（{type(e).__name__}，多半是刚点了停止任务），补试一次")
             try:
-                self.Back_Home()
+                self._ensure_home_for_buff()
                 self._close_buff_steps(selected)
             except Exception:
                 pass
