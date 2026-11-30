@@ -757,12 +757,14 @@ class BaseOmjTask(BaseTask):
     def _humanize_reset(self):
         """清空两个到期时钟（每轮运行入口调用）：下一次 humanize_due 重新排期，开局不立刻摸鱼/休息。
         v60：同时清空本轮运行统计与留证配额缓存（见 _bump / snapshot）。
-        v60q：顺带清掉挑战时限的计时起点（BaseBattleTask._time_up），任务实例跨次复用不带旧钟。"""
+        v60q：顺带清掉挑战时限的计时起点（BaseBattleTask._time_up），任务实例跨次复用不带旧钟。
+        v60s：以及收尾跳休的一次性日志标记。"""
         self._idle_next_at = None
         self._rest_next_at = None
         self._stat_dict = {}
         self._evidence_left = None
         self._time_limit_start = None
+        self._rest_skip_logged = False
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 

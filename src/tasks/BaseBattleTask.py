@@ -54,7 +54,10 @@ class BaseBattleTask(BaseOmjTask):
 
     @property
     def AttackNumber(self):
-        return int(self.config["AttackNumber"])
+        try:
+            return int(self.config["AttackNumber"])
+        except (TypeError, ValueError):
+            return 0   # 0/留空=不限次数（v60r 描述语义）；此前 int('') 会直接抛 ValueError
 
     @property
     def BattleTime(self):
@@ -65,6 +68,8 @@ class BaseBattleTask(BaseOmjTask):
         return int(self.config["Green Enable"])
 
     _time_limit_start = None   # 挑战时限的计时起点（类属性默认：__new__ 构造的仿真实例也能安全读）
+    _attack_budget = None      # 次数预算（由 _time_up 登记：只有次数驱动的循环才会调用它）
+    _rest_skip_logged = False  # 收尾跳过休息的一次性日志标记（每轮运行入口重置）
 
     def _time_up(self):
         """「挑战时限」到点判断——次数循环的第二个停止条件（v60q：与挑战次数同时生效、谁先到谁停）。
@@ -72,9 +77,12 @@ class BaseBattleTask(BaseOmjTask):
         调用方的 while 条件就此收尾——当前这一场总是打完的（检查只在场与场之间）。
         计时起点由每轮运行入口的 _humanize_reset 清空：任务实例跨次复用不会带着上一轮的旧钟。
         v60r：挑战次数同样 0=不限——次数与时限都为 0 = 不限次不限时一直打（开局告警一次，需手动停止）。
+        v60s：顺带把次数预算登记到 _attack_budget，供 _endgame_near 判断"剩余次数不多"；突破/超鬼王/爬塔
+        等非次数驱动任务从不调用这里，登记保持 None，它们的休息节奏不受影响。
         探索循环任务不走这里（ laps=N 分支不查，它已有票满/时间将尽/每日活跃上限三重时间管理）。"""
         now = time.time()
         minutes = self._num_config("Time Limit", 0)
+        self._attack_budget = self.AttackNumber if self.AttackNumber > 0 else None
         if self._time_limit_start is None:
             self._time_limit_start = now
             if minutes > 0:
@@ -86,6 +94,20 @@ class BaseBattleTask(BaseOmjTask):
             return False
         if now - self._time_limit_start >= minutes * 60:
             self.log_info(f"挑战时限 {minutes:g} 分钟已到，不再开新的一场")
+            return True
+        return False
+
+    def _endgame_near(self):
+        """收尾判断（v60s）：剩余时间 <= 90 秒 或 剩余次数 <= 2 → 尾段不再排期休息
+        （一次 20~60 秒的休息会吃掉大半剩余预算）。时间侧只在挑战时限已启用时生效；
+        次数侧的预算由 _time_up 在循环条件里登记（_attack_budget）——非次数驱动任务
+        （突破/超鬼王/爬塔等）登记保持 None，两类都不满足，休息节奏不变。"""
+        if self._time_limit_start is not None:
+            minutes = self._num_config("Time Limit", 0)
+            if minutes > 0 and self._time_limit_start + minutes * 60 - time.time() <= 90:
+                return True
+        budget = self._attack_budget
+        if budget and budget - self.count + 1 <= 2:
             return True
         return False
 
@@ -102,7 +124,14 @@ class BaseBattleTask(BaseOmjTask):
         """战斗间隙的时间制短休：Humanize 到期时停 20~60 秒（v48 起用于困28/结界突破，v59 起全部战斗任务统一）。
         替代上游按次数休息的 RandomSleep——困28 等内容战斗很快，按次数算休息频率失衡；时间制与战斗快慢无关。
         只在没有队友等待的会话里发生：队长/队员及多人玩法由 humanize_due → humanize_allowed 统一挡掉
-        （队友会干等，也是最显眼的异常行为）。加成牌限时，最长白烧 60 秒可接受。"""
+        （队友会干等，也是最显眼的异常行为）。加成牌限时，最长白烧 60 秒可接受。
+        v60s：临近收尾不再休息（_endgame_near：剩余时间 <= 90 秒或剩余次数 <= 2）——尾段一次
+        20~60 秒的休息会吃掉大半剩余预算；每轮只提示一次。"""
+        if self._endgame_near():
+            if not self._rest_skip_logged:
+                self._rest_skip_logged = True
+                self.log_info("临近收尾（剩余时间或次数不多），跳过休息")
+            return
         if not self.humanize_due():
             return
         rest = random.uniform(20.0, 60.0)
