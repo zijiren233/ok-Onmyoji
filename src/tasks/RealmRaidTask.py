@@ -362,17 +362,34 @@ class RealmRaidTask(BaseBattleTask):
             self.log_info('找不到突破')
             return False
 
+    # v61：结界等级徽章的真实位置（2026-11-29_22-05-52 / 23-02-58 校准截图实测：等级是头像左上角
+    # 深色六边形徽章里的纯数字，没有任何 LV/等级 前缀，9 个位置固定）。⚠️ 流程教训：v60z 的识别
+    # 正则（LV|等级 前缀）是凭空编的、没查 screenshots/ 真实截图 → 一张都匹配不到，降级功能形同
+    # 虚设（用户指出：这个项目的校准必须先看真实图片）。
+    _LEVEL_BADGES = {
+        1: (0.138, 0.262), 2: (0.383, 0.262), 3: (0.641, 0.262),
+        4: (0.138, 0.450), 5: (0.383, 0.450), 6: (0.641, 0.450),
+        7: (0.138, 0.637), 8: (0.383, 0.637), 9: (0.641, 0.637),
+    }
+
     def _board_level_majority(self):
-        """v60z：读个人突破盘上各对手的结界等级，返回众数；读不到返回 None。
-        一次全盘 OCR，只认带 LV/等级 前缀的数字（防玩家名里的数字误判）。"""
-        hits = self.wait_ocr(match=re.compile(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})'),
-                             box=self.box_of_screen(0.11, 0.16, 0.88, 0.76),
+        """v60z/v61：读个人突破盘上各对手的结界等级，返回众数；读不到返回 None。
+        等级=头像左上角徽章里的纯数字（无前缀，位置见 _LEVEL_BADGES）：一次全盘 OCR 取所有
+        纯数字命中，再按 9 个徽章的固定位置过滤——卡名（如 ll27）、本周/排名、右上角 23/30
+        等数字天然不在徽章位置上，无需逐个排除。"""
+        hits = self.wait_ocr(match=re.compile(r'\d{1,2}'),
+                             box=self.box_of_screen(0.08, 0.14, 0.92, 0.76),
                              raise_if_not_found=False, time_out=2)
         levels = []
+        w, h = self.frame.shape[1], self.frame.shape[0]
         for b in hits or []:   # v32 教训：wait_ocr 超时返回 None 不是空列表
-            m = re.search(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})', b.name)
-            if m:
-                levels.append(int(m.group(1)))
+            text = b.name.strip()
+            if not re.fullmatch(r'\d{1,2}', text):
+                continue   # 只认纯数字（带字母/符号的整框文本=卡名等，丢弃）
+            cx, cy = (b.x + b.width / 2) / w, (b.y + b.height / 2) / h
+            if any(abs(cx - bx) <= 0.025 and abs(cy - by) <= 0.025
+                   for bx, by in self._LEVEL_BADGES.values()):
+                levels.append(int(text))
         if not levels:
             return None
         most = max(set(levels), key=levels.count)

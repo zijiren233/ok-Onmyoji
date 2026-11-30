@@ -959,11 +959,11 @@ class VerifyRaidLevel(VerifyTask):
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
         lv = self._board_level_majority()
-        hits = self.wait_ocr(match=re.compile(r'(?:LV|Lv|等级)\s*[.．]?\s*(\d{1,2})'),
-                             box=self.box_of_screen(0.11, 0.16, 0.88, 0.76),
+        hits = self.wait_ocr(match=re.compile(r'\d{1,2}'),
+                             box=self.box_of_screen(0.08, 0.14, 0.92, 0.76),
                              raise_if_not_found=False, time_out=2)
-        raw = [b.name for b in (hits or [])]
-        self.check("盘面结界等级读到", lv is not None, f"众数 {lv}，原文 {raw}")
+        raw = [b.name.strip() for b in (hits or []) if b.name.strip()]
+        self.check("盘面结界等级读到", lv is not None, f"众数 {lv}，全盘数字原文 {raw}")
         self.snapshot("突破盘等级识别")
         self.Back_Home()
         self.back_home_checked()
