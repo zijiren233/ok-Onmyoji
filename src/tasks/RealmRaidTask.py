@@ -409,8 +409,10 @@ class RealmRaidTask(BaseBattleTask):
             # 命中即秒级跳过，不再点击空等 6 秒超时
             broken_now = {self._personal_card_of(b) for b in self.find_feature(
                 "Real_Raid_Finish", box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7)}
-            # 注：个人页上也有同一种失败标记（22-05-52 / 23-02-58），但这里刻意不按它跳过——「打八留一·退四保级」
-            # 第二轮还要再打第一轮主动退战的目标，若退战也留标记，按标记跳过会破坏这个策略（未证实，先不动）
+            # v60e：之前（别的会话/手动）打输的卡带失败标记 → 一样秒级跳过。依据 2026-11-29 23:00 日志：打输过的
+            # 1 号卡「春相续」根本点不出「进攻」（等满 6 秒"没找到进攻，跳过该目标"），所以这不是策略问题，只是省掉空等。
+            # 「打八留一·退四保级」不受影响：退四是同一个循环步里连退 4 次后紧接着把那张卡打死，跳过判断在循环开头、退四块之外
+            failed_now = self._failed_marks(self._personal_card_of, self._PERSONAL_FAIL_BOX)
 
             target = self.count if self.forward else (10 - self.count)
             skip_reason = None
@@ -418,6 +420,8 @@ class RealmRaidTask(BaseBattleTask):
                 skip_reason = "此前挑战失败"
             elif target in broken_now:
                 skip_reason = "已破"
+            elif target in failed_now:
+                skip_reason = "此前挑战失败（画面上有失败标记）"
             if skip_reason:
                 empty_streak += 1
                 self.log_info(f"第 {target} 个{skip_reason}，跳过（已连续 {empty_streak} 个目标无法挑战）")
@@ -614,10 +618,11 @@ class RealmRaidTask(BaseBattleTask):
     #   ② 画面标记：卡片右上角的失败标记模板 RealmRaid_Ryou_Fail——一支金箭头朝左下、深色箭杆、红羽，插在暗红三角+金色缎带上；
     #      「破」标是箭穿写着「破」的白纸标签，两者都有金箭头和红羽，所以模板取整个标记才分得开。模板从 2026-11-30 14-28-22
     #      原生截图的第 1 张卡裁出（用户指出那张就是输过的），在 35 张截图上验证：4 处真实失败标记全部命中（0.98~1.00）、
-    #      零误报，带「破」标的页面最高 0.57。个人突破页上也是同一种标记（22-05-52 / 23-02-58），但个人循环刻意不按它跳过
-    #      （见 realmraid_battle 里的说明）。
+    #      零误报，带「破」标的页面最高 0.57。个人突破页上也是同一种标记（22-05-52 / 23-02-58），个人循环同样据此跳过
+    #      （依据见 realmraid_battle 里的说明：打输过的卡点不出「进攻」，跳过只省空等，不影响退四保级）。
     _RYOU_FAIL_FEATURE = 'RealmRaid_Ryou_Fail'
     _RYOU_FAIL_BOX = (0.32, 0.16, 0.87, 0.92)          # 寮页失败标记搜索框 x1, y1, x2, y2（上沿比「破」标框高：标记顶在 y≈0.184）
+    _PERSONAL_FAIL_BOX = (0.11, 0.15, 0.88, 0.76)     # 个人页：左列卡的标记从 x≈0.31 起、顶排在 y≈0.184
     _RYOU_FAIL_CAP = 2                      # 一次会话里打输（重试后仍输）的卡达到这个数就收手，不把剩余次数全送掉
     _RYOU_NAME_X = (0.395, 0.655)           # 两列卡片上寮名区域的 x 起点（2026-11-30 14-26-06 截图：名字在头像右侧）
     _RYOU_NAME_Y = (0.215, 0.405, 0.595, 0.78)   # 四行卡片上寮名区域的 y 起点
