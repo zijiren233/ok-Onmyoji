@@ -407,14 +407,10 @@ class RealmRaidTask(BaseBattleTask):
 
             # 每轮从画面上的「破」角标实时识别已破目标（角标在卡片右缘，按 3x3 网格归位），
             # 命中即秒级跳过，不再点击空等 6 秒超时
-            broken_now = set()
-            for b in self.find_feature("Real_Raid_Finish",
-                                       box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7):
-                bx = (b.x + b.width / 2) / self.frame.shape[1]
-                by = (b.y + b.height / 2) / self.frame.shape[0]
-                col = 0 if bx < 0.38 else (1 if bx < 0.66 else 2)
-                row = 0 if by < 0.39 else (1 if by < 0.575 else 2)
-                broken_now.add(row * 3 + col + 1)
+            broken_now = {self._personal_card_of(b) for b in self.find_feature(
+                "Real_Raid_Finish", box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7)}
+            # 注：个人页上也有同一种失败标记（22-05-52 / 23-02-58），但这里刻意不按它跳过——「打八留一·退四保级」
+            # 第二轮还要再打第一轮主动退战的目标，若退战也留标记，按标记跳过会破坏这个策略（未证实，先不动）
 
             target = self.count if self.forward else (10 - self.count)
             skip_reason = None
@@ -583,14 +579,17 @@ class RealmRaidTask(BaseBattleTask):
             return None, None
         return ('locked' if hit.name == 'RealmRaid_Ryou_Lock' else 'unlocked'), hit
 
-    _RYOU_COUNT_BOX = (0.10, 0.775, 0.18, 0.055)   # 寮页左下角「击败次数：x/6」
+    _RYOU_COUNT_BOX = (0.10, 0.775, 0.18, 0.055)   # 寮页左下角「击败次数：x/6」：x, y, 宽, 高（相对坐标）
 
     def _ryou_attempts(self):
         """寮页左下角「击败次数 x/6」= 剩余可进攻次数 → int；读不到返回 None。
-        2026-11-30 三张截图 3/3 读出（置信度 1.0；全角冒号）；卡片面板开着时这块区域仍可见。"""
+        2026-11-30 三张截图 3/3 读出（置信度 1.0；全角冒号）；卡片面板开着时这块区域仍可见。
+        ⚠️ 框架 box_of_screen(x, y, to_x, to_y, width=, height=) 的第 3、4 个位置参数是终点坐标——宽高必须用关键字传
+        （v60b 按位置传成了 to_x/to_y，框宽为负、什么都读不到）。"""
         try:
+            x, y, w, h = self._RYOU_COUNT_BOX
             hits = self.ocr(match=re.compile(r'击败次数[:：]\s*\d\s*/\s*\d'),
-                            box=self.box_of_screen(*self._RYOU_COUNT_BOX)) or []
+                            box=self.box_of_screen(x, y, width=w, height=h)) or []
             for b in hits:
                 m = re.search(r'(\d)\s*/\s*(\d)', b.name or '')
                 if m:
@@ -612,14 +611,32 @@ class RealmRaidTask(BaseBattleTask):
     # 两种识别，互相补充：
     #   ① 名单记忆：本任务打输过的寮名记进 <配置目录>/ryou_failed.json（按游戏日 05:00 换日），再进页面按名字跳过。
     #      不依赖新素材，但只认得出本任务自己输过的卡。
-    #   ② 画面标记（可选）：卡片右上角的失败标记模板 RealmRaid_Ryou_Fail。2026-11-30 还没有素材——OAS 的同名资源是
-    #      一个 63x32 的小图标（金色箭头+红缨，和「破」标同一位置），不是文字，OCR 读不出。模板文件放进
-    #      assets/templates 后下面这段自动生效（feature_exists），能连手动打输的卡一起跳过。
+    #   ② 画面标记：卡片右上角的失败标记模板 RealmRaid_Ryou_Fail——一支金箭头朝左下、深色箭杆、红羽，插在暗红三角+金色缎带上；
+    #      「破」标是箭穿写着「破」的白纸标签，两者都有金箭头和红羽，所以模板取整个标记才分得开。模板从 2026-11-30 14-28-22
+    #      原生截图的第 1 张卡裁出（用户指出那张就是输过的），在 35 张截图上验证：4 处真实失败标记全部命中（0.98~1.00）、
+    #      零误报，带「破」标的页面最高 0.57。个人突破页上也是同一种标记（22-05-52 / 23-02-58），但个人循环刻意不按它跳过
+    #      （见 realmraid_battle 里的说明）。
     _RYOU_FAIL_FEATURE = 'RealmRaid_Ryou_Fail'
+    _RYOU_FAIL_BOX = (0.32, 0.16, 0.87, 0.92)          # 寮页失败标记搜索框 x1, y1, x2, y2（上沿比「破」标框高：标记顶在 y≈0.184）
     _RYOU_FAIL_CAP = 2                      # 一次会话里打输（重试后仍输）的卡达到这个数就收手，不把剩余次数全送掉
     _RYOU_NAME_X = (0.395, 0.655)           # 两列卡片上寮名区域的 x 起点（2026-11-30 14-26-06 截图：名字在头像右侧）
     _RYOU_NAME_Y = (0.215, 0.405, 0.595, 0.78)   # 四行卡片上寮名区域的 y 起点
     _RYOU_NAME_W, _RYOU_NAME_H = (0.135, 0.15), 0.07   # 右列稍宽：6 个字的长名（如「桂花奶盖四季春」）末字在 x≈0.784
+
+    def _failed_marks(self, card_of, box):
+        """画面上带失败标记的卡号集合。card_of(命中框) → 卡号；box = (x1, y1, x2, y2)。模板不在资产目录 → 空集。"""
+        if not self.feature_exists(self._RYOU_FAIL_FEATURE):
+            return set()
+        return {card_of(b) for b in self.find_feature(self._RYOU_FAIL_FEATURE,
+                                                      box=self.box_of_screen(*box), threshold=0.8)}
+
+    def _personal_card_of(self, b):
+        """个人突破页：把卡片右缘的标记命中（「破」/失败）按中心位置归到 3x3 网格的 1~9 号。"""
+        bx = (b.x + b.width / 2) / self.frame.shape[1]
+        by = (b.y + b.height / 2) / self.frame.shape[0]
+        col = 0 if bx < 0.38 else (1 if bx < 0.66 else 2)
+        row = 0 if by < 0.39 else (1 if by < 0.575 else 2)
+        return row * 3 + col + 1
 
     def _ryou_card_of(self, b):
         """把卡片右上角的一个标记命中（「破」/失败）按中心位置归到 1~8 号卡（2 列 × 4 行）。"""
@@ -633,8 +650,9 @@ class RealmRaidTask(BaseBattleTask):
         """读第 card 张卡上的寮名（OCR，去掉空白）；读不到返回 ''。"""
         row, col = (card - 1) // 2, (card - 1) % 2
         try:
+            # 宽高必须用关键字传（框架 box_of_screen 的第 3、4 个位置参数是终点坐标）
             hits = self.ocr(box=self.box_of_screen(self._RYOU_NAME_X[col], self._RYOU_NAME_Y[row],
-                                                   self._RYOU_NAME_W[col], self._RYOU_NAME_H), threshold=0.6) or []
+                                                   width=self._RYOU_NAME_W[col], height=self._RYOU_NAME_H), threshold=0.6) or []
         except Exception:
             return ''
         if not hits:
@@ -770,12 +788,9 @@ class RealmRaidTask(BaseBattleTask):
                 self.snapshot("寮页-全破")
                 return True
             broken = {self._ryou_card_of(b) for b in stamps}  # 与个人突破同一做法：按「破」标中心位置归到 2 列 × 4 行
-            failed_marks = set()
-            if self.feature_exists(self._RYOU_FAIL_FEATURE):  # 可选：画面上的失败标记（模板到位才生效）
-                failed_marks = {self._ryou_card_of(b) for b in self.find_feature(
-                    self._RYOU_FAIL_FEATURE, box=self.box_of_screen(0.32, 0.18, 0.87, 0.92), threshold=0.8)}
-                if failed_marks:
-                    self.log_info(f"画面上带失败标记的卡：{sorted(failed_marks)}，不打")
+            failed_marks = self._failed_marks(self._ryou_card_of, self._RYOU_FAIL_BOX)  # v60c/d：之前打输过的卡
+            if failed_marks:
+                self.log_info(f"画面上带失败标记的卡：{sorted(failed_marks)}，不打")
             todo = [c for c in group_rows if c not in broken and c not in skipped and c not in failed_marks]
             if not todo:
                 self.log_warning(f"没有可挑战的寮突破对手（已破 {lens} 张，其余不可挑战）")
