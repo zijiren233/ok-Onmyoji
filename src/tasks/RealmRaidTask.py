@@ -4,6 +4,9 @@ import re
 import random
 import time
 from datetime import datetime, timedelta
+
+import numpy as np
+
 from src.tasks.BaseBattleTask import BaseBattleTask
 class RealmRaidTask(BaseBattleTask):
     # 点卡片后等「进攻」按钮出现的最长时间（秒）。卡片面板/按钮是纯本地界面、没有网络请求和加载：
@@ -652,17 +655,34 @@ class RealmRaidTask(BaseBattleTask):
     # 寮页左下「阵容」木牌按钮（金色挂锁图标 ≈0.17,0.86；搜索框覆盖整个按钮）
     _RYOU_LOCK_BOX = (0.12, 0.78, 0.30, 0.95)
 
+    @staticmethod
+    def _ryou_lock_mask(mat):
+        """菱形 mask（v60o）：模板按整个图标（菱形底+挂锁）裁，但只让菱形内部的像素参与匹配。
+        原因：图标外围的面板底色会变——11-29 深棕 → 11-30 米黄（结界板块外观随等级/日期变化），
+        v55 无 mask 模板跨天只剩 0.533（两种图标都认不出）；而菱形内部的图标像素跨天逐像素一致
+        （差分热图实测，11-29 与 11-30 锁图标本体零差异）。菱形取 (半宽35, 半高32)/0.97 内缩，
+        已锁/未锁两种菱形都罩住：masked 实测 已锁浅底三张 1.000 / 已锁深底 0.985 / 未锁 1.000，
+        跨状态与其它页面全部 ≤0.36。框架 find_feature(mask_function=) → cv2.matchTemplate(mask=)
+        走 TM_CCOEFF_NORMED（cv2 5.1 实测支持）。"""
+        h, w = mat.shape[:2]
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        keep = (np.abs(xs - w / 2) / (w * 0.4375) + np.abs(ys - h / 2) / (h * 0.4444)) <= 0.97
+        out = np.zeros((h, w), np.uint8)
+        out[keep] = 255
+        return out
+
     def _ryou_lock_state(self, time_out=2.0):
         """寮页阵容锁状态 → ('locked' | 'unlocked' | None, 命中框)。
-        成对专用模板（v55，2026-11-30 两张真实 1920x1080 截图同尺度裁剪，图标中心 (0.169,0.858)）：
-        已锁=蓝菱形底闭合挂锁、未锁=深色菱形底敞开挂锁。32 张截图实测：同状态 1.00 / 跨状态 ≤0.30 /
-        其它页面全屏最高 0.55 → 阈值 0.8。两种图标都没认出返回 (None, None)，调用方不动按钮。
-        ⚠️ 旧模板 RealmRaid_Ryou_Lock_1600x900_245_748 是从 3.6 倍放大调试图裁的、没除放大倍率，
-        比真实图标大 40%：已锁态也只有 0.63 < 0.8，两条分支的锁检测自 v25 起从未生效
-        （Preset 分支每轮白等 2 秒超时；面板换队分支永远"视为已解锁"，阵容已锁时寮队根本换不了）。"""
+        成对专用模板（v60o 重裁自 (282,890) 80x72 + 菱形 mask `_ryou_lock_mask`；v55 版因面板底色
+        跨天变化而失效，见 mask 注释）：已锁=蓝紫菱形底闭合挂锁、未锁=深色菱形底敞开挂锁。
+        masked 实测：同状态 1.00（跨面板底色 0.985）/ 跨状态 ≤0.36 / 其它页面 ≤0.34 → 阈值 0.8。
+        两种图标都没认出返回 (None, None)，调用方不动按钮。
+        ⚠️ 历史教训（勿重蹈）：RealmRaid_Ryou_Lock_1600x900_245_748 是从 3.6 倍放大调试图裁的，比真实
+        图标大 40%，两条分支的锁检测自 v25 起从未生效；v55 换成对模板后仍未生效（裁松了，底色一变就崩）。"""
         def scan():
             hits = self.find_feature(['RealmRaid_Ryou_Lock', 'RealmRaid_Ryou_Not_Lock'], threshold=0.8,
-                                     box=self.box_of_screen(*self._RYOU_LOCK_BOX))
+                                     box=self.box_of_screen(*self._RYOU_LOCK_BOX),
+                                     mask_function=self._ryou_lock_mask)
             return max(hits, key=lambda b: b.confidence) if hits else None
 
         hit = self.wait_until(scan, time_out=time_out, settle_time=0, raise_if_not_found=False)
