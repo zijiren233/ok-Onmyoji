@@ -9,8 +9,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     """困难28突破循环：困28（单人）与个人+寮突破按突破券存量自动交替的长时循环任务。
 
     循环体（按用户语义，v45 修正）：
-      ① 开局进困28详情页 OCR 右上角突破券「x/30」：票 ≥ Tickets(默认27) → 直接进突破
-        （免开加成白费）；票不足 → 进入 ②。
+      ① 开局换队 → 探索大地图开加成 → 进困28详情页 OCR 右上角突破券「x/30」：票 ≥ Tickets(默认27)
+        → 直接进突破（刚开的几秒加成牌由突破段开头的防御关加成关掉）；票不足 → 已在详情页直接进入 ②。
+        v60v 重排：旧流程读完票先回主页再原路重进一遍，实测白费 ~15 秒。
       ② 探索连打：探索大地图开加成 → 连续打困28圈（不逐圈关加成）；每圈结束回到
         详情页/落地页时顺路 OCR 票数（Alone_battle 的 stop_when 圈边界钩子），
         票 ≥ Tickets('full') 或时间将尽('time')即停。圈数另有 EXPLORE_MAX_LAPS 兜底上限。
@@ -128,18 +129,29 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             self.idle_humanize()
             remain = deadline - time.time()  # 摸鱼最长 ~40 秒，之后的余量重新取
 
+            # ① 开局读票（v60v 重排：换队 → 大地图开加成 → 详情页读票，一条路不回头——
+            #   票不足（常态）时此刻已在详情页且加成已开，探索阶段 on_detail=True 直接续打，
+            #   省掉旧流程「进详情页读票 → Back_Home → 再原路进一遍」的整趟主页往返（实测 ~15 秒）；
+            #   票满 → 直接进突破，刚开的几秒加成牌由 _raid_phase 开头的防御关加成兜底关掉；
+            #   详情页进不去 → 落回下方完整探索阶段重试（失败计数不变）
+            on_detail = False
             if first_cycle:
-                # ① 开局读票：满票直接突破（免开加成白费），否则进探索连打
                 first_cycle = False
-                tickets = self._read_tickets_on_chapter_page()
-                if tickets is not None and tickets >= int(self.config["Tickets"] or 27):
-                    self.log_info(f"开局突破券 {tickets}/30 已满，直接进突破")
-                    abort, raid_fails = self._raid_checked(deadline - time.time(), raid_fails)
-                    if abort:
-                        return False
+                self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
+                on_detail = self.Exploration_page(hard=False)
+                if on_detail:
+                    tickets = self._tickets_ocr_now()
+                    if tickets is not None and tickets >= int(self.config["Tickets"] or 27):
+                        self.log_info(f"开局突破券 {tickets}/30 已满，直接进突破")
+                        abort, raid_fails = self._raid_checked(deadline - time.time(), raid_fails)
+                        if abort:
+                            return False
+                        continue
+                else:
+                    self.log_warning("开局进困28详情页失败，改走完整探索阶段重试")
 
-            # ② 探索连打（开加成 → 连续圈，圈边界票满/时间将尽自动停）
-            if not self._explore_phase(deadline):
+            # ② 探索连打（开加成 → 连续圈，圈边界票满/时间将尽自动停；开局票不足时已在详情页直接续打）
+            if not self._explore_phase(deadline, on_detail=on_detail):
                 explore_fails += 1
                 self.log_warning(f"探索连打未完成（连续失败 {explore_fails} 次）")
                 if explore_fails >= 3:
@@ -183,30 +195,35 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     # ---------- 探索连打 ----------
 
-    def _explore_phase(self, deadline):
+    def _explore_phase(self, deadline, on_detail=False):
         """② 探索连打：确保主页 → 换队 → 探索大地图开加成 → 连续打困28圈（圈间不关加成），
         圈边界 stop_when 票≥Tickets('full')/时间将尽('time')自动停 → 关加成回主页。
-        返回 True=阶段正常结束（含开局即被停止条件打断的 0 圈情况）。"""
-        # 上一阶段失败路径（raid error / Alone_battle 失败）可能把画面留在探索大地图/章节页，
-        # 不先回主页则换队（底栏不在）与进探索（入口不在）必败，会白吃 3 次失败中止任务
-        if not self._home_visible():
-            self.Back_Home()
+        返回 True=阶段正常结束（含开局即被停止条件打断的 0 圈情况）。
+        on_detail=True（v60v 开局读票路径专用）：此刻已在困28详情页且加成已开——跳过主页检查/
+        换队/Exploration_page 与进章节前的停止条件复查（开局刚决策过），直接选难度进场景。"""
         self._explore_stop_reason = None
-        self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
-        if not self.Exploration_page(hard=False):
-            self.log_warning("Exploration_page 失败")
-            return False
-        # v51: 详情页上就能读到票——已满/时间将尽就不进场景白打一圈
-        if self._explore_stop_check(deadline):
-            self.log_info("进入章节前已满足停止条件，不打圈直接收尾")
-        elif not self.select_hard_mode():
+        lap_gate = False
+        if not on_detail:
+            # 上一阶段失败路径（raid error / Alone_battle 失败）可能把画面留在探索大地图/章节页，
+            # 不先回主页则换队（底栏不在）与进探索（入口不在）必败，会白吃 3 次失败中止任务
+            if not self._home_visible():
+                self.Back_Home()
+            self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
+            if not self.Exploration_page(hard=False):
+                self.log_warning("Exploration_page 失败")
+                return False
+            # v51: 详情页上就能读到票——已满/时间将尽就不进场景白打一圈
+            lap_gate = self._explore_stop_check(deadline)
+            if lap_gate:
+                self.log_info("进入章节前已满足停止条件，不打圈直接收尾")
+        if not lap_gate and not self.select_hard_mode():
             self.log_warning("选中困难难度失败")
             return False
         # ⚠️ 点「困难」只是选中左栏难度页签，画面仍在章节详情页（真实日志：alone_battle 开局 2 秒即点到
         # 右下角「探索」）。进章节场景由 Alone_battle 每圈开头的导航完成——它的设计前提就是从详情页/
         # 落地页出发。v51~v54 这里叫 enter_chapter_scene()、注释写"进章节场景"，是误判（v55 更正）
-        elif not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
-                                   stop_when=lambda: self._explore_stop_check(deadline)):
+        if not lap_gate and not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
+                                                  stop_when=lambda: self._explore_stop_check(deadline)):
             self.log_warning("Alone_battle 未正常结束")
             return False
         self.close_buff_after_task()  # 阶段末关加成（票满转突破/时间收尾，加成牌是限时的）
@@ -262,8 +279,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 决策/公共 ----------
 
     def _read_tickets_on_chapter_page(self):
-        """进困28**详情页**读右上角突破券「x/30」（仅开局决策用）。返回票数 / None（读不到）。
-        决策导航不加 buff；enter=False 停在详情页——章节场景里 HUD 不可见（v51 修复）。读完结 Back_Home。"""
+        """进困28**详情页**读右上角突破券「x/30」。返回票数 / None（读不到）。
+        决策导航不加 buff；enter=False 停在详情页——章节场景里 HUD 不可见（v51 修复）。读完结 Back_Home。
+        v60v：正式开局不再走这里（重排为换队→开加成→详情页读票一条路），保留给验证项「开局读票」。"""
         if not self.Exploration_page(open_buff=False, hard=False):
             self.log_warning("进困28详情页失败")
             return None

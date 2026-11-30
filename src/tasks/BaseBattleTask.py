@@ -725,6 +725,23 @@ class BaseBattleTask(BaseOmjTask):
         self.click_relative(0.32, 0.07)
         return True
 
+    def _map_back_home(self):
+        """v60v：探索大地图的收尾出口——地图的离开方式是左上角 Back（一键直达庭院），Home_Button
+        在地图上匹配得到但点了不导航（2026-11-30 停止任务实测：Back_Home 在地图上白吃两轮 In_Home
+        探测超时 ~9 秒，最后靠兜底 Back 才回主页）。只在确认处于大地图（底栏页签可匹配）时动手，
+        返回 True=已到主页；别处一律返回 False，交给通用收尾。"""
+        try:
+            if not self.find_feature(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"],
+                                     threshold=0.75, box=self.B('bottom')):
+                return False
+            if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
+                self.click_rect_random(btns[0])
+                self.log_info('探索大地图左上角 Back 直达庭院')
+                return self.In_Home()
+        except Exception:
+            return False
+        return False
+
     def _close_buff_steps(self, selected):
         """关加成的主体：进探索页，把 selected 里开着的加成逐个关掉。
         open_buff 的 close 模式只做减法（只点开着的、关着的跳过）——所以这一串可以安全重试。"""
@@ -759,7 +776,10 @@ class BaseBattleTask(BaseOmjTask):
                 self._close_buff_steps(selected)
             except Exception:
                 pass
-        self._back_home_after_task()
+        # v60v：关完加成多半停在探索大地图——先试左上角 Back 直达庭院，不在地图（或没回成）
+        # 再走通用收尾（回主页次数 _bump 也不虚增）
+        if not self._map_back_home():
+            self._back_home_after_task()
 
     def change_auto(self,green,GreenNum=0,):
         def check():
