@@ -304,14 +304,17 @@ class RealmRaidTask(BaseBattleTask):
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
                 self.log_warning("点中预设卡片后找不到「出战」按钮")
                 return False
-            # v62：点「出战」后游戏可能弹「检测到当前式神与队伍预设设置的御魂不一致，是否自动装配
-            # 御魂并出战?」（切换过御魂配置后首次按预设出战，2026-11-30 21:47 实测截图）——没人点它
-            # 面板就永远收不起来，后续进攻点击全落在弹窗上（用户实测卡死）。点「确定」=按预设自动
-            # 装配御魂并出战（与用预设的意图一致）。搜索框收紧到按钮行：取消/确定 ≈ x0.38~0.72、
-            # y0.55~0.70；正文含「出战」二字但无独立的「确定」行（v15 刷新弹窗同类教训）。
-            if self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(0.38, 0.52, 0.72, 0.72),
-                                   raise_if_not_found=False, time_out=2, after_sleep=0.8):
-                self.log_info("御魂与预设不一致弹窗：已点「确定」自动装配御魂并出战")
+            # v62/v63：点「出战」后可能连续弹两层确认，都点「确定」（=按预设装配御魂并出战，与用
+            # 预设的意图一致；2026-11-30 21:47 / 21:50 实测两张截图，按钮位置相同）：
+            #   ① 「检测到当前式神与队伍预设设置的御魂不一致，是否自动装配御魂并出战?」
+            #   ② 「即将更换式神XX的预设御魂」（自动装配会覆盖该式神已保存的预设御魂）
+            # 按钮行收紧：取消/确定 ≈ x0.38~0.72、y0.55~0.70；两层正文都无独立的「确定」行
+            # （①正文含「出战」二字——v15 刷新弹窗同类教训，锚定+收紧框双保险）。
+            for _dlg in range(2):
+                if not self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(0.38, 0.52, 0.72, 0.72),
+                                           raise_if_not_found=False, time_out=2, after_sleep=0.8):
+                    break   # 这一层没有弹窗（后面也不会再有）
+                self.log_info("预设出战确认弹窗：已点「确定」")
             if self.wait_until(lambda: not self._page_preset_open(), time_out=3, settle_time=0,
                                raise_if_not_found=False):
                 self.log_info(f"已在突破页「队伍预设」里选中「{team_name}」并出战")
