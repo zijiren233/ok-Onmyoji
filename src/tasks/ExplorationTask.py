@@ -23,7 +23,7 @@ class ExplorationTask(BuffBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",      # v60 留证截图（说明见 BaseOmjTask.snapshot）
-            "Swipe Mode": "真实鼠标",    # v60h 曾默认后台消息；2026-11-30 真机实测拖不动，v60i 回滚；说明见 BaseOmjTask.swipe
+            "Swipe Mode": "后台消息",    # v60j 回到后台消息默认：11-30 那次「拖不动」其实没触发到滑动（换预设首屏就找到目标直接点了）；说明见 BaseOmjTask.swipe
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
@@ -33,8 +33,8 @@ class ExplorationTask(BuffBattleTask):
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：真实鼠标（默认）=用光标拖动，会抢占鼠标；后台消息=用窗口消息滑动，不占鼠标"
-                          "——2026-11-30 真机实测在本客户端上拖不动，请保持「真实鼠标」",
+            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标"
+                          "——注意：后台消息在本客户端还没被证实能拖动（2026-11-30 那次没触发到滑动，未实测）；发现翻页/拖动没反应就改回「真实鼠标」",
         })
         self.config_type.update({
             "UserStatus": {

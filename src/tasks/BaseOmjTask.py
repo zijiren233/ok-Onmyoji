@@ -1235,17 +1235,19 @@ class BaseOmjTask(BaseTask):
     _WM_CAPTURECHANGED = 0x0215     # win32con.WM_CAPTURECHANGED
 
     def _swipe_by_message(self):
-        # 没声明「Swipe Mode」配置项的任务（探索/突破/循环之外的）保持原来的真实鼠标——它们没有可切回的开关
-        return str(self.config.get("Swipe Mode", "真实鼠标")) == "后台消息"
+        # 没声明「Swipe Mode」配置项的任务（探索/突破/循环之外的）也默认后台消息——它们在界面上没有开关；
+        # 出异常会自动回退真实鼠标，但"没反应"不会，真要全局退回真实鼠标改这里的默认值即可
+        return str(self.config.get("Swipe Mode", "后台消息")) == "后台消息"
 
     def swipe(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
         """滑动入口（v60）：按配置「Swipe Mode」选后端。
-        「真实鼠标」（默认）= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
+        「后台消息」（默认）= _swipe_via_messages：点击本来就是 PostMessage，滑动也用窗口消息投递，不占鼠标。
+        「真实鼠标」= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
         （2026-11-29~30 两天日志 142 次，约每小时 7~15 次，而窗口 90% 时间不在前台 = 用户正在别处用鼠标）。
-        「后台消息」= _swipe_via_messages：点击本来就是 PostMessage，滑动也用窗口消息投递，不占鼠标。
-        **2026-11-30 用户真机实测：后台消息在本客户端上拖不动**（v60h 曾把它设为默认，v60i 回滚）。
-        实现保留但默认不用——OAS 桌面端同样的做法对它有效，差别可能在客户端版本或窗口句柄层级，没有结论；
-        再要试的话先查这两点，不要直接改默认值。"""
+        **后台消息在本客户端上还没被证实能拖动**：2026-11-30 一次真机运行里其实没触发到滑动（换预设首屏就
+        找到目标直接点了，没有翻页），v60i 按「拖不动」回滚默认值的依据不成立，v60j 又改回后台消息。
+        若发现列表翻页/拖动没反应：把任务配置里的「Swipe Mode」改回「真实鼠标」，并留一下现场
+        （OAS 桌面端同样的做法是有效的，差别可能在客户端版本或窗口句柄层级）。"""
         if self._swipe_by_message():
             self._coop_gate()
             self.executor.reset_scene()

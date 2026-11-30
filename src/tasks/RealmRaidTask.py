@@ -36,7 +36,7 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",
-            "Swipe Mode": "真实鼠标",
+            "Swipe Mode": "后台消息",   # v60j 回到后台消息默认：11-30 那次「拖不动」其实没触发到滑动（换预设首屏就找到目标直接点了）
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
@@ -46,8 +46,8 @@ class RealmRaidTask(BaseBattleTask):
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：真实鼠标（默认）=用光标拖动，会抢占鼠标；后台消息=用窗口消息滑动，不占鼠标"
-                          "——2026-11-30 真机实测在本客户端上拖不动，请保持「真实鼠标」",
+            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标"
+                          "——注意：后台消息在本客户端还没被证实能拖动（2026-11-30 那次没触发到滑动，未实测）；发现翻页/拖动没反应就改回「真实鼠标」",
         })
         self.config_type.update({
             "Coop Invite": {
@@ -106,6 +106,8 @@ class RealmRaidTask(BaseBattleTask):
           每次运行开始为 None（阵容未知 → 首次进页必换，之后相同则跳过）。
           突破换队完全不进式神录；编号模式（"组,队"）面板里卡片与编号的对应关系没有素材可核，
           暂不支持（明确告警、按当前阵容继续），见 _apply_raid_team。
+        票/次数先行（v60j，用户要求）：进页先读个人票数 / 寮剩余次数，不够就不换预设、该阶段本轮直接跳过——
+        2026-11-30 15:54 实例：换完预设才读到 0 张票，白开一次「队伍预设」面板。
         guard<5 防个人↔寮无限交替
         """
         personal_pending = bool(self.config["RealmRaid"])
@@ -141,17 +143,27 @@ class RealmRaidTask(BaseBattleTask):
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             if personal_pending:
-                if not enter('personal') or not apply_team('personal', 'RealmRaid_Team'):
+                if not enter('personal'):
                     return bail()
-                if not self.realmraid_battle(max_attacks=max_attacks):
-                    self.log_warning("个人突破未能完成（票数不足或提前结束）")
-                if not self.personal_wait_refresh:
+                tickets_now = self._personal_tickets()
+                if tickets_now is not None and tickets_now < self.config["Tickets"]:
+                    # v60j 用户要求：先看票再决定要不要继续——没票就不开「队伍预设」面板白换一队
+                    # （2026-11-30 15:54 实例：换完预设才读到 0 张票）。票不会在任务运行中恢复，个人阶段直接结束
+                    self.log_warning(f"票数只剩 {tickets_now} 张（要求 {self.config['Tickets']}），不换预设，结束个人阶段")
                     personal_pending = False
-                # v55: realmraid_battle 每次进入都会重置该 flag，这里读完即清；是否「卡冷却收尾」记到
-                # paused，结束时写回——此前 _raid_phase 在本函数返回后读到的永远是 False，
-                # 文档承诺的 'cooldown' 返回值从未出现
-                paused = bool(self.personal_wait_refresh)
-                self.personal_wait_refresh = False
+                    paused = False
+                else:
+                    if not apply_team('personal', 'RealmRaid_Team'):
+                        return bail()
+                    if not self.realmraid_battle(max_attacks=max_attacks):
+                        self.log_warning("个人突破未能完成（票数不足或提前结束）")
+                    if not self.personal_wait_refresh:
+                        personal_pending = False
+                    # v55: realmraid_battle 每次进入都会重置该 flag，这里读完即清；是否「卡冷却收尾」记到
+                    # paused，结束时写回——此前 _raid_phase 在本函数返回后读到的永远是 False，
+                    # 文档承诺的 'cooldown' 返回值从未出现
+                    paused = bool(self.personal_wait_refresh)
+                    self.personal_wait_refresh = False
                 self.wait_click_feature("Cancel_Old",time_out=3,
                                         threshold=0.8,
                                         box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
@@ -160,16 +172,34 @@ class RealmRaidTask(BaseBattleTask):
                 self.sleep(1)
             if ryou_pending:
                 # 寮页的锁定阵容与个人页相互独立：即使两处配置的是同一支队伍，也要在寮页各自应用一次
-                if not enter('ryou') or not apply_team('ryou', 'RyouToppa_Team'):
+                if not enter('ryou'):
                     return bail()
-                if self.ryoutoppa_battle():
-                    self.log_info("寮突破成功")
+                ryou_left = None
+                for _ in range(3):        # 刚切到寮页可能还在过渡，读不到就稍等重读
+                    ryou_left = self._ryou_attempts()
+                    if ryou_left is not None:
+                        break
+                    self.sleep(0.6)
+                if ryou_left == 0 and datetime.now().hour < 21:
+                    # v60j 用户要求：先看次数再决定要不要继续——0 次就不开「队伍预设」面板白换一队
+                    # （21 点后到次日 5 点不限次数，不受这个数约束；次数约 5 分钟 +1，
+                    # 个人还在等冷却时下一轮会再查）。「次数耗尽」的判定口径与此一致（见 ryoutoppa_battle）
+                    self.log_info("寮突破剩余次数为 0，本轮不换预设直接跳过")
+                    if not personal_pending:
+                        # 个人已彻底结束就不为等寮次数恢复拖长任务，下次任务继续；否则保留 pending 下轮再查
+                        ryou_pending = False
+                    self.ryou_may_have_work = ryou_pending
                 else:
-                    self.log_warning("寮突破未完成，跳过")
-                if self.ryou_certainly_done or not personal_pending:
-                    # 确定全破不再来；或个人已彻底结束——不为等寮次数恢复（每5分钟+1次）拖长任务，下次任务继续
-                    ryou_pending = False
-                self.ryou_may_have_work = ryou_pending
+                    if not apply_team('ryou', 'RyouToppa_Team'):
+                        return bail()
+                    if self.ryoutoppa_battle():
+                        self.log_info("寮突破成功")
+                    else:
+                        self.log_warning("寮突破未完成，跳过")
+                    if self.ryou_certainly_done or not personal_pending:
+                        # 确定全破不再来；或个人已彻底结束——不为等寮次数恢复（每5分钟+1次）拖长任务，下次任务继续
+                        ryou_pending = False
+                    self.ryou_may_have_work = ryou_pending
                 self.wait_click_feature("Cancel_Old", time_out=3,
                                         threshold=0.8,
                                         box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
@@ -268,6 +298,25 @@ class RealmRaidTask(BaseBattleTask):
                          f"请把队伍编号留空、在 Team Name 里填队伍名字")
         return False
 
+    def _personal_tickets(self):
+        """个人页右上角票数 HUD → 剩余票数；读不到返回 None（调用方沿用上一次的旧值继续）。
+        先确认在个人页签：个人页独有右下角「刷新」按钮（寮页没有），不在就点右侧「个人」页签 (0.955,0.43)。
+        v60j 从 realmraid_battle 提出来：交替循环要在换预设**之前**先看票（用户：没票就别开「队伍预设」面板
+        白换一队，2026-11-30 15:54 实例）；battle 进入时会再调一次兜底（直接调 battle 的验证任务不经交替循环），
+        面板开/关不影响这块 HUD，重复读一次只多约 0.3 秒。"""
+        if not self.wait_ocr(match=re.compile(r'刷新'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
+                             raise_if_not_found=False, time_out=1.5):
+            self.log_info("突破页未见「刷新」按钮，不在个人页签，点击「个人」页签")
+            self.click_relative(0.955, 0.43, after_sleep=1)
+        text = self.wait_ocr(threshold=0.8, box=self.box_of_screen(0.89, 0.02, 0.95, 0.1),
+                             time_out=6)
+        if not text:
+            return None
+        nums = re.findall(r'\d+', text[0].name)
+        self.tickets = int(nums[0]) if nums else 0
+        self.log_info(f"{self.tickets}")
+        return self.tickets
+
     def RealmRaid_page(self):
         self.into_explore()
 
@@ -291,21 +340,16 @@ class RealmRaidTask(BaseBattleTask):
         # 「阴阳寮」页签，这里会把寮页当个人页打：寮页没有右上角票数 HUD（沿用上一次的旧票数）、
         # 2 列×4 行的卡面被按 3×3 归位。个人页独有右下角「刷新」按钮（寮页没有，两张真实截图实测）；
         # 不在个人页签就点右侧「个人」页签 (0.955,0.43)（寮页签 (0.956,0.60) 即下方切寮用的 0.95,0.6）。
-        # 游戏是否记忆页签尚未实证——真触发时下面的日志会说明；误判后果=点一下已选中的页签，无副作用
-        if not self.wait_ocr(match=re.compile(r'刷新'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
-                             raise_if_not_found=False, time_out=1.5):
-            self.log_info("突破页未见「刷新」按钮，不在个人页签，点击「个人」页签")
-            self.click_relative(0.955, 0.43, after_sleep=1)
-        if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.89,0.02,0.95,0.1),
-                                 time_out=6):
-            nums = re.findall(r'\d+', text[0].name)
-            self.tickets = int(nums[0]) if nums else 0
-            self.log_info(f"{self.tickets}")
-            if self.tickets >= self.config["Tickets"]:
-                self.log_info("开打开打")
-            else:
-                self.log_info("票数不够")
-                return False
+        # 游戏是否记忆页签尚未实证——真触发时日志会说明；误判后果=点一下已选中的页签，无副作用
+        # （v60j 页签确认+读票移入 _personal_tickets，交替循环在换预设前也调用）
+        tickets_now = self._personal_tickets()
+        if tickets_now is None:
+            pass    # 读不到票数 HUD：沿用上一次的旧票数继续（原行为）
+        elif tickets_now >= self.config["Tickets"]:
+            self.log_info("开打开打")
+        else:
+            self.log_info("票数不够")
+            return False
         self.log_info("进入battle")
         self.count = 1
         self.trigger_count = 1
