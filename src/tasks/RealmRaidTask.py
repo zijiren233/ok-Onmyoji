@@ -380,37 +380,55 @@ class RealmRaidTask(BaseBattleTask):
 
     # v61：结界等级徽章的真实位置（2026-11-29_22-05-52 / 23-02-58 校准截图实测：等级是头像左上角
     # 深色六边形徽章里的纯数字，没有任何 LV/等级 前缀，9 个位置固定）。⚠️ 流程教训：v60z 的识别
-    # 正则（LV|等级 前缀）是凭空编的、没查 screenshots/ 真实截图 → 一张都匹配不到，降级功能形同
+    # 正则（LV|等级 前缀）是凭空编的、没查 screenshots/ 真实素材 → 一张都匹配不到，降级功能形同
     # 虚设（用户指出：这个项目的校准必须先看真实图片）。
+    # v67：识别方式重写为逐徽章小裁剪（_LEVEL_SWEEPS，见 _board_level_majority）——全盘大裁剪里
+    # det 对小数字整体漏检（真实 58 盘 0/9 →「读不到」的根因）；各徽章实际位置较校准中心普遍略偏右。
     _LEVEL_BADGES = {
         1: (0.138, 0.262), 2: (0.383, 0.262), 3: (0.641, 0.262),
         4: (0.138, 0.450), 5: (0.383, 0.450), 6: (0.641, 0.450),
         7: (0.138, 0.637), 8: (0.383, 0.637), 9: (0.641, 0.637),
     }
+    # 每徽章的裁剪偏移组：(左扩, 右扩, 上下扩)——第一组右偏（实测 badge 普遍偏右），依次放宽
+    _LEVEL_SWEEPS = [(0.05, 0.065, 0.04), (0.065, 0.05, 0.045), (0.075, 0.075, 0.05)]
 
     def _board_level_majority(self):
-        """v60z/v61：读个人突破盘上各对手的结界等级，返回众数；读不到返回 None。
-        等级=头像左上角徽章里的纯数字（无前缀，位置见 _LEVEL_BADGES）：一次全盘 OCR 取所有
-        纯数字命中，再按 9 个徽章的固定位置过滤——卡名（如 ll27）、本周/排名、右上角 23/30
-        等数字天然不在徽章位置上，无需逐个排除。"""
-        hits = self.wait_ocr(match=re.compile(r'\d{1,2}'),
-                             box=self.box_of_screen(0.08, 0.14, 0.92, 0.76),
-                             raise_if_not_found=False, time_out=2)
-        levels = []
-        w, h = self.frame.shape[1], self.frame.shape[0]
-        for b in hits or []:   # v32 教训：wait_ocr 超时返回 None 不是空列表
-            text = b.name.strip()
-            if not re.fullmatch(r'\d{1,2}', text):
-                continue   # 只认纯数字（带字母/符号的整框文本=卡名等，丢弃）
-            cx, cy = (b.x + b.width / 2) / w, (b.y + b.height / 2) / h
-            if any(abs(cx - bx) <= 0.025 and abs(cy - by) <= 0.025
-                   for bx, by in self._LEVEL_BADGES.values()):
-                levels.append(int(text))
-        if not levels:
-            return None
-        most = max(set(levels), key=levels.count)
-        self.log_info(f"盘面结界等级识别：{sorted(set(levels))}（众数 {most}，{len(levels)} 张）")
-        return most
+        """v60z/v61/v67：读个人突破盘上各对手的结界等级（头像左上角深色六边形徽章里的纯数字，
+        无任何前缀，位置见 _LEVEL_BADGES），返回众数；读不到返回 None。
+        v67 重写识别方式：不再一次全盘大框 OCR——PP-OCRv6 的 det 对大裁剪里的小数字整体漏检
+        （真实 58 盘 0/9 全漏 →「读不到」→ 降级没启动，2026-11-30 22:46 用户实测；离线复现
+        校准截图同样 0/9）。改为逐徽章小裁剪：每徽章按 _LEVEL_SWEEPS 依次试 3 组偏移（各徽章
+        实际位置较校准中心普遍偏右、且 det 对贴边文字会漏），取第一个 conf≥0.6 的纯数字；
+        离线验证 3 张真实截图 3~5/9、conf≈1.00，单盘 0.4~0.5s。读帧一次、9 徽章各自早停。
+        读期间同样挂起门禁（同 _raid_retreat_once，读盘 ~0.5s 内不来不等）。"""
+        saved_gate = getattr(self, '_coop_gate_suspend', False)
+        self._coop_gate_suspend = True
+        try:
+            frame = self.executor.next_frame()
+            if frame is None:
+                return None
+            levels = []
+            for bx, by in self._LEVEL_BADGES.values():
+                for dx0, dx1, dy in self._LEVEL_SWEEPS:
+                    hits = self.ocr(match=re.compile(r'\d{1,2}'),
+                                    x=bx - dx0, y=by - dy, to_x=bx + dx1, to_y=by + dy,
+                                    threshold=0.6, frame=frame)
+                    picked = None
+                    for b in hits or []:   # v32 教训：找不到时防御空/None
+                        text = b.name.strip()
+                        if re.fullmatch(r'\d{1,2}', text) and b.confidence >= 0.6:
+                            picked = int(text)   # 只认纯数字；一框多命中取最后一个（同值）
+                            break
+                    if picked is not None:
+                        levels.append(picked)
+                        break   # 该徽章已读出，不必再试更大裁剪
+            if not levels:
+                return None
+            most = max(set(levels), key=levels.count)
+            self.log_info(f"盘面结界等级识别：{sorted(set(levels))}（众数 {most}，{len(levels)}/9 张）")
+            return most
+        finally:
+            self._coop_gate_suspend = saved_gate
 
     def _raid_retreat_once(self, x, y):
         """v60z：进入一张卡并立刻退战（主动降级用）：点卡 → 进攻 → 战斗返回 → 确定 → 等失败结算。
@@ -419,32 +437,44 @@ class RealmRaidTask(BaseBattleTask):
         和主循环 v60g 结论同源（21:57:22 没识别到进攻后照旧死等 21:57:27 才放弃，实际根本没进
         战斗）→ 补 v60g 同款兜底：再点一次卡 + OCR 找进攻；仍找不到直接返回 False——进攻都没
         点成就绝不会有战斗返回键，不必再等（每张省 5 秒）。②战斗加载偶发超 5 秒（21:57:30
-        点到进攻，21:57:35 没等到返回键，之后困在战斗里连空等 12 秒直到人工停止）→ 返回键 5→8 秒。"""
-        if not self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                                 box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                                 raise_if_not_found=False, time_out=6):
-            return False
-        self.click_relative(x, y, after_sleep=1)
-        if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
-                                       box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                       raise_if_not_found=False, time_out=self._ATTACK_WAIT):
-            self.log_info("没有识别到进攻，再点一次卡后用 OCR 找（v60g 同款兜底）")
-            self.click_relative(x, y, after_sleep=0.5)
-            if not self.wait_click_ocr(match=re.compile('进攻'),
-                                       box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                       raise_if_not_found=False, time_out=self._ATTACK_WAIT):
+        点到进攻，21:57:35 没等到返回键，之后困在战斗里连空等 12 秒直到人工停止）→ 返回键 5→8 秒。
+        v67（22:16 日志逐段计时：单次退战中位 13.05s）：
+        ①链内轮询期间门禁（挂在 ocr/find_feature 上）每秒插一次 0.4×0.52 屏的大框 OCR，
+        全程约 3-4 秒纯门禁开销 → 链内挂起门禁（_coop_gate_suspend，见 _coop_gate 注释）——
+        这同时直接缩短「返回键→确认」段（用户点名的主目标：确认慢导致技能动画白放）；
+        ②确定点击后的固定睡 0.5s 与失败结算点击后的 0.5s 按用户意见保持不变（用户：
+        主要优化返回键→确认这一段即可），确认的 OCR 超时 6→3 只是失败路径的护栏。"""
+        saved_gate = getattr(self, '_coop_gate_suspend', False)
+        self._coop_gate_suspend = True
+        try:
+            if not self.wait_feature('RealmRaid_Feature', threshold=0.7,
+                                     box=self.box_of_screen(0.40, 0, 0.65, 0.25),
+                                     raise_if_not_found=False, time_out=6):
                 return False
-        if self.wait_click_feature('Battle_Back', threshold=0.7,
-                                   box=self.box_of_screen(0, 0, 0.1, 0.1),
-                                   raise_if_not_found=False, time_out=8, after_sleep=0.1):
-            # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画（v21 教训）
-            if self.ocr_and_click('确定', box=self.box_of_screen(0.54, 0.55, 0.62, 0.70)):
-                if self.wait_click_feature('Battle_Failure', threshold=0.7,
-                                           box=self.B('Battle_Failure'),
-                                           raise_if_not_found=False, time_out=10, after_sleep=0.5):
-                    self._bump('retreat')  # v60 运行小结：主动退战与真败分开计
-                    return True
-        return False
+            self.click_relative(x, y, after_sleep=1)
+            if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
+                                           box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
+                                           raise_if_not_found=False, time_out=self._ATTACK_WAIT):
+                self.log_info("没有识别到进攻，再点一次卡后用 OCR 找（v60g 同款兜底）")
+                self.click_relative(x, y, after_sleep=0.5)
+                if not self.wait_click_ocr(match=re.compile('进攻'),
+                                           box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
+                                           raise_if_not_found=False, time_out=self._ATTACK_WAIT):
+                    return False
+            if self.wait_click_feature('Battle_Back', threshold=0.7,
+                                       box=self.box_of_screen(0, 0, 0.1, 0.1),
+                                       raise_if_not_found=False, time_out=8, after_sleep=0.1):
+                # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画（v21 教训）
+                if self.ocr_and_click('确定', box=self.box_of_screen(0.54, 0.55, 0.62, 0.70),
+                                      time_out=3):
+                    if self.wait_click_feature('Battle_Failure', threshold=0.7,
+                                               box=self.B('Battle_Failure'),
+                                               raise_if_not_found=False, time_out=10, after_sleep=0.5):
+                        self._bump('retreat')  # v60 运行小结：主动退战与真败分开计
+                        return True
+            return False
+        finally:
+            self._coop_gate_suspend = saved_gate
 
     def _personal_downgrade(self, target, group_rows, broken_cards, retreat_fn, refresh_fn, max_pages=6):
         """v60z：主动降级（用户需求：结界等级目标如 57，盘面多数对手高于目标时自动降）。
