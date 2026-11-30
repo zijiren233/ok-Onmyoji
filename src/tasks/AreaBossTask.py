@@ -61,7 +61,7 @@ class AreaBossTask(BaseBattleTask):
         self.log_info("进入battle")
         self.count = 1
         self.trigger_count = 1  # v50: 任务实例跨次启动复用，不重置则第二次运行首战 group_rows[N] KeyError
-        while(self.count <= self.AttackNumber) and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not (text := self.ocr_and_click(['收', '藏'],0.5, time_out=2, box=self.B('Areaboss_Filter_Page'))):
                 self.log_info(f"OCR: {text}")
                 if self.wait_click_feature('Areaboss_Filter', threshold=0.7,

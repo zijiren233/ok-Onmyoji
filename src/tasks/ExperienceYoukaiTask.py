@@ -101,7 +101,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
     # self.click_rect_random((0.14, 0.27, 0.27, 0.4))
     def Leader_battle(self):
         self.count = 1
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.wait_ocr(match=re.compile("妖气|探索"), box=self.box_of_screen(0.11, 0, 0.17, 0.1)):
                 self.log_info("进入妖气探索页面")
                 self.click_rect_random((0.16, 0.28, 0.25, 0.36))
@@ -165,7 +165,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
 
     def Alone_battle(self):
         self.count = 1
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.wait_ocr(match=re.compile("妖气|探索"), box=self.box_of_screen(0.11, 0, 0.17, 0.1)):
                 self.log_info("进入妖气探索页面")
                 self.click_rect_random((0.16, 0.28, 0.25, 0.36))
@@ -217,7 +217,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
 
     def Member_battle(self):
         self.count = 1
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count == 1:  # v50: 只有第一场前有邀请；原实现每场都空等 300 秒
                 self.log_info("等待邀请")
                 if not self.wait_click_feature('Invitation_Confirm', threshold=0.7,

@@ -180,7 +180,7 @@ class AwakeTask(BuffBattleTask):
 
         self.count = 1
 
-        while (self.count <= self.AttackNumber) and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             ok = False
             if not targets:
                 ok = True  # v50: 未配置好友时不等队友直接开战
@@ -249,7 +249,7 @@ class AwakeTask(BuffBattleTask):
         else:
             # 不换
             self.Lock_team((0.01, 0.88, 0.05, 0.95), lock=True)
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
@@ -291,7 +291,7 @@ class AwakeTask(BuffBattleTask):
             # 不换
             self.Lock_team((0.01, 0.88, 0.05, 0.95), lock=True)
         self.count = 1
-        while (self.count <= self.AttackNumber) and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.wait_click_ocr(match=re.compile("挑战"),box=self.box_of_screen(0.88, 0.8, 0.98, 0.96),
                                    raise_if_not_found=False,time_out=6):
                 self.log_info("进入挑战")

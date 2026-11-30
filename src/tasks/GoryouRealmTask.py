@@ -72,7 +72,7 @@ class GoryouRealmTask(BuffBattleTask):
         else:
             # 不换
             self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")

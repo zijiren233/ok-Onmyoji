@@ -118,7 +118,7 @@ class HeroTask(BuffBattleTask):
         else:
             # 不换
             self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:

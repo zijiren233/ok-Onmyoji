@@ -329,7 +329,7 @@ class ExplorationTask(BuffBattleTask):
             # 队长胜后 sleep(3) 等队友（单人模式为 0.3-0.5s，见 _explore_battle_once 注释）
             self._explore_battle_once(3)
 
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             self._boss_done = False  # v38 关键修复：每圈重置（同单人模式）
             self.handle_coop_invite()
             # v44: Friend 1 留空时 re.compile('') 会匹配任意文本（队友名区域任何字都会误判
@@ -401,7 +401,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
 
         self.count = 1
-        while self.count <= self.AttackNumber and not self._time_up():
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             self.handle_coop_invite()
             self.log_info("等待邀请")
             if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
@@ -469,8 +469,8 @@ class ExplorationTask(BuffBattleTask):
         lap = 0
         while True:
             if laps is None:
-                if self.count > max_laps or self._time_up():
-                    break  # 独立任务：AttackNumber 场数语义不变；v60q 起挑战时限到点同样收尾（谁先到谁停）
+                if (max_laps > 0 and self.count > max_laps) or self._time_up():
+                    break  # 独立任务：AttackNumber 场数打满收尾（v60r 起 0/留空=不限次数）；挑战时限到点同样收尾（谁先到谁停）
             elif lap >= max_laps:
                 # 困28突破循环：到圈数上限回主页轮换一段（刻意的章节轮换，也兜票数 OCR 失效的底）
                 self.log_info(f"探索连打满 {max_laps} 圈，回庭院轮换一段，收圈")

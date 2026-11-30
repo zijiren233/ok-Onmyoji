@@ -40,7 +40,8 @@ class BaseBattleTask(BaseOmjTask):
 
         self.config_description.update({
             "Humanize": "伪装人类（时间制）：单人模式下每隔下限~上限分钟在战斗间隙随机休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）；队长/队员等多人模式一律不休息",
-            "Time Limit": "挑战时限（分钟，0=不限）：本轮运行期间计时，到点后不再开新的一场、当前这场打完就收尾——与挑战次数同时生效、谁先到谁停",
+            "AttackNumber": "挑战次数：打满即收尾；0 或留空=不限次数",
+            "Time Limit": "挑战时限（分钟，0=不限）：本轮运行期间计时，到点后不再开新的一场、当前这场打完就收尾——与挑战次数同时生效、谁先到谁停；两项都为 0/留空 = 不限次不限时一直打",
             "Lock Team Enable": "不开启时默认锁定阵容，开启后第一次将切换阵容第二次锁定",
             "Preset Enable": "开启后战斗前自动切换到指定的预设队伍。",
             "Preset Team": "预设队伍编号，格式：组,队  例如 1,5 表示第1组第4个队伍，最大支持8和4。和Team Name二选一填写",
@@ -67,17 +68,21 @@ class BaseBattleTask(BaseOmjTask):
 
     def _time_up(self):
         """「挑战时限」到点判断——次数循环的第二个停止条件（v60q：与挑战次数同时生效、谁先到谁停）。
-        0/留空=不限，直接 False；第一次检查时开始计时（各任务战斗循环的入口处都会查一次），
-        到点后返回 True，调用方的 while 条件就此收尾——当前这一场总是打完的（检查只在场与场之间）。
+        0/留空=不限；第一次检查时开始计时（各任务战斗循环的入口处都会查一次），到点后返回 True，
+        调用方的 while 条件就此收尾——当前这一场总是打完的（检查只在场与场之间）。
         计时起点由每轮运行入口的 _humanize_reset 清空：任务实例跨次复用不会带着上一轮的旧钟。
+        v60r：挑战次数同样 0=不限——次数与时限都为 0 = 不限次不限时一直打（开局告警一次，需手动停止）。
         探索循环任务不走这里（ laps=N 分支不查，它已有票满/时间将尽/每日活跃上限三重时间管理）。"""
-        minutes = self._num_config("Time Limit", 0)
-        if minutes <= 0:
-            return False
         now = time.time()
+        minutes = self._num_config("Time Limit", 0)
         if self._time_limit_start is None:
             self._time_limit_start = now
-            self.log_info(f"挑战时限 {minutes:g} 分钟已启用")
+            if minutes > 0:
+                self.log_info(f"挑战时限 {minutes:g} 分钟已启用")
+            elif self._num_config("AttackNumber", 1) <= 0:
+                self.log_warning("挑战次数与时限都为 0：将不限次不限时一直打，需要手动停止")
+            return False
+        if minutes <= 0:
             return False
         if now - self._time_limit_start >= minutes * 60:
             self.log_info(f"挑战时限 {minutes:g} 分钟已到，不再开新的一场")
