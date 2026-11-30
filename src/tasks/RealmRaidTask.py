@@ -38,7 +38,7 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
-            "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、卡片没有进攻按钮、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
+            "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
             "Swipe Mode": "滑动方式：真实鼠标=用光标拖动（会抢占鼠标）；后台消息=用窗口消息滑动（不占鼠标）。后台消息是否有效请先跑验证项「滑动方式对照」",
         })
         self.config_type.update({
@@ -581,6 +581,31 @@ class RealmRaidTask(BaseBattleTask):
             return None, None
         return ('locked' if hit.name == 'RealmRaid_Ryou_Lock' else 'unlocked'), hit
 
+    _RYOU_COUNT_BOX = (0.10, 0.775, 0.18, 0.055)   # 寮页左下角「击败次数：x/6」
+
+    def _ryou_attempts(self):
+        """寮页左下角「击败次数 x/6」= 剩余可进攻次数 → int；读不到返回 None。
+        2026-11-30 三张截图 3/3 读出（置信度 1.0；全角冒号）；卡片面板开着时这块区域仍可见。"""
+        try:
+            hits = self.ocr(match=re.compile(r'击败次数[:：]\s*\d\s*/\s*\d'),
+                            box=self.box_of_screen(*self._RYOU_COUNT_BOX)) or []
+            for b in hits:
+                m = re.search(r'(\d)\s*/\s*(\d)', b.name or '')
+                if m:
+                    return int(m.group(1))
+        except Exception as e:
+            self.log_warning(f"读取寮突破剩余次数失败: {e}")
+        return None
+
+    def _ryou_reenter(self):
+        """卡片面板还开着时回主页再进寮页（把它关掉）。面板开着时页面的 ✕ 不一定生效——2026-11-30 12:48 日志里
+        「次数耗尽」后 Cancel_Old 没关掉页面，是 Back_Home 的兜底循环绕回主页的。"""
+        self.log_info("回主页后重新进入寮突破页（关掉卡片面板）")
+        self.Back_Home()
+        if self.RealmRaid_page():
+            self.click_relative(0.95, 0.6)  # 右侧「阴阳寮」页签（同 _raid_alternation.enter('ryou')）
+            self.sleep(0.5)
+
     def ryoutoppa_battle(self):
         self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
         self.count = 1
@@ -636,10 +661,13 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_info("寮阵容锁图标未识别，不动（不盲目切换）")
 
         # v60 重写（起因：2026-11-30 12:45 实战——连续 6 胜全打第 1 张卡；以及读码发现的下面两个问题）：
-        #   ① 当前卡没有「进攻」按钮时原来直接 return False，整个寮突破就此结束。寮突破是全寮协作：每张卡 6 个防守
-        #      节点、每人每天 6 次击败机会，一张卡靠全寮累积才「破」；卡片被寮友先打「破」是常态，这种卡没有进攻按钮
+        #   ① 原来只打第 1~4 张卡，且当前这张卡点不出进攻时直接 return False / 判「次数耗尽」，整个寮阶段就此结束
         #   ② 只把上两行 4 张卡当目标，下两行永远不打
-        # 现在：每轮按「破」标位置跳过已破卡；没有进攻按钮 / 打输 / 超时的卡记入 skipped；打赢继续打同一张（集中打穿）
+        # 寮突破按次数打（2026-11-30 用户说明 + 14-26-06 / 14-28-07 / 14-28-22 三张截图）：
+        #   左下角「击败次数 x/6」是剩余次数；点一张卡弹出它的面板，面板里「进攻」按钮始终存在——有次数是橙色，
+        #   没次数是灰色，点了只出提示、不进战斗。所以判断顺序是：破标（哪些卡已破，按标的位置归卡）→ 剩余次数 →
+        #   点卡 → 点「进攻」→ 进没进战斗。没进战斗且没次数 = 次数耗尽；没进战斗但还有次数 = 这张卡打不了，换下一张。
+        # 打赢继续打同一张（集中打穿）；打输/超时/打不了的卡记入 skipped
         skipped = set()
         while True:
             self.handle_coop_invite()
@@ -698,13 +726,22 @@ class RealmRaidTask(BaseBattleTask):
                     self.log_info(f"挑战第 {target} 个")
                     started = True
             if not started:
-                self.log_info(f"第 {target} 个没有进攻按钮（已被寮友攻破或不可挑战），换下一个")
-                self.snapshot(f"寮页-第{target}个无进攻")
+                # 「进攻」按钮始终在卡片面板里——找不到只说明这一下没点到卡、面板没弹出来，直接换下一张
+                self.log_info(f"点了第 {target} 张卡没有弹出进攻面板，换下一张")
+                self.snapshot(f"寮页-第{target}个未弹面板")
                 skipped.add(target)
                 continue
             if datetime.now() < datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) \
                     and self.ocr(match=re.compile("进攻"),
                                  box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
+                # 点了「进攻」面板还在 = 没进战斗。剩余次数用来区分原因（读不到次数时沿用旧判断：当作次数耗尽）
+                left = self._ryou_attempts()
+                if left:
+                    self.log_warning(f"第 {target} 个点了进攻没进战斗（剩余次数 {left}），这张卡不可挑战，换下一张")
+                    self.snapshot(f"寮页-第{target}个未开战")
+                    skipped.add(target)
+                    self._ryou_reenter()  # 面板还开着：回主页再进寮页把它关掉
+                    continue
                 self.log_info("次数耗尽结束战斗")
                 self.snapshot("寮页-次数耗尽")
                 return True
