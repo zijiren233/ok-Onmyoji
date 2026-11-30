@@ -435,7 +435,8 @@ class BaseOmjTask(BaseTask):
         1. 所有点击/滑动类原语（click/swipe 等覆写）；
         2. ocr/find_feature 覆写（框架 wait_ocr/wait_feature 的每轮轮询走 self 分发，
            因此纯等待阶段没有点击也会持续检测，长等待不再被弹窗白白卡满超时）。
-        1.0 秒节流（等待轮询期间约 10% 开销），_coop_busy 防重入。
+        2.0 秒节流（v70 用户定：等待轮询期间的大框 OCR 开销从约 10% 再降到约 5%；代价是
+        邀请/被挤下线的检出延迟最坏从 ≤1s 变 ≤2s，可接受），_coop_busy 防重入。
         v67：_raid_retreat_once（退四/降级退战链）内挂起本门禁——22:16 日志逐段计时单次退战
         中位 13.05s，链内每秒一次的 0.4×0.52 屏大框门禁 OCR 纯开销约 3-4 秒；链内来的邀请/
         被挤下线最多延迟一张卡的时间，链结束后的下一个有门禁调用立即检出。"""
@@ -444,7 +445,7 @@ class BaseOmjTask(BaseTask):
         if getattr(self, '_coop_busy', False):
             return
         now = time.time()
-        if now - getattr(self, '_coop_last_scan', 0.0) < 1.0:
+        if now - getattr(self, '_coop_last_scan', 0.0) < 2.0:
             return
         self._coop_last_scan = now
         self._coop_busy = True
