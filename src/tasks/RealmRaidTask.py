@@ -56,9 +56,9 @@ class RealmRaidTask(BaseBattleTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
-        # v55: 独立任务每次运行开始时当前阵容未知——两次运行之间别的战斗任务（各自有预设）可能换过队，
-        # 沿用上一次运行留下的 _raid_last_team 会把"已是该队"的判断建在过期记录上，整轮用错阵容打
-        self._raid_last_team = None
+        # v58: 每次运行开始时，个人页/寮页各自"本次运行已应用过的预设"清空 = 阵容未知 → 首次进页必换
+        # （任务实例被界面复用，上一轮的记录不能带到这一轮：两次运行之间阵容可能被手动改过）
+        self._raid_page_teams = None
         return self._raid_alternation()
 
     def _raid_alternation(self, max_attacks=None):
@@ -78,34 +78,50 @@ class RealmRaidTask(BaseBattleTask):
                                  刷新成功后由 try_refresh_board 自己清 False
           ryou_certainly_done    置位=ryoutoppa_battle 打完（对手全破）；消费=本函数决定 ryou_pending；
                                  ryoutoppa_battle 每次进入先重置 False（次数耗尽不算全破）
-        换队去重: self._raid_last_team=最近成功换上的预设（换队失败不记录下轮重试）。
-          调用方负责让它在调用前反映真实阵容：独立任务 run() 每次清空（阵容未知→必换）；
-          循环任务 _raid_phase 用探索阶段留下的 _last_preset 覆盖——此前只做了突破→探索的单向同步，
-          第 2 轮起突破段仍拿上一轮的队伍记录判断「已换过」，整个突破段用探索阵容打（v55 修复）
+        换队（v58 按用户设计重做——此前 v25~v57 一直走式神录，是我的理解偏差）：
+          突破的阵容是**锁定的，且独立于式神录的"当前阵容"**——在式神录里换预设不影响已锁定的突破阵容，
+          所以每次第一场都会停在准备界面。现在换队一律在突破页右下角的「队伍预设」面板里做
+          （switch_team_by_page_preset）。个人页与寮页各有自己锁定的阵容、互不相干，分别记录：
+          self._raid_page_teams = {'personal': 预设, 'ryou': 预设} = 本次运行已在该页应用过的预设；
+          每次运行开始为 None（阵容未知 → 首次进页必换，之后相同则跳过）。
+          编号模式（"组,队"）在面板里的卡片对应关系没有素材可核，仍走式神录（会回家，需重新进页）。
         guard<5 防个人↔寮无限交替
         """
         personal_pending = bool(self.config["RealmRaid"])
         ryou_pending = bool(self.config["RyouToppa"])
         guard = 0
-        last_team = getattr(self, '_raid_last_team', None)
+        applied = getattr(self, '_raid_page_teams', None) or {'personal': None, 'ryou': None}
+        self._raid_page_teams = applied
         paused = False  # 最近一次个人阶段是否以「盘面打空且刷新冷却中」收尾
 
+        def enter(page):
+            """进突破页；page='ryou' 再切到右侧「阴阳寮」页签。返回是否到位。"""
+            if not self.RealmRaid_page():
+                self.log_warning("找不到结界页面")
+                return False
+            if page == 'ryou':
+                self.click_relative(0.95, 0.6)
+                self.sleep(0.5)
+            return True
+
         def bail():
-            # v55: 提前退出也要把已换上的队伍写回——此前两个 return False 跳过了末尾的记录，
-            # 换队成功后进页失败时调用方会把过期记录同步给探索阶段，下一阶段探索跳过换队用错阵容
-            self._raid_last_team = last_team
             self.personal_wait_refresh = paused
             return False
+
+        def apply_team(page, key):
+            """把配置的预设应用到该页的锁定阵容上。返回 False=进不了页（编号模式走式神录会回家，需重进）。"""
+            if not self.config["Preset Enable"]:
+                return True
+            spec = self._resolve_preset(self.config[key])
+            if spec == applied[page] or not self._apply_raid_team(spec, page):
+                return True      # 已应用过 / 应用失败：按该页当前锁定阵容继续（失败不记录，下次进页重试）
+            applied[page] = spec
+            return spec[0] == 'name' or enter(page)
+
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             if personal_pending:
-                if self.config["Preset Enable"]:
-                    team_spec = self._resolve_preset(self.config["RealmRaid_Team"])
-                    # 队伍没变过（如原地等冷却后重新进入）就不重复进式神录换队
-                    if team_spec != last_team and self.switch_preset_team(team_spec):
-                        last_team = team_spec
-                if not self.RealmRaid_page():
-                    self.log_warning("找不到结界页面")
+                if not enter('personal') or not apply_team('personal', 'RealmRaid_Team'):
                     return bail()
                 if not self.realmraid_battle(max_attacks=max_attacks):
                     self.log_warning("个人突破未能完成（票数不足或提前结束）")
@@ -123,19 +139,9 @@ class RealmRaidTask(BaseBattleTask):
                 self.Back_Home()
                 self.sleep(1)
             if ryou_pending:
-                # 仅当没开个人、或寮队与个人队配置不同才需要换队；换过的队不重复换
-                if self.config["Preset Enable"] and (
-                        not self.config["RealmRaid"]
-                        or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"]):
-                    ryou_spec = self._resolve_preset(self.config["RyouToppa_Team"])
-                    if ryou_spec != last_team and self.switch_preset_team(ryou_spec):
-                        last_team = ryou_spec
-
-                if not self.RealmRaid_page():
-                    self.log_warning("找不到结界页面")
+                # 寮页的锁定阵容与个人页相互独立：即使两处配置的是同一支队伍，也要在寮页各自应用一次
+                if not enter('ryou') or not apply_team('ryou', 'RyouToppa_Team'):
                     return bail()
-                self.click_relative(0.95,0.6)
-                self.sleep(0.5)
                 if self.ryoutoppa_battle():
                     self.log_info("寮突破成功")
                 else:
@@ -150,9 +156,96 @@ class RealmRaidTask(BaseBattleTask):
                                         raise_if_not_found=False)
                 self.Back_Home()
                 self.sleep(1)
-        self._raid_last_team = last_team
         self.personal_wait_refresh = paused
         return True
+
+    # ---------- 换队：突破页右下角的「队伍预设」面板（v58） ----------
+    # 个人页与寮页都有这个入口，面板布局相同（2026-11-29 23-49 / 23-53 两张真实截图实测）：
+    #   入口「队伍预设」文字标签 (0.959,0.818)；面板 x 0.50~0.92 / y 0.24~0.78
+    #   左栏分组「默认分组」(0.540,0.286)、「分组2」(0.541,0.356)…；右侧预设卡片一列，卡片间距 ≈0.134，
+    #   名字在卡片左上 x≈0.63~0.70（序号徽章在名字左侧，OCR 可能把它并进名字，如「8阴界之门」）；列表可上下滚动
+    #   底部「出战」(0.745,0.731)
+    _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
+    _PRESET_GROUP_BOX = (0.49, 0.25, 0.60, 0.46)
+    _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
+    _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
+
+    def _page_preset_open(self):
+        return bool(self.ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX)))
+
+    def _page_preset_close(self):
+        """再点一次入口收起面板，并确认「出战」消失。"""
+        self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
+                            raise_if_not_found=False, time_out=2, after_sleep=0.8)
+        return bool(self.wait_until(lambda: not self._page_preset_open(), time_out=2, settle_time=0,
+                                    raise_if_not_found=False))
+
+    def switch_team_by_page_preset(self, team_name):
+        """在突破页右下角的「队伍预设」面板里按名字选队并点「出战」（必须是当前停在个人页或寮页）。
+        突破的阵容是锁定的、且独立于式神录的"当前阵容"——在式神录里换预设不影响它，所以突破换队
+        只能在这里做（用户的设计）。当前分组（打开时默认所在的分组）从上往下找，找不到再翻其它分组。"""
+        if not team_name:
+            return False
+        if not self._page_preset_open():
+            if not self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
+                                       raise_if_not_found=False, time_out=4, after_sleep=1):
+                self.log_warning("找不到突破页右下角的「队伍预设」入口")
+                return False
+        if not self.wait_ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX),
+                             raise_if_not_found=False, time_out=4):
+            self.log_warning("「队伍预设」面板没有打开（没看到「出战」按钮）")
+            return False
+        self.snapshot("队伍预设面板-打开")      # 真机行为未经实测，留图备查（验证任务会存盘，正式任务里是空操作）
+        rx = re.compile(team_name)
+        name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
+        others = [b for b in (self.ocr(match=re.compile('分组'), box=self.box_of_screen(*self._PRESET_GROUP_BOX)) or [])
+                  if '默认' not in b.name]      # 「默认分组」不含"分组2"这类可切目标，打开时就在它里面
+        target = None
+        for group in [None] + others:          # 先在打开时的分组找，再逐个切到其它分组找
+            if group is not None:
+                if not self._page_preset_open():
+                    break
+                self.click_box(group, after_sleep=0.8)
+            for page in range(4):
+                target = next((b for b in (self.ocr(match=rx, box=name_box) or []) if re.search(rx, b.name)), None)
+                if target is not None:
+                    break
+                if page < 3:                   # 卡片列表上翻一页（手指上滑），停稳后再认
+                    self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
+                    self.sleep(0.9)
+            if target is not None:
+                break
+        if target is None:
+            self.log_warning(f"页面「队伍预设」面板里没有找到名为「{team_name}」的队伍，按当前阵容继续")
+            self._page_preset_close()
+            return False
+        self.click_box(target, after_sleep=0.6)
+        self.snapshot("队伍预设面板-已点卡片")
+        for attempt in range(2):
+            if not self.wait_click_ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX),
+                                       raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_warning("点中预设卡片后找不到「出战」按钮")
+                return False
+            if self.wait_until(lambda: not self._page_preset_open(), time_out=3, settle_time=0,
+                               raise_if_not_found=False):
+                self.log_info(f"已在突破页「队伍预设」里选中「{team_name}」并出战")
+                return True
+            self.log_warning("点了「出战」但面板没有收起，再试一次")
+        return False
+
+    def _apply_raid_team(self, spec, page):
+        """把解析后的预设应用到 page（'personal'/'ryou'）的锁定阵容上，返回是否成功。
+        名字模式走页面面板；编号模式面板里卡片序号与"组,队"的对应关系没有素材可核，仍走式神录
+        （式神录换的是"当前阵容"，对已锁定的突破阵容未必生效——仅作兜底）。"""
+        if spec is None:
+            self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（队伍编号留空且没填 Team Name），不换队")
+            return False
+        if spec[0] == 'name':
+            return self.switch_team_by_page_preset(spec[1])
+        ok = self.switch_preset_team(spec)
+        if ok and hasattr(self, '_last_preset'):
+            self._last_preset = spec      # 循环任务的探索阶段据此知道式神录的阵容变了
+        return bool(ok)
 
     def RealmRaid_page(self):
         self.into_explore()
@@ -232,7 +325,7 @@ class RealmRaidTask(BaseBattleTask):
         # （9/9 通常自动刷新，触发条件未实证；对 0~8 与原式完全等价）
         self.count = lens % 9 + 1
         if self.config["Preset Enable"]:
-            # 队伍已在阶段外用式神录预设换好（run() 每轮进阶段前切换），全程保持上锁直进战斗；
+            # 队伍已在进页后用右下角「队伍预设」换好（_raid_alternation，v58），全程保持上锁直进战斗；
             # 这里兜底确保上锁（手动解锁过的首次运行也能被纠正），首战不再进准备面板换队
             self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
         elif self.config["Lock Team Enable"]:
@@ -488,7 +581,7 @@ class RealmRaidTask(BaseBattleTask):
         target = 1
         unlocked_by_us = False
         if self.config["Preset Enable"]:
-            # 队伍已在阶段外用式神录预设换好，全程保持上锁直进战斗；这里兜底确保上锁（手动解锁过也能纠正）。
+            # 队伍已在进页后用页面右下角的「队伍预设」换好（_raid_alternation，v58），全程保持上锁直进战斗；这里兜底确保上锁（手动解锁过也能纠正）。
             # 只认图标：认出「未锁」才点（点的是图标自身的检测框=「阵容」按钮=上锁），两种都没认出就不动——
             # 万一实际未锁：点卡片→进攻停在准备界面，由下方「进入检测1」点准备开战，
             # 并在第二战前由 unlocked_by_us 逻辑补锁

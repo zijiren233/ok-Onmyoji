@@ -510,6 +510,38 @@ class VerifySwitchPreset(VerifyTask):
         return self.passed
 
 
+class VerifyRaidPreset(VerifyTask):
+    ICON, SECTION, TITLE = "🧭", "导航", "突破页队伍预设换队（不打）"
+    DESC = ("主页→探索→结界突破：在个人页右下角「队伍预设」面板里按名字（RealmRaid_Team 留空则 Team Name）选队并出战，"
+            "切到阴阳寮页签后按 RyouToppa_Team 再做一遍，然后回主页。只换队不打，会改变突破的锁定阵容。"
+            "面板打开后、点中卡片后会自动截图留档。只覆盖名字模式（编号模式仍走式神录）。")
+
+    def verify(self):
+        self.in_home_and_back()
+        spec = self._resolve_preset(self.config["RealmRaid_Team"])
+        ryou = self._resolve_preset(self.config["RyouToppa_Team"])
+        if not self.check("队伍配置可解析（RealmRaid_Team / RyouToppa_Team 留空时用 Team Name）",
+                          spec is not None and ryou is not None, f"个人={spec} 寮={ryou}"):
+            return False
+        if not self.check("名字模式（本验证项只覆盖按名字选队；编号模式见「式神录预设换队」）",
+                          spec[0] == 'name' and ryou[0] == 'name', f"个人={spec} 寮={ryou}"):
+            return False
+        self._raid_page_teams = None
+        if not self.check("进入突破页", self.RealmRaid_page()):
+            return False
+        self.snapshot("突破页-个人")
+        self.check(f"个人页：在「队伍预设」里选中「{spec[1]}」并出战", self.switch_team_by_page_preset(spec[1]))
+        self.click_relative(0.95, 0.6)
+        self.sleep(0.8)
+        self.snapshot("突破页-阴阳寮")
+        self.check(f"寮页：在「队伍预设」里选中「{ryou[1]}」并出战", self.switch_team_by_page_preset(ryou[1]))
+        self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
+                                box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)
+        self.Back_Home()
+        self.back_home_checked()
+        return self.passed
+
+
 # ═══════════════════ 👁 识别（只看不点）═══════════════════
 class VerifyHomeProbe(VerifyTask):
     ICON, SECTION, TITLE = "👁", "识别", "主页模板与皮肤识别（只看不点）"
@@ -869,12 +901,14 @@ class VerifyRaidOne(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        if self.config["Preset Enable"]:
-            spec = self._resolve_preset(self.config["RealmRaid_Team"])
-            if spec is not None:
-                self.switch_preset_team(spec)
+        self._raid_page_teams = None
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
+        if self.config["Preset Enable"]:
+            # v58: 与正式流程一致——进页后在右下角「队伍预设」里换队（不再是式神录）
+            self.check("突破页「队伍预设」应用队伍",
+                       self._apply_raid_team(self._resolve_preset(self.config["RealmRaid_Team"]), 'personal'),
+                       f"spec={self._resolve_preset(self.config['RealmRaid_Team'])}（None=未配置队伍）")
         self.personal_wait_refresh = False
         ok = self.realmraid_battle(max_attacks=1)
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
@@ -893,14 +927,16 @@ class VerifyRyouRaid(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        if self.config["Preset Enable"]:
-            spec = self._resolve_preset(self.config["RyouToppa_Team"])
-            if spec is not None:
-                self.switch_preset_team(spec)
+        self._raid_page_teams = None
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
         self.click_relative(0.95, 0.6)
         self.sleep(0.5)
+        if self.config["Preset Enable"]:
+            # v58: 与正式流程一致——进页后在右下角「队伍预设」里换队（不再是式神录）
+            self.check("寮页「队伍预设」应用队伍",
+                       self._apply_raid_team(self._resolve_preset(self.config["RyouToppa_Team"]), 'ryou'),
+                       f"spec={self._resolve_preset(self.config['RyouToppa_Team'])}（None=未配置队伍）")
         ok = self.ryoutoppa_battle()
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
                                 box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)
@@ -1148,7 +1184,7 @@ del _cls
 RUNNABLE = [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig] + \
            [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")] + \
            [VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene, VerifySceneProbe,
-            VerifyRaidPage, VerifyRyouPage, VerifySwitchPreset,
+            VerifyRaidPage, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
             VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
             VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
             VerifyLoopReadTickets, VerifyLoopConfig] + \

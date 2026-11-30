@@ -92,7 +92,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._last_preset = None  # 最近成功换上的预设（探索阶段换队去重；突破段同步见 _raid_phase）
+        self._last_preset = None  # 最近经式神录换上的预设（只用于探索阶段换队去重；与突破页的锁定阵容无关）
+        self._raid_page_teams = None  # v58: 本次运行在各突破页应用过的预设；新一轮运行阵容未知 → 首次进页必换
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         # v49: 探索/突破两类失败分开计「连续」次数。此前共用一个计数且探索阶段一成功就清零——
         # 票满时探索阶段 0 圈即停也算「成功」，于是突破每次 error 计数都被清掉，3 次保护永不触发：
@@ -236,16 +237,12 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
-        # v55: 突破段的换队去重记录必须先反映探索阶段换上的阵容（此前只做突破→探索的单向同步）。
-        # 第 1 轮突破把 _raid_last_team 记成 B 后，第 2 轮探索换成 A，再进突破时 _raid_alternation 读到
-        # 的仍是 B → 判定「已是 B」不换队 → 个人+寮突破全程用探索阵容 A 打，之后每轮都错。
-        # _last_preset 只在换队成功时更新，所以它始终等于当前阵容；None(未知) → 突破段必换
-        self._raid_last_team = self._last_preset
+        # v58: 突破的换队记录（_raid_page_teams）与探索阶段的式神录记录（_last_preset）是两回事——
+        # 突破阵容在突破页里锁定、独立于式神录的当前阵容，两边不再互相同步（v55 的同步建立在
+        # "式神录换队对突破生效"这个错误前提上）。首次进突破页时记录为 None → 必换，见 _raid_alternation
         ok = self._raid_alternation(max_attacks=cap)
         paused = self.personal_wait_refresh
         self.personal_wait_refresh = False
-        # 同步突破段留下的队伍记录，探索阶段换队去重据此跳过同队重复切换
-        self._last_preset = getattr(self, '_raid_last_team', None)
         if not ok:
             return 'error'
         return 'cooldown' if paused else 'done'
