@@ -695,34 +695,16 @@ class RealmRaidTask(BaseBattleTask):
             others_unbroken = [c for c in group_rows if c not in broken_now and c != target]
             if all(c in dead_targets for c in others_unbroken) and not retreated:
                 retreated = True
+                # v66：退四的「进去就退」与降级退战是同一段流程（点卡→进攻→战斗返回→确定→失败结算），
+                # 此前是两份独立实现且已经漂移——v64 只加固了降级那份（点空补点+OCR 兜底/没进攻早退/
+                # 返回键 8 秒），这份还留着「没识别到进攻仍死等 Battle_Back 5 秒」「战斗加载慢于 5 秒
+                # 就判退战失败」两个旧毛病。统一走 _raid_retreat_once，以后改退战只改一处；
+                # 4 次尝试照旧（失败只记日志不中断序列），退满计入运行小结（_raid_retreat_once 内 _bump）。
                 for i in range(4):
-                    if self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                                         box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                                         raise_if_not_found=False, time_out=6):
-                        self.click_relative(x, y, after_sleep=1)
-                        if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
-                                          box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                          raise_if_not_found=False, time_out=self._ATTACK_WAIT):
-                            self.log_info("没有识别到进攻")
-
-                    if  self.wait_click_feature('Battle_Back', threshold=0.7,
-                                    box=self.box_of_screen(0,0,0.1,0.1),
-                                    raise_if_not_found=False, time_out=5, after_sleep=0.1):
-                        # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画
-                        if res := self.ocr_and_click('确定',box=self.box_of_screen(0.54,0.55,0.62,0.70)):
-                            self.info_set("步骤", "点击 确认")
-                            if  self.wait_click_feature('Battle_Failure', threshold=0.7,
-                                        box=self.B('Battle_Failure'),
-                                        raise_if_not_found=False, time_out=10, after_sleep=0.5):
-                                self.log_info(f"Battle_Failure found, i={i}")
-                                self._bump('retreat')  # v60 运行小结：主动退战与真败分开计
-                                self.info_set("步骤", "返回结界突破")
-                            else:
-                                self.log_warning("找不到 Battle_Failure")
-                            
-                        else:
-                            self.info_set("确认弹窗", "无")
-                            self.log_warning("找不到Battle_Finish")
+                    if self._raid_retreat_once(x, y):
+                        self.log_info(f"退四第 {i + 1}/4 次完成")
+                    else:
+                        self.log_warning(f"退四第 {i + 1}/4 次没完成（下一张继续尝试）")
             if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                  box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                                  raise_if_not_found=False, time_out=6):
