@@ -477,11 +477,6 @@ class ExplorationTask(BuffBattleTask):
             lap += 1
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
             self.remember_frame()     # v60 留证：圈边界留一帧
-            # v45: 圈边界外接停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）——
-            # 困28突破循环传「票满或时间将尽」实现开加成连续打圈、满票自动停
-            if stop_when is not None and stop_when():
-                self.log_info("探索连打停止条件触发（票满或时间将尽），提前收圈")
-                break
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景自动退出后可能停在章节详情页（右下角「探索」）或探索大地图（右侧「第二十八章」），
@@ -495,19 +490,37 @@ class ExplorationTask(BuffBattleTask):
             target = None
             if hit:
                 target = next((b for b in hit if '探索' in b.name), hit[0])
+            scene_btn = None
             if target is not None and '二十八' in target.name:
+                # v60x：大地图落位只走到详情页为止（点「第二十八章」）——圈边界检查必须在详情页做：
+                # 大地图右上角没有突破券 x/30（2026-11-30 实测 14 分钟：详情页落位 5 次全部读到
+                # 22→25，大地图落位 6 次全部读不到 → 静默跳过检查 → 票满 27+ 还白打 5 圈，
+                # 用户眼看 ≥27 却等不来收圈）
                 self.log_info('回到探索页面 困二十八')
                 self.click_box(target, after_sleep=1)
-                if self.wait_click_ocr(match=re.compile("探索"), time_out=6,
-                                       box=self.box_of_screen(0.68, 0.79, 0.93, 0.94)):
-                    self.log_info('点击探索')
+                hit = self.wait_ocr(match=re.compile('探索'), time_out=6,
+                                    box=self.box_of_screen(0.68, 0.79, 0.93, 0.94),
+                                    raise_if_not_found=False)
+                scene_btn = hit[0] if hit else None
             elif target is not None:
-                self.log_info('点击探索')
-                self.click_box(target, after_sleep=0.5)
+                scene_btn = target  # 已在详情页，右下角就是进场景的「探索」
             elif self.Back_Home():
                 self.Exploration_page()
+                hit = self.wait_ocr(match=re.compile('探索'), time_out=6,
+                                    box=self.box_of_screen(0.68, 0.79, 0.93, 0.94),
+                                    raise_if_not_found=False)
+                scene_btn = hit[0] if hit else None
             else:
                 return False
+            # v45: 圈边界外接停止条件 / v60x：检查在详情页落位之后、点「探索」进场景之前执行——
+            # 每圈边界都在同一张「右上角 x/30 可读」的画面上判断（v60w「开局读票=首圈边界这一次」
+            # 的合并不变：开局的第一查就在这里）。困28突破循环传「票满或时间将尽」实现满票自动停
+            if stop_when is not None and stop_when():
+                self.log_info("探索连打停止条件触发（票满或时间将尽），提前收圈")
+                break
+            if scene_btn is not None:
+                self.click_box(scene_btn, after_sleep=0.5)
+                self.log_info('点击探索')
 
             if self.wait_ocr(match=re.compile('轮换'),
                              box=self.box_of_screen(*self.ROTATION_BOX), time_out=10):

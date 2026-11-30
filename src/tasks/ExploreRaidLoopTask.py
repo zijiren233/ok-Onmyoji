@@ -10,7 +10,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     循环体（按用户语义，v45 修正）：
       ① 探索连打：主页（可选预设换队）→ 探索大地图开加成 → 进困28详情页 → 首圈边界读票
-        （Alone_battle 的 stop_when 钩子在进场景导航之前执行，同一画面只读一次）：
+        （Alone_battle 的 stop_when 钩子在详情页落位之后、点「探索」进场景之前执行——
+        v60x：场景自动退出落在大地图时先点「第二十八章」回详情页再检查，大地图右上角没有
+        突破券 x/30，旧位置读不到就静默跳过，票满 27+ 还继续白打圈）：
         票 ≥ Tickets(默认27) → 0 圈收圈直接进突破（刚开的几秒加成牌由突破段开头的防御关加成
         关掉）；票不足 → 连续打困28圈（不逐圈关加成）；每圈结束回到详情页/落地页时顺路 OCR
         票数，票 ≥ Tickets('full') 或时间将尽('time')即停。圈数另有 EXPLORE_MAX_LAPS 兜底上限。
@@ -181,7 +183,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         圈边界 stop_when 票≥Tickets('full')/时间将尽('time')自动停 → 关加成回主页。
         返回 True=阶段正常结束（含首圈边界即满足停止条件的 0 圈情况）。
         v60w：不再在进场景前单独读票（v51~v60v 的预检查）——Alone_battle 首圈边界的 stop_when
-        同样在进场景导航之前、同一详情页画面上执行，两处背靠背 OCR 纯重复，合并为首查一次。"""
+        就是开局唯一一次读票，两处背靠背 OCR 纯重复，合并为首查一次。
+        v60x：检查位置在详情页落位之后（Alone_battle 内）——场景自动退出可能落探索大地图，
+        大地图右上角没有 x/30，旧的「落位前检查」在大地图落位时读不到静默跳过，票满还继续白打圈。"""
         # 上一阶段失败路径（raid error / Alone_battle 失败）可能把画面留在探索大地图/章节页，
         # 不先回主页则换队（底栏不在）与进探索（入口不在）必败，会白吃 3 次失败中止任务
         if not self._home_visible():
