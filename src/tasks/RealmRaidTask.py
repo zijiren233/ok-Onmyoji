@@ -407,7 +407,7 @@ class RealmRaidTask(BaseBattleTask):
 
         dead_targets = set()   # 重试用尽后标记跳过，整盘无目标随刷新清空
         retry = 0              # 当前目标已连败次数
-        retreated = False      # 卡九退四每轮棋盘只做一次
+        retreated = False      # 退四每盘只做一次（v60l：打「最后一张」前触发，方向无关；新盘/刷新后重置）
         empty_streak = 0       # 连续无可挑战目标的次数
         refreshed_once = False # 卡盘时是否已尝试过刷新
         team_ready = False     # 首战已选过队伍/检测过自动（重试同一目标不再重复换队）
@@ -467,6 +467,8 @@ class RealmRaidTask(BaseBattleTask):
             # 注：个人页上也有同一种失败标记，但这里刻意不按它跳过（v60e 加过，用户纠正后撤回）——用户说明个人突破里
             # 打输过的卡仍能点、能再打；2026-11-29 23:02 那次"没找到进攻"的「春相续」之前已被连输两次，分不清是
             # "连输后被锁"还是别的状态，按标记跳过可能把还能再打的卡跳掉。个人页只跳过：本轮重试仍败的（dead_targets）和已破的
+            if not broken_now:
+                retreated = False   # v60l：盘面已自动刷新（一张破标都没有）→ 恢复退四资格，新一盘的「最后一张」还能退
 
             target = self.count if self.forward else (10 - self.count)
             skip_reason = None
@@ -492,8 +494,17 @@ class RealmRaidTask(BaseBattleTask):
                 continue
             x, y = self._rect_random_point(group_rows[target])
 
-            #退四
-            if(self.forward and self.count == 9 and not retreated):
+            #退四（v60l：触发点从「正向轮的 9 号位」改为「当前这张就是盘上最后一张可打的未破卡」——方向无关）。
+            #保级原理（v20=d836aeb 已核实的上游社区策略「打八留一·退四保级」）：结界等级按一页 9 目标的胜负比例
+            #结算，退战=判负，每页 8胜+4退+再杀 = 保级不升级。旧条件 forward and count==9 只在全新盘成立（正向
+            #走到 9 号位恰好是最后一张）；续盘时方向由破标分布判定（2026-11-30 16:32 实测：剩 6 破 3上3下 →
+            #均值判「倒」），倒向轮永远到不了旧条件 → 整页 4 退丢失、比例变 9胜0退 → 升级（用户实测发现）。
+            #已核实上游 v1.4.1~v1.4.5 的条件就是 forward and count==9（无 not retreated 护栏，那是 fork 早期
+            #6f486d6ee1 加的）——即上游只覆盖了全新盘场景，续盘是盲区，不是「倒向刻意不退」的设计。
+            #新条件：其余未破卡全部已标记不可挑战（或没有其余未破卡）= 当前这张就是「打最后一个」；
+            #全新盘行为不变（正向走到 9 号位时同样命中）。方向判定保留原样（只管访问顺序；v20 定论勿改）。
+            others_unbroken = [c for c in group_rows if c not in broken_now and c != target]
+            if all(c in dead_targets for c in others_unbroken) and not retreated:
                 retreated = True
                 for i in range(4):
                     if self.wait_feature('RealmRaid_Feature', threshold=0.7,
@@ -613,8 +624,8 @@ class RealmRaidTask(BaseBattleTask):
 
             self.log_info(f"第 {self.count} 个挑战 总共{self.tickets} 第 {self.trigger_count} 次战斗")
             if self.count == 9:
-                # 打完第9个翻面：复刻「打八留一·退四保级」两轮循环——本轮正向在 9 号位退四，
-                # 翻面后下一轮正好从 9 号位（上一轮留下的位置）先开打，维持社区验证的保级节奏。
+                # 打完第9个翻面换向（v20=d836aeb 定论：只影响访问顺序 正=1→9/倒=9→1，是续盘恢复设计，勿按冗余修）。
+                # v60l 起退四不再依赖方向（见上方退四块说明）——翻面纯粹为了让续盘从更可能「未破」的一端开始。
                 # 方向不持久化：重启后按「破」角标分布重新判定续打方向。
                 # 绕盘≠棋盘刷新，死亡标记保留至真刷新（try_refresh_board）时清除
                 self.forward = (not self.forward)
