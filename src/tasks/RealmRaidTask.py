@@ -6,6 +6,11 @@ import time
 from datetime import datetime, timedelta
 from src.tasks.BaseBattleTask import BaseBattleTask
 class RealmRaidTask(BaseBattleTask):
+    # 点卡片后等「进攻」按钮出现的最长时间（秒）。卡片面板/按钮是纯本地界面、没有网络请求和加载：
+    # 2026-11-29~30 日志 63 次实测 中位 0.66s、P90 0.92s、最长 1.01s（含点击后固定 0.5s 的等待）；
+    # 之前等 6 秒——8 次"没找到进攻"每次白等 6 秒。个人/寮两个循环 + 退四块 + OCR 兜底共 5 处共用
+    _ATTACK_WAIT = 2
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-个人、寮突破"
@@ -31,7 +36,7 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",
-            "Swipe Mode": "真实鼠标",
+            "Swipe Mode": "后台消息",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
@@ -41,7 +46,8 @@ class RealmRaidTask(BaseBattleTask):
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：真实鼠标=用光标拖动（会抢占鼠标）；后台消息=用窗口消息滑动（不占鼠标）。后台消息是否有效请先跑验证项「滑动方式对照」",
+            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标。"
+                          "后台消息在真机上是否有效尚未实测——若发现该滑动的地方没动（找怪不走、列表不翻页），改成「真实鼠标」",
         })
         self.config_type.update({
             "Coop Invite": {
@@ -447,7 +453,7 @@ class RealmRaidTask(BaseBattleTask):
                         self.click_relative(x, y, after_sleep=1)
                         if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
                                           box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                          raise_if_not_found=False, time_out=6):
+                                          raise_if_not_found=False, time_out=self._ATTACK_WAIT):
                             self.log_info("没有识别到进攻")
 
                     if  self.wait_click_feature('Battle_Back', threshold=0.7,
@@ -482,13 +488,13 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_info("进攻")
             started = self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
                                               box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                              raise_if_not_found=False, time_out=6)
+                                              raise_if_not_found=False, time_out=self._ATTACK_WAIT)
             if not started:
-                # v60g：模板 6 秒没认出「进攻」时再点一次卡片、改用 OCR 找按钮（与寮循环同一套兜底）。
+                # v60g：模板没认出「进攻」时再点一次卡片、改用 OCR 找按钮（与寮循环同一套兜底）。
                 # 依据 2026-11-29 23:02:35 日志：点了没破的 1 号卡「春相续」却报"没找到进攻"——用户说明点了就一定有
                 # 进攻按钮，所以是那一下没点成（刚打完上一场、页面可能还在过渡）或按钮没被模板认出；这里兜住这两种情况
                 self.click_relative(x, y, after_sleep=0.5)
-                started = bool(self.wait_click_ocr(match=re.compile("进攻"), time_out=6,
+                started = bool(self.wait_click_ocr(match=re.compile("进攻"), time_out=self._ATTACK_WAIT,
                                                    box=self.box_of_screen(0.22, 0.42, 0.99, 0.98)))
                 if started:
                     self.log_info("模板没认出进攻按钮，再点一次卡片后用 OCR 找到了")
@@ -839,14 +845,14 @@ class RealmRaidTask(BaseBattleTask):
             started = False
             if self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
                                        box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
-                                       raise_if_not_found=False, time_out=6):
+                                       raise_if_not_found=False, time_out=self._ATTACK_WAIT):
                 self.log_info(f"挑战第 {target} 个")
                 self.sleep(0.3)
                 started = True
             else:
                 self.click_relative(x, y, after_sleep=0.5)
                 if self.wait_click_ocr(match=re.compile("进攻"),
-                                       time_out=6,
+                                       time_out=self._ATTACK_WAIT,
                                        box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
                     self.log_info(f"挑战第 {target} 个")
                     started = True

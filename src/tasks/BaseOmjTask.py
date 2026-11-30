@@ -1235,15 +1235,17 @@ class BaseOmjTask(BaseTask):
     _WM_CAPTURECHANGED = 0x0215     # win32con.WM_CAPTURECHANGED
 
     def _swipe_by_message(self):
+        # 没声明「Swipe Mode」配置项的任务（探索/突破/循环之外的）保持原来的真实鼠标——它们没有可切回的开关
         return str(self.config.get("Swipe Mode", "真实鼠标")) == "后台消息"
 
     def swipe(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
         """滑动入口（v60）：按配置「Swipe Mode」选后端。
-        「真实鼠标」（默认）= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
-        （2026-11-29~30 两天日志 142 次，约每小时 7~15 次，而窗口 90% 时间不在前台 = 用户正在别处用鼠标）。
         「后台消息」= _swipe_via_messages：点击本来就是 PostMessage，滑动也用窗口消息投递，不占鼠标。
-        默认仍是真实鼠标——后台消息滑动在真机上是否生效未经实测，先用验证项
-        「验证-输入-滑动方式对照」测过有效再切换。"""
+        **探索/突破/循环三个任务自 v60h 起默认用它（用户要求，真机效果待用户实测）**。
+        「真实鼠标」= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
+        （2026-11-29~30 两天日志 142 次，约每小时 7~15 次，而窗口 90% 时间不在前台 = 用户正在别处用鼠标）。
+        后台消息若在真机上无效，表现是"该滑动的地方没动"（找怪不走、列表不翻页）——把任务里的
+        「Swipe Mode」改回「真实鼠标」即可；验证项「验证-输入-滑动方式对照」可以在主页直接对比两种方式。"""
         if self._swipe_by_message():
             self._coop_gate()
             self.executor.reset_scene()

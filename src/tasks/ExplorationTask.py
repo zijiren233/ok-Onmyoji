@@ -23,7 +23,7 @@ class ExplorationTask(BuffBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",      # v60 留证截图（说明见 BaseOmjTask.snapshot）
-            "Swipe Mode": "真实鼠标",    # v60 滑动后端（说明见 BaseOmjTask.swipe）
+            "Swipe Mode": "后台消息",    # v60h 起默认后台消息（用户要求，真机待测）；说明见 BaseOmjTask.swipe
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
@@ -33,8 +33,8 @@ class ExplorationTask(BuffBattleTask):
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：真实鼠标=用光标拖动（会抢占鼠标）；后台消息=用窗口消息滑动（不占鼠标）。"
-                          "后台消息是否有效请先跑验证项「滑动方式对照」",
+            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标。"
+                          "后台消息在真机上是否有效尚未实测——若发现该滑动的地方没动（找怪不走、列表不翻页），改成「真实鼠标」",
         })
         self.config_type.update({
             "UserStatus": {
