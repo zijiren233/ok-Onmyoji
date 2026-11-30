@@ -36,7 +36,7 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": "1",
-            "Swipe Mode": "后台消息",   # v60j 回到后台消息默认：11-30 那次「拖不动」其实没触发到滑动（换预设首屏就找到目标直接点了）
+            "Swipe Mode": "后台消息",   # v60j 回到后台消息默认（11-30 那次「拖不动」其实没触发到滑动），同日用户实测可以拖动
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
@@ -47,7 +47,7 @@ class RealmRaidTask(BaseBattleTask):
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
             "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标"
-                          "——注意：后台消息在本客户端还没被证实能拖动（2026-11-30 那次没触发到滑动，未实测）；发现翻页/拖动没反应就改回「真实鼠标」",
+                          "——2026-11-30 真机实测后台消息可以正常拖动；若某天发现该滑动的地方没动，改回「真实鼠标」",
         })
         self.config_type.update({
             "Coop Invite": {
@@ -77,7 +77,12 @@ class RealmRaidTask(BaseBattleTask):
         # （任务实例被界面复用，上一轮的记录不能带到这一轮：两次运行之间阵容可能被手动改过）
         self._raid_page_teams = None
         started = time.time()
-        ret = self._raid_alternation()
+        try:
+            ret = self._raid_alternation()
+        finally:
+            # v60k：正常收尾最后一步已是回主页（这里只是快速确认，已在主页时亚秒级）；
+            # 手动停止打断时也尽力回主页——停止异常只抛一次，之后交互不再拦（见 _back_home_after_task）
+            self._back_home_after_task()
         self.log_summary(started, "突破小结")  # v60 运行小结
         return ret
 

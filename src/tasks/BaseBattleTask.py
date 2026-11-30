@@ -649,25 +649,41 @@ class BaseBattleTask(BaseOmjTask):
         self.click_relative(0.32, 0.07)
         return True
 
-    def close_buff_after_task(self):
-        """任务结束统一关闭加成（与金币/经验妖怪的收尾一致）：
-        回家 → 进探索页 → 关闭配置里开启着的加成 → 回家。Buff Enable 未配置则什么都不做。"""
-        selected = self.config.get("Buff Enable", [])
-        if not selected:
-            return
-        self.log_info("关闭加成")
-        self.Back_Home()
+    def _close_buff_steps(self, selected):
+        """关加成的主体：进探索页，把 selected 里开着的加成逐个关掉。
+        open_buff 的 close 模式只做减法（只点开着的、关着的跳过）——所以这一串可以安全重试。"""
         # 入口按庭院皮肤分支：home_ui=2 是狐栖归处皮肤（Fox_Home_Explore），经典庭院才是 Home_Explore；
         # 此前写死 Home_Explore，狐皮肤下永远匹配不上→「找不到探索 Home_Sign」→加成没关就返回（v33 修复）
         if not self.click_explore_entrance():
             self.log_warning("找不到探索 Home_Sign")
-            return
+            return False
         self.info_set("步骤", "进入探索页面")
         if self.open_buff(selected, True):
             self.log_info("任务结束，加成已全部关闭")
         else:
             self.log_warning("关闭加成未完成（不在探索页面）")
-        self.Back_Home()
+        return True
+
+    def close_buff_after_task(self):
+        """任务结束统一关闭加成（与金币/经验妖怪的收尾一致）：
+        回家 → 进探索页 → 关闭配置里开启着的加成 → 回家。Buff Enable 未配置则什么都不做。
+        v60k：手动停止可能在收尾任意一步打断（2026-11-30 用户实测：加成关了、最后一步回主页没了）——
+        框架的停止异常只抛一次，之后交互不再拦，所以被打断就补试一遍（只做减法，重试安全），最后尽力回主页。"""
+        selected = self.config.get("Buff Enable", [])
+        if not selected:
+            return
+        self.log_info("关闭加成")
+        try:
+            self.Back_Home()
+            self._close_buff_steps(selected)
+        except Exception as e:
+            self.log_info(f"关加成收尾被打断（{type(e).__name__}，多半是刚点了停止任务），补试一次")
+            try:
+                self.Back_Home()
+                self._close_buff_steps(selected)
+            except Exception:
+                pass
+        self._back_home_after_task()
 
     def change_auto(self,green,GreenNum=0,):
         def check():

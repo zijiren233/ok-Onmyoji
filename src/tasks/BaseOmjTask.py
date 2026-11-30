@@ -606,6 +606,20 @@ class BaseOmjTask(BaseTask):
             return True
         return False
 
+    def _back_home_after_task(self):
+        """任务收尾的回主页（v60k）：正常情况 Back_Home 一次到位（已在主页时快速返回）。
+        若恰好被「手动停止」打断——框架的停止异常（TaskDisabledException）只在首次抛出并清掉
+        current_task，之后交互不再拦（ok/task/TaskExecutor.py check_enabled）——补一次。
+        Back_Home 自己确认无法恢复时会告警+推送（返回 False），那种情况不重试，避免重复推送。"""
+        try:
+            self.Back_Home()
+        except Exception as e:
+            self.log_info(f"收尾回主页被打断（{type(e).__name__}，多半是刚点了停止任务），补试一次")
+            try:
+                self.Back_Home()
+            except Exception:
+                self.log_warning("收尾回主页补试也被打断，不再重试")
+
     def Back_Home(self):
         """快速路径：Home_Button → Back → Home_Button。"""
         self.log_info('进入backhome')
@@ -1244,10 +1258,9 @@ class BaseOmjTask(BaseTask):
         「后台消息」（默认）= _swipe_via_messages：点击本来就是 PostMessage，滑动也用窗口消息投递，不占鼠标。
         「真实鼠标」= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
         （2026-11-29~30 两天日志 142 次，约每小时 7~15 次，而窗口 90% 时间不在前台 = 用户正在别处用鼠标）。
-        **后台消息在本客户端上还没被证实能拖动**：2026-11-30 一次真机运行里其实没触发到滑动（换预设首屏就
-        找到目标直接点了，没有翻页），v60i 按「拖不动」回滚默认值的依据不成立，v60j 又改回后台消息。
-        若发现列表翻页/拖动没反应：把任务配置里的「Swipe Mode」改回「真实鼠标」，并留一下现场
-        （OAS 桌面端同样的做法是有效的，差别可能在客户端版本或窗口句柄层级）。"""
+        **2026-11-30 用户真机实测：后台消息可以正常拖动**（此前一次「拖不动」的报告其实是那次运行没触发到
+        滑动——换预设首屏就找到目标直接点了；v60i 因此回滚过默认值，v60j 撤销）。
+        若发现该滑动的地方没动：把任务配置里的「Swipe Mode」改回「真实鼠标」。"""
         if self._swipe_by_message():
             self._coop_gate()
             self.executor.reset_scene()
