@@ -1,3 +1,5 @@
+import json
+import os
 import re
 import random
 import time
@@ -606,6 +608,78 @@ class RealmRaidTask(BaseBattleTask):
             self.click_relative(0.95, 0.6)  # 右侧「阴阳寮」页签（同 _raid_alternation.enter('ryou')）
             self.sleep(0.5)
 
+    # ---------- 寮突破「已失败的卡不再打」（v60c，用户要求） ----------
+    # 两种识别，互相补充：
+    #   ① 名单记忆：本任务打输过的寮名记进 <配置目录>/ryou_failed.json（按游戏日 05:00 换日），再进页面按名字跳过。
+    #      不依赖新素材，但只认得出本任务自己输过的卡。
+    #   ② 画面标记（可选）：卡片右上角的失败标记模板 RealmRaid_Ryou_Fail。2026-11-30 还没有素材——OAS 的同名资源是
+    #      一个 63x32 的小图标（金色箭头+红缨，和「破」标同一位置），不是文字，OCR 读不出。模板文件放进
+    #      assets/templates 后下面这段自动生效（feature_exists），能连手动打输的卡一起跳过。
+    _RYOU_FAIL_FEATURE = 'RealmRaid_Ryou_Fail'
+    _RYOU_FAIL_CAP = 2                      # 一次会话里打输（重试后仍输）的卡达到这个数就收手，不把剩余次数全送掉
+    _RYOU_NAME_X = (0.395, 0.655)           # 两列卡片上寮名区域的 x 起点（2026-11-30 14-26-06 截图：名字在头像右侧）
+    _RYOU_NAME_Y = (0.215, 0.405, 0.595, 0.78)   # 四行卡片上寮名区域的 y 起点
+    _RYOU_NAME_W, _RYOU_NAME_H = (0.135, 0.15), 0.07   # 右列稍宽：6 个字的长名（如「桂花奶盖四季春」）末字在 x≈0.784
+
+    def _ryou_card_of(self, b):
+        """把卡片右上角的一个标记命中（「破」/失败）按中心位置归到 1~8 号卡（2 列 × 4 行）。"""
+        bx = (b.x + b.width / 2) / self.frame.shape[1]
+        by = (b.y + b.height / 2) / self.frame.shape[0]
+        col = 0 if bx < 0.66 else 1
+        row = 0 if by < 0.34 else (1 if by < 0.53 else (2 if by < 0.72 else 3))
+        return row * 2 + col + 1
+
+    def _ryou_card_name(self, card):
+        """读第 card 张卡上的寮名（OCR，去掉空白）；读不到返回 ''。"""
+        row, col = (card - 1) // 2, (card - 1) % 2
+        try:
+            hits = self.ocr(box=self.box_of_screen(self._RYOU_NAME_X[col], self._RYOU_NAME_Y[row],
+                                                   self._RYOU_NAME_W[col], self._RYOU_NAME_H), threshold=0.6) or []
+        except Exception:
+            return ''
+        if not hits:
+            return ''
+        return re.sub(r'\s+', '', max(hits, key=lambda b: b.confidence).name or '')
+
+    @staticmethod
+    def _ryou_game_day(now=None):
+        """寮突破 05:00 换日（21 点后到次日 5 点前不限次数，见 OAS has_ticket）：返回 (now-5h) 的日期。"""
+        d = (now or datetime.now()) - timedelta(hours=5)
+        return f'{d.year:04d}-{d.month:02d}-{d.day:02d}'
+
+    @staticmethod
+    def _ryou_failed_path():
+        from ok.util.config import Config
+        return os.path.join(Config.config_folder, 'ryou_failed.json')
+
+    def _ryou_failed_today(self):
+        """今天（按 05:00 换日）打输过的寮名；文件缺失/是别的日子的/损坏 → 空集。"""
+        try:
+            with open(self._ryou_failed_path(), encoding='utf-8') as f:
+                data = json.load(f)
+            if data.get('day') == self._ryou_game_day():
+                return {str(n) for n in data.get('names') or []}
+        except Exception:
+            pass
+        return set()
+
+    def _ryou_failed_add(self, name):
+        """把打输的寮名记进今日名单（名字为空就不记）。"""
+        if not name:
+            return
+        try:
+            names = self._ryou_failed_today()
+            if name in names:
+                return
+            names.add(name)
+            path = self._ryou_failed_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump({'day': self._ryou_game_day(), 'names': sorted(names)}, f, ensure_ascii=False, indent=2)
+            self.log_info(f"已记入今日寮突破失败名单：{name}")
+        except Exception as e:
+            self.log_warning(f"写入寮突破失败名单失败: {e}")
+
     def ryoutoppa_battle(self):
         self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
         self.count = 1
@@ -667,8 +741,15 @@ class RealmRaidTask(BaseBattleTask):
         #   左下角「击败次数 x/6」是剩余次数；点一张卡弹出它的面板，面板里「进攻」按钮始终存在——有次数是橙色，
         #   没次数是灰色，点了只出提示、不进战斗。所以判断顺序是：破标（哪些卡已破，按标的位置归卡）→ 剩余次数 →
         #   点卡 → 点「进攻」→ 进没进战斗。没进战斗且没次数 = 次数耗尽；没进战斗但还有次数 = 这张卡打不了，换下一张。
-        # 打赢继续打同一张（集中打穿）；打输/超时/打不了的卡记入 skipped
+        #   ③（v60c，用户要求）已经失败的卡不要再试：进页面时跳过带失败标记的卡（可选模板）和今日名单里打输过的寮名；
+        #      本轮打输的卡只重试一次，一次会话里输满 _RYOU_FAIL_CAP 张卡就收手——否则每次开任务都会把前面
+        #      几张打不过的卡重新输一遍，既费时间又白扣击败次数
+        # 打赢继续打同一张（集中打穿）；打输/超时：同一张重试一次，再输就记入 skipped 并把寮名记进今日失败名单
+        # （再进页面直接跳过，见 _ryou_failed_today）；打不了的卡记入 skipped
         skipped = set()
+        retried = set()        # 本次会话里已经重试过一次的卡
+        lost_cards = 0         # 本次会话里重试后仍打输的卡数
+        failed_today = self._ryou_failed_today()   # 之前别的会话里打输过的寮名：进页面就不再试
         while True:
             self.handle_coop_invite()
             self.remember_frame()  # v60 留证
@@ -688,19 +769,32 @@ class RealmRaidTask(BaseBattleTask):
                 self.ryou_certainly_done = True
                 self.snapshot("寮页-全破")
                 return True
-            broken = set()
-            for b in stamps:  # 与个人突破同一做法：按「破」标中心位置归到 2 列 × 4 行
-                bx = (b.x + b.width / 2) / self.frame.shape[1]
-                by = (b.y + b.height / 2) / self.frame.shape[0]
-                col = 0 if bx < 0.66 else 1
-                row = 0 if by < 0.34 else (1 if by < 0.53 else (2 if by < 0.72 else 3))
-                broken.add(row * 2 + col + 1)
-            todo = [c for c in group_rows if c not in broken and c not in skipped]
+            broken = {self._ryou_card_of(b) for b in stamps}  # 与个人突破同一做法：按「破」标中心位置归到 2 列 × 4 行
+            failed_marks = set()
+            if self.feature_exists(self._RYOU_FAIL_FEATURE):  # 可选：画面上的失败标记（模板到位才生效）
+                failed_marks = {self._ryou_card_of(b) for b in self.find_feature(
+                    self._RYOU_FAIL_FEATURE, box=self.box_of_screen(0.32, 0.18, 0.87, 0.92), threshold=0.8)}
+                if failed_marks:
+                    self.log_info(f"画面上带失败标记的卡：{sorted(failed_marks)}，不打")
+            todo = [c for c in group_rows if c not in broken and c not in skipped and c not in failed_marks]
             if not todo:
                 self.log_warning(f"没有可挑战的寮突破对手（已破 {lens} 张，其余不可挑战）")
                 self.snapshot("寮页-无可挑战对手")
                 return False
-            target = todo[0]
+            # 之前打输过的寮按名字跳过，不点（寮名读不出的卡照常打）
+            target, name = 0, ''
+            for c in todo:
+                n = self._ryou_card_name(c)
+                if n and n in failed_today:
+                    self.log_info(f"第 {c} 个「{n}」今天已打输过，跳过")
+                    skipped.add(c)
+                    continue
+                target, name = c, n
+                break
+            if not target:
+                self.log_warning(f"没有可挑战的寮突破对手（已破 {lens} 张，其余今天都打输过）")
+                self.snapshot("寮页-无可挑战对手")
+                return False
             if unlocked_by_us and self.trigger_count == 2:
                 # 解锁是我们点的，第二次战斗前点回去锁住（后续战斗直进不再等准备面板）
                 if self.wait_click_ocr(match=re.compile(r'阵容'),
@@ -770,11 +864,20 @@ class RealmRaidTask(BaseBattleTask):
                 self.count += 1
                 self.trigger_count += 1
                 self._grind_rest("寮突破")  # v48: 时间制短休（原 RandomSleep 按场数休息废弃）
-            elif res == 2:
-                self.log_warning(f"第{target}个 挑战失败，换下一个")
-                skipped.add(target)
+            elif res in (2, 3):
+                # v60c：本轮打输/超时的卡只重试一次；再输就本轮不再打，并把寮名记进今日失败名单
+                why = "挑战失败" if res == 2 else "挑战超时"
                 self.trigger_count += 1
-            elif res == 3:
-                self.log_warning(f"第{target}个 挑战超时，换下一个")
+                if target not in retried:
+                    retried.add(target)
+                    self.log_warning(f"第{target}个 {why}，重试一次")
+                    continue
                 skipped.add(target)
-                self.trigger_count += 1
+                lost_cards += 1
+                self.snapshot(f"寮页-第{target}个失败")  # 留证：这张卡的失败标记长什么样
+                self.log_warning(f"第{target}个 重试仍{why}，本轮不再打" + (
+                    f"，记入今日失败名单「{name}」" if name else "（寮名没读出，下次进页面没法按名字跳过）"))
+                self._ryou_failed_add(name)
+                if lost_cards >= self._RYOU_FAIL_CAP:
+                    self.log_warning(f"本次已有 {lost_cards} 张卡打输，收手（剩下的下次任务再试）")
+                    return True
