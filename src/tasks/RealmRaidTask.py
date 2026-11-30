@@ -480,9 +480,19 @@ class RealmRaidTask(BaseBattleTask):
                 self.click_relative(x, y, after_sleep=0.5)
                 self.log_info(f"click: {x}, {y}")
                 self.log_info("进攻")
-            if self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
-                                           box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
-                                           raise_if_not_found=False, time_out=6):
+            started = self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
+                                              box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
+                                              raise_if_not_found=False, time_out=6)
+            if not started:
+                # v60g：模板 6 秒没认出「进攻」时再点一次卡片、改用 OCR 找按钮（与寮循环同一套兜底）。
+                # 依据 2026-11-29 23:02:35 日志：点了没破的 1 号卡「春相续」却报"没找到进攻"——用户说明点了就一定有
+                # 进攻按钮，所以是那一下没点成（刚打完上一场、页面可能还在过渡）或按钮没被模板认出；这里兜住这两种情况
+                self.click_relative(x, y, after_sleep=0.5)
+                started = bool(self.wait_click_ocr(match=re.compile("进攻"), time_out=6,
+                                                   box=self.box_of_screen(0.22, 0.42, 0.99, 0.98)))
+                if started:
+                    self.log_info("模板没认出进攻按钮，再点一次卡片后用 OCR 找到了")
+            if started:
                 empty_streak = 0
                 self.log_info(f"点击第 {target} 个")
 
