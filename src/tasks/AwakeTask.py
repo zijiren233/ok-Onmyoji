@@ -224,7 +224,7 @@ class AwakeTask(BuffBattleTask):
                         self.log_warning("找不到Leader_Invitation")
 
                 self.log_info(
-                    f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+                    f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
                 self.count += 1
                 self.trigger_count += 1
             else:
@@ -276,7 +276,7 @@ class AwakeTask(BuffBattleTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
                         if not (self.ocr_and_click('确定',time_out=6,box=self.box_of_screen(0.45,0.45,0.70,0.70))):
                             self.log_warning("找不到确认")
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count += 1
             self.trigger_count+=1
         if self.Back_Home():
@@ -323,7 +323,7 @@ class AwakeTask(BuffBattleTask):
                     self.log_warning("找不到Leader_Invitation")
 
             self.log_info(
-                f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
             self.count += 1
         if not self.wait_click_feature('Back', threshold=0.7,
                                        box=self.B('Back'),

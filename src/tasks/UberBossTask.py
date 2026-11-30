@@ -5,6 +5,7 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class UberBossTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：活动票驱动——BaseBattleTask 据此移除无效的「挑战时限」选项
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "活动-战斗-超鬼王"

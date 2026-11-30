@@ -9,6 +9,7 @@ import numpy as np
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 class RealmRaidTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：票数驱动（打完票即停，attack_num 来自票数而非 AttackNumber）——移除无效的「挑战时限」选项
     # 点卡片后等「进攻」按钮出现的最长时间（秒）。卡片面板/按钮是纯本地界面、没有网络请求和加载：
     # 2026-11-29~30 日志 63 次实测 中位 0.66s、P90 0.92s、最长 1.01s（含点击后固定 0.5s 的等待）；
     # 之前等 6 秒——8 次"没找到进攻"每次白等 6 秒。个人/寮两个循环 + 退四块 + OCR 兜底共 5 处共用

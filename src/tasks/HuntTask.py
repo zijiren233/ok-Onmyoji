@@ -5,6 +5,7 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class HuntTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：非次数驱动——BaseBattleTask 据此移除无效的「挑战时限」选项
     TEAM_SESSION = True     # v59: 寮内狩猎战本身就是多人玩法（带协战、全寮一起打）——没有 UserStatus 配置也不是单人，休息/摸鱼/抖动一律不做
 
     def __init__(self, *args, **kwargs):

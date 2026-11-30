@@ -275,7 +275,7 @@ class SoulZonesTask(BuffBattleTask):
                     else:
                         self.log_warning("找不到Leader_Invitation")
 
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+                self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
                 # v59: 多人玩法不休息（队友会干等）——上游遗留的按次数休息代码已删除，见 BaseOmjTask.humanize_allowed
                 self.count+=1
                 self.trigger_count+=1
@@ -306,7 +306,7 @@ class SoulZonesTask(BuffBattleTask):
             result = self.Treasure()  # v50: 每场都等战斗结束；原先只有第 1 场等，第 2 场起 5 秒后直接 count+1
             if result == 'treasure':
                 self.click_relative(0.1, 0.1, after_sleep=0.5)
-                self.log_info(f"第 {self.count} 次战斗结束(宝藏) 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
+                self.log_info(f"第 {self.count} 次战斗结束(宝藏) 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
                 self.count += 1
                 self.trigger_count += 1
                 continue
@@ -315,7 +315,7 @@ class SoulZonesTask(BuffBattleTask):
                                             box=self.B('Battle_Finish'),
                                             raise_if_not_found=False, time_out=5,
                                             after_sleep=1)
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
+                self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
                 self.count += 1
                 self.trigger_count += 1
                 continue
@@ -326,7 +326,7 @@ class SoulZonesTask(BuffBattleTask):
                     self.click(res,after_sleep=1)
             else:
                 self.log_warning("找不到Battle_Finish 222")
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count+=1
             self.trigger_count+=1
         self.wait_click_feature("Home_Button",box=self.B("Home_Button"),threshold=0.8,time_out=6,after_sleep=2)
@@ -367,7 +367,7 @@ class SoulZonesTask(BuffBattleTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
                         if not (self.ocr_and_click('确定',time_out=6,box=self.box_of_screen(0.45,0.45,0.70,0.70))):
                             self.log_warning("找不到确认")       
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count += 1
             self.trigger_count+=1
         if self.Back_Home():

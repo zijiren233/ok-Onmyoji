@@ -152,10 +152,10 @@ class ExperienceYoukaiTask(BuffBattleTask):
                                                    time_out=2):
                             self.log_info("第一次没点到")
                             self.click_rect_random((0.34, 0.15, 0.52, 0.19))
-                            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
                             self.count += 1
                         else:
-                            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
                             self.count += 1
                 else:
                     self.log_info("队友不在了")
@@ -208,10 +208,10 @@ class ExperienceYoukaiTask(BuffBattleTask):
                                            time_out=2):
                     self.click_rect_random((0.32, 0.05, 0.66, 0.2))
                     self.log_info("第一次没点到")
-                    self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                    self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
                     self.count += 1
                 else:
-                    self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                    self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
                     self.count += 1
         return True
 
@@ -250,7 +250,7 @@ class ExperienceYoukaiTask(BuffBattleTask):
                                        time_out=self.BattleTime,
                                        after_sleep=0.5):
                 self.log_info(
-                    f"第 {self.count} 次战斗结束 总共{self.AttackNumber}次战斗")
+                    f"第 {self.count} 次战斗结束 总共{self._attack_total_text}次战斗")
                 self.count += 1
         return True
 

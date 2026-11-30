@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from src.tasks.BaseBattleTask import BaseBattleTask
 from datetime import datetime, timedelta
 class TrueOrochiTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：非次数驱动（打满体力/通关为止）——移除无效的「挑战时限」选项
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "周常-战斗-真八岐大蛇"

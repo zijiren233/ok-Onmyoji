@@ -7,6 +7,11 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 class BaseBattleTask(BaseOmjTask):
     """战斗任务基类：统一管理阵容锁定、预设队伍切换等战斗配置。"""
+    # v60t：是否由「挑战次数/挑战时限」驱动战斗循环。次数驱动的任务（探索/御魂/觉醒等 9 个）
+    # 在循环条件里调用 _time_up；非次数驱动任务（突破=票数、循环任务、超鬼王/爬塔=活动票、秘闻/阴界之门/
+    # 斗川/悬赏/狩猎=各自流程）置 False——__init__ 会移除无效的「挑战时限」选项，UI 不出现空旋钮
+    COUNT_DRIVEN = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.green = {
@@ -51,6 +56,10 @@ class BaseBattleTask(BaseOmjTask):
         })
         self.config_type.update({
         })
+        if not self.COUNT_DRIVEN:
+            # v60t：非次数驱动任务没有「挑战时限」的停止点——移除该无效选项（UI 不出现空旋钮）；
+            # 已写进配置 JSON 的值会被框架 verify_config 在下次加载时当作未知键丢弃
+            self.default_config.pop("Time Limit", None)
 
     @property
     def AttackNumber(self):
@@ -61,11 +70,23 @@ class BaseBattleTask(BaseOmjTask):
 
     @property
     def BattleTime(self):
-        return int(self.config["BattleTime"])
+        try:
+            return int(self.config["BattleTime"])
+        except (TypeError, ValueError):
+            return 180   # 留空/非法回落默认 180 秒（此前 int('') 会直接抛 ValueError）
 
     @property
     def GreenNum(self):
-        return int(self.config["Green Enable"])
+        try:
+            return int(self.config["Green Enable"])
+        except (TypeError, ValueError):
+            return 0   # 留空/非法=不绿标
+
+    @property
+    def _attack_total_text(self):
+        """「总共 N 次战斗」日志里的次数总数文本：0/留空（不限）显示「不限」，避免误导的「总共0」。"""
+        n = self.AttackNumber
+        return "不限" if n <= 0 else str(n)
 
     _time_limit_start = None   # 挑战时限的计时起点（类属性默认：__new__ 构造的仿真实例也能安全读）
     _attack_budget = None      # 次数预算（由 _time_up 登记：只有次数驱动的循环才会调用它）
@@ -87,7 +108,7 @@ class BaseBattleTask(BaseOmjTask):
             self._time_limit_start = now
             if minutes > 0:
                 self.log_info(f"挑战时限 {minutes:g} 分钟已启用")
-            elif self._num_config("AttackNumber", 1) <= 0:
+            elif self.AttackNumber <= 0:
                 self.log_warning("挑战次数与时限都为 0：将不限次不限时一直打，需要手动停止")
             return False
         if minutes <= 0:

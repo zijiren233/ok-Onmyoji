@@ -4,6 +4,7 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 from src.tasks.BaseBattleTask import BaseBattleTask
 
 class DemonEncounter(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：非次数驱动——BaseBattleTask 据此移除无效的「挑战时限」选项
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-逢魔之时"

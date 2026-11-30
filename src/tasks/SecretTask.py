@@ -3,6 +3,7 @@ import re
 from src.tasks.BaseBattleTask import BaseBattleTask
 from datetime import datetime, timedelta
 class SecretTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # v60t：非次数驱动（逐个「未通关」章节打完为止）——移除无效的「挑战时限」选项
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "周常-秘闻竞速"

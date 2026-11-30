@@ -111,7 +111,7 @@ class AreaBossTask(BaseBattleTask):
                 self.log_warning("找不到Daily_New_Cancel")
                 self.Back_Home()
                 return False
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count+=1
             self.trigger_count+=1
         return True

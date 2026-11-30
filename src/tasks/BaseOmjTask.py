@@ -764,6 +764,7 @@ class BaseOmjTask(BaseTask):
         self._stat_dict = {}
         self._evidence_left = None
         self._time_limit_start = None
+        self._attack_budget = None
         self._rest_skip_logged = False
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True

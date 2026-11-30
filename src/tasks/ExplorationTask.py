@@ -229,7 +229,7 @@ class ExplorationTask(BuffBattleTask):
         elif res == 3:
             self.log_warning("战斗超时！！")
             return False
-        self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+        self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
         self.log_info("最后一次战斗结束")
         self.count += 1
         self.trigger_count += 1
@@ -258,7 +258,7 @@ class ExplorationTask(BuffBattleTask):
                 self.change_auto(self.green, self.GreenNum)
             self.Find_finish(self.BattleTime)
             self.log_info(
-                f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+                f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count += 1
             self.trigger_count += 1
             self.sleep(after_win_sleep)
@@ -371,7 +371,7 @@ class ExplorationTask(BuffBattleTask):
             else:
                 self.log_warning("找不到Back")
 
-            if self.count <= self.AttackNumber:
+            if self.AttackNumber <= 0 or self.count <= self.AttackNumber:
                 if self.ocr_and_click(["邀请","继续"],box=self.box_of_screen(0.34, 0.39, 0.67, 0.66)):
                     self.ocr_and_click("确定",box=self.box_of_screen(0.34, 0.39, 0.67, 0.66))
                 else:
@@ -389,7 +389,7 @@ class ExplorationTask(BuffBattleTask):
             res = self.Find_finish(self.BattleTime)
             if res == 1:
                 self.log_info(
-                    f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+                    f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
                 self.count += 1
                 self.trigger_count += 1
                 return True

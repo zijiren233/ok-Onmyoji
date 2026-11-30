@@ -36,6 +36,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     按场数的 RandomSleep 在本任务线已废弃。
     """
 
+    # v60t：循环任务不接「挑战时限」（已有票满停圈/时间将尽/每日活跃上限三重停止条件）——
+    # 显式置 False 覆盖 MRO（两个父类一个是次数驱动），BaseBattleTask 会移除该无效选项
+    COUNT_DRIVEN = False
     # 每场突破战斗预估耗时（秒）：剩余时间不足 25 分钟时按它换算个人突破本轮最多打几场
     RAID_FIGHT_SECONDS = 45
     # 剩余时间低于该秒数不再开启新阶段（当前阶段打完自然收尾）
