@@ -230,8 +230,9 @@ class RealmRaidTask(BaseBattleTask):
 
     def _page_preset_close(self):
         """再点一次入口收起面板，并确认「出战」消失。"""
-        self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
-                            raise_if_not_found=False, time_out=2, after_sleep=0.8)
+        if self.wait_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
+                         raise_if_not_found=False, time_out=2):
+            self.click_relative(0.955, 0.805, after_sleep=0.8)   # v60n：同入口开面板的固定点（OCR 框中心在寮页偏低易丢）
         return bool(self.wait_until(lambda: not self._page_preset_open(), time_out=2, settle_time=0,
                                     raise_if_not_found=False))
 
@@ -242,14 +243,16 @@ class RealmRaidTask(BaseBattleTask):
         if not team_name:
             return False
         if not self._page_preset_open():
-            # v60m：入口点击可能被客户端丢掉——2026-11-30 17:03 寮页首点「队伍预设」无响应（入口 OCR 命中、
-            # 坐标与页面/页签都对，留证截图核实；与 v60g 个人页"点了没点成"同类，PostMessage 偶发丢失）。
-            # 点完没弹出就再点，最多 3 次。
+            # v60m+v60n：入口点击可能被客户端丢掉（2026-11-30 17:03 寮页首点、17:14 连丢两次——入口 OCR 命中、
+            # 页面/页签都对，留证截图核实；与 v60g 个人页"点了没点成"同类）。且实测点击落点有分界：OCR 命中框的
+            # 中心在寮页偏低（框内混入下方内容，y≈890~896 的点击 3/3 全丢），y≤876 的 3/3 生效——所以 OCR 只负责
+            # 确认入口在，点击用固定点 (0.955,0.805)=y869（落在已验证有效带内），点完没弹出就再点，最多 3 次。
             for attempt in range(3):
-                if not self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
-                                           raise_if_not_found=False, time_out=4 if attempt == 0 else 2, after_sleep=1):
+                if not self.wait_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
+                                     raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
                     self.log_warning("找不到突破页右下角的「队伍预设」入口")
                     return False
+                self.click_relative(0.955, 0.805, after_sleep=1)
                 if self.wait_until(self._page_preset_open, time_out=2, settle_time=0, raise_if_not_found=False):
                     break
                 if attempt < 2:
@@ -875,6 +878,15 @@ class RealmRaidTask(BaseBattleTask):
                 self.snapshot("寮页-全破")
                 return True
             broken = {self._ryou_card_of(b) for b in stamps}  # 与个人突破同一做法：按「破」标中心位置归到 2 列 × 4 行
+            # v60n：每轮先读剩余次数——0（且 21 点前）直接判次数耗尽，不再点卡试进攻。旧行为只靠「点进攻后面板
+            # 还在」兜底，次数打完后的最后一轮必然白点一张卡+一次进攻（2026-11-30 17:17 实测多花约 4 秒；用户：
+            # 次数本来就能提前判断，别延后多操作几步）。读不到（None）不挡流程，仍由下方面板检查兜底。
+            if datetime.now().hour < 21:
+                left_now = self._ryou_attempts()
+                if left_now == 0:
+                    self.log_info("次数耗尽结束战斗")
+                    self.snapshot("寮页-次数耗尽")
+                    return True
             if retry_target:
                 # 上一场刚打输的那张卡：重试一次，不受失败标记/名单限制（见上方说明）
                 target, name = retry_target, self._ryou_card_name(retry_target)
