@@ -48,6 +48,7 @@ class RealmRaidTask(BaseBattleTask):
             "Raid Level": "结界等级目标（默认 57，黄金等级：勋章基本满、防守练度低）：进个人突破盘时识别对手"
                           "等级，多数高于目标就自动降级——未破卡逐张进入即退（每人退一次，退九比退八稳），"
                           "退完点刷新换盘（-1 级/页，刷新固定 5 分钟冷却、冷却中原地等待），降到不高于目标为止。"
+                          "只在完整新盘（一张破标都没有）开始降级，续盘跳过继续打。"
                           "退战不消耗突破券，降级零票耗。0/留空=不检测只保级；等级读不到会告警跳过"
                           "（先用验证项「突破盘等级识别」校准）",
             "AttackNumber":"对于结界突破无需填写",
@@ -409,7 +410,12 @@ class RealmRaidTask(BaseBattleTask):
 
     def _raid_retreat_once(self, x, y):
         """v60z：进入一张卡并立刻退战（主动降级用）：点卡 → 进攻 → 战斗返回 → 确定 → 等失败结算。
-        退战不消耗突破券（战败不扣券，见退四块注释）。返回 True=完成一次退战（看到失败结算）。"""
+        退战不消耗突破券（战败不扣券，见退四块注释）。返回 True=完成一次退战（看到失败结算）。
+        v64（2026-11-30 21:57 日志两处实测白等）：①点卡常点空——刚退完上一场、结算页未关净，
+        和主循环 v60g 结论同源（21:57:22 没识别到进攻后照旧死等 21:57:27 才放弃，实际根本没进
+        战斗）→ 补 v60g 同款兜底：再点一次卡 + OCR 找进攻；仍找不到直接返回 False——进攻都没
+        点成就绝不会有战斗返回键，不必再等（每张省 5 秒）。②战斗加载偶发超 5 秒（21:57:30
+        点到进攻，21:57:35 没等到返回键，之后困在战斗里连空等 12 秒直到人工停止）→ 返回键 5→8 秒。"""
         if not self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                  box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                                  raise_if_not_found=False, time_out=6):
@@ -418,10 +424,15 @@ class RealmRaidTask(BaseBattleTask):
         if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
                                        box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
                                        raise_if_not_found=False, time_out=self._ATTACK_WAIT):
-            self.log_info("没有识别到进攻")
+            self.log_info("没有识别到进攻，再点一次卡后用 OCR 找（v60g 同款兜底）")
+            self.click_relative(x, y, after_sleep=0.5)
+            if not self.wait_click_ocr(match=re.compile('进攻'),
+                                       box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
+                                       raise_if_not_found=False, time_out=self._ATTACK_WAIT):
+                return False
         if self.wait_click_feature('Battle_Back', threshold=0.7,
                                    box=self.box_of_screen(0, 0, 0.1, 0.1),
-                                   raise_if_not_found=False, time_out=5, after_sleep=0.1):
+                                   raise_if_not_found=False, time_out=8, after_sleep=0.1):
             # 点完退出立刻抢点确定，拖久了战斗里第一个技能已经放出来，白等动画（v21 教训）
             if self.ocr_and_click('确定', box=self.box_of_screen(0.54, 0.55, 0.62, 0.70)):
                 if self.wait_click_feature('Battle_Failure', threshold=0.7,
@@ -592,14 +603,21 @@ class RealmRaidTask(BaseBattleTask):
 
         # v60z：主动降级（用户需求）。配置 Raid Level（默认 57）：进盘识别对手等级，多数高于目标
         # 就自动降级（未破卡逐张退一次 + 刷新，-1 级/页），到目标恢复 8胜4退保级。0/留空=不检测。
+        # v64：只在完整新盘（lens==0，一张「破」都没有）才允许开始降级——2026-11-30 21:57 用户实测
+        # 中途盘（lens=3）开降：已打进度混进来，退八/退九的「整页退满再刷新」序列被污染（胜负比例
+        # 结算不再是纯退八），且退战刷新会丢掉已打的进度。续盘跳过降级继续正常打；本盘打完自动
+        # 刷新/下次进盘看到全新盘时才会降级（用户明确要求的行为）。
         if self._num_config("Raid Level", 0) > 0:
-            def downgrade_refresh():
-                nonlocal refreshed_once
-                refreshed_once = False   # 降级的每页刷新独立有效（try_refresh_board 的 once 护栏只防正常循环死转）
-                return try_refresh_board()
-            self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
-                                     {self._personal_card_of(b) for b in res},
-                                     self._raid_retreat_once, downgrade_refresh)
+            if lens == 0:
+                def downgrade_refresh():
+                    nonlocal refreshed_once
+                    refreshed_once = False   # 降级的每页刷新独立有效（try_refresh_board 的 once 护栏只防正常循环死转）
+                    return try_refresh_board()
+                self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
+                                         {self._personal_card_of(b) for b in res},
+                                         self._raid_retreat_once, downgrade_refresh)
+            else:
+                self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
 
         while(self.trigger_count<=attack_num):
             self.handle_coop_invite()
