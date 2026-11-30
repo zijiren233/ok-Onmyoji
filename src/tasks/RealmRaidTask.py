@@ -31,7 +31,7 @@ class RealmRaidTask(BaseBattleTask):
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "AttackNumber":"对于结界突破无需填写",
-            "Team Name": "预设队伍名字：队伍编号留空时，按此名字在预设列表中自动搜索切换",
+            "Team Name": "突破队伍名字：RealmRaid_Team / RyouToppa_Team 留空时，按此名字在突破页右下角「队伍预设」面板里选队并出战（突破换队不走式神录）",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（本任务休息已改为 Humanize 时间制，此项不再生效）",
@@ -84,7 +84,8 @@ class RealmRaidTask(BaseBattleTask):
           （switch_team_by_page_preset）。个人页与寮页各有自己锁定的阵容、互不相干，分别记录：
           self._raid_page_teams = {'personal': 预设, 'ryou': 预设} = 本次运行已在该页应用过的预设；
           每次运行开始为 None（阵容未知 → 首次进页必换，之后相同则跳过）。
-          编号模式（"组,队"）在面板里的卡片对应关系没有素材可核，仍走式神录（会回家，需重新进页）。
+          突破换队完全不进式神录；编号模式（"组,队"）面板里卡片与编号的对应关系没有素材可核，
+          暂不支持（明确告警、按当前阵容继续），见 _apply_raid_team。
         guard<5 防个人↔寮无限交替
         """
         personal_pending = bool(self.config["RealmRaid"])
@@ -109,14 +110,13 @@ class RealmRaidTask(BaseBattleTask):
             return False
 
         def apply_team(page, key):
-            """把配置的预设应用到该页的锁定阵容上。返回 False=进不了页（编号模式走式神录会回家，需重进）。"""
+            """把配置的预设应用到该页的锁定阵容上。失败不记录（下次进页重试），按该页当前阵容继续。"""
             if not self.config["Preset Enable"]:
                 return True
             spec = self._resolve_preset(self.config[key])
-            if spec == applied[page] or not self._apply_raid_team(spec, page):
-                return True      # 已应用过 / 应用失败：按该页当前锁定阵容继续（失败不记录，下次进页重试）
-            applied[page] = spec
-            return spec[0] == 'name' or enter(page)
+            if spec != applied[page] and self._apply_raid_team(spec, page):
+                applied[page] = spec
+            return True
 
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
@@ -235,17 +235,18 @@ class RealmRaidTask(BaseBattleTask):
 
     def _apply_raid_team(self, spec, page):
         """把解析后的预设应用到 page（'personal'/'ryou'）的锁定阵容上，返回是否成功。
-        名字模式走页面面板；编号模式面板里卡片序号与"组,队"的对应关系没有素材可核，仍走式神录
-        （式神录换的是"当前阵容"，对已锁定的突破阵容未必生效——仅作兜底）。"""
+        只支持名字模式——走突破页右下角的「队伍预设」面板（一键换御魂 + 出战，用户确认）。
+        编号模式（"组,队"）：面板里卡片与编号的对应关系没有素材可核，而式神录换的是"当前阵容"、
+        对锁定的突破阵容不生效（v25~v57 就是这么错的），所以不再进式神录，明确告警并按当前阵容继续。"""
         if spec is None:
             self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（队伍编号留空且没填 Team Name），不换队")
             return False
         if spec[0] == 'name':
             return self.switch_team_by_page_preset(spec[1])
-        ok = self.switch_preset_team(spec)
-        if ok and hasattr(self, '_last_preset'):
-            self._last_preset = spec      # 循环任务的探索阶段据此知道式神录的阵容变了
-        return bool(ok)
+        self.log_warning(f"{'寮' if page == 'ryou' else '个人'}突破队伍配置的是编号 {spec[1]},{spec[2]}：突破页「队伍预设」"
+                         f"面板暂不支持按编号选队（式神录换队对锁定的突破阵容不生效），按当前阵容继续。"
+                         f"请把队伍编号留空、在 Team Name 里填队伍名字")
+        return False
 
     def RealmRaid_page(self):
         self.into_explore()
