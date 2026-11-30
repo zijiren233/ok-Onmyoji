@@ -242,9 +242,20 @@ class RealmRaidTask(BaseBattleTask):
         if not team_name:
             return False
         if not self._page_preset_open():
-            if not self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
-                                       raise_if_not_found=False, time_out=4, after_sleep=1):
-                self.log_warning("找不到突破页右下角的「队伍预设」入口")
+            # v60m：入口点击可能被客户端丢掉——2026-11-30 17:03 寮页首点「队伍预设」无响应（入口 OCR 命中、
+            # 坐标与页面/页签都对，留证截图核实；与 v60g 个人页"点了没点成"同类，PostMessage 偶发丢失）。
+            # 点完没弹出就再点，最多 3 次。
+            for attempt in range(3):
+                if not self.wait_click_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
+                                           raise_if_not_found=False, time_out=4 if attempt == 0 else 2, after_sleep=1):
+                    self.log_warning("找不到突破页右下角的「队伍预设」入口")
+                    return False
+                if self.wait_until(self._page_preset_open, time_out=2, settle_time=0, raise_if_not_found=False):
+                    break
+                if attempt < 2:
+                    self.log_info("点了「队伍预设」但面板没弹出，再点一次")
+            else:
+                self.log_warning("「队伍预设」面板没有打开（没看到「出战」按钮）")
                 return False
         if not self.wait_ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX),
                              raise_if_not_found=False, time_out=4):
