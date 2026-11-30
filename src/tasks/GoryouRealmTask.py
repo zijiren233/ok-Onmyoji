@@ -93,16 +93,7 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
 
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
-            else:
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}")
+            self._grind_rest("御灵")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
             self.count += 1
             self.trigger_count += 1
         return True

@@ -37,7 +37,6 @@ class UberBossTask(BaseBattleTask):
     def run(self):
         self.in_home_and_back()
         self.level = int(self.config["Level"])
-        self.is_sleep,self.count_range , self.time_range = self._random_sleep(self.config["RandomSleep"])
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
         self.one,self.two,self.three,self.four,self.five,self.six = self._parse_preset(self.config["ApTickets"])
         if self.config["Preset Enable"]:
@@ -303,8 +302,6 @@ class UberBossTask(BaseBattleTask):
         #     self.log_info(f"注灵搜索的票数{self.ap_tickets}")
         if self.config["GeneralClimb"]:
             self.count = 0
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
             if self.isap:
                 self.click_rect_random((0.91, 0.75, 0.93, 0.78))
                 self.log_info("切换为爬塔")
@@ -316,13 +313,7 @@ class UberBossTask(BaseBattleTask):
             while self.count < self.general_tickets:
                 self.Battle_process()
                 self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                self._grind_rest("超鬼王")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
                 self.log_info(f"第 {self.count} 次体力爬塔战斗结束")
         if self.config["ApMode"]:
             if not self.wait_ocr(match=re.compile("修行|合训"),
@@ -330,8 +321,6 @@ class UberBossTask(BaseBattleTask):
                                        raise_if_not_found=False):
                 self.log_warning("没有进入战斗")
             self.count = 0
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
             if not self.isap:
                 self.click_rect_random((0.91, 0.75, 0.93, 0.78))
                 self.log_info("切换为注灵爬塔")
@@ -343,13 +332,7 @@ class UberBossTask(BaseBattleTask):
                 self.log_info("123")
                 self.Battle_process()
                 self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                self._grind_rest("超鬼王")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
                 self.log_info(f"第 {self.count} 次体力爬塔战斗结束")
         self.Back_Home()
 

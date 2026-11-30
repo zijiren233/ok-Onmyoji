@@ -42,7 +42,6 @@ class GameEventsBattleTask(BaseBattleTask):
         if self.config["ApMode"]:
             self.in_home_and_back()
             self.group, self.team = self._parse_preset(self.config["古迹演武预设"])
-            self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
             if self.config["Preset Enable"]:
                 self.SwitchSoul_by_num(self.group, self.team)
 
@@ -50,7 +49,6 @@ class GameEventsBattleTask(BaseBattleTask):
         if self.config["GeneralClimb"]:
             self.in_home_and_back()
             self.group, self.team = self._parse_preset(self.config["刹那试炼预设"])
-            self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
             if self.config["Preset Enable"]:
                 self.SwitchSoul_by_num(self.group, self.team)
             self.Battle_page2()
@@ -160,8 +158,6 @@ class GameEventsBattleTask(BaseBattleTask):
             self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=True)
 
         self.count = 0
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
 
         while self.count < self.ap_tickets:
             if self.config["Lock Team Enable"] and self.count == 1:  # v50: count 从 0 起，第二次战斗是 1
@@ -208,14 +204,8 @@ class GameEventsBattleTask(BaseBattleTask):
                 else:
                     self.log_info("第一次点到")
 
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
-            self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.ap_tickets}，下次休息{self.next_sleep_count}")
+            self._grind_rest("爬塔")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
+            self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.ap_tickets}")
         self.Back_Home()
 
     def Battle_2(self):
@@ -235,8 +225,6 @@ class GameEventsBattleTask(BaseBattleTask):
             self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=True)
 
         self.count = 0
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
 
         while self.count < self.general_tickets:
             if self.config["Lock Team Enable"] and self.count == 1:  # v50: count 从 0 起，第二次战斗是 1
@@ -272,14 +260,8 @@ class GameEventsBattleTask(BaseBattleTask):
                 else:
                     self.log_info("第一次点到")
 
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
-            self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.general_tickets}，下次休息{self.next_sleep_count}")
+            self._grind_rest("爬塔")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
+            self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.general_tickets}")
         self.Back_Home()
     def Battle(self):
         if self.wait_ocr(match=re.compile("虚无|精锐"),
@@ -322,10 +304,6 @@ class GameEventsBattleTask(BaseBattleTask):
 
         if self.config["GeneralClimb"]:
             self.count = 0
-            self.log_info(self.count_range)
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
-                self.log_info(f"下次休息{self.next_sleep_count}")
             if self.isap:
                 self.click_rect_random((0.96, 0.76, 0.98, 0.79))
                 self.log_info("切换为普通爬塔")
@@ -336,19 +314,11 @@ class GameEventsBattleTask(BaseBattleTask):
             while self.count < self.general_tickets:
                 self.Battle_process()
                 self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次普通爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
-                self.log_info(f"第 {self.count} 次普通爬塔战斗结束 总共{self.general_tickets}，下次休息{self.next_sleep_count}")
+                self._grind_rest("爬塔")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
+                self.log_info(f"第 {self.count} 次普通爬塔战斗结束 总共{self.general_tickets}")
 
         if self.config["ApMode"]:
             self.count=0
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
             if not self.isap:
                 self.click_rect_random((0.96, 0.76, 0.98, 0.79))
                 self.log_info("切换为刷体力")
@@ -359,14 +329,8 @@ class GameEventsBattleTask(BaseBattleTask):
             while self.count < self.ap_tickets:
                 self.Battle_process()
                 self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
-                self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.ap_tickets}，下次休息{self.next_sleep_count}")
+                self._grind_rest("爬塔")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
+                self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.ap_tickets}")
         self.Back_Home()
 
 

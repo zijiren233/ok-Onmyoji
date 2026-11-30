@@ -707,6 +707,12 @@ class BaseOmjTask(BaseTask):
     # run_safe 里那次只覆盖调度器路径——界面启动不经过 run_safe，v55 更正）。
     # 每个动作的退出与回归路径单一出口 _idle_recover（完整 in_home_and_back：主页探测失败
     # 走 Back_Home 恢复）。
+    # v59 单人/多人统一闸门 humanize_allowed：休息、摸鱼、等待抖动只在"没有人在等我"的会话里做。
+    #   单人模式（UserStatus=单人）→ 开启 Humanize 后全部生效
+    #   队长 / 队员（带着好友打）→ 一律不做：停下来队友会干等，也是队友眼中最显眼的异常行为；
+    #     输入层的落点散布/按压时长/滑动曲线不在此列（它们不拖慢节奏，且真人队友的输入本来也带这些）
+    #   任务本身是多人玩法（TEAM_SESSION，如狩猎战）→ 同样一律不做
+    # 上游 RandomSleep 的按次数休息机制已移除，所有战斗任务统一走 _grind_rest。
 
     # 主页特征（In_Home 与 _home_visible 共用一次全屏扫描 _find_home_features）：
     #   Fox_Home_Feature  狐皮左上静态装饰 —— 主判据，主页 0.97~0.98 / 非主页最高 0.70 → 阈值 0.85，首帧即中
@@ -743,11 +749,22 @@ class BaseOmjTask(BaseTask):
         self._idle_next_at = None
         self._rest_next_at = None
 
+    TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
+
+    def humanize_allowed(self):
+        """单人/多人统一闸门（v59）：休息（_grind_rest）、摸鱼（idle_humanize）、等待抖动（sleep）只在
+        "没有人在等我"的会话里做。队长/队员（配置了 UserStatus 且不是单人）和多人玩法（TEAM_SESSION）→ False。"""
+        if self.TEAM_SESSION:
+            return False
+        return str(self.config.get("UserStatus") or "单人") == "单人"
+
     def humanize_due(self, clock=_REST_CLOCK):
         """时间制到期判断：该时钟首次调用排期一个随机间隔后（不在开局立刻触发），到期返回 True。
-        不在主页跳过时不消费额度（下个边界再试）；消费一律走 humanize_done。"""
+        不在主页跳过时不消费额度（下个边界再试）；消费一律走 humanize_done。
+        多人会话（humanize_allowed=False）恒 False 且不排期——_grind_rest / idle_humanize 在
+        队长、队员、多人玩法里永远不会停下来。"""
         gap = self._humanize_gap_minutes()
-        if gap is None:
+        if gap is None or not self.humanize_allowed():
             return False
         nxt = getattr(self, clock, None)
         if nxt is None:
@@ -758,15 +775,17 @@ class BaseOmjTask(BaseTask):
     def humanize_done(self, clock=_REST_CLOCK):
         """消费本次人类行为额度并排期下一次随机间隔。"""
         gap = self._humanize_gap_minutes()
-        if gap is not None:
+        if gap is not None and self.humanize_allowed():
             setattr(self, clock, time.time() + random.uniform(*gap) * 60)
 
     def sleep(self, timeout):
-        """v57 拟人等待抖动（Humanize 开启时生效）：≥0.25s 的任务级等待乘以随机系数。
+        """v57 拟人等待抖动（Humanize 开启且单人会话时生效）：≥0.25s 的任务级等待乘以随机系数。
         原先各处固定的 0.5/1.0 秒停顿，让「两次可观测操作之间的间隔」几乎是常数（只剩扫描耗时的那点波动），
         而真人的操作间隔是宽分布的。<0.25s 的等待不动；≥30s 的长等待只向上 ×1.0~1.2——
-        它们多半是「至少等到某个时刻」（如刷新冷却），不能提前。平均多花约 10% 的等待时间（约总时长 3%）"""
-        if timeout >= 0.25 and self._humanize_gap_minutes() is not None:
+        它们多半是「至少等到某个时刻」（如刷新冷却），不能提前。平均多花约 10% 的等待时间（约总时长 3%）。
+        v59: 队长/队员/多人玩法不抖动——v57 这里只看了 Humanize 开关，探索切到队长模式时照样生效，
+        队长每步平均慢 10%、全队跟着等（见 humanize_allowed）"""
+        if timeout >= 0.25 and self._humanize_gap_minutes() is not None and self.humanize_allowed():
             timeout *= random.uniform(1.0, 1.2) if timeout >= 30 else random.uniform(0.9, 1.3)
         return super().sleep(timeout)
 

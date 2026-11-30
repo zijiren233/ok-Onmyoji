@@ -29,7 +29,7 @@ class ExplorationTask(BuffBattleTask):
             "Lock Team Enable":"困28的锁阵容为自动轮换，在使用之前请务必设置好自动轮换，任务会自动打开",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
-            "RandomSleep": "（本任务休息已改为 Humanize 时间制，此项不再生效）",
+            "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
 
         })
         self.config_type.update({

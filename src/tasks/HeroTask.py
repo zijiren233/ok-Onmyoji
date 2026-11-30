@@ -32,7 +32,6 @@ class HeroTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)
         if not self.hero_page():
@@ -113,8 +112,6 @@ class HeroTask(BuffBattleTask):
     def battle(self):
         self.count = 1
 
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
         if self.config["Lock Team Enable"]:
             # 解锁状态 准备换队伍
             self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=False)
@@ -142,14 +139,7 @@ class HeroTask(BuffBattleTask):
                 elif res == 3:
                     self.log_warning("战斗超时！！")
                     return False
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(
-                            f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                self._grind_rest("英杰试炼")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
                 self.count += 1
         return True
 

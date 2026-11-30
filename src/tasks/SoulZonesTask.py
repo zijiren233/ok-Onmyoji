@@ -212,8 +212,6 @@ class SoulZonesTask(BuffBattleTask):
 
     
         self.count = 1
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
 
         while(self.count <= self.AttackNumber):
             ok = False
@@ -278,14 +276,7 @@ class SoulZonesTask(BuffBattleTask):
                         self.log_warning("找不到Leader_Invitation")
 
                 self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(
-                            f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                # v59: 多人玩法不休息（队友会干等）——上游遗留的按次数休息代码已删除，见 BaseOmjTask.humanize_allowed
                 self.count+=1
                 self.trigger_count+=1
             else:

@@ -5,6 +5,8 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class HuntTask(BaseBattleTask):
+    TEAM_SESSION = True     # v59: 寮内狩猎战本身就是多人玩法（带协战、全寮一起打）——没有 UserStatus 配置也不是单人，休息/摸鱼/抖动一律不做
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狩猎战"
@@ -25,7 +27,6 @@ class HuntTask(BaseBattleTask):
         }
     def run(self):
         self.in_home_and_back()
-        self.is_sleep,self.count_range , self.time_range = self._random_sleep(self.config["RandomSleep"])
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)

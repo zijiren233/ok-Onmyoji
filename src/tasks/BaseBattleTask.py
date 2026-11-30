@@ -24,14 +24,11 @@ class BaseBattleTask(BaseOmjTask):
         self.trigger_count = 1 #想法是 多次启动多次记录
         self.count = 1 #每次启动战斗的次数 每次启动刷新的
 
-
-        self.next_sleep_count = 0
-        self.is_sleep = 0
-        self.count_range = [0,0]
-        self.time_range = [0,0]
-
+        # v59: 上游的按次数休息机制（is_sleep / next_sleep_count / count_range / time_range / _random_sleep）
+        # 全部移除——所有战斗任务的休息统一为 Humanize 时间制（_grind_rest），多人模式一律不休息（humanize_allowed）
         self.default_config.update({
-            "RandomSleep":"1,3,10,30,60",
+            "RandomSleep":"1,3,10,30,60",   # 已废弃（保留键避免旧配置文件出现未知项），见下方说明
+            "Humanize": "1,10,25",
             "Lock Team Enable": False,
             "Preset Enable": False,
             "Preset Team": "1,1",
@@ -42,7 +39,8 @@ class BaseBattleTask(BaseOmjTask):
         })
 
         self.config_description.update({
-            "RandomSleep": "以1,3,10,30,60为例，1表示开启0关闭，3，10为在这个范围随机次数打多少次会休息，30，60为随机休息多少秒，建议大量的战斗都开启这个功能，模拟人操作",
+            "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
+            "Humanize": "伪装人类（时间制）：单人模式下每隔下限~上限分钟在战斗间隙随机休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）；队长/队员等多人模式一律不休息",
             "Lock Team Enable": "不开启时默认锁定阵容，开启后第一次将切换阵容第二次锁定",
             "Preset Enable": "开启后战斗前自动切换到指定的预设队伍。",
             "Preset Team": "预设队伍编号，格式：组,队  例如 1,5 表示第1组第4个队伍，最大支持8和4。和Team Name二选一填写",
@@ -73,17 +71,12 @@ class BaseBattleTask(BaseOmjTask):
         if len(parts) == 6:
             return int(parts[0].strip()), int(parts[1].strip()), int(parts[2].strip()),int(parts[3].strip()), int(parts[4].strip()),int(parts[5].strip())
         return 1, 1
-    def _random_sleep(self,randomsleep):
-        parts = randomsleep.split(",")
-        if len(parts) == 5:
-            return (int(parts[0].strip()),[int(parts[1].strip()), int(parts[2].strip())],
-                    [int(parts[3].strip()), int(parts[4].strip())])
-        return 0,[0,0],[0,0]
 
     def _grind_rest(self, what="连续作战"):
-        """战斗间隙的时间制短休（v48）：Humanize 到期时停 20~60 秒。
-        替代上游 RandomSleep 按场数休息——困28 等内容战斗很快，按次数算休息频率失衡；
-        时间制与战斗快慢无关。加成牌限时，最长白烧 60 秒可接受。"""
+        """战斗间隙的时间制短休：Humanize 到期时停 20~60 秒（v48 起用于困28/结界突破，v59 起全部战斗任务统一）。
+        替代上游按次数休息的 RandomSleep——困28 等内容战斗很快，按次数算休息频率失衡；时间制与战斗快慢无关。
+        只在没有队友等待的会话里发生：队长/队员及多人玩法由 humanize_due → humanize_allowed 统一挡掉
+        （队友会干等，也是最显眼的异常行为）。加成牌限时，最长白烧 60 秒可接受。"""
         if not self.humanize_due():
             return
         rest = random.uniform(20.0, 60.0)

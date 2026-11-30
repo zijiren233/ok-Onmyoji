@@ -34,7 +34,7 @@ class RealmRaidTask(BaseBattleTask):
             "Team Name": "突破队伍名字：RealmRaid_Team / RyouToppa_Team 留空时，按此名字在突破页右下角「队伍预设」面板里选队并出战（突破换队不走式神录）",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
-            "RandomSleep": "（本任务休息已改为 Humanize 时间制，此项不再生效）",
+            "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
         })
         self.config_type.update({
             "Coop Invite": {

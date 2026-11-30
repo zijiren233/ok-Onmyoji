@@ -51,7 +51,6 @@ class DuelTask(BaseBattleTask):
 
     def run(self):
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
         self.in_home_and_back()
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)
@@ -117,8 +116,6 @@ class DuelTask(BaseBattleTask):
         self.log_warning("战斗结束超时")
         return 3
     def battle(self):
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
         target = self.config["Duel"]
         target_idx = DUEL_RANKS.index(target) if target in DUEL_RANKS else 0
         self.log_info(f"目标段位:{target}, 模式:{'按次数' if target_idx == 0 else '按段数'}")
@@ -170,13 +167,7 @@ class DuelTask(BaseBattleTask):
                 return False
             self.log_info(f"{self.count}次斗技战斗结束")
             self.count += 1
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(f"第 {self.count} 次斗技结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
+            self._grind_rest("斗技")  # v59: 时间制短休（原按次数休息的 RandomSleep 已废弃）
         self.Back_Home()
         return True
 
