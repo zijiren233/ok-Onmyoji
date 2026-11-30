@@ -22,6 +22,8 @@ class ExplorationTask(BuffBattleTask):
             "FindMode": "好友",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
+            "Evidence Shots": "1",      # v60 留证截图（说明见 BaseOmjTask.snapshot）
+            "Swipe Mode": "真实鼠标",    # v60 滑动后端（说明见 BaseOmjTask.swipe）
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
@@ -30,7 +32,9 @@ class ExplorationTask(BuffBattleTask):
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
-
+            "Evidence Shots": "留证截图：在说不清画面长什么样的节点自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
+            "Swipe Mode": "滑动方式：真实鼠标=用光标拖动（会抢占鼠标）；后台消息=用窗口消息滑动（不占鼠标）。"
+                          "后台消息是否有效请先跑验证项「滑动方式对照」",
         })
         self.config_type.update({
             "UserStatus": {
@@ -45,13 +49,19 @@ class ExplorationTask(BuffBattleTask):
                 "type": "drop_down",
                 "options": ["接受", "拒绝"],
             },
+            "Swipe Mode": {
+                "type": "drop_down",
+                "options": ["真实鼠标", "后台消息"],
+            },
         })
     def run(self):
         self._humanize_reset()  # v55: 界面启动不经 run_safe，圈间休息时钟必须在 run 入口重置（见 ExploreRaidLoopTask.run）
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             self.close_buff_after_task()
+            self.log_summary(t0, "探索小结")  # v60 运行小结
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -468,6 +478,7 @@ class ExplorationTask(BuffBattleTask):
                 break
             lap += 1
             self._boss_done = False  # v38 关键修复：每圈重置，否则第 2 圈 tail 读到上一圈的 True 瞬间退出，Boss 未打就走回主页
+            self.remember_frame()     # v60 留证：圈边界留一帧
             # v45: 圈边界外接停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）——
             # 困28突破循环传「票满或时间将尽」实现开加成连续打圈、满票自动停
             if stop_when is not None and stop_when():

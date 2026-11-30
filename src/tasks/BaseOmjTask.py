@@ -1,7 +1,10 @@
 import math
+import os
 import random
 import re
+import sys
 import time
+from collections import deque
 from datetime import datetime, timedelta
 from typing import List
 
@@ -606,6 +609,8 @@ class BaseOmjTask(BaseTask):
     def Back_Home(self):
         """快速路径：Home_Button → Back → Home_Button。"""
         self.log_info('进入backhome')
+        self._bump('home')  # v60 运行小结：回主页次数
+        self.remember_frame()  # v60 留证：回主页多半是事情不对的时刻，留一帧
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
             self.click_rect_random(btns[0])
             # self.click(btns[0], after_sleep=2)
@@ -658,7 +663,10 @@ class BaseOmjTask(BaseTask):
                 self.logged_in = True
                 return True
             else:
-                self.log_warning("无法恢复，请手动查看情况")
+                # v60: 到这一步任务已经不可能自己恢复了（此前只有一行日志，无人值守时等于静默停摆）——
+                # 发桌面/推送通知，并把最近几帧留作现场
+                self.log_warning("无法恢复，请手动查看情况", notify=True, screenshot=True)
+                self.dump_evidence("无法恢复")
                 return False
 
     def Back_Home_loop(self):
@@ -745,9 +753,12 @@ class BaseOmjTask(BaseTask):
         return None
 
     def _humanize_reset(self):
-        """清空两个到期时钟（每轮运行入口调用）：下一次 humanize_due 重新排期，开局不立刻摸鱼/休息。"""
+        """清空两个到期时钟（每轮运行入口调用）：下一次 humanize_due 重新排期，开局不立刻摸鱼/休息。
+        v60：同时清空本轮运行统计与留证配额缓存（见 _bump / snapshot）。"""
         self._idle_next_at = None
         self._rest_next_at = None
+        self._stat_dict = {}
+        self._evidence_left = None
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 
@@ -777,6 +788,7 @@ class BaseOmjTask(BaseTask):
         gap = self._humanize_gap_minutes()
         if gap is not None and self.humanize_allowed():
             setattr(self, clock, time.time() + random.uniform(*gap) * 60)
+            self._bump('rest' if clock == self._REST_CLOCK else 'idle')  # v60 运行小结
 
     def sleep(self, timeout):
         """v57 拟人等待抖动（Humanize 开启且单人会话时生效）：≥0.25s 的任务级等待乘以随机系数。
@@ -919,10 +931,107 @@ class BaseOmjTask(BaseTask):
                 self.click_relative(*self._CHAT_BUBBLE, after_sleep=1.0)
         self.in_home_and_back()
 
+    # ---------- 留证截图（v60，借鉴 OAS 的「错误现场包」与桌面版助手的异常截图） ----------
+    # 此前只有验证任务会存图；正式任务里"事后说不清画面长什么样"的节点（2026-11-30 12:45 寮页锁图标两种都没认出、
+    # 6 胜后卡片未破）全靠用户事后手动截图。现在：
+    #   snapshot(label)      把执行器缓存的当前画面交给框架的后台线程存成
+    #                        <应用目录>/screenshots/evidence/<任务名>/<时间>_<标签>.png（不阻塞任务；框架按 7 天 / 300MB 清理）
+    #   remember_frame()     循环边界调用，内存里留最近 _EVIDENCE_FRAMES 帧（半分辨率）
+    #   dump_evidence(...)   终止性失败时把这几帧一起存下来
+    # 配置「Evidence Shots」=0 关闭。留证目录里的文件总数封顶 _EVIDENCE_CAP：框架的清理规则是
+    # 「screenshots/ 超过 300MB 就整个清空」，会连用户手动截的校准素材一起清掉，所以宁可自己封顶。
+    _EVIDENCE_CAP = 150
+    _EVIDENCE_FRAMES = 3
+
+    def _evidence_enabled(self):
+        return str(self.config.get("Evidence Shots", "1")) == "1"
+
+    def _evidence_take(self):
+        """留证配额还有没有：有则扣 1 返回 True。只在每轮运行首次调用时数一次目录（_humanize_reset 清缓存）。"""
+        left = getattr(self, '_evidence_left', None)
+        if left is None:
+            try:
+                base = os.path.dirname(os.path.abspath(sys.argv[0])) or os.getcwd()
+                folder = os.path.join(base, 'screenshots', 'evidence')
+                left = self._EVIDENCE_CAP - sum(len(fs) for _, _, fs in os.walk(folder))
+            except Exception:
+                left = self._EVIDENCE_CAP
+        self._evidence_left = max(0, left - 1)
+        return left > 0
+
     def snapshot(self, label=""):
-        """把当前画面存档。正式任务里是空操作；验证任务混入（VerifyMixin）会覆盖它把画面写到
-        verify_shots/，用于在关键节点（如聊天面板打开时）自动留图。"""
-        return None
+        """留证截图（见上方说明）。验证任务混入（VerifyMixin）会覆盖它，把画面写到 verify_shots/。"""
+        if not self._evidence_enabled() or not self._evidence_take():
+            return None
+        try:
+            if getattr(getattr(self, 'executor', None), 'frame', None) is None:
+                return None
+            # BaseTask.screenshot：名字里的 / 会被框架当作子目录
+            self.screenshot(f"evidence/{self.__class__.__name__}/{label or 'shot'}")
+        except Exception as e:
+            self.log_warning(f"留证截图失败: {e}")
+
+    def remember_frame(self):
+        if not self._evidence_enabled():
+            return
+        ring = getattr(self, '_frame_ring', None)
+        if ring is None:
+            ring = self._frame_ring = deque(maxlen=self._EVIDENCE_FRAMES)
+        try:
+            frame = getattr(getattr(self, 'executor', None), 'frame', None)
+            if frame is not None:
+                ring.append(frame[::2, ::2].copy())  # 隔行隔列抽样 = 半分辨率，足够看清画面、省内存和磁盘
+        except Exception:
+            pass
+
+    def dump_evidence(self, reason):
+        """终止性失败时调用：存下最近几帧 + 当前画面。"""
+        if not self._evidence_enabled():
+            return
+        for i, frame in enumerate(getattr(self, '_frame_ring', None) or ()):
+            if not self._evidence_take():
+                break
+            try:
+                self.screenshot(f"evidence/{self.__class__.__name__}/{reason}-最近{i + 1}", frame=frame)
+            except Exception as e:
+                self.log_warning(f"留证截图失败: {e}")
+        self.snapshot(reason)
+
+    # ---------- 运行统计 / 小结（v60） ----------
+    # 同类项目里没有现成的可抄（OAS 的掉落统计是空壳）；但每次复盘都要我从日志里重新数一遍。
+    # 计数点：Find_finish（胜/负/超时，BaseBattleTask）、退四（RealmRaidTask）、humanize_done（休息/摸鱼）、
+    # Back_Home（回主页）、wait_until 超时。每轮运行入口 _humanize_reset 清零；结束时任务自己调 log_summary。
+    def _bump(self, key, n=1):
+        """计数 +n。计数器懒创建——验证任务与仿真会用 __new__ 绕过 __init__。"""
+        stat = getattr(self, '_stat_dict', None)
+        if stat is None:
+            stat = self._stat_dict = {}
+        stat[key] = stat.get(key, 0) + n
+
+    def wait_until(self, condition, time_out=0, pre_action=None, post_action=None, settle_time=-1,
+                   raise_if_not_found=False):
+        """覆写框架 wait_until：超时计数（运行小结的「等待超时 N 次」），其余原样透传。
+        框架所有 wait_feature / wait_ocr 轮询都经由这里，成功时返回真值、超时返回 None。"""
+        ret = super().wait_until(condition, time_out, pre_action, post_action, settle_time, raise_if_not_found)
+        if ret is None and not raise_if_not_found:
+            self._bump('timeout')
+        return ret
+
+    def log_summary(self, started_at, title="运行小结", notify=False):
+        """每轮运行结束打一行小结：用时 + 战斗结果 + 人类行为 + 恢复/超时次数。主动退战（退四保级）与真败分开计。"""
+        stat = getattr(self, '_stat_dict', None) or {}
+        secs = max(0.0, time.time() - started_at)
+        parts = [f"用时 {int(secs // 60)} 分 {int(secs % 60):02d} 秒"]
+        fights = sum(stat.get(k, 0) for k in ('win', 'lose', 'timeout_fight'))
+        if fights:
+            parts.append(f"战斗 {fights} 场（胜 {stat.get('win', 0)} · 负 {stat.get('lose', 0)}"
+                         + (f" · 超时 {stat['timeout_fight']}" if stat.get('timeout_fight') else '') + "）")
+        if stat.get('retreat'):
+            parts.append(f"主动退战 {stat['retreat']} 场")
+        for key, name in (('rest', '休息'), ('idle', '摸鱼'), ('home', '回主页'), ('timeout', '等待超时')):
+            if stat.get(key):
+                parts.append(f"{name} {stat[key]} 次")
+        self.log_info(f"📊 {title}｜" + "｜".join(parts), notify=notify)
 
     # 聊天面板真实布局（2026-11-30 用户截图，1920x1080）：占左半屏的浮层（x 0~0.50 全高），
     # 最左侧一列频道标签（x≈0.04），中间消息区（x 0.08~0.49, y 0.13~0.85），底部输入栏+「送信」，
@@ -1122,8 +1231,71 @@ class BaseOmjTask(BaseTask):
 
         self.log_info('滑动完成')
 
+    _MK_LBUTTON = 0x0001            # win32con.MK_LBUTTON
+    _WM_CAPTURECHANGED = 0x0215     # win32con.WM_CAPTURECHANGED
+
+    def _swipe_by_message(self):
+        return str(self.config.get("Swipe Mode", "真实鼠标")) == "后台消息"
+
     def swipe(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
-        """覆盖框架 swipe：框架按 duration/100 计算插值步数（毫秒值再除100），
+        """滑动入口（v60）：按配置「Swipe Mode」选后端。
+        「真实鼠标」（默认）= _swipe_real_mouse：pynput 真实光标拖动，要求游戏窗口在光标下可见，会抢占鼠标
+        （2026-11-29~30 两天日志 142 次，约每小时 7~15 次，而窗口 90% 时间不在前台 = 用户正在别处用鼠标）。
+        「后台消息」= _swipe_via_messages：点击本来就是 PostMessage，滑动也用窗口消息投递，不占鼠标。
+        默认仍是真实鼠标——后台消息滑动在真机上是否生效未经实测，先用验证项
+        「验证-输入-滑动方式对照」测过有效再切换。"""
+        if self._swipe_by_message():
+            self._coop_gate()
+            self.executor.reset_scene()
+            try:
+                self._swipe_via_messages(from_x, from_y, to_x, to_y, duration, settle_time)
+            except Exception as e:
+                self.log_warning(f"后台消息滑动失败，回退真实鼠标: {e}")
+                self._swipe_real_mouse(from_x, from_y, to_x, to_y, duration=duration, after_sleep=0,
+                                       settle_time=settle_time)
+            if after_sleep > 0:
+                self.sleep(after_sleep)
+            return
+        return self._swipe_real_mouse(from_x, from_y, to_x, to_y, duration=duration, after_sleep=after_sleep,
+                                      settle_time=settle_time)
+
+    def _swipe_via_messages(self, from_x, from_y, to_x, to_y, duration, settle_time):
+        """后台滑动（配方取自 OAS 桌面端 swipe_desktop_window_message 的做法，独立实现）：
+        ① 先移到起点、稍停，再按下——客户端靠悬停状态识别拖拽；
+        ② 轨迹点按 ~12ms 间隔密集投递（与真实鼠标路径同一条贝塞尔+缓动曲线）；
+        ③ 最后 3 个点放慢——避免被判定成瞬移轻扫；④ 终点精确落位；⑤ 松开后补发 WM_CAPTURECHANGED。
+        框架自带的 PostMessage 滑动只投 3~5 个点、50ms 就滑完且最后一步差一格，游戏按快速轻扫处理，位移很小。"""
+        interaction = self.executor.interaction
+        ax1, ay1 = interaction.capture.get_abs_cords(from_x, from_y)
+        ax2, ay2 = interaction.capture.get_abs_cords(to_x, to_y)
+        length = math.hypot(ax2 - ax1, ay2 - ay1)
+        ease = random.choices(self._EASES, weights=self._EASE_WEIGHTS, k=1)[0]
+        bow = length * random.uniform(0.02, 0.08) * random.choice((-1, 1))
+        nx, ny = (-(ay2 - ay1) / length, (ax2 - ax1) / length) if length > 1 else (0.0, 0.0)
+        cx, cy = (ax1 + ax2) / 2 + nx * bow, (ay1 + ay2) / 2 + ny * bow
+        steps = max(12, int(duration / 0.012))
+        pts = []
+        for i in range(1, steps + 1):
+            u = ease(i / steps)
+            pts.append(((1 - u) ** 2 * ax1 + 2 * (1 - u) * u * cx + u * u * ax2,
+                        (1 - u) ** 2 * ay1 + 2 * (1 - u) * u * cy + u * u * ay2))
+        pts[-1] = (ax2, ay2)
+        interaction.move(ax1, ay1)
+        time.sleep(random.uniform(0.05, 0.09))
+        interaction.mouse_down(ax1, ay1)
+        time.sleep(random.uniform(0.04, 0.08))
+        total = len(pts)
+        for i, (px, py) in enumerate(pts):
+            interaction.move(int(px), int(py), down_btn=self._MK_LBUTTON)
+            time.sleep(0.06 if i >= total - 3 else random.uniform(0.010, 0.014))
+        time.sleep(random.uniform(0.04, 0.07))
+        interaction.mouse_up()
+        interaction.post(self._WM_CAPTURECHANGED, 0, 0)
+        if settle_time > 0:
+            time.sleep(settle_time)
+
+    def _swipe_real_mouse(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
+        """真实鼠标滑动（覆盖框架 swipe）：框架按 duration/100 计算插值步数（毫秒值再除100），
         0.35~0.5 秒只有 3~5 步且总拖动时长不到 50ms，属于「瞬移甩动」，
         游戏会按快速轻扫处理（限速/惯性衰减），实际画面位移很小。
         这里按 ~60fps 真实插值移动，模拟人手拖动节奏。失败时回退框架实现。"""

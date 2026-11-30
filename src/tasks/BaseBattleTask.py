@@ -532,9 +532,11 @@ class BaseBattleTask(BaseOmjTask):
         # 让单帧扫描的频率与原先的"每轮 7 次扫描 / 2.1 秒"持平；sleep 走任务自己的 sleep，停止按钮仍随时生效
         if self.wait_until(check, time_out=battle_time, settle_time=0, raise_if_not_found=False,
                            post_action=lambda: self.sleep(0.2)):
+            self._bump('win' if result == 1 else 'lose')  # v60 运行小结（result: 1=胜 2=负）
             return result
 
         self.log_warning("战斗结束超时")
+        self._bump('timeout_fight')
         return 3
 
     def _open_buff_panel(self, selected):

@@ -58,6 +58,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Rest Window": "",
             "Daily Active Hours": "0",
             "Long Rest Minutes": "120",
+            "Summary Notify": "1",  # v60：循环结束推送运行小结
         })
         # v55: 探索阶段换队去重记录。此前只在 _run_impl 里初始化——验证任务直接调 _explore_phase 时
         # Preset Enable 开着会 AttributeError（_switch_preset 读它）
@@ -74,6 +75,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
             "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",
+            "Summary Notify": "循环结束时把运行小结（用时/战绩/休息/超时）推送一条到通知渠道（1 推送 0 只记日志）；"
+                              "循环因连续失败中止时无论此项如何都会推送",
         })
 
     # ---------- 编排 ----------
@@ -89,6 +92,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         finally:
             self.close_buff_after_task()  # 兜底：任何退出路径不带加成（异常/手动停止同理）
             self._record_active(time.time() - t0)   # v57: 记入当日活跃累计（供「每日活跃上限」使用）
+            # v60 运行小结：长循环无人值守，结束时往手机上推一条（用时/战绩/休息/超时）
+            self.log_summary(t0, "循环小结", notify=str(self.config.get("Summary Notify", "1")) == "1")
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -107,6 +112,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             # v57 宏观作息（默认关闭）：处在夜间休息窗 / 当日活跃已满时在轮边界原地休息。
             # 只在轮边界检查——正在进行的阶段照常打完收尾；休息期间 Loop Minutes 仍在流逝，醒来后自然收尾
             self.humanize_schedule_pause()
+            self.remember_frame()  # v60 留证：循环边界留一帧，中止时有现场可看
             remain = deadline - time.time()
             if remain < self.MIN_PHASE_MARGIN:
                 self.log_info(f"剩余时间不足 5 分钟，循环收尾（共 {cycles} 轮）")
@@ -134,7 +140,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 explore_fails += 1
                 self.log_warning(f"探索连打未完成（连续失败 {explore_fails} 次）")
                 if explore_fails >= 3:
-                    self.log_warning("连续失败 3 次，结束循环任务")
+                    # v60: 终止性失败——通知 + 现场截图（此前只有一行日志，无人值守时等于静默停摆）
+                    self.log_warning("连续失败 3 次，结束循环任务", notify=True, screenshot=True)
+                    self.dump_evidence("循环中止-探索连续失败")
                     return False
                 continue
             explore_fails = 0
@@ -163,7 +171,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             raid_fails += 1
             self.log_warning(f"突破阶段异常（连续 {raid_fails} 次）")
             if raid_fails >= 3:
-                self.log_warning("突破阶段连续异常 3 次，结束循环任务")
+                self.log_warning("突破阶段连续异常 3 次，结束循环任务", notify=True, screenshot=True)  # v60: 终止性失败要通知+现场
+                self.dump_evidence("循环中止-突破连续异常")
                 return True, raid_fails
         else:
             raid_fails = 0

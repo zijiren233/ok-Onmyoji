@@ -29,6 +29,7 @@ import time
 from datetime import datetime
 
 import cv2
+import numpy as np
 
 from ok import TaskDisabledException, communicate, get_path_relative_to_exe
 
@@ -741,6 +742,62 @@ class VerifyIdleRandom(_VerifyIdleBase):
 
 
 # ═══════════════════ 🔁 循环任务片段 ═══════════════════
+# ═══════════════════ ⌨ 输入 ═══════════════════
+class VerifySwipeMode(VerifyTask):
+    """滑动方式对照（v60）：在主页空地各做一次「真实鼠标」和「后台消息」的水平拖动，用画面位移判断后台消息滑动
+    是否被游戏接受。真实鼠标那一次同时校准测量方法——它一定有效；若连它都测不出位移，说明这个场景不能用来判断。
+    判据：两次位移方向一致，且后台消息的位移 ≥ 真实鼠标位移的 30%（并 ≥ 40 像素）。
+    背景：点击本来就是 PostMessage 后台消息，只有滑动还在用真实光标拖动（两天日志 142 次，约每小时 7~15 次，
+    每次都把用户的鼠标拽走半秒）。OAS 桌面端的后台滑动做法见 BaseOmjTask._swipe_via_messages。"""
+    ICON, SECTION, TITLE = "⌨", "输入", "滑动方式对照（主页空地拖动）"
+    DESC = ("在主页空地上各做一次真实鼠标拖动和后台消息拖动，比较画面位移，判断「后台消息」滑动是否有效。"
+            "结论为有效时，可把任务配置里的「Swipe Mode」改成「后台消息」，之后滑动不再占用鼠标。")
+    IN_ALL = False    # 会拖动主页画面，且结论需要用户自己读；不进全量自检
+
+    _DRAG = (0.66, 0.60, 0.46, 0.60)   # 主页角色右侧空地（与摸鱼闲逛同一片区域），向左拖 0.2 屏
+
+    def _scene_shift(self, a, b):
+        """画面主体（去掉四周固定 UI）从 a 到 b 的位移：相位相关，返回 (dx, dy)。"""
+        h, w = a.shape[:2]
+        y0, y1, x0, x1 = int(h * 0.16), int(h * 0.80), int(w * 0.10), int(w * 0.90)
+        g1 = cv2.cvtColor(a[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        g2 = cv2.cvtColor(b[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        win = cv2.createHanningWindow((g1.shape[1], g1.shape[0]), cv2.CV_32F)
+        dx, dy = cv2.phaseCorrelate(g1, g2, win)
+        return dx, dy
+
+    def _drag_and_measure(self, mode):
+        dict.__setitem__(self.config, "Swipe Mode", mode)   # 只在本次运行内切换，不写回配置文件
+        base = self.next_frame()
+        self.snapshot(f"滑动对照-{mode}-拖动前")
+        self.swipe(*self._DRAG, duration=0.5)
+        self.sleep(1.5)                                     # 等镜头跟稳
+        after = self.next_frame()
+        self.snapshot(f"滑动对照-{mode}-拖动后")
+        return self._scene_shift(base, after)
+
+    def verify(self):
+        self.in_home_and_back()
+        if not self.check("当前在主页", self._home_visible()):
+            return self.passed
+        original = self.config.get("Swipe Mode", "真实鼠标")
+        try:
+            real = self._drag_and_measure("真实鼠标")
+            msg = self._drag_and_measure("后台消息")
+        finally:
+            dict.__setitem__(self.config, "Swipe Mode", original)
+        self.log_info(f"真实鼠标拖动：画面位移 ({real[0]:.0f}, {real[1]:.0f}) 像素；"
+                      f"后台消息拖动：({msg[0]:.0f}, {msg[1]:.0f}) 像素")
+        baseline = abs(real[0]) >= 40
+        self.check("真实鼠标拖动让画面位移（校准测量方法）", baseline,
+                   "" if baseline else "主页空地拖不动画面，此场景无法判断；verify_shots 里有两次拖动前后的图")
+        if baseline:
+            ok = abs(msg[0]) >= max(40, abs(real[0]) * 0.3) and msg[0] * real[0] > 0
+            self.check("后台消息拖动有效（位移 ≥ 真实鼠标的 30% 且方向一致）", ok,
+                       "→ 可以把「Swipe Mode」改成「后台消息」" if ok else "→ 请保持「真实鼠标」")
+        return self.passed
+
+
 class VerifyLoopReadTickets(VerifyTask):
     ICON, SECTION, TITLE = "🔁", "循环片段", "开局读票"
     DESC = "循环任务第一步：进困28详情页读右上角突破券再回主页。读到数字即通过。"
@@ -1187,6 +1244,7 @@ RUNNABLE = [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig] + 
             VerifyRaidPage, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
             VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
             VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
+            VerifySwipeMode,
             VerifyLoopReadTickets, VerifyLoopConfig] + \
            [c for c in GENERATED if c.SECTION == "日常步骤"] + \
            [VerifyCapture, VerifyStop,

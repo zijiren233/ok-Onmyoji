@@ -167,9 +167,14 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                     break
                 ok = self._execute_task(name)
                 if not ok:
-                    self.log_warning(
-                        f"[{name}] 执行失败"
-                    )
+                    # v60: 同一任务连续失败要让人知道（此前每次只打一行日志，无人值守时失败一整夜都没人发现）。
+                    # 同类项目（OAS）的做法是同一任务连续失败 3 次就停机并推送；这里只推送、不停用调度行，
+                    # 第 3 次推一条、之后每 10 次再提醒一次，由用户决定要不要关
+                    streak = self._sched_streak(name, ok=False)
+                    self.log_warning(f"[{name}] 执行失败（连续 {streak} 次）",
+                                     notify=streak == 3 or streak % 10 == 0)
+                else:
+                    self._sched_streak(name, ok=True)
 
                 # 立即保存，让UI马上看到
                 _save_cfg(cfg)
@@ -192,6 +197,14 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         return changed
 
     # ==================== 执行任务 ====================
+
+    def _sched_streak(self, name, ok):
+        """v60: 记录并返回某调度行当前「连续失败」次数（成功清零）。计数只在内存里（应用重启重新计）。"""
+        streaks = getattr(self, '_fail_streak', None)
+        if streaks is None:
+            streaks = self._fail_streak = {}
+        streaks[name] = 0 if ok else streaks.get(name, 0) + 1
+        return streaks[name]
 
     def _execute_task(self, name: str):
         task_cls = TASK_MAP.get(name)

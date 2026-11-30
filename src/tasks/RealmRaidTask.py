@@ -1,5 +1,6 @@
 import re
 import random
+import time
 from datetime import datetime, timedelta
 from src.tasks.BaseBattleTask import BaseBattleTask
 class RealmRaidTask(BaseBattleTask):
@@ -27,6 +28,8 @@ class RealmRaidTask(BaseBattleTask):
             "RyouToppa_Team": "1,1",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
+            "Evidence Shots": "1",
+            "Swipe Mode": "真实鼠标",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
@@ -35,11 +38,17 @@ class RealmRaidTask(BaseBattleTask):
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "RandomSleep": "（已废弃：休息改为 Humanize 时间制，此项不再生效）",
+            "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、卡片没有进攻按钮、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
+            "Swipe Mode": "滑动方式：真实鼠标=用光标拖动（会抢占鼠标）；后台消息=用窗口消息滑动（不占鼠标）。后台消息是否有效请先跑验证项「滑动方式对照」",
         })
         self.config_type.update({
             "Coop Invite": {
                 "type": "drop_down",
                 "options": ["接受", "拒绝"],
+            },
+            "Swipe Mode": {
+                "type": "drop_down",
+                "options": ["真实鼠标", "后台消息"],
             },
         })
     def run(self):
@@ -59,7 +68,10 @@ class RealmRaidTask(BaseBattleTask):
         # v58: 每次运行开始时，个人页/寮页各自"本次运行已应用过的预设"清空 = 阵容未知 → 首次进页必换
         # （任务实例被界面复用，上一轮的记录不能带到这一轮：两次运行之间阵容可能被手动改过）
         self._raid_page_teams = None
-        return self._raid_alternation()
+        started = time.time()
+        ret = self._raid_alternation()
+        self.log_summary(started, "突破小结")  # v60 运行小结
+        return ret
 
     def _raid_alternation(self, max_attacks=None):
         """个人/寮交替循环：个人卡在刷新冷却就去打寮突破消耗等待时间，打完回来接着个人；
@@ -389,6 +401,7 @@ class RealmRaidTask(BaseBattleTask):
 
         while(self.trigger_count<=attack_num):
             self.handle_coop_invite()
+            self.remember_frame()  # v60 留证：万一后面无法恢复，有现场可看
 
             # 每轮从画面上的「破」角标实时识别已破目标（角标在卡片右缘，按 3x3 网格归位），
             # 命中即秒级跳过，不再点击空等 6 秒超时
@@ -448,6 +461,7 @@ class RealmRaidTask(BaseBattleTask):
                                         box=self.B('Battle_Failure'),
                                         raise_if_not_found=False, time_out=10, after_sleep=0.5):
                                 self.log_info(f"Battle_Failure found, i={i}")
+                                self._bump('retreat')  # v60 运行小结：主动退战与真败分开计
                                 self.info_set("步骤", "返回结界突破")
                             else:
                                 self.log_warning("找不到 Battle_Failure")
@@ -573,13 +587,19 @@ class RealmRaidTask(BaseBattleTask):
         # v55: trigger_count 此前不重置——个人阶段打完 k 场后它是 1+k，下面「进入检测1」(==1) 与
         # 第二战补锁 (==2) 两道门全部错位/跳过（个人 0 场时恰好正常，所以一直没暴露）
         self.trigger_count = 1
+        # 8 张寮卡 = 2 列 × 4 行（2026-11-30 04-10-36 / 04-42-08 两张真实 1920x1080 截图：卡片行 y≈0.19~0.36 /
+        # 0.38~0.55 / 0.57~0.74 / 0.75~0.90；「破」标中心 x≈0.55 / 0.81，y≈0.25 / 0.44 / 0.63 / 0.81）。
+        # v60 之前只有上两行 4 个目标
         group_rows = {
             1: (0.40, 0.20, 0.57, 0.35),
             2: (0.67, 0.21, 0.83, 0.35),
             3: (0.40, 0.40, 0.56, 0.53),
             4: (0.67, 0.39, 0.83, 0.53),
+            5: (0.40, 0.59, 0.56, 0.72),
+            6: (0.67, 0.59, 0.83, 0.72),
+            7: (0.40, 0.775, 0.56, 0.895),
+            8: (0.67, 0.775, 0.83, 0.895),
         }
-        target = 1
         unlocked_by_us = False
         if self.config["Preset Enable"]:
             # 队伍已在进页后用页面右下角的「队伍预设」换好（_raid_alternation，v58），全程保持上锁直进战斗；这里兜底确保上锁（手动解锁过也能纠正）。
@@ -600,6 +620,7 @@ class RealmRaidTask(BaseBattleTask):
                     self.log_warning("点击「阵容」后未确认上锁图标；若停在准备界面会由「进入检测1」开战并补锁")
             else:
                 self.log_info("寮阵容锁图标未识别（两种图标都没到 0.8），不动；若实际未锁会走准备界面自动开战并补锁")
+                self.snapshot("寮页-锁图标未识别")  # v60 留证：2026-11-30 12:45 实战出现过一次，当时没有画面可查
         elif (self.config["Lock Team Enable"]
               and (not self.config["RealmRaid"]
                    or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):
@@ -614,26 +635,44 @@ class RealmRaidTask(BaseBattleTask):
             else:
                 self.log_info("寮阵容锁图标未识别，不动（不盲目切换）")
 
+        # v60 重写（起因：2026-11-30 12:45 实战——连续 6 胜全打第 1 张卡；以及读码发现的下面两个问题）：
+        #   ① 当前卡没有「进攻」按钮时原来直接 return False，整个寮突破就此结束。寮突破是全寮协作：每张卡 6 个防守
+        #      节点、每人每天 6 次击败机会，一张卡靠全寮累积才「破」；卡片被寮友先打「破」是常态，这种卡没有进攻按钮
+        #   ② 只把上两行 4 张卡当目标，下两行永远不打
+        # 现在：每轮按「破」标位置跳过已破卡；没有进攻按钮 / 打输 / 超时的卡记入 skipped；打赢继续打同一张（集中打穿）
+        skipped = set()
         while True:
             self.handle_coop_invite()
+            self.remember_frame()  # v60 留证
             if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                  box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                                  raise_if_not_found=False, time_out=6):
                 self.log_info("进入突破页面")
             else:
                 self.log_info('找不到突破')
-            res = self.find_feature("Real_Raid_Finish",
-                                    box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
-                                    threshold=0.7)
-            lens = len(res)
+            stamps = self.find_feature("Real_Raid_Finish",
+                                       box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
+                                       threshold=0.7)
+            lens = len(stamps)
             self.log_info(f"当前已经检测到{lens}已经击破")
-            if target + lens >=9:
+            if lens >= 8:
                 self.log_info("战斗结束")
                 self.ryou_certainly_done = True
+                self.snapshot("寮页-全破")
                 return True
-            if target > 4:
-                self.log_warning("四个对手全部失败")
+            broken = set()
+            for b in stamps:  # 与个人突破同一做法：按「破」标中心位置归到 2 列 × 4 行
+                bx = (b.x + b.width / 2) / self.frame.shape[1]
+                by = (b.y + b.height / 2) / self.frame.shape[0]
+                col = 0 if bx < 0.66 else 1
+                row = 0 if by < 0.34 else (1 if by < 0.53 else (2 if by < 0.72 else 3))
+                broken.add(row * 2 + col + 1)
+            todo = [c for c in group_rows if c not in broken and c not in skipped]
+            if not todo:
+                self.log_warning(f"没有可挑战的寮突破对手（已破 {lens} 张，其余不可挑战）")
+                self.snapshot("寮页-无可挑战对手")
                 return False
+            target = todo[0]
             if unlocked_by_us and self.trigger_count == 2:
                 # 解锁是我们点的，第二次战斗前点回去锁住（后续战斗直进不再等准备面板）
                 if self.wait_click_ocr(match=re.compile(r'阵容'),
@@ -644,31 +683,32 @@ class RealmRaidTask(BaseBattleTask):
             x, y = self._rect_random_point(group_rows[target])
             self.sleep(1)
             self.click_relative(x, y, after_sleep=0.5)
+            started = False
             if self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
-                                           box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
-                                           raise_if_not_found=False, time_out=6):
+                                       box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
+                                       raise_if_not_found=False, time_out=6):
                 self.log_info(f"挑战第 {target} 个")
                 self.sleep(0.3)
-                if datetime.now() < datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) \
-                        and self.ocr(match=re.compile("进攻"),
-                                     box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
-                    self.log_info("次数耗尽结束战斗")
-                    return True
-
+                started = True
             else:
                 self.click_relative(x, y, after_sleep=0.5)
                 if self.wait_click_ocr(match=re.compile("进攻"),
                                        time_out=6,
                                        box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
                     self.log_info(f"挑战第 {target} 个")
-                    if datetime.now() < datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) \
-                            and self.ocr(match=re.compile("进攻"),
-                                         box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
-                        self.log_info("次数耗尽结束战斗")
-                        return True
-                else:
-                    self.log_warning("找不到进攻")
-                    return False
+                    started = True
+            if not started:
+                self.log_info(f"第 {target} 个没有进攻按钮（已被寮友攻破或不可挑战），换下一个")
+                self.snapshot(f"寮页-第{target}个无进攻")
+                skipped.add(target)
+                continue
+            if datetime.now() < datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) \
+                    and self.ocr(match=re.compile("进攻"),
+                                 box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):
+                self.log_info("次数耗尽结束战斗")
+                self.snapshot("寮页-次数耗尽")
+                return True
+
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
                 if self.config["Preset Enable"]:
@@ -683,9 +723,9 @@ class RealmRaidTask(BaseBattleTask):
                     self.change_team_by_preset(self.config["RyouToppa_Team"])
 
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green,self.GreenNum)
+                self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.green,self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
 
             res = self.Find_finish(self.BattleTime)
             if res == 1:
@@ -695,9 +735,9 @@ class RealmRaidTask(BaseBattleTask):
                 self._grind_rest("寮突破")  # v48: 时间制短休（原 RandomSleep 按场数休息废弃）
             elif res == 2:
                 self.log_warning(f"第{target}个 挑战失败，换下一个")
-                target += 1
+                skipped.add(target)
                 self.trigger_count += 1
             elif res == 3:
                 self.log_warning(f"第{target}个 挑战超时，换下一个")
-                target += 1
+                skipped.add(target)
                 self.trigger_count += 1
