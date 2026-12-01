@@ -83,10 +83,10 @@ class BondlingTask(BuffBattleTask):
         "源赖光": (0.78, 0.56),
         "藤原道长": (0.87, 0.35),
     }
-    # 页面预设面板（与突破页同款面板，v58 实证）
-    _PRESET_GO_BOX = (0.68, 0.68, 0.82, 0.78)
-    _PRESET_NAME_BOX = (0.58, 0.22, 0.84, 0.72)
-    _PRESET_GROUP_BOX = (0.50, 0.24, 0.62, 0.72)
+    # 结契页「队伍预设」面板（[实证] 21-00 截图：比突破页整体左移 ~0.16，位于 x 0.33~0.74）
+    _PRESET_GO_BOX = (0.52, 0.65, 0.64, 0.73)
+    _PRESET_NAME_BOX = (0.43, 0.20, 0.62, 0.65)
+    _PRESET_GROUP_BOX = (0.33, 0.21, 0.42, 0.68)
     _PRESET_CONFIRM_BOX = (0.38, 0.55, 0.72, 0.70)
     # [实证] 探查首页 4 个契灵槽位中心（19-02 截图实测）
     BALL_SLOTS = [(0.19, 0.72), (0.35, 0.75), (0.55, 0.69), (0.74, 0.70)]
@@ -511,7 +511,7 @@ class BondlingTask(BuffBattleTask):
             if target is not None:
                 break
             if page < 3:
-                self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
+                self._swipe(0.58, 0.60, 0.58, 0.28, 0.4)
                 self.sleep(0.9)
         if target is None:
             self.log_warning(f"结契页「队伍预设」里未找到「{team_name}」，按当前阵容继续")
