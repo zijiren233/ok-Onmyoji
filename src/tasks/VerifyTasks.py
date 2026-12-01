@@ -972,6 +972,32 @@ class VerifyRaidLevel(VerifyTask):
         return self.passed
 
 
+class VerifyBondlingPage(VerifyTask):
+    ICON, SECTION, TITLE = "🔮", "战斗", "契灵之境页面导航（移植校准）"
+    SAFE = True
+    DESC = ("主页→探索大地图→右缘「契灵之境」入口→主界面标题→地域按钮→探查界面→留证截图，"
+            "全程只导航不打仗不消耗。这是契灵任务（v93）的校准项：每一步的识别框都标了来源"
+            "（实证/OAS换算/待校准），哪一步 check 失败就说明那类锚点要按这张留证截图修正。")
+
+    def verify(self):
+        self.in_home_and_back()
+        if not self.check("进入契灵之境（入口+标题）", self.Bondling_page()):
+            self.snapshot("契灵-入口失败")
+            self.Back_Home()
+            self.back_home_checked()
+            return False
+        self.snapshot("契灵-主界面")
+        ok_area = self.check("地域选择→探查界面", self._goto_area())
+        self.snapshot("契灵-探查界面")
+        plate = self._plate_left()
+        self.check("盘子计数读到", plate is not None, f"{self.config['Bondling Mode']} 余量={plate}")
+        stone = self._stone_count()
+        self.check("鸣契石计数读到", stone is not None, f"鸣契石={stone}")
+        self.Back_Home()
+        self.back_home_checked()
+        return self.passed
+
+
 class VerifyRaidOne(VerifyTask):
     ICON, SECTION, TITLE = "⚔️", "战斗", "个人突破打一个目标"
     SAFE = False
@@ -1269,6 +1295,7 @@ RUNNABLE = [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig] + 
            [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")] + \
            [VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene, VerifySceneProbe,
             VerifyRaidPage, VerifyRaidLevel, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
+            VerifyBondlingPage,
             VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
             VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
             VerifySwipeMode,

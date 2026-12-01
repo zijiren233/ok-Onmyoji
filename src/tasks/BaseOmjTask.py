@@ -823,13 +823,18 @@ class BaseOmjTask(BaseTask):
                                   box=self.box_of_screen(*self._DAILY_CAP_TOAST_BOX),
                                   raise_if_not_found=False, time_out=time_out))
 
-    def _raid_cap_hit(self, where, time_out=0.5):
-        """突破专用：点完「进攻」后探一次上限 toast；命中 → 置标记+记日志，返回 True（调用方收尾）。"""
+    def _cap_hit(self, area, where, time_out=0.5):
+        """通用：点完「进攻/挑战/探查」类入口后探一次上限 toast；命中 → 置标记+记日志，
+        返回 True（调用方按标记干净收尾）。area=玩法名（突破/探索/契灵），where=阶段文案。"""
         if not self._daily_capped_toast(time_out=time_out):
             return False
-        self._mark_daily_capped('突破')
-        self.log_info(f"突破今日次数已达上限，{where}结束")
+        self._mark_daily_capped(area)
+        self.log_info(f"{area}今日次数已达上限，{where}结束")
         return True
+
+    def _raid_cap_hit(self, where, time_out=0.5):
+        """突破专用（v92）：点完「进攻」后探一次上限 toast；命中 → 置标记+记日志，返回 True（调用方收尾）。"""
+        return self._cap_hit('突破', where, time_out=time_out)
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 

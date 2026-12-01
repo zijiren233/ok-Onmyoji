@@ -157,6 +157,7 @@ config = {
         ["src.tasks.ExploreRaidLoopTask", "ExploreRaidLoopTask"],
         ["src.tasks.AwakeTask", "AwakeTask"],
         ["src.tasks.GoryouRealmTask", "GoryouRealmTask"],
+        ["src.tasks.BondlingTask", "BondlingTask"],
         ["src.tasks.HeroTask", "HeroTask"],
 
         # ── 周常 ──
