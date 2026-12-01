@@ -35,8 +35,9 @@ class BaseBattleTask(BaseOmjTask):
             "Humanize": "1,10,25",
             "Lock Team Enable": False,
             "Preset Enable": False,
+            "Group Name": "",
+            "Team Name": "",
             "Preset Team": "1,1",
-            "Team Name":"",
             "AttackNumber":1,
             "Time Limit": 0,
             "BattleTime": 180,
@@ -49,8 +50,9 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": "挑战时限（分钟，0=不限）：本轮运行期间计时，到点后不再开新的一场、当前这场打完就收尾——与挑战次数同时生效、谁先到谁停；两项都为 0/留空 = 不限次不限时一直打",
             "Lock Team Enable": "不开启时默认锁定阵容，开启后第一次将切换阵容第二次锁定",
             "Preset Enable": "开启后战斗前自动切换到指定的预设队伍。",
-            "Preset Team": "预设队伍编号，格式：组,队  例如 1,5 表示第1组第4个队伍，最大支持8和4。和Team Name二选一填写",
-            "Team Name": "此功能暂时没设置好不要使用，预设组，队伍名，理论上可以让队伍选择更多，但是推荐尽量用上面那个，因为更稳定",
+            "Group Name": "队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
+            "Team Name": "队伍预设名字（开启切换预设队伍时按名字选队，留空不换）",
+            "Preset Team": "预设队伍编号，格式：组,队  例如 1,5 表示第1组第5个队伍（突破/契灵已停用编号模式）",
             "BattleTime": "通过时间，一般情况下不用修改，但当战斗时长接近或者有可能超过180秒时，应该设置为大致的战斗时间加三十秒即可",
             "Green Enable": "是否绿标，从左到右填写1-6，6为阴阳师，0为不绿标"
         })
