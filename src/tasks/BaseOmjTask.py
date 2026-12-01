@@ -418,16 +418,22 @@ class BaseOmjTask(BaseTask):
             self.log_warning(f"协作邀请{action}点击失败")
         return True
 
+    _kicked_offline = False   # v83: 被挤下线标记（首次检出置 True；run 入口 _humanize_reset 清）
+
     def _kick_check(self):
         """被挤下线检测：弹窗标题「检测到账号在其他设备登录」，匹配动词短语「在其他设备登录」
         （比泛匹配「其他设备」更具体，避免设置/账号安全类页面文字误触发）。
-        检测到则点「确定」弹开，并抛异常让当前任务立即终止（会话已失效，继续没有意义）。
-        异常沿调用栈传给执行器停止当前任务；之后其他任务的点击也会再次触发本检测，同样终止。"""
+        v83（用户定案）：检测到 → 推送+留证截图 → 置标记 → 抛异常终止当前任务；
+        **不点「确定」**——14:43 实测点了之后 PC 客户端整个退出（窗口 exists:0），等于替用户
+        关游戏；弹窗留在屏幕上由用户处理。close_buff_after_task 见标记跳过收尾（死窗口上盲跑
+        只会乱点，14:43 日志盲试了 40 秒）。之后其它任务/调度重试再次检出时已标记 → 静默再抛
+        （不重复推送、不点击）。"""
         if self.ocr(match=re.compile('在其他设备登录'),
                     box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
-            self.log_warning("检测到账号在其他设备登录（被挤下线），结束任务")
-            self.ocr_and_click('确定', box=self.box_of_screen(0.30, 0.48, 0.70, 0.68),
-                               raise_if_not_found=False, time_out=3)
+            if not self._kicked_offline:
+                self._kicked_offline = True
+                self.log_warning("检测到账号在其他设备登录（被挤下线），任务终止；游戏留在此弹窗，"
+                                 "回来后请自行处理", notify=True, screenshot=True)
             raise RuntimeError("检测到账号在其他设备登录，任务终止")
 
     def _coop_gate(self):
@@ -776,6 +782,7 @@ class BaseOmjTask(BaseTask):
         self._time_limit_start = None
         self._attack_budget = None
         self._rest_skip_logged = False
+        self._kicked_offline = False   # v83: 每轮运行入口清被挤下线标记（重试时若弹窗还在会静默再抛）
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 

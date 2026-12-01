@@ -719,6 +719,11 @@ class BaseBattleTask(BaseOmjTask):
         selected = self.config.get("Buff Enable", [])
         if not selected:
             return
+        if getattr(self, '_kicked_offline', False):
+            # v83: 被挤下线后客户端已退出/会话失效——死窗口上盲跑收尾只会乱点（14:43 日志：
+            # OCR 确定→关加成→backhome 盲试 40 秒直到人工停止），跳过整个收尾
+            self.log_info("已检测到被挤下线，跳过关加成收尾")
+            return
         self.log_info("关闭加成")
         try:
             self._ensure_home_for_buff()
