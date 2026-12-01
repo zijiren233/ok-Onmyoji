@@ -1,33 +1,37 @@
+import datetime
 import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
+    CardWidget,
     ComboBox,
     FluentIcon,
+    IndeterminateProgressBar,
+    InfoBar,
+    InfoBarPosition,
     LineEdit,
+    MessageBox,
+    PlainTextEdit,
     PrimaryPushButton,
     PushButton,
     SubtitleLabel,
+    SwitchButton,
     TitleLabel,
 )
 
+from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
-
-try:
-    import deploy as _deploy
-except Exception:
-    _deploy = None
 
 
 class _Worker(QThread):
     finished_msg = Signal(bool, str, object)
 
-    def __init__(self, fn, *args, **kwargs):
-        super().__init__()
+    def __init__(self, fn, *args, parent=None, **kwargs):
+        super().__init__(parent)
         self._fn = fn
         self._args = args
         self._kwargs = kwargs
@@ -48,7 +52,17 @@ class UpdateTab(CustomTab):
         self.icon = FluentIcon.UPDATE
         self._worker = None
         self._root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        state = _deploy._load_state(self._root) if _deploy else {
+        self._deploy = self._import_deploy()
+
+        self.config = Config("UpdateTab", {
+            "proxy": os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "",
+            "mirror": "",
+            "auto_check_on_startup": True,
+            "install_deps": False,
+            "china_pypi": True,
+        })
+
+        state = self._deploy._load_state(self._root) if self._deploy else {
             "repo": "zijiren233/ok-Onmyoji", "ref_type": "branch", "ref": "full-fixed", "commit": "", "updated_at": ""
         }
 
@@ -60,94 +74,187 @@ class UpdateTab(CustomTab):
         desc.setWordWrap(True)
         self.add_widget(desc)
 
+        # ---- 卡片 1：当前版本状态 ----
+        status_card = CardWidget()
+        status_lay = QVBoxLayout(status_card)
+        status_lay.setContentsMargins(16, 12, 16, 12)
+        status_lay.setSpacing(6)
         self.status_label = BodyLabel("")
         self.status_label.setWordWrap(True)
-        self.add_widget(self.status_label)
+        status_lay.addWidget(self.status_label)
+        self.progress_bar = IndeterminateProgressBar()
+        self.progress_bar.setVisible(False)
+        status_lay.addWidget(self.progress_bar)
+        self.add_widget(status_card)
         self._refresh_status_label(state)
 
-        form = QWidget()
-        layout = QVBoxLayout(form)
-        layout.setContentsMargins(0, 12, 0, 0)
+        # ---- 卡片 2：仓库与目标版本 ----
+        repo_card = CardWidget()
+        grid = QGridLayout(repo_card)
+        grid.setContentsMargins(16, 14, 16, 14)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(1, 1)
 
-        # 仓库地址
-        r1 = QHBoxLayout()
-        r1.addWidget(BodyLabel("GitHub 仓库："))
+        lbl_repo = BodyLabel("GitHub 仓库")
+        lbl_repo.setFixedWidth(96)
         self.repo_edit = LineEdit()
         self.repo_edit.setText(state.get("repo", "zijiren233/ok-Onmyoji"))
         self.repo_edit.setPlaceholderText("owner/repo 或 https://github.com/owner/repo")
-        r1.addWidget(self.repo_edit, 1)
-        layout.addLayout(r1)
+        self.repo_edit.textChanged.connect(self._on_repo_changed)
+        grid.addWidget(lbl_repo, 0, 0)
+        grid.addWidget(self.repo_edit, 0, 1, 1, 2)
 
-        # 类型 + 目标分支/Tag/Commit
-        r2 = QHBoxLayout()
-        r2.addWidget(BodyLabel("目标类型："))
+        lbl_ref = BodyLabel("目标版本")
+        lbl_ref.setFixedWidth(96)
+        ref_row = QHBoxLayout()
+        ref_row.setSpacing(8)
         self.type_combo = ComboBox()
         self.type_combo.addItems(["branch", "tag", "commit"])
+        self.type_combo.setFixedWidth(100)
         cur_type = state.get("ref_type", "branch")
         if cur_type in ("branch", "tag", "commit"):
             self.type_combo.setCurrentText(cur_type)
-        r2.addWidget(self.type_combo)
+        ref_row.addWidget(self.type_combo)
 
-        r2.addWidget(BodyLabel("分支 / Tag / Commit："))
         self.ref_edit = LineEdit()
         self.ref_edit.setText(state.get("ref", "full-fixed"))
         self.ref_edit.setPlaceholderText("如 full-fixed / v1.5.0 / commit SHA")
-        r2.addWidget(self.ref_edit, 1)
+        ref_row.addWidget(self.ref_edit, 1)
 
         self.fetch_btn = PushButton(FluentIcon.SYNC, "拉取远程列表")
         self.fetch_btn.clicked.connect(self._on_fetch_refs)
-        r2.addWidget(self.fetch_btn)
-        layout.addLayout(r2)
+        ref_row.addWidget(self.fetch_btn)
+        grid.addWidget(lbl_ref, 1, 0)
+        grid.addLayout(ref_row, 1, 1, 1, 2)
 
-        # 远程列表快速选择
-        r2b = QHBoxLayout()
-        r2b.addWidget(BodyLabel("远程可选："))
+        lbl_pick = BodyLabel("远程可选")
+        lbl_pick.setFixedWidth(96)
         self.ref_combo = ComboBox()
         self.ref_combo.setPlaceholderText("点击「拉取远程列表」后可在此快速选择")
-        self.ref_combo.currentTextChanged.connect(self._on_pick_ref)
-        r2b.addWidget(self.ref_combo, 1)
-        layout.addLayout(r2b)
+        self.ref_combo.textActivated.connect(self._on_pick_ref)
+        grid.addWidget(lbl_pick, 2, 0)
+        grid.addWidget(self.ref_combo, 2, 1, 1, 2)
+        self.add_widget(repo_card)
 
-        # 代理与镜像
-        r3 = QHBoxLayout()
-        r3.addWidget(BodyLabel("代理（可选）："))
+        # ---- 卡片 3：网络与自动更新选项 ----
+        opt_card = CardWidget()
+        opt_grid = QGridLayout(opt_card)
+        opt_grid.setContentsMargins(16, 14, 16, 14)
+        opt_grid.setHorizontalSpacing(10)
+        opt_grid.setVerticalSpacing(10)
+        opt_grid.setColumnStretch(1, 1)
+
+        lbl_proxy = BodyLabel("HTTP(S) 代理")
+        lbl_proxy.setFixedWidth(96)
         self.proxy_edit = LineEdit()
-        self.proxy_edit.setText(os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "")
-        self.proxy_edit.setPlaceholderText("如 http://127.0.0.1:7897（留空直连）")
-        r3.addWidget(self.proxy_edit, 1)
+        self.proxy_edit.setText(self.config.get("proxy", ""))
+        self.proxy_edit.setPlaceholderText("可选，如 http://127.0.0.1:7897（留空直连）")
+        self.proxy_edit.editingFinished.connect(self._save_prefs)
+        opt_grid.addWidget(lbl_proxy, 0, 0)
+        opt_grid.addWidget(self.proxy_edit, 0, 1)
 
-        r3.addWidget(BodyLabel("加速镜像（可选）："))
+        lbl_mirror = BodyLabel("GitHub 镜像")
+        lbl_mirror.setFixedWidth(96)
         self.mirror_edit = LineEdit()
-        self.mirror_edit.setPlaceholderText("如 https://gh-proxy.com/（留空直连）")
-        r3.addWidget(self.mirror_edit, 1)
-        layout.addLayout(r3)
+        self.mirror_edit.setText(self.config.get("mirror", ""))
+        self.mirror_edit.setPlaceholderText("可选，如 https://gh-proxy.com/（留空直连）")
+        self.mirror_edit.editingFinished.connect(self._save_prefs)
+        opt_grid.addWidget(lbl_mirror, 1, 0)
+        opt_grid.addWidget(self.mirror_edit, 1, 1)
 
-        # 操作按钮
-        r4 = QHBoxLayout()
+        sw_row = QHBoxLayout()
+        sw_row.setSpacing(20)
+
+        self.auto_check_sw = SwitchButton("启动时检查更新")
+        self.auto_check_sw.setChecked(bool(self.config.get("auto_check_on_startup", True)))
+        self.auto_check_sw.checkedChanged.connect(self._save_prefs)
+        sw_row.addWidget(self.auto_check_sw)
+
+        self.deps_sw = SwitchButton("更新后同步依赖")
+        self.deps_sw.setChecked(bool(self.config.get("install_deps", False)))
+        self.deps_sw.checkedChanged.connect(self._save_prefs)
+        sw_row.addWidget(self.deps_sw)
+
+        self.china_sw = SwitchButton("阿里云 PyPI 镜像")
+        self.china_sw.setChecked(bool(self.config.get("china_pypi", True)))
+        self.china_sw.checkedChanged.connect(self._save_prefs)
+        sw_row.addWidget(self.china_sw)
+        sw_row.addStretch()
+        opt_grid.addLayout(sw_row, 2, 0, 1, 2)
+        self.add_widget(opt_card)
+
+        # ---- 操作按钮区 ----
+        btn_widget = QWidget()
+        btn_row = QHBoxLayout(btn_widget)
+        btn_row.setContentsMargins(0, 4, 0, 4)
+        btn_row.setSpacing(10)
+
         self.check_btn = PrimaryPushButton(FluentIcon.UPDATE, "检查并更新")
         self.check_btn.clicked.connect(lambda: self._on_update(force=False))
-        r4.addWidget(self.check_btn)
+        btn_row.addWidget(self.check_btn)
 
         self.force_btn = PushButton(FluentIcon.DOWNLOAD, "强制重新部署")
-        self.force_btn.clicked.connect(lambda: self._on_update(force=True))
-        r4.addWidget(self.force_btn)
+        self.force_btn.clicked.connect(self._on_force_update)
+        btn_row.addWidget(self.force_btn)
+
+        self.deps_btn = PushButton(FluentIcon.LIBRARY, "仅安装依赖")
+        self.deps_btn.clicked.connect(self._on_install_deps)
+        btn_row.addWidget(self.deps_btn)
 
         self.restart_btn = PushButton(FluentIcon.POWER_BUTTON, "重启生效")
         self.restart_btn.clicked.connect(self._on_restart)
-        r4.addWidget(self.restart_btn)
-        r4.addStretch()
-        layout.addLayout(r4)
+        btn_row.addWidget(self.restart_btn)
+        btn_row.addStretch()
+        self.add_widget(btn_widget)
 
-        self.add_widget(form)
+        # ---- 卡片 4：可滚动时间戳日志 ----
+        log_card = CardWidget()
+        log_lay = QVBoxLayout(log_card)
+        log_lay.setContentsMargins(16, 12, 16, 12)
+        log_lay.setSpacing(6)
+        log_hdr = QHBoxLayout()
+        log_hdr.addWidget(SubtitleLabel("操作日志"))
+        log_hdr.addStretch()
+        clear_btn = PushButton("清空")
+        clear_btn.clicked.connect(lambda: self.log_box.clear())
+        log_hdr.addWidget(clear_btn)
+        log_lay.addLayout(log_hdr)
 
-        self.add_widget(SubtitleLabel("操作日志"))
-        self.log_label = BodyLabel("就绪。")
-        self.log_label.setWordWrap(True)
-        self.add_widget(self.log_label)
+        self.log_box = PlainTextEdit()
+        self.log_box.setReadOnly(True)
+        self.log_box.setFixedHeight(140)
+        log_lay.addWidget(self.log_box)
+        self.add_widget(log_card)
+
+        self._append_log("就绪。")
+        if self.config.get("auto_check_on_startup", True) and self._deploy:
+            QTimer.singleShot(2500, self._startup_check)
 
     @property
     def name(self):
         return "版本与更新"
+
+    def _import_deploy(self):
+        try:
+            if self._root not in sys.path:
+                sys.path.insert(0, self._root)
+            import deploy as _dep
+            return _dep
+        except Exception as e:
+            self.logger.warning(f"UpdateTab 导入 deploy.py 失败：{e}")
+            return None
+
+    def _append_log(self, msg):
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        self.log_box.appendPlainText(f"[{ts}] {msg}")
+
+    def _save_prefs(self, *_):
+        self.config["proxy"] = self.proxy_edit.text().strip()
+        self.config["mirror"] = self.mirror_edit.text().strip()
+        self.config["auto_check_on_startup"] = self.auto_check_sw.isChecked()
+        self.config["install_deps"] = self.deps_sw.isChecked()
+        self.config["china_pypi"] = self.china_sw.isChecked()
 
     def _refresh_status_label(self, state):
         sha = (state.get("commit") or "")[:12]
@@ -158,10 +265,30 @@ class UpdateTab(CustomTab):
         )
 
     def _set_busy(self, busy, msg=""):
-        for btn in (self.fetch_btn, self.check_btn, self.force_btn):
-            btn.setEnabled(not busy)
+        for w in (self.fetch_btn, self.check_btn, self.force_btn, self.deps_btn,
+                  self.restart_btn, self.repo_edit, self.type_combo, self.ref_edit,
+                  self.ref_combo, self.proxy_edit, self.mirror_edit):
+            w.setEnabled(not busy)
+        self.progress_bar.setVisible(busy)
         if msg:
-            self.log_label.setText(msg)
+            self._append_log(msg)
+
+    def _start_worker(self, fn, callback, *args, **kwargs):
+        if self._worker and self._worker.isRunning():
+            self._append_log("已有操作正在进行，请稍候。")
+            return False
+        w = _Worker(fn, *args, parent=self, **kwargs)
+        self._worker = w
+        w.finished_msg.connect(callback)
+        w.finished.connect(w.deleteLater)
+        w.finished.connect(lambda: setattr(self, "_worker", None))
+        w.start()
+        return True
+
+    def _on_repo_changed(self, _text):
+        self.ref_combo.blockSignals(True)
+        self.ref_combo.clear()
+        self.ref_combo.blockSignals(False)
 
     def _on_pick_ref(self, text):
         if text and ":" in text:
@@ -170,65 +297,146 @@ class UpdateTab(CustomTab):
                 self.type_combo.setCurrentText(t)
                 self.ref_edit.setText(r)
 
-    def _on_fetch_refs(self):
-        if not _deploy:
-            self.log_label.setText("未找到 deploy.py 模块。")
+    def _startup_check(self):
+        if not self._deploy or (self._worker and self._worker.isRunning()):
             return
+        state = self._deploy._load_state(self._root)
+        repo = state.get("repo", "")
+        ref = state.get("ref", "")
+        local_sha = state.get("commit", "")
+        if not repo or not ref or not local_sha:
+            return
+        proxy = self.proxy_edit.text().strip() or None
+        self._start_worker(self._deploy.get_remote_commit, self._after_startup_check, repo, ref, proxy=proxy)
+
+    def _after_startup_check(self, ok, _msg, remote_sha):
+        if not ok or not remote_sha or not self._deploy:
+            return
+        state = self._deploy._load_state(self._root)
+        if state.get("commit") and remote_sha != state.get("commit"):
+            self._append_log(f"检测到新提交 {remote_sha[:12]}（本地 {state['commit'][:12]}），可点击「检查并更新」升级。")
+            InfoBar.info(
+                title="发现新版本",
+                content=f"{state.get('ref')} 有新提交 {remote_sha[:12]}，可在「版本与更新」页签一键更新。",
+                orient=Qt.Horizontal,
+                isClosable=True,
+                position=InfoBarPosition.TOP_RIGHT,
+                duration=6000,
+                parent=self,
+            )
+
+    def _on_fetch_refs(self):
+        if not self._deploy:
+            self._append_log("未找到 deploy.py 模块。")
+            return
+        self._save_prefs()
         repo = self.repo_edit.text().strip()
+        if not repo:
+            self._append_log("请先填写 GitHub 仓库（如 zijiren233/ok-Onmyoji）。")
+            return
         proxy = self.proxy_edit.text().strip() or None
         self._set_busy(True, f"正在拉取 {repo} 的分支与 Tag 列表...")
-        self._worker = _Worker(_deploy.list_remote_refs, repo, proxy=proxy)
-        self._worker.finished_msg.connect(self._after_fetch_refs)
-        self._worker.start()
+        self._start_worker(self._deploy.list_remote_refs, self._after_fetch_refs, repo, proxy=proxy)
 
     def _after_fetch_refs(self, ok, msg, res):
         self._set_busy(False)
         if not ok or not res:
-            self.log_label.setText(f"拉取失败：{msg}")
+            self._append_log(f"拉取失败：{msg}")
             return
         branches, tags = res
+        if not branches and not tags:
+            self._append_log("未获取到任何分支或 Tag（请检查仓库名或网络/代理设置）。")
+            return
         items = [f"branch:{b}" for b in branches] + [f"tag:{t}" for t in tags]
+        self.ref_combo.blockSignals(True)
         self.ref_combo.clear()
         self.ref_combo.addItems(items)
-        self.log_label.setText(f"拉取成功：共 {len(branches)} 个分支、{len(tags)} 个 Tag，可在上方下拉框快速选择。")
+        self.ref_combo.setCurrentIndex(-1)
+        self.ref_combo.blockSignals(False)
+        self._append_log(f"拉取成功：共 {len(branches)} 个分支、{len(tags)} 个 Tag，可在上方下拉框快速选择。")
+
+    def _on_force_update(self):
+        box = MessageBox(
+            "确认强制重新部署",
+            "将无视本地版本号直接重新下载并覆盖代码文件（configs / logs / screenshots 会保留），是否继续？",
+            self.window(),
+        )
+        if box.exec():
+            self._on_update(force=True)
 
     def _on_update(self, force=False):
-        if not _deploy:
-            self.log_label.setText("未找到 deploy.py 模块。")
+        if not self._deploy:
+            self._append_log("未找到 deploy.py 模块。")
             return
+        self._save_prefs()
         repo = self.repo_edit.text().strip()
         ref_type = self.type_combo.currentText()
         ref = self.ref_edit.text().strip()
         proxy = self.proxy_edit.text().strip() or None
         mirror = self.mirror_edit.text().strip()
+        do_deps = self.deps_sw.isChecked()
+        china = self.china_sw.isChecked()
         if not repo or not ref:
-            self.log_label.setText("请先填写仓库与目标分支/Tag/Commit。")
+            self._append_log("请先填写仓库与目标分支/Tag/Commit。")
             return
+
+        def _task():
+            updated = self._deploy.deploy_ref(
+                self._root, repo, ref_type, ref, proxy=proxy, mirror=mirror, force=force
+            )
+            if updated and do_deps:
+                self._deploy.install_deps(self._root, china=china)
+            return updated
+
         action = "强制部署" if force else "检查并更新"
         self._set_busy(True, f"正在{action} {repo} @ {ref_type}:{ref} ...")
-        self._worker = _Worker(
-            _deploy.deploy_ref, self._root, repo, ref_type, ref,
-            proxy=proxy, mirror=mirror, force=force
-        )
-        self._worker.finished_msg.connect(self._after_update)
-        self._worker.start()
+        self._start_worker(_task, self._after_update)
 
     def _after_update(self, ok, msg, updated):
         self._set_busy(False)
         if not ok:
-            self.log_label.setText(f"更新失败：{msg}")
+            self._append_log(f"更新失败：{msg}")
+            InfoBar.error("更新失败", msg, position=InfoBarPosition.TOP_RIGHT, duration=5000, parent=self)
             return
-        state = _deploy._load_state(self._root)
+        state = self._deploy._load_state(self._root)
         self._refresh_status_label(state)
         if updated:
-            self.log_label.setText("更新完成！请点击「重启生效」以加载最新代码。")
+            self._append_log("更新完成！请点击「重启生效」以加载最新代码。")
+            InfoBar.success("更新完成", "请点击「重启生效」加载最新代码。", position=InfoBarPosition.TOP_RIGHT, duration=5000, parent=self)
         else:
-            self.log_label.setText("当前已是最新版本，无需更新。")
+            self._append_log("当前已是最新版本，无需更新。")
+            InfoBar.info("已是最新", "当前版本与远程一致，无需更新。", position=InfoBarPosition.TOP_RIGHT, duration=3000, parent=self)
+
+    def _on_install_deps(self):
+        if not self._deploy:
+            self._append_log("未找到 deploy.py 模块。")
+            return
+        self._save_prefs()
+        china = self.china_sw.isChecked()
+        self._set_busy(True, f"正在安装/更新依赖（{'阿里云镜像' if china else '官方 PyPI'}）...")
+        self._start_worker(self._deploy.install_deps, self._after_deps, self._root, china=china)
+
+    def _after_deps(self, ok, msg, _res):
+        self._set_busy(False)
+        if ok:
+            self._append_log("依赖安装完成。")
+            InfoBar.success("依赖安装完成", "Python 依赖已更新。", position=InfoBarPosition.TOP_RIGHT, duration=4000, parent=self)
+        else:
+            self._append_log(f"依赖安装失败：{msg}")
+            InfoBar.error("依赖安装失败", msg, position=InfoBarPosition.TOP_RIGHT, duration=5000, parent=self)
 
     def _on_restart(self):
+        if self._worker and self._worker.isRunning():
+            self._append_log("后台任务正在执行，请等待完成后再重启。")
+            return
         main_py = os.path.join(self._root, "main.py")
         if not os.path.exists(main_py):
-            self.log_label.setText("未找到 main.py，请手动重启程序。")
+            self._append_log("未找到 main.py，请手动重启程序。")
             return
-        subprocess.Popen([sys.executable, main_py], cwd=self._root)
-        os._exit(0)
+        args = [sys.executable, main_py, *sys.argv[1:]]
+        subprocess.Popen(args, cwd=self._root)
+        app = QApplication.instance()
+        if app:
+            app.quit()
+        else:
+            os._exit(0)

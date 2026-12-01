@@ -159,8 +159,8 @@ class ScheduleTab(CustomTab):
             self._save(show_toast=False)
 
         cb.stateChanged.connect(lambda _: update_next())
-        lr.textChanged.connect(lambda _: update_next())
-        iv.textChanged.connect(lambda _: update_next())
+        lr.editingFinished.connect(update_next)
+        iv.editingFinished.connect(update_next)
 
         return w
 
@@ -194,8 +194,10 @@ class ScheduleTab(CustomTab):
             for w in (r["enabled"], r["last_run"], r["interval"]):
                 w.blockSignals(True)
             r["enabled"].setChecked(enabled)
-            r["last_run"].setText(str(s.get("last_run", "2000.1.1 0:0")))
-            r["interval"].setText(str(s.get("interval", "24:00")))
+            if not r["last_run"].hasFocus():
+                r["last_run"].setText(str(s.get("last_run", "2000.1.1 0:0")))
+            if not r["interval"].hasFocus():
+                r["interval"].setText(str(s.get("interval", "24:00")))
             r["next"].setText(s.get("next_run", "2000.1.1 0:0") if enabled else "—")
             for w in (r["enabled"], r["last_run"], r["interval"]):
                 w.blockSignals(False)
