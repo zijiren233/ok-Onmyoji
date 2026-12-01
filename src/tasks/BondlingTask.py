@@ -312,28 +312,24 @@ class BondlingTask(BuffBattleTask):
     # ---------- 结契（捕捉） ----------
 
     def _run_catch_mode(self):
-        """低/中/高盘子：球槽进结契 → 捕捉循环。没球时按配置买石（待校准，先告警）/探查补球。"""
+        """低/中/高盘子：探查首页点球槽进结契 → 自动配结契设置/术印联结/队伍预设 → 捕捉循环。
+        注意：盘子余量与抓捕剩余(x/99)只在结契页显示（19-02 探查首页顶部 0.52-0.59 是探查券 0/200，
+        不是千咒式盘），因此在探查首页不读 _plate_left/_ball_left，进结契页后在 _run_catch 内检查；
+        点不进球槽（台上没球）时按配置转探查补球或鸣契石告警。"""
         while True:
             if not self._ensure_search_ui():
                 return False
-            if self._plate_left() == 0:
-                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完，结束结契")
-                return True
-            ball = self._ball_left()
-            if ball == 0:
+            if not self._click_ball_slot():
                 if self.config["Stone Enable"]:
                     self.log_warning("鸣契石召唤流程待校准，暂不执行（已留证）")
                     self.snapshot("契灵-鸣契石待校准")
                     return True
                 if self.config["Search Enable"] and not self._daily_capped('契灵'):
-                    self.log_info("没有契灵球，转探查补球")
+                    self.log_info("当前台面未点进契灵球，转探查补球")
                     if not self._run_search():
                         return False
                     continue
-                self.log_warning("抓捕剩余为 0 且探查未启用，结束结契")
-                return True
-            if not self._click_ball_slot():
-                self.log_warning("点不进球槽（[待校准] 位置或界面不对），已留证")
+                self.log_warning("点不进球槽且未开启探查补球，结束结契")
                 self.snapshot("契灵-点不进球槽")
                 return False
             if not self._ensure_catch_ui():
@@ -357,9 +353,10 @@ class BondlingTask(BuffBattleTask):
     def _apply_catch_settings(self):
         """进入结契界面后自动配置游戏自带「结契设置」（18-49 截图实证，每轮运行只配一次）：
         1) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）；
-        2) 连续使用式盘(最多10次)至结契成功：低级盘子一律「否」（每次只抓一次、拿失败奖励），
-           中/高级盘子按 Continuous Catch > 0 选「是」或「否」；
-        3) 点「确定」保存关闭。"""
+        2) 连续使用式盘至结契成功：百物最多10次/千咒最多5次按 Continuous Catch 选「是/否」，
+           万象式盘必定成功无此项跳过；
+        3) 优先连接羁绊式神：按 Priority Bond 选「是/否」；
+        4) 点「确定」保存关闭。"""
         if getattr(self, '_catch_settings_applied', False):
             return True
         mode = self.config.get("Bondling Mode", "低级盘子")
@@ -546,8 +543,8 @@ class BondlingTask(BuffBattleTask):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。
         结构照 Find_finish 的快轮询骨架（v56 单帧合并扫描 + 轮间 0.2s 小睡），
         OCR 合并扫描+通用结算兜底；超时按 BattleTime 语义返回 False。
-        「再次结契」只在中/高级盘子点（连抓，≤Continuous Catch）；低级盘子=非连续，
-        失败走「放弃」回同一只 boss（用户需求：每次只抓一次）。"""
+        「再次结契」仅在 Continuous Catch 开启时作为兜底点击（最多 10 次）；
+        关闭时直接点「放弃结契」回同一只 boss（每次只抓一次）。"""
         result_box = self.box_of_screen(*self.CAP_RESULT_BOX)
         win = False
         cap_again = bool(self.config.get("Continuous Catch", False))
