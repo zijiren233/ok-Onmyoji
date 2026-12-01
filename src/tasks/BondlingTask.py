@@ -674,10 +674,6 @@ class BondlingTask(BuffBattleTask):
                     return 'next'
                 self.snapshot("契灵-结契界面丢失")
                 return 'error'
-            # 先查抓捕剩余，再查盘子与购盘——没抓捕次数时不白买盘子
-            if self._ball_left() == 0:
-                self.log_warning("抓捕剩余用完，结契结束")
-                return 'done'
             plate = self._plate_left()
             if plate == 0 and (not self._can_buy_plate() or not self._try_buy_plate()):
                 self.log_warning("盘子用完，结契结束")
