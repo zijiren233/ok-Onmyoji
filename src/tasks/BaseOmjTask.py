@@ -418,16 +418,17 @@ class BaseOmjTask(BaseTask):
             self.log_warning(f"协作邀请{action}点击失败")
         return True
 
-    _kicked_offline = False   # v83: 被挤下线标记（首次检出置 True；run 入口 _humanize_reset 清）
+    _kicked_offline = False   # v83: 被挤下线标记（首次检出置 True；门禁确认弹窗消失才清，v85）
 
     def _kick_check(self):
         """被挤下线检测：弹窗标题「检测到账号在其他设备登录」，匹配动词短语「在其他设备登录」
         （比泛匹配「其他设备」更具体，避免设置/账号安全类页面文字误触发）。
         v83（用户定案）：检测到 → 推送+留证截图 → 置标记 → 抛异常终止当前任务；
         **不点「确定」**——14:43 实测点了之后 PC 客户端整个退出（窗口 exists:0），等于替用户
-        关游戏；弹窗留在屏幕上由用户处理。close_buff_after_task 见标记跳过收尾（死窗口上盲跑
-        只会乱点，14:43 日志盲试了 40 秒）。之后其它任务/调度重试再次检出时已标记 → 静默再抛
-        （不重复推送、不点击）。"""
+        关游戏；弹窗留在屏幕上由用户处理（附加好处 v85 用户指出：误启动其它任务时门禁立即
+        检出同一状态、立刻终止）。close_buff_after_task 见标记跳过收尾（死窗口上盲跑只会乱点，
+        14:43 日志盲试了 40 秒）。标记只在门禁扫描确认弹窗消失后才清（v85）→ 同一次被挤事件
+        跨任务/跨重试只推送一次；用户处理完后的再次被挤是新事件、会重新推送。"""
         if self.ocr(match=re.compile('在其他设备登录'),
                     box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
             if not self._kicked_offline:
@@ -466,6 +467,11 @@ class BaseOmjTask(BaseTask):
                     self.handle_coop_invite()
                 elif '在其他设备登录' in texts:
                     self._kick_check()
+            elif getattr(self, '_kicked_offline', False):
+                # v85: 门禁扫描确认被挤下线弹窗已消失（用户处理完/重新登录）→ 事件结束清标记，
+                # 之后的再次被挤是新事件、会重新推送。v83 曾在每轮运行入口盲清——调度重试时
+                # 弹窗还在，会把同一事件当新事件再推一次（推送刷屏），此为正确替代
+                self._kicked_offline = False
         finally:
             self._coop_busy = False
 
@@ -782,7 +788,8 @@ class BaseOmjTask(BaseTask):
         self._time_limit_start = None
         self._attack_budget = None
         self._rest_skip_logged = False
-        self._kicked_offline = False   # v83: 每轮运行入口清被挤下线标记（重试时若弹窗还在会静默再抛）
+        # v85: 被挤下线标记不再在运行入口清（入口盲清会让调度重试把同一事件当新事件重复推送）；
+        # 改由门禁扫描确认弹窗已消失时清（见 _coop_gate 的 elif 分支）
 
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 
@@ -1055,9 +1062,7 @@ class BaseOmjTask(BaseTask):
         for key, name in (('rest', '休息'), ('idle', '摸鱼'), ('home', '回主页'), ('timeout', '等待超时')):
             if stat.get(key):
                 parts.append(f"{name} {stat[key]} 次")
-        # v83: 被挤下线时小结只记日志不推送——踢下线的终止推送已经发过，一条就够（日志保留供取证）
-        self.log_info(f"📊 {title}｜" + "｜".join(parts),
-                      notify=notify and not getattr(self, '_kicked_offline', False))
+        self.log_info(f"📊 {title}｜" + "｜".join(parts), notify=notify)
 
     # 聊天面板真实布局（2026-11-30 用户截图，1920x1080）：占左半屏的浮层（x 0~0.50 全高），
     # 最左侧一列频道标签（x≈0.04），中间消息区（x 0.08~0.49, y 0.13~0.85），底部输入栏+「送信」，
