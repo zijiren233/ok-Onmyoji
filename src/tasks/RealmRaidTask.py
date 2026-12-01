@@ -159,7 +159,7 @@ class RealmRaidTask(BaseBattleTask):
             """把配置的预设应用到该页的锁定阵容上。失败不记录（下次进页重试），按该页当前阵容继续。"""
             if not self.config["Preset Enable"]:
                 return True
-            spec = self._resolve_preset(self.config[key])
+            spec = self._resolve_preset(self.config.get(key, ""))
             if spec != applied[page] and self._apply_raid_team(spec, page):
                 applied[page] = spec
             return True
