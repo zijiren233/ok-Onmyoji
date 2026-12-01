@@ -865,14 +865,9 @@ class VerifyLoopExplore(VerifyTask):
     def verify(self):
         self.in_home_and_back()
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 10)) * 60
-        ok = False
-        try:
-            ok = self._explore_phase(deadline)
-        finally:
-            # v55: 正式任务的 run() 有 finally 关加成，这里直接调 _explore_phase 绕过了它——
-            # 进详情页失败/异常/手动停止时加成会一直挂着（成功路径 _explore_phase 自己已关）
-            if not ok:
-                self.close_buff_after_task()
+        # v82: _explore_phase 自己 try/finally 全出口关加成（含失败路径），这里不再兜底关
+        # （此前 v55 的兜底会把失败路径关两次）
+        ok = self._explore_phase(deadline)
         self.check("探索阶段正常结束", ok, f"停止原因: {self._explore_stop_reason}")
         self.back_home_checked()
         return self.passed

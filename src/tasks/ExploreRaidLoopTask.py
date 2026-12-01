@@ -53,6 +53,12 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     #      （每 ~26 分钟一次的主页时机，摸鱼时钟才有机会触发；加成牌只是开关，不额外耗时）
     #   ② 票数 HUD 长期读不到时的兜底（此时同样回主页重新导航）
     EXPLORE_MAX_LAPS = 12
+    # v82：加成可能还开着的标记。只有探索阶段会开加成（Exploration_page 的 open_buff）；
+    # 突破阶段入口据此决定要不要防御性关一次——此前每轮突破入口无条件关，正常路径探索阶段末
+    # 刚关过 → 每次票满转突破都白花一次完整面板往返（13:13 日志实锤：第二次全程「本就未开启」，
+    # 8~15 秒纯开销）。生命周期：_run_impl 入口 True（运行起点状态未知）→ _explore_phase 开加成
+    # 前置 True → 任何一次 close_buff_after_task 后 False。类默认 False=验证项/其它任务不受影响。
+    _buffs_may_be_on = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -108,6 +114,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     def _run_impl(self):
         self.in_home_and_back()
         self._raid_page_teams = None  # v58: 本次运行在各突破页应用过的预设；新一轮运行阵容未知 → 首次进页必换
+        self._buffs_may_be_on = True  # v82: 运行起点加成状态未知（上轮/上个任务残留），首个突破入口据此防御关一次
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         # v49: 探索/突破两类失败分开计「连续」次数。此前共用一个计数且探索阶段一成功就清零——
         # 票满时探索阶段 0 圈即停也算「成功」，于是突破每次 error 计数都被清掉，3 次保护永不触发：
@@ -195,20 +202,26 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         if not self._home_visible():
             self.Back_Home()
         self._explore_stop_reason = None
-        if not self.Exploration_page(hard=False):
-            self.log_warning("Exploration_page 失败")
-            return False
-        # ⚠️ 点「困难」只是选中左栏难度页签，画面仍在章节详情页（真实日志：alone_battle 开局 2 秒即点到
-        # 右下角「探索」）。进章节场景由 Alone_battle 每圈开头的导航完成——它的设计前提就是从详情页/
-        # 落地页出发。v51~v54 这里叫 enter_chapter_scene()、注释写"进章节场景"，是误判（v55 更正）
-        if not self.select_hard_mode():
-            self.log_warning("选中困难难度失败")
-            return False
-        if not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
-                                 stop_when=lambda: self._explore_stop_check(deadline)):
-            self.log_warning("Alone_battle 未正常结束")
-            return False
-        self.close_buff_after_task()  # 阶段末关加成（票满转突破/时间收尾，加成牌是限时的）
+        # v82: 开加成前置标记（突破阶段入口据此判断要不要防御关）；阶段无论成败 finally 关加成——
+        # 此前失败路径（进页/选难度/打圈失败）不关加成，把限时牌漏给下一段
+        self._buffs_may_be_on = True
+        try:
+            if not self.Exploration_page(hard=False):
+                self.log_warning("Exploration_page 失败")
+                return False
+            # ⚠️ 点「困难」只是选中左栏难度页签，画面仍在章节详情页（真实日志：alone_battle 开局 2 秒即点到
+            # 右下角「探索」）。进章节场景由 Alone_battle 每圈开头的导航完成——它的设计前提就是从详情页/
+            # 落地页出发。v51~v54 这里叫 enter_chapter_scene()、注释写"进章节场景"，是误判（v55 更正）
+            if not self.select_hard_mode():
+                self.log_warning("选中困难难度失败")
+                return False
+            if not self.Alone_battle(laps=self.EXPLORE_MAX_LAPS,
+                                     stop_when=lambda: self._explore_stop_check(deadline)):
+                self.log_warning("Alone_battle 未正常结束")
+                return False
+        finally:
+            self.close_buff_after_task()  # 阶段末关加成（票满转突破/时间收尾/失败路径，加成牌是限时的）
+            self._buffs_may_be_on = False
         return True
 
     def _explore_stop_check(self, deadline):
@@ -232,12 +245,17 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 突破 ----------
 
     def _raid_phase(self, remain_s):
-        """② 突破阶段：关加成（防御残留）→ 个人+寮交替（_raid_alternation 整段复用，
+        """② 突破阶段：按需关残留加成 → 个人+寮交替（_raid_alternation 整段复用，
         含个人刷新冷却转寮、打八留一保级、战败重试全套）打到票尽/盘面冷却。
         返回 'done'=正常结束（含入场门槛判定票不足直接跳过）；'cooldown'=盘面打空且
-        刷新冷却中（票没花完，主循环自然回探索连打）；'error'=进不了结界页面。"""
-        # 防御残留加成（正常流程探索阶段末已关）：突破不吃经验加成，限时牌挂着白烧
-        self.close_buff_after_task()
+        刷新冷却中（票没花完，主循环自然回探索连打）；'error'=进不了结界页面。
+        v82：防御关加成改为按 _buffs_may_be_on 标记——正常路径探索阶段末刚关过，不再每轮
+        突破入口都白开一次面板（13:13 日志：第二次关加成全程「本就未开启」，8~15 秒纯开销）。"""
+        if self._buffs_may_be_on:
+            # 防御残留加成（运行起点未知 / 探索阶段失败前的残留；正常流程探索阶段末已关）：
+            # 突破不吃经验加成，限时牌挂着白烧
+            self.close_buff_after_task()
+            self._buffs_may_be_on = False
         cap = None
         if remain_s < 25 * 60:
             cap = max(1, int(remain_s // self.RAID_FIGHT_SECONDS))
