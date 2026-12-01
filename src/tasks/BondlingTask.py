@@ -30,8 +30,10 @@ class BondlingTask(BuffBattleTask):
     }
 
     # ── 锚点框（见类注释的分层标注；box_of_screen 端点坐标约定） ──
-    ENTRY_BOX = (0.90, 0.70, 1.0, 1.0)        # [实证] 探索大地图右缘「灵之境」竖排入口
-    TITLE_BOX = (0.02, 0.0, 0.32, 0.12)       # [OAS换算] 主界面左上标题「契灵之境」
+    BANNER_BOX = (0.05, 0.20, 0.80, 0.70)     # [实证] 探索大地图「契灵之境」竖排招牌宽扫
+    #   （17:59 用户截图在 x≈0.44/y≈0.35-0.50，但地图镜头可移动，宽扫覆盖）
+    EXPAND_ARROW_BOX = (0.53, 0.91, 0.59, 0.99)   # [实证] 底栏收起时的 » 展开箭头（17:59 截图）
+    EXPAND_BAR_BOX = (0.0, 0.55, 1.0, 1.0)    # [待校准] 底栏展开后「契灵之境」横向入口的区域
     AREA_BTN_BOX = (0.03, 0.84, 0.11, 0.96)   # [OAS换算] 探查界面左下「地域」按钮
     AREA_BOXES = {                            # [OAS换算] 地域选择页两个按钮
         "平安京": (0.47, 0.42, 0.60, 0.64),
@@ -68,13 +70,17 @@ class BondlingTask(BuffBattleTask):
             "Search Enable": "1",
         })
         self.config_description.update({
-            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低/中/高级盘子=结契捕捉"
-                             "（选哪个盘子按你游戏内结契设置的勾选为准，任务不代改设置）",
+            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低级盘子=每次只抓一次（游戏内非连续"
+                             "结契，失败拿奖励后重刷同一只）；中/高级盘子=支持「再次结契」连抓"
+                             "（连抓次数受下方 Catch Again Limit）。选哪个盘子须与游戏内结契设置"
+                             "的勾选一致，任务不代改设置",
             "Bondling Class": "目标契灵（决定进入哪个地域：镇墓兽/茨球/小黑/火灵=平安京，"
                               "针女/薙魂/月魔兔/狐火=逢魔之原）",
-            "Catch Again Limit": "中级/高级盘子的「再次结契」连抓上限（每次捕获失败后继续抓的次数）",
+            "Catch Again Limit": "仅中级/高级盘子生效：「再次结契」连抓上限；低级盘子每次只抓一次，"
+                                 "此项无效",
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
-            "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）",
+            "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
+                             "捕获成功消耗球后也靠它自动补",
         })
         self.config_type.update({
             "Bondling Mode": {
@@ -122,20 +128,34 @@ class BondlingTask(BuffBattleTask):
     # ---------- 页面导航 ----------
 
     def Bondling_page(self):
-        """主页 → 探索大地图 → 右缘「灵之境」入口 → 契灵之境主界面（标题确认为准）。"""
+        """主页 → 探索大地图 → 契灵之境入口 → 主界面（以「探查/地域」任一可读为准）。
+        入口两条路（2026-12-01_17-59 用户截图实证）：
+        ①地图上的「契灵之境」竖排招牌——镜头位置不固定（17:59 在 x≈0.44/y≈0.35-0.50），
+          先全图宽扫；
+        ②找不到时底栏可能是收起状态（17:59 截图底栏只有 御魂…地域鬼王 + » ）→ 点 » 展开后再扫。"""
         self.into_explore()
-        if not self.wait_click_ocr(match=re.compile('灵之境'),
-                                   box=self.box_of_screen(*self.ENTRY_BOX),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.snapshot("契灵-找不到入口")
-            return False
-        if not self.wait_ocr(match=re.compile('契灵之境|契灵'),
-                             box=self.box_of_screen(*self.TITLE_BOX),
-                             raise_if_not_found=False, time_out=8):
-            self.snapshot("契灵-进了但标题没认出")
-            return False
-        self.log_info("进入契灵之境主界面")
-        return True
+        if not self.wait_click_ocr(match=re.compile('契灵之境'),
+                                   box=self.box_of_screen(*self.BANNER_BOX),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1.5):
+            # 底栏展开（» 是图标无文字，按 17:59 截图位置点）后再扫一次（展开后的横向入口）
+            self.click_rect_random(self.EXPAND_ARROW_BOX, after_sleep=0.8)
+            if not self.wait_click_ocr(match=re.compile('契灵之境'),
+                                       box=self.box_of_screen(*self.EXPAND_BAR_BOX),
+                                       raise_if_not_found=False, time_out=4, after_sleep=1.5):
+                self.snapshot("契灵-找不到入口（横幅+底栏展开都未命中）")
+                return False
+        return self._bondling_ui_confirm()
+
+    def _bondling_ui_confirm(self):
+        """进契灵之境后的落点确认：「探查/挑战/地域」任一可读即算到位（主界面/探查/结契三种落点都接受，
+        后续 _goto_area/_ensure_* 会把状态收敛到探查界面）。"""
+        if self.wait_ocr(match=re.compile('探查|挑战|开战|地域'),
+                         box=self.box_of_screen(0.0, 0.5, 1.0, 1.0),
+                         raise_if_not_found=False, time_out=8):
+            self.log_info("进入契灵之境")
+            return True
+        self.snapshot("契灵-进了但界面没认出")
+        return False
 
     def _goto_area(self):
         """主界面 → 地域按钮 → 点目标地域 → 探查界面（以「探查」按钮可见为准）。"""
@@ -292,8 +312,10 @@ class BondlingTask(BuffBattleTask):
         return self._ensure_catch_ui()
 
     def _run_catch(self):
-        """结契循环：点「挑战」→ 结契战斗 → 捕获结算（再次结契连抓受 Catch Again Limit）。"""
-        again_left = int(self.config["Catch Again Limit"] or 10)
+        """结契循环（用户需求 2026-12-01：不断刷同一只 boss、低级盘子每次只抓一次、
+        主要拿挑战失败的奖励，捕获成功只是顺带）：失败→点「放弃」→同一只 boss 再挑战
+        （约束=盘子/抓捕剩余/次数/时限，谁先到谁停）；成功→球被消耗，回探查补球换下一只。
+        「再次结契」连抓只在中/高级盘子生效（低级盘子游戏设置即非连续，按钮不会出现）。"""
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not self._ensure_catch_ui():
                 if self._ensure_search_ui():
@@ -326,22 +348,21 @@ class BondlingTask(BuffBattleTask):
             self.trigger_count += 1
             self.count += 1
             if win:
-                self.log_info(f"捕获成功（第 {self.count} 场）")
-            else:
-                self.log_warning("捕获失败")
-                if again_left <= 0:
-                    self.log_warning("再次结契额度用完，本轮结束")
-                    return True
-                again_left -= 1
+                self.log_info(f"捕获成功（第 {self.count} 场）——球已消耗")
+                return True
+            self.log_warning(f"捕获失败（第 {self.count} 场）——拿挑战奖励后重刷同一只")
             self._grind_rest("契灵结契")
         return True
 
     def _catch_battle_wait(self):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。
         结构照 Find_finish 的快轮询骨架（v56 单帧合并扫描 + 轮间 0.2s 小睡），
-        OCR 合并扫描+通用结算兜底；超时按 BattleTime 语义返回 False。"""
+        OCR 合并扫描+通用结算兜底；超时按 BattleTime 语义返回 False。
+        「再次结契」只在中/高级盘子点（连抓，≤Catch Again Limit）；低级盘子=非连续，
+        失败走「放弃」回同一只 boss（用户需求：每次只抓一次）。"""
         result_box = self.box_of_screen(*self.CAP_RESULT_BOX)
         win = False
+        cap_again = self.config["Bondling Mode"] in ("中级盘子", "高级盘子")
         again_left = int(self.config["Catch Again Limit"] or 10)
 
         def check():
@@ -356,7 +377,7 @@ class BondlingTask(BuffBattleTask):
             if '捕获失败' in text:
                 win = False
                 return True
-            if '再次结契' in text and again_left > 0:
+            if '再次结契' in text and cap_again and again_left > 0:
                 again_left -= 1
                 self.click_rect_random((0.6, 0.78, 0.9, 0.92))
                 self.log_info(f"再次结契（剩余 {again_left} 次）")
