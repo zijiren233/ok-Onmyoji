@@ -40,7 +40,8 @@ class BondlingTask(BuffBattleTask):
     BANNER_BOX = (0.05, 0.20, 0.80, 0.70)     # [实证] 探索大地图「契灵之境」竖排招牌宽扫
     #   （17:59 用户截图在 x≈0.44/y≈0.35-0.50，但地图镜头可移动，宽扫覆盖）
     EXPAND_ARROW_BOX = (0.53, 0.91, 0.59, 0.99)   # [实证] 底栏收起时的 » 展开箭头（17:59 截图）
-    EXPAND_BAR_BOX = (0.0, 0.55, 1.0, 1.0)    # [待校准] 底栏展开后「契灵之境」横向入口的区域
+    BONDLING_ICON_BOX = (0.75, 0.84, 0.88, 0.97)  # [实证] 底栏展开后「契灵之境」图标（21:44 截图，模板匹配）
+    EXPAND_BAR_BOX = (0.55, 0.84, 0.90, 1.0)      # [实证] 底栏展开后文字行兜底 OCR 紧框（21:44 截图）
     AREA_BTN_BOX = (0.03, 0.84, 0.11, 0.98)   # [实证] 探查界面左下「地域」按钮（19-02 截图）
     AREA_BOXES = {                            # [实证] 地域选择页两个竖排招牌（仅用于 OCR 确认，招牌本身不可点）
         "平安京": (0.34, 0.30, 0.45, 0.58),
@@ -189,35 +190,34 @@ class BondlingTask(BuffBattleTask):
     # ---------- 页面导航 ----------
 
     def Bondling_page(self):
-        """主页 → 探索大地图 → 契灵之境入口 → 主界面（以「探查/地域」任一可读为准）。
-        入口两条路（2026-12-01_17-59 用户截图实证）：
-        ①地图上的「契灵之境」竖排招牌——镜头位置不固定（17:59 在 x≈0.44/y≈0.35-0.50），
-          先全图宽扫；
-        ②找不到时底栏可能是收起状态（17:59 截图底栏只有 御魂…地域鬼王 + » ）→ 点 » 展开后再扫。"""
+        """主页 → 探索大地图 → 底栏「契灵之境」模板匹配优先（21:44 截图实证，不随地图镜头移动）：
+        ①底栏已展开时直接模板匹配点击 Exploration_Bondling；
+        ②未展开则点 » 展开底栏，再模板匹配；
+        ③模板未命中时用紧框 EXPAND_BAR_BOX OCR 兜底（合并框按字符比例偏移防误点六道之门）。"""
         self.into_explore()
-        if not self.wait_click_ocr(match=re.compile('契灵之境'),
-                                   box=self.box_of_screen(*self.BANNER_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1.5):
-            # 底栏展开（» 是图标无文字，按 17:59 截图位置点）后再扫一次（展开后的横向入口）
+        icon_box = self.box_of_screen(*self.BONDLING_ICON_BOX)
+        if not self.wait_click_feature('Exploration_Bondling', threshold=0.8, box=icon_box,
+                                       raise_if_not_found=False, time_out=1.5, after_sleep=1.5):
+            # 底栏收起时点 » 展开，再模板匹配
             self.click_rect_random(self.EXPAND_ARROW_BOX, after_sleep=0.8)
-            hits = self.wait_ocr(match=re.compile('契灵之境'),
-                                 box=self.box_of_screen(*self.EXPAND_BAR_BOX),
-                                 raise_if_not_found=False, time_out=4)
-            if not hits:
-                self.snapshot("契灵-找不到入口（横幅+底栏展开都未命中）")
-                return False
-            # 21:24 日志实锤：底栏三个入口会被 OCR 合并成一个框「英杰试炼 六道之门 契灵之境」，
-            # 直接点框中心会落到中间的「六道之门」→ 按「契灵之境」在字符串中的比例位置精准点击
-            b = hits[0]
-            name = getattr(b, 'name', '') or '契灵之境'
-            idx = name.find('契灵之境')
-            frac = (idx + 2.0) / max(len(name), 1) if idx >= 0 else 0.5
-            cx = int(getattr(b, 'x', 0) + getattr(b, 'width', 0) * frac)
-            cy = int(getattr(b, 'y', 0) + getattr(b, 'height', 0) * 0.5)
-            if cx > 0 and cy > 0:
-                self.click(cx, max(1, cy - 25), after_sleep=1.5)
-            else:
-                self.click_box(b, after_sleep=1.5)
+            if not self.wait_click_feature('Exploration_Bondling', threshold=0.8, box=icon_box,
+                                           raise_if_not_found=False, time_out=3, after_sleep=1.5):
+                hits = self.wait_ocr(match=re.compile('契灵之境'),
+                                     box=self.box_of_screen(*self.EXPAND_BAR_BOX),
+                                     raise_if_not_found=False, time_out=3)
+                if not hits:
+                    self.snapshot("契灵-找不到入口（模板+底栏OCR都未命中）")
+                    return False
+                b = hits[0]
+                name = getattr(b, 'name', '') or '契灵之境'
+                idx = name.find('契灵之境')
+                frac = (idx + 2.0) / max(len(name), 1) if idx >= 0 else 0.5
+                cx = int(getattr(b, 'x', 0) + getattr(b, 'width', 0) * frac)
+                cy = int(getattr(b, 'y', 0) + getattr(b, 'height', 0) * 0.5)
+                if cx > 0 and cy > 0:
+                    self.click(cx, max(1, cy - 25), after_sleep=1.5)
+                else:
+                    self.click_box(b, after_sleep=1.5)
         return self._bondling_ui_confirm()
 
     def _bondling_ui_confirm(self):
