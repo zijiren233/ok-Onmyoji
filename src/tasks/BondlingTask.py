@@ -35,9 +35,9 @@ class BondlingTask(BuffBattleTask):
     EXPAND_ARROW_BOX = (0.53, 0.91, 0.59, 0.99)   # [实证] 底栏收起时的 » 展开箭头（17:59 截图）
     EXPAND_BAR_BOX = (0.0, 0.55, 1.0, 1.0)    # [待校准] 底栏展开后「契灵之境」横向入口的区域
     AREA_BTN_BOX = (0.03, 0.84, 0.11, 0.98)   # [实证] 探查界面左下「地域」按钮（19-02 截图）
-    AREA_BOXES = {                            # [OAS换算] 地域选择页两个按钮
-        "平安京": (0.47, 0.42, 0.60, 0.64),
-        "逢魔之原": (0.52, 0.15, 0.65, 0.29),
+    AREA_BOXES = {                            # [实证] 地域选择页两个竖排招牌（19-07 截图）
+        "平安京": (0.34, 0.30, 0.45, 0.58),
+        "逢魔之原": (0.66, 0.08, 0.77, 0.38),
     }
     SEARCH_BTN_BOX = (0.86, 0.76, 0.99, 0.96)  # [实证] 探查按钮（19-02 截图右下）
     FIRE_BOX = (0.85, 0.74, 1.0, 0.97)         # [实证] 结契「挑战」按钮（18-48 截图右下）
@@ -69,11 +69,11 @@ class BondlingTask(BuffBattleTask):
     _PRESET_CONFIRM_BOX = (0.38, 0.55, 0.72, 0.70)
     # [实证] 探查首页 4 个契灵槽位中心（19-02 截图实测）
     BALL_SLOTS = [(0.19, 0.72), (0.35, 0.75), (0.55, 0.69), (0.74, 0.70)]
-    CAP_RESULT_BOX = (0.15, 0.25, 0.85, 0.85)  # 结算横幅区（捕获成功/失败/再次结契/放弃）
+    CAP_RESULT_BOX = (0.20, 0.30, 0.80, 0.94)  # [实证] 结算横幅+底按钮区（19-09 截图：结契失败+放弃结契/再次结契）
     REWARD_BOX = (0.35, 0.25, 0.65, 0.42)      # 「获得奖励」卷轴（v34 同款）
 
-    # 结契结算合并正则（捕获结果 + 放弃 + 再次结契 + 通用结算兜底）
-    CAP_RESULT_RE = re.compile('捕获成功|捕获失败|再次结契|放弃|获得奖励')
+    # 结契结算合并正则（19-09 截图实证：结契失败/放弃结契/再次结契；兼容捕获成功/失败）
+    CAP_RESULT_RE = re.compile('结契成功|捕获成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -495,24 +495,25 @@ class BondlingTask(BuffBattleTask):
         again_left = int(self.config["Catch Again Limit"] or 10)
 
         def check():
-            nonlocal win
+            nonlocal win, again_left
             hits = self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
                                  raise_if_not_found=False, time_out=1)
             text = ''.join(b.name for b in (hits or []))
-            if '捕获成功' in text:
+            if '结契成功' in text or '捕获成功' in text:
                 win = True
                 self.click_rect_random((0.3, 0.4, 0.7, 0.8))
                 return True
-            if '捕获失败' in text:
-                win = False
-                return True
             if '再次结契' in text and cap_again and again_left > 0:
                 again_left -= 1
-                self.click_rect_random((0.6, 0.78, 0.9, 0.92))
+                self.click_rect_random((0.53, 0.83, 0.70, 0.91))   # [实证] 19-09 截图「再次结契」
                 self.log_info(f"再次结契（剩余 {again_left} 次）")
                 return False
             if '放弃' in text:
-                self.click_rect_random((0.3, 0.78, 0.55, 0.92))
+                win = False
+                self.click_rect_random((0.30, 0.83, 0.48, 0.91))   # [实证] 19-09 截图「放弃结契」
+                return True
+            if '结契失败' in text or '捕获失败' in text:
+                win = False
                 return True
             if self.find_one('Battle_Success', threshold=0.9, box=self.B('success_box')):
                 self.click_rect_random((0.1, 0.1, 0.9, 0.47))
