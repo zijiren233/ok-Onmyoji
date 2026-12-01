@@ -341,12 +341,12 @@ class BondlingTask(BuffBattleTask):
             if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_name:
                 if self._switch_bondling_preset(team_name):
                     self._bondling_team_ready = team_name
-            ok = self._run_catch()
-            if self._daily_capped('契灵'):
+            res = self._run_catch()
+            if self._daily_capped('契灵') or res == 'done':
                 return True
-            if not ok:
+            if res != 'next':
                 return False
-            # 一轮捕捉完回探查界面继续下一球
+            # 当前球已捕获消耗，等待回到探查首页继续下一球
             if not self._ensure_search_ui():
                 return False
 
@@ -490,38 +490,41 @@ class BondlingTask(BuffBattleTask):
         return True
 
     def _click_ball_slot(self):
-        """[待校准] 探查界面点球槽进结契界面（OAS stone_1..4 rel 换算的中心点）。"""
-        slot = self.BALL_SLOTS[(self.count - 1) % len(self.BALL_SLOTS)]
-        self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
-                               after_sleep=1.5)
-        return self._ensure_catch_ui()
+        """[实证] 探查首页依次尝试 4 个契灵槽位（19-02 截图：空槽点不进结契页，有契灵的槽位点进结契页）。"""
+        n = len(self.BALL_SLOTS)
+        start = (self.count - 1) % n
+        for i in range(n):
+            slot = self.BALL_SLOTS[(start + i) % n]
+            self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
+                                   after_sleep=1.2)
+            if self._ensure_catch_ui():
+                return True
+        return False
 
     def _run_catch(self):
-        """结契循环（用户需求 2026-12-01：不断刷同一只 boss、低级盘子每次只抓一次、
-        主要拿挑战失败的奖励，捕获成功只是顺带）：失败→点「放弃」→同一只 boss 再挑战
-        （约束=盘子/抓捕剩余/次数/时限，谁先到谁停）；成功→球被消耗，回探查补球换下一只。
-        「再次结契」连抓只在中/高级盘子生效（低级盘子游戏设置即非连续，按钮不会出现）。"""
+        """结契循环：失败→点「放弃结契」→同一只 boss 再挑战；成功→球被消耗，返回 'next' 回探查换下一球；
+        盘子/抓捕剩余用完或次数/时限/上限到达返回 'done' 正常结束整个结契任务；异常返回 'error'。"""
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not self._ensure_catch_ui():
                 if self._ensure_search_ui():
                     self.log_info("已回到探查界面，本轮结契结束")
-                    return True
+                    return 'next'
                 self.snapshot("契灵-结契界面丢失")
-                return False
+                return 'error'
             plate = self._plate_left()
             if plate == 0:
                 self.log_warning("盘子用完，结契结束")
-                return True
+                return 'done'
             if self._ball_left() == 0:
                 self.log_warning("抓捕剩余用完，结契结束")
-                return True
+                return 'done'
             if not self.wait_click_ocr(match=re.compile('挑战|开战'),
                                        box=self.box_of_screen(*self.FIRE_BOX),
                                        raise_if_not_found=False, time_out=4, after_sleep=1):
                 self.snapshot("契灵-找不到挑战按钮")
-                return False
+                return 'error'
             if self._cap_hit('契灵', '结契阶段'):
-                return True
+                return 'done'
             if self.trigger_count == 1:
                 if self.config["Lock Team Enable"]:
                     self.Lock_team(self.LOCK_BOX, lock=True)   # v18 教训：上锁直进
@@ -534,10 +537,10 @@ class BondlingTask(BuffBattleTask):
             self.count += 1
             if win:
                 self.log_info(f"捕获成功（第 {self.count} 场）——球已消耗")
-                return True
+                return 'next'
             self.log_warning(f"捕获失败（第 {self.count} 场）——拿挑战奖励后重刷同一只")
             self._grind_rest("契灵结契")
-        return True
+        return 'done'
 
     def _catch_battle_wait(self):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。
