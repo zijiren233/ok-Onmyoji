@@ -98,11 +98,11 @@ class BondlingTask(BuffBattleTask):
     _PRESET_CONFIRM_BOX = (0.38, 0.55, 0.72, 0.70)
     # [实证] 探查首页 4 个契灵槽位中心（19-02 截图实测）
     BALL_SLOTS = [(0.19, 0.72), (0.35, 0.75), (0.55, 0.69), (0.74, 0.70)]
-    CAP_RESULT_BOX = (0.20, 0.30, 0.80, 0.94)  # [实证] 结算横幅+底按钮区（19-09 截图：结契失败+放弃结契/再次结契）
+    CAP_RESULT_BOX = (0.20, 0.30, 0.96, 0.94)  # [实证] 19-09/22-04 截图：结契失败+放弃/再次 + 结契成功展示页(联结成功/升至10级解锁)
     REWARD_BOX = (0.35, 0.25, 0.65, 0.42)      # 「获得奖励」卷轴（v34 同款）
 
-    # 结契结算合并正则（19-09 截图实证：结契失败/放弃结契/再次结契；兼容捕获成功/失败）
-    CAP_RESULT_RE = re.compile('结契成功|捕获成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励')
+    # 结契结算合并正则（19-09/22-04 截图实证：成功展示页必有「升至10级解锁」，触发术印有「联结成功」）
+    CAP_RESULT_RE = re.compile('结契成功|捕获成功|升至10级解锁|升至20级解锁|联结成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -640,9 +640,9 @@ class BondlingTask(BuffBattleTask):
             hits = self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
                                  raise_if_not_found=False, time_out=1)
             text = ''.join(b.name for b in (hits or []))
-            if '结契成功' in text or '捕获成功' in text:
+            if any(k in text for k in ('结契成功', '捕获成功', '升至10级解锁', '升至20级解锁', '联结成功')):
                 win = True
-                self.click_rect_random((0.3, 0.4, 0.7, 0.8))
+                self.click_rect_random((0.05, 0.15, 0.15, 0.28))   # 22-04 截图：点左上空白关展示页
                 return True
             if '再次结契' in text and cap_again and again_left > 0:
                 again_left -= 1
