@@ -121,6 +121,7 @@ class BondlingTask(BuffBattleTask):
             "Group Name": "",
             "Team Name": "",
             "Spell Link": "不切换",
+            "Summary Notify": True,
         })
         self.config_description.update({
             "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低/中/高级盘子=自动在游戏「结契设置」"
@@ -138,6 +139,7 @@ class BondlingTask(BuffBattleTask):
             "Team Name": "队伍预设名字（开启 Preset Enable 时在结契页「队伍预设」面板直接换队，留空不换）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
+            "Summary Notify": "任务结束时推送运行小结通知（战绩/用时/休息等）",
         })
         self.config_type.update({
             "Bondling Mode": {
@@ -158,10 +160,12 @@ class BondlingTask(BuffBattleTask):
 
     def run(self):
         self._humanize_reset()
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             self.close_buff_after_task()
+            self.log_summary(t0, "契灵小结", notify=bool(self.config.get("Summary Notify", True)))
 
     def _run_impl(self):
         self.in_home_and_back()
