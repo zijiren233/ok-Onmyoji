@@ -54,6 +54,11 @@ class BondlingTask(BuffBattleTask):
     PRESET_BTN_BOX = (0.52, 0.78, 0.73, 0.88)
     PRESET_BTN_POS = (0.618, 0.81)
     SETTINGS_BTN_BOX = (0.03, 0.59, 0.12, 0.67)
+    # 顶部两个开关（18-49 截图实测：开启时左半滑槽为暖橙 RGB≈[223,150,56]）
+    SETTINGS_MINIMAL_TRACK = (0.599, 0.226, 0.616, 0.246)
+    SETTINGS_MINIMAL_POS = (0.618, 0.236)
+    SETTINGS_AUTO_TRACK = (0.599, 0.286, 0.616, 0.306)
+    SETTINGS_AUTO_POS = (0.618, 0.296)
     SETTINGS_PLATE_POS = {
         "低级盘子": (0.422, 0.418),            # 百物式盘
         "中级盘子": (0.531, 0.418),            # 千咒式盘
@@ -94,6 +99,7 @@ class BondlingTask(BuffBattleTask):
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
+            "Minimal Mode": True,
             "Continuous Catch": False,
             "Priority Bond": False,
             "Stone Enable": False,
@@ -108,6 +114,7 @@ class BondlingTask(BuffBattleTask):
                               "针女/薙魂/月魔兔/狐火=逢魔之原）",
             "Continuous Catch": "对应游戏「结契设置」的「连续使用式盘至结契成功」（百物最多10次/千咒最多5次，"
                                 "万象必定成功无此项）：关=每次只抓一次；开=游戏内连续使用至成功",
+            "Minimal Mode": "对应游戏「结契设置」的「结契极简模式」（默认开）；「自动结契」由任务强制开启",
             "Priority Bond": "对应游戏「结契设置」的「优先连接羁绊式神」（是/否）",
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
@@ -350,6 +357,19 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_search_ui():
                 return False
 
+    def _is_toggle_on(self, track_rect):
+        """检测结契设置滑槽开关是否开启（18-49 截图实测：开启时左半暖橙 RGB≈[223,150,56]）。"""
+        frame = getattr(self, "frame", None)
+        if frame is None:
+            return None
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = track_rect
+        patch = frame[int(y1 * h):int(y2 * h), int(x1 * w):int(x2 * w)]
+        if patch.size == 0:
+            return None
+        b, g, r = patch.mean(axis=(0, 1))
+        return bool(r > 180 and g > 110 and (r - b) > 100)
+
     def _apply_catch_settings(self):
         """进入结契界面后自动配置游戏自带「结契设置」（18-49 截图实证，每轮运行只配一次）：
         1) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）；
@@ -373,6 +393,16 @@ class BondlingTask(BuffBattleTask):
                              raise_if_not_found=False, time_out=3):
             self.log_warning("「结契设置」面板未打开，跳过自动配置")
             return False
+        # 0a) 结契极简模式：按 Minimal Mode 开关对齐
+        want_minimal = bool(self.config.get("Minimal Mode", True))
+        cur_minimal = self._is_toggle_on(self.SETTINGS_MINIMAL_TRACK)
+        if cur_minimal is not None and cur_minimal != want_minimal:
+            self.click_relative(*self.SETTINGS_MINIMAL_POS, after_sleep=0.4)
+        # 0b) 自动结契：强制开启（未开则自动点开）
+        cur_auto = self._is_toggle_on(self.SETTINGS_AUTO_TRACK)
+        if cur_auto is False:
+            self.click_relative(*self.SETTINGS_AUTO_POS, after_sleep=0.4)
+            self.log_info("检测到「自动结契」未开启，已自动开启")
         # 1) 选默认式盘
         self.click_relative(plate_pos[0], plate_pos[1], after_sleep=0.4)
         # 2) 连续使用式盘：万象式盘(高级盘子)必定成功无此单选（20-01 截图实证），跳过不点
