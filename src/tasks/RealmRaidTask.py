@@ -426,17 +426,19 @@ class RealmRaidTask(BaseBattleTask):
                                     x=bx + off - half, y=by - half,
                                     to_x=bx + off + half, to_y=by + half,
                                     threshold=0.6, frame=frame)
-                    picked = None
+                    parts = []
                     for b in hits or []:   # v32 教训：找不到时防御空/None
                         text = b.name.strip()
                         if re.fullmatch(r'\d{1,2}', text) and b.confidence >= 0.6:
-                            picked = int(text)
-                            break
-                    if picked is not None:
-                        levels.append(picked)
+                            parts.append((b.x + b.width / 2, text))
+                    if parts:
+                        # v78：det 偶尔把两位数拆成两个单数字框（12-01 12:26 实测 56 盘读出
+                        # [5,6,55,56]，其中 5/6 就是拆散的 56）——按 x 中心排序拼接恢复完整值
+                        parts.sort(key=lambda p: p[0])
+                        levels.append(int(''.join(t for _, t in parts)))
                         break   # 该徽章已读出，不必再试第二组中心
-            # v71：读数明细暴露给爬升判定（_raid_climb）——「确定低于目标」需要一致性证据，
-            # 只看众数不够（众数对了但读数少/有杂音时不算高信任）
+            # v71/v78：读数明细暴露给爬升判定（_raid_climb）——「确定低于目标」需要
+            # 众数占优的证据（≥3 票且过半），只看众数不够
             self._last_level_reads = list(levels)
             if not levels:
                 return None
@@ -500,9 +502,10 @@ class RealmRaidTask(BaseBattleTask):
         刷新固定 5 分钟冷却：降级期间原地等待（不绕寮，保持降级序列连续；退出恢复原标志）。
         返回 'ok'=已到目标/无需降级；'skip'=等级读不到（已告警）；'stuck'=刷新不可用；
         'cap'=连降 max_pages 页仍未到目标（防等级识别卡死空转）。
-        v71：lv < 目标且读数高信任（≥3 张且完全一致）→ 置 _raid_climb=True（本盘暂停退四，
-        打满 9/9 升级——退四保级会把等级永远按在当前值，目标更高时永远爬不上去）；等于目标、
-        读不到、或读数不足/有杂音 → _raid_climb=False（维持退四保级，安全默认与 v70 前一致）。"""
+        v71/v78：lv < 目标且读数高信任（众数得票 ≥3 且不少于读数一半——「完全一致」在实盘
+        det 拆字/误读下永不成立，见 _board_level_majority 的 v78 注）→ 置 _raid_climb=True
+        （本盘暂停退四，打满 9/9 升级——退四保级会把等级永远按在当前值，目标更高时永远爬不上去）；
+        等于目标、读不到、或票数不足 → _raid_climb=False（维持退四保级，安全默认与 v70 前一致）。"""
         saved = self.ryou_may_have_work
         self.ryou_may_have_work = False
         try:
@@ -515,14 +518,20 @@ class RealmRaidTask(BaseBattleTask):
                 if lv <= target:
                     if lv < target:
                         reads = getattr(self, '_last_level_reads', [])
-                        confident = len(reads) >= 3 and len(set(reads)) == 1
+                        votes = reads.count(lv)
+                        # v78：「完全一致」太苛刻——det 拆数字/误读尾数让实盘读数几乎必有杂音
+                        # （12-01 12:26 实测 56 盘 [5,6,55,56]，众数 56 明明正确却被判不一致，
+                        # 爬升从未激活）。改为「众数得票 ≥3 且不少于读数一半」；不足则留证+维持
+                        # 保级（安全默认不变）
+                        confident = len(reads) >= 3 and votes >= 3 and votes * 2 >= len(reads)
                         self._raid_climb = confident
                         if confident:
                             self.log_info(f"结界等级 {lv} 低于目标 {target}"
-                                          f"（{len(reads)}/9 张读数完全一致）→ 本盘不退四，打满升级")
+                                          f"（{votes}/{len(reads)} 张读数为 {lv}）→ 本盘不退四，打满升级")
                         else:
-                            self.log_info(f"结界等级 {lv} 低于目标 {target}，但读数不足或不一致"
-                                          f"（{len(reads)} 张：{sorted(set(reads))}）→ 维持退四保级")
+                            self.snapshot("等级读数分歧")
+                            self.log_info(f"结界等级 {lv} 低于目标 {target}，但众数得票不足"
+                                          f"（{votes}/{len(reads)} 张：{sorted(set(reads))}）→ 维持退四保级")
                     else:
                         self._raid_climb = False
                         if page > 1:
