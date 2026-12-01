@@ -643,10 +643,26 @@ class BaseBattleTask(BaseOmjTask):
         )
         if not results:
             self.log_info("OCR 未检测到任何加成文字")
-            self.sleep(1)
-            self.click_relative(0.32, 0.07)  # 未找到加成也要关闭面板，避免遮挡后续识别
+            self._close_buff_panel(buff_pattern)
             return []
         return results
+
+    def _close_buff_panel(self, buff_pattern):
+        """v72：收起加成面板并**复核真的收了**（此前 sleep(1)+盲点灯笼不验证——用户 2026-12-01
+        日志实锤：面板收起点击后仅 0.1 秒就点大地图 Back，点击撞进收起动画被吞，In_Home 3 秒
+        超时 → 每次收尾都靠 backhome 兜底再点一次）。点加成灯笼收面板（Open_Buff 开面板时模板
+        就命中在 ≈(0.33, 0.08)，同一位置再点=收起）→ OCR 复核面板文字消失（面板开着时行文字
+        必在，关了必不在；行文字 on/off 状态都有，只看面板整体开不开）→ 还在再点一次。"""
+        self.click_relative(0.32, 0.07, after_sleep=0.8)
+        if self.wait_ocr(match=re.compile(buff_pattern),
+                         box=self.box_of_screen(0.29, 0.18, 0.72, 0.85),
+                         raise_if_not_found=False, time_out=1) is None:
+            return True   # 面板文字已消失 = 已收起
+        self.log_info("加成面板还没收起，再点一次")
+        self.click_relative(0.32, 0.07, after_sleep=0.8)
+        return self.wait_ocr(match=re.compile(buff_pattern),
+                             box=self.box_of_screen(0.29, 0.18, 0.72, 0.85),
+                             raise_if_not_found=False, time_out=1) is None
 
     def _buff_state(self, match):
         """加成行开关状态：看行内「剩余时间牌」颜色（黄牌=生效中，红牌=未激活）。
@@ -722,8 +738,7 @@ class BaseBattleTask(BaseOmjTask):
                     break
                 if attempt == 0:
                     self.log_info(f"{name} 点击后未检测到开启，重试一次")
-        self.sleep(1)
-        self.click_relative(0.32, 0.07)
+        self._close_buff_panel(buff_pattern)   # v72：原来 sleep(1)+盲点灯笼不验证——见 _close_buff_panel 注释
         return True
 
     def _map_back_home(self):
