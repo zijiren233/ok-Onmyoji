@@ -32,6 +32,7 @@ class RealmRaidTask(BaseBattleTask):
         # （v58）——该配置键从突破/循环任务的 UI 移除（JSON 里的旧值会被框架按未知键丢弃；
         # 其它任务不受影响，键仍在 BaseBattleTask 里）
         self.default_config.pop("Lock Team Enable", None)
+        self.default_config.pop("Preset Team", None)
 
 
         self.default_config.update({
@@ -39,8 +40,7 @@ class RealmRaidTask(BaseBattleTask):
             "Raid Level": 58,   # v90: 用户定案默认 58（此前 57；已有配置 JSON 落盘值优先于这里）
             "RealmRaid":True,
             "RyouToppa":False,
-            "RealmRaid_Team":"1,1",
-            "RyouToppa_Team": "1,1",
+            "Group Name": "",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
             "Evidence Shots": True,
@@ -59,7 +59,8 @@ class RealmRaidTask(BaseBattleTask):
                           "退战不消耗突破券，降级零票耗。0/留空=不检测只保级；等级读不到会告警跳过"
                           "（先用验证项「突破盘等级识别」校准）",
             "AttackNumber":"对于结界突破无需填写",
-            "Team Name": "突破队伍名字：RealmRaid_Team / RyouToppa_Team 留空时，按此名字在突破页右下角「队伍预设」面板里选队并出战（突破换队不走式神录）",
+            "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
+            "Team Name": "突破队伍预设名字（开启 Preset Enable 时在突破页右下角「队伍预设」面板选队并出战，留空不换）",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机摸鱼/休息一次，与战斗快慢无关，如 1,10,25（1开启 0关闭）",
             "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
@@ -262,7 +263,7 @@ class RealmRaidTask(BaseBattleTask):
         return bool(self.wait_until(lambda: not self._page_preset_open(), time_out=2, settle_time=0,
                                     raise_if_not_found=False))
 
-    def switch_team_by_page_preset(self, team_name):
+    def switch_team_by_page_preset(self, team_name, group_name=""):
         """在突破页右下角的「队伍预设」面板里按名字选队并点「出战」（必须是当前停在个人页或寮页）。
         突破的阵容是锁定的、且独立于式神录的"当前阵容"——在式神录里换预设不影响它，所以突破换队
         只能在这里做（用户的设计）。当前分组（打开时默认所在的分组）从上往下找，找不到再翻其它分组。"""
@@ -291,25 +292,25 @@ class RealmRaidTask(BaseBattleTask):
             self.log_warning("「队伍预设」面板没有打开（没看到「出战」按钮）")
             return False
         self.snapshot("队伍预设面板-打开")      # 真机行为未经实测，留图备查（验证任务会存盘，正式任务里是空操作）
+        if group_name:
+            grp = self.wait_ocr(match=re.compile(group_name),
+                                box=self.box_of_screen(*self._PRESET_GROUP_BOX),
+                                raise_if_not_found=False, time_out=2)
+            if not grp:
+                self.log_warning(f"页面「队伍预设」面板里没有找到分组「{group_name}」，按当前阵容继续")
+                self._page_preset_close()
+                return False
+            self.click_box(grp[0], after_sleep=0.8)
         rx = re.compile(team_name)
         name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
-        others = [b for b in (self.ocr(match=re.compile('分组'), box=self.box_of_screen(*self._PRESET_GROUP_BOX)) or [])
-                  if '默认' not in b.name]      # 「默认分组」不含"分组2"这类可切目标，打开时就在它里面
         target = None
-        for group in [None] + others:          # 先在打开时的分组找，再逐个切到其它分组找
-            if group is not None:
-                if not self._page_preset_open():
-                    break
-                self.click_box(group, after_sleep=0.8)
-            for page in range(4):
-                target = next((b for b in (self.ocr(match=rx, box=name_box) or []) if re.search(rx, b.name)), None)
-                if target is not None:
-                    break
-                if page < 3:                   # 卡片列表上翻一页（手指上滑），停稳后再认
-                    self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
-                    self.sleep(0.9)
+        for page in range(4):
+            target = next((b for b in (self.ocr(match=rx, box=name_box) or []) if re.search(rx, b.name)), None)
             if target is not None:
                 break
+            if page < 3:                       # 卡片列表上翻一页（手指上滑），停稳后再认
+                self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
+                self.sleep(0.9)
         if target is None:
             self.log_warning(f"页面「队伍预设」面板里没有找到名为「{team_name}」的队伍，按当前阵容继续")
             self._page_preset_close()
@@ -351,7 +352,8 @@ class RealmRaidTask(BaseBattleTask):
             self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（队伍编号留空且没填 Team Name），不换队")
             return False
         if spec[0] == 'name':
-            return self.switch_team_by_page_preset(spec[1])
+            group_name = str(self.config.get("Group Name") or "").strip()
+            return self.switch_team_by_page_preset(spec[1], group_name=group_name)
         self.log_warning(f"{'寮' if page == 'ryou' else '个人'}突破队伍配置的是编号 {spec[1]},{spec[2]}：突破页「队伍预设」"
                          f"面板暂不支持按编号选队（式神录换队对锁定的突破阵容不生效），按当前阵容继续。"
                          f"请把队伍编号留空、在 Team Name 里填队伍名字")

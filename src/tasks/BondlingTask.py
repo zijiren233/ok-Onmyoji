@@ -100,6 +100,8 @@ class BondlingTask(BuffBattleTask):
         super().__init__(*args, **kwargs)
 
         self.name = "战斗-契灵之境"
+        self.default_config.pop("Preset Team", None)
+        self.config_description.pop("Preset Team", None)
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
@@ -108,6 +110,7 @@ class BondlingTask(BuffBattleTask):
             "Priority Bond": False,
             "Stone Enable": False,
             "Search Enable": True,
+            "Group Name": "",
             "Team Name": "",
             "Spell Link": "不切换",
         })
@@ -123,8 +126,8 @@ class BondlingTask(BuffBattleTask):
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
-            "Team Name": "按名字在结契页「队伍预设」面板直接换队（开启 Preset Enable 时生效，"
-                         "无需进式神录或进战后再切；留空则沿用 Preset Team 编号）",
+            "Group Name": "队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
+            "Team Name": "队伍预设名字（开启 Preset Enable 时在结契页「队伍预设」面板直接换队，留空不换）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
         })
@@ -158,11 +161,7 @@ class BondlingTask(BuffBattleTask):
         self._catch_settings_applied = False
         self._spell_link_applied = False
         self._bondling_team_ready = None
-        team_name = str(self.config.get("Team Name") or "").strip()
-        if self.config["Preset Enable"] and not team_name:
-            # 未填 Team Name 时兼容旧编号换队；填了 Team Name 则在结契页「队伍预设」面板直接换，不绕式神录
-            self.group, self.team = self._parse_preset(self.config["Preset Team"])
-            self.SwitchSoul_by_num(self.group, self.team)
+        # 换队统一在结契页「队伍预设」面板按 Group Name / Team Name 执行，不再走式神录编号
         if not self.Bondling_page():
             self.log_warning("进不了契灵之境（入口/标题识别失败），已留证", screenshot=True)
             return False
@@ -357,9 +356,11 @@ class BondlingTask(BuffBattleTask):
             self._apply_catch_settings()
             self._apply_spell_link()
             team_name = str(self.config.get("Team Name") or "").strip()
-            if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_name:
-                if self._switch_bondling_preset(team_name):
-                    self._bondling_team_ready = team_name
+            group_name = str(self.config.get("Group Name") or "").strip()
+            team_key = (group_name, team_name)
+            if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_key:
+                if self._switch_bondling_preset(team_name, group_name=group_name):
+                    self._bondling_team_ready = team_key
             res = self._run_catch()
             if self._daily_capped('契灵') or res == 'done':
                 return True
@@ -472,9 +473,8 @@ class BondlingTask(BuffBattleTask):
         self._spell_link_applied = True
         return True
 
-    def _switch_bondling_preset(self, team_name):
-        """在结契页底栏「队伍预设」面板直接按名字换队出战（18-48 截图实证，与突破同款面板，
-        无需进式神录或进战后再切）。"""
+    def _switch_bondling_preset(self, team_name, group_name=""):
+        """在结契页底栏「队伍预设」面板直接按分组名/队伍名换队出战（group_name 留空不切分组）。"""
         if not team_name:
             return False
         go_box = self.box_of_screen(*self._PRESET_GO_BOX)
@@ -493,25 +493,26 @@ class BondlingTask(BuffBattleTask):
             else:
                 self.log_warning("结契页「队伍预设」面板未打开")
                 return False
+        if group_name:
+            grp = self.wait_ocr(match=re.compile(group_name),
+                                box=self.box_of_screen(*self._PRESET_GROUP_BOX),
+                                raise_if_not_found=False, time_out=2)
+            if not grp:
+                self.log_warning(f"结契页「队伍预设」里未找到分组「{group_name}」，按当前阵容继续")
+                self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=0.6)
+                return False
+            self.click_box(grp[0], after_sleep=0.8)
         rx = re.compile(team_name)
         name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
-        others = [b for b in (self.ocr(match=re.compile('分组'),
-                                       box=self.box_of_screen(*self._PRESET_GROUP_BOX)) or [])
-                  if '默认' not in b.name]
         target = None
-        for group in [None] + others:
-            if group is not None:
-                self.click_box(group, after_sleep=0.8)
-            for page in range(4):
-                target = next((b for b in (self.ocr(match=rx, box=name_box) or [])
-                               if re.search(rx, b.name)), None)
-                if target is not None:
-                    break
-                if page < 3:
-                    self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
-                    self.sleep(0.9)
+        for page in range(4):
+            target = next((b for b in (self.ocr(match=rx, box=name_box) or [])
+                           if re.search(rx, b.name)), None)
             if target is not None:
                 break
+            if page < 3:
+                self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
+                self.sleep(0.9)
         if target is None:
             self.log_warning(f"结契页「队伍预设」里未找到「{team_name}」，按当前阵容继续")
             self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=0.6)
