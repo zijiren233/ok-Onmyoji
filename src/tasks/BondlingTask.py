@@ -61,9 +61,14 @@ class BondlingTask(BuffBattleTask):
         "高级盘子": (0.71, 0.01, 0.81, 0.08),
     }
     PLATE_PLUS_POS = {
-        "低级盘子": (0.514, 0.043),
-        "中级盘子": (0.668, 0.043),
-        "高级盘子": (0.818, 0.043),
+        "低级盘子": (0.518, 0.041),
+        "中级盘子": (0.667, 0.041),
+        "高级盘子": (0.817, 0.042),
+    }
+    PLATE_PLUS_BOXES = {                      # [实证] 01-27 截图实测 + 号模板检测框（无 + 号=已达购买上限）
+        "低级盘子": (0.495, 0.015, 0.540, 0.070),
+        "中级盘子": (0.645, 0.015, 0.690, 0.070),
+        "高级盘子": (0.795, 0.015, 0.840, 0.070),
     }
     BUY_PLATE_KEY = {
         "低级盘子": "Buy Low Plate",
@@ -395,11 +400,10 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_catch_ui():
                 self.snapshot("契灵-不在结契界面")
                 return False
-            # 一进结契页 fast-path：盘子为 0 且未开启自动购买 → 直接提前结束；
-            # 若开启了对应购盘开关，则延迟到 _run_catch 点「挑战」前统一购买并复核余量
-            buy_key = self.BUY_PLATE_KEY.get(self.config.get("Bondling Mode", ""))
-            if self._plate_left() == 0 and not (buy_key and self.config.get(buy_key, False)):
-                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且未开启自动购买，提前结束结契")
+            # 一进结契页 fast-path：盘子为 0 且不可自动购买（未开开关或已无 + 号上限）→ 直接提前结束；
+            # 若开启了对应购盘开关且顶部仍有 + 号，则延迟到 _run_catch 点「挑战」前统一购买并复核余量
+            if self._plate_left() == 0 and not self._can_buy_plate():
+                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且不可自动购买（未开启或已达上限），提前结束结契")
                 return True
             self._apply_catch_settings()
             self._apply_spell_link()
@@ -615,10 +619,20 @@ class BondlingTask(BuffBattleTask):
             return 'empty'
         return 'error'
 
+    def _can_buy_plate(self):
+        """判断当前盘子是否「开启了自动购买且顶部仍有 + 按钮可买」（01-27 截图实证：已达上限无 + 号）。"""
+        mode = self.config.get("Bondling Mode", "低级盘子")
+        cfg_key = self.BUY_PLATE_KEY.get(mode)
+        plus_box = self.PLATE_PLUS_BOXES.get(mode)
+        if not cfg_key or not plus_box or not self.config.get(cfg_key, False):
+            return False
+        return bool(self.find_feature('Bondling_Plate_Plus',
+                                      box=self.box_of_screen(*plus_box), threshold=0.8))
+
     def _try_buy_plate(self):
         """当前模式对应的独立购盘开关开启时，点顶部 + 购买 1 个式盘（00:29/01:27/01:32/01:33 截图实证）：
         - 没弹出购买框 = 已达购买上限无 + 号 → 返回 False；
-        - 点购买后出现「获得奖励」= 购买成功 → 点左上空白关奖励卷轴 + 关购买框 → 返回 True；
+        - 点购买后出现「获得奖励」= 购买成功 → 点左上空白关奖励卷轴 + 关购买框 → 复核余量 → 返回 True；
         - 出现「契忆不足」或未见奖励 = 失败 → 点左上空白关购买框 → 返回 False。"""
         mode = self.config.get("Bondling Mode", "低级盘子")
         cfg_key = self.BUY_PLATE_KEY.get(mode)
@@ -665,7 +679,7 @@ class BondlingTask(BuffBattleTask):
                 self.log_warning("抓捕剩余用完，结契结束")
                 return 'done'
             plate = self._plate_left()
-            if plate == 0 and not self._try_buy_plate():
+            if plate == 0 and (not self._can_buy_plate() or not self._try_buy_plate()):
                 self.log_warning("盘子用完，结契结束")
                 return 'done'
             if not self.wait_click_ocr(match=re.compile('挑战|开战'),
