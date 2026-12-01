@@ -494,6 +494,29 @@ class RealmRaidTask(BaseBattleTask):
         finally:
             self._coop_gate_suspend = saved_gate
 
+    def _judge_climb_only(self, target):
+        """v81：续盘（lens>0）入口只判「爬升」、不判降级。读盘 → 确定低于目标（v78 门：
+        众数得票 ≥3 且过半）→ _raid_climb=True：本盘暂停退四，杀完剩余卡=本页全胜，
+        刷新即升级；读不到 / 票数不足 / ≥目标 → False=维持退四保级（安全默认）。
+        降级仍严格只在新盘（v64 用户定案：中途降级会污染退九序列+刷新丢进度）——
+        爬升只翻转退四开关，没有序列可污染，故续盘可判。"""
+        lv = self._board_level_majority()
+        if lv is None:
+            self._raid_climb = False
+            self.log_info("续盘判级读不到（画面可能未渲染完），本盘维持退四保级")
+            return
+        reads = getattr(self, '_last_level_reads', [])
+        votes = reads.count(lv)
+        confident = len(reads) >= 3 and votes >= 3 and votes * 2 >= len(reads)
+        if lv < target and confident:
+            self._raid_climb = True
+            self.log_info(f"续盘判级 {lv} 低于目标 {target}（{votes}/{len(reads)} 张）→ 本盘不退四，杀完升级")
+        else:
+            self._raid_climb = False
+            if lv < target:
+                self.snapshot("等级读数分歧")   # v78 同款：不足判的读数留档供校准
+            self.log_info(f"续盘判级 {lv}（目标 {target}，{votes}/{len(reads)} 张）→ 维持退四保级")
+
     def _personal_downgrade(self, target, group_rows, broken_cards, retreat_fn, refresh_fn, max_pages=6):
         """v60z：主动降级（用户需求：结界等级目标如 57，盘面多数对手高于目标时自动降）。
         规则（2026-11-30 攻略多源核实：网易大神/17173/B站/腾讯新闻/百度经验）：退八刷新 =
@@ -688,9 +711,9 @@ class RealmRaidTask(BaseBattleTask):
         # 「有破标→无破标」=真换新盘（9/9 自动刷新/手动刷新成功）再判一次，正反向无关。
         # dg_block 只在「本盘已判过（ok）/暂时降不动（stuck 刷新不可用、cap 连降 6 页未达）」时挡住
         # 本盘的重复判级，换新盘自动恢复资格——防「退完 9 张但刷新失败→空扫→再退 9 张」死转。
-        # v71：_raid_climb=确定低于目标时本盘暂停退四改打满升级（判定在 _personal_downgrade 内，
-        # 置位/复位只在每次真实判级处——进盘这里与循环内每个新盘的判级点；默认 False=保级，
-        # Raid Level=0 或续盘跳过判级时保持 False，行为与 v70 前完全一致）。
+        # v71：_raid_climb=确定低于目标时本盘暂停退四改打满升级（判定在 _personal_downgrade 与
+        # v81 的 _judge_climb_only 内，置位/复位只在每次真实判级处——进盘这里（新盘+续盘 v81 起
+        # 都判）与循环内每个新盘的判级点；默认 False=保级，Raid Level=0 时保持 False）。
         self._raid_climb = False
         if self._num_config("Raid Level", 0) > 0:
             if lens == 0:
@@ -702,6 +725,10 @@ class RealmRaidTask(BaseBattleTask):
                 dg_block = _r in ('ok', 'stuck', 'cap', 'skip')
             else:
                 self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
+                # v81：续盘也判爬升。12-01 13:14 用户实测：56 续盘（8/9 破）在最后一张未破卡上
+                # 照旧退四——而这张盘前 8 张都是已赢的，杀完第 9 张=本页 9/9 全胜=刷新即升级，
+                # 退四恰好人差一级卡在 56。只翻转 _raid_climb，不进降级流程（v64 语义不变）
+                self._judge_climb_only(self._num_config("Raid Level", 0))
 
         while(self.trigger_count<=attack_num):
             self.handle_coop_invite()
