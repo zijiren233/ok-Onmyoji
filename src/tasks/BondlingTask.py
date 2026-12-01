@@ -615,6 +615,17 @@ class BondlingTask(BuffBattleTask):
                                        raise_if_not_found=False, time_out=4, after_sleep=1):
                 self.snapshot("契灵-找不到挑战按钮")
                 return 'error'
+            # 00:25 截图实证：式盘较少(<10)时点挑战会弹「所需式盘较少，是否继续挑战?」→ OCR 勾今日不再提示 + 点继续挑战
+            if self.wait_ocr(match=re.compile('继续挑战'),
+                             box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
+                             raise_if_not_found=False, time_out=0.8):
+                self.wait_click_ocr(match=re.compile('今日不再提示'),
+                                    box=self.box_of_screen(0.40, 0.46, 0.62, 0.55),
+                                    raise_if_not_found=False, time_out=1, after_sleep=0.3)
+                self.wait_click_ocr(match=re.compile('继续挑战'),
+                                    box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
+                                    raise_if_not_found=False, time_out=2, after_sleep=1)
+                self.log_info("检测到式盘较少提示弹窗，已勾选今日不再提示并继续挑战")
             if self._cap_hit('契灵', '结契阶段'):
                 return 'done'
             if self.trigger_count == 1:
