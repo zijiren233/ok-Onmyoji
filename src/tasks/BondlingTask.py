@@ -625,12 +625,13 @@ class BondlingTask(BuffBattleTask):
             else:
                 self.click_green(self.green, self.GreenNum)
             win = self._catch_battle_wait()
+            played = self.count
             self.trigger_count += 1
             self.count += 1
             if win:
-                self.log_info(f"捕获成功（第 {self.count} 场）——球已消耗")
+                self.log_info(f"捕获成功（第 {played} 场）——球已消耗")
                 return 'next'
-            self.log_warning(f"捕获失败（第 {self.count} 场）——拿挑战奖励后重刷同一只")
+            self.log_warning(f"捕获失败（第 {played} 场）——拿挑战奖励后重刷同一只")
             self._grind_rest("契灵结契")
         return 'done'
 
