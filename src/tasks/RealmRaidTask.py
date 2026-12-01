@@ -178,7 +178,11 @@ class RealmRaidTask(BaseBattleTask):
                     if not apply_team('personal', 'RealmRaid_Team'):
                         return bail()
                     if not self.realmraid_battle(max_attacks=max_attacks):
-                        self.log_warning("个人突破未能完成（票数不足或提前结束）")
+                        # v92: 上限命中时是干净收尾不是异常，日志分开写
+                        if self._daily_capped('突破'):
+                            self.log_info("突破今日次数已达上限，个人阶段结束")
+                        else:
+                            self.log_warning("个人突破未能完成（票数不足或提前结束）")
                     if not self.personal_wait_refresh:
                         personal_pending = False
                     # v55: realmraid_battle 每次进入都会重置该 flag，这里读完即清；是否「卡冷却收尾」记到
@@ -215,7 +219,11 @@ class RealmRaidTask(BaseBattleTask):
                     if not apply_team('ryou', 'RyouToppa_Team'):
                         return bail()
                     if self.ryoutoppa_battle():
-                        self.log_info("寮突破成功")
+                        # v92: 上限收尾也是 return True，日志分开写
+                        if self._daily_capped('突破'):
+                            self.log_info("突破今日次数已达上限，寮阶段结束")
+                        else:
+                            self.log_info("寮突破成功")
                     else:
                         self.log_warning("寮突破未完成，跳过")
                     if self.ryou_certainly_done or not personal_pending:
@@ -480,6 +488,11 @@ class RealmRaidTask(BaseBattleTask):
                                            box=self.box_of_screen(0.22, 0.42, 0.99, 0.98),
                                            raise_if_not_found=False, time_out=self._ATTACK_WAIT):
                     return False
+            # v92: 上限时点「进攻」只弹「该玩法次数已达本日上限」toast、战斗不开——不探就会白等
+            # 8 秒返回键，且降级循环会把「退不了→刷新→再退」空转满 6 页。点完立即探一次，命中
+            # 置标记并快速失败（降级主循环见标记即中止）
+            if self._raid_cap_hit('退战'):
+                return False
             if self.wait_click_feature('Battle_Back', threshold=0.7,
                                        box=self.box_of_screen(0, 0, 0.1, 0.1),
                                        raise_if_not_found=False, time_out=8, after_sleep=0.1):
@@ -576,6 +589,11 @@ class RealmRaidTask(BaseBattleTask):
                             break
                         self.log_info(f"第 {card} 张退战没完成，重试一次")
                 self.log_info(f"本页共退 {retreats} 次，刷新换盘（冷却固定 5 分钟，冷却中原地等待）")
+                if self._daily_capped('突破'):
+                    # v92: 上限后点「进攻」只弹 toast、战斗不开（退战链已识别置标）——等级降不动，
+                    # 继续只是「退不了→刷新」空转满 max_pages。中止降级，调用方按标记收尾
+                    self.log_info("突破今日次数已达上限，降级中止")
+                    return 'capped'
                 if not refresh_fn():
                     self.log_warning("刷新不可用，提前结束降级")
                     return 'stuck'
@@ -722,8 +740,9 @@ class RealmRaidTask(BaseBattleTask):
                                               {self._personal_card_of(b) for b in res},
                                               self._raid_retreat_once, downgrade_refresh)
                 # v75：'skip'（读不到）也挡住本盘重复判级——2026-12-01 11:33 日志实锤：画面被遮挡/
-                # 识别抖动时读不到会在同一张盘里反复触发（80 秒内 9 次 WARNING 刷屏）
-                dg_block = _r in ('ok', 'stuck', 'cap', 'skip')
+                # 识别抖动时读不到会在同一张盘里反复触发（80 秒内 9 次 WARNING 刷屏）。
+                # v92：'capped'（每日上限，降级中止）同挡——上限期间判级结果不会变
+                dg_block = _r in ('ok', 'stuck', 'cap', 'skip', 'capped')
             else:
                 self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
                 # v81：续盘也判爬升。12-01 13:14 用户实测：56 续盘（8/9 破）在最后一张未破卡上
@@ -762,7 +781,7 @@ class RealmRaidTask(BaseBattleTask):
                 if not dg_block and self._num_config("Raid Level", 0) > 0:
                     _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
                                                   set(), self._raid_retreat_once, downgrade_refresh)
-                    if _r in ('stuck', 'cap', 'skip'):
+                    if _r in ('stuck', 'cap', 'skip', 'capped'):
                         dg_block = True
 
             target = self.count if self.forward else (10 - self.count)
@@ -841,6 +860,11 @@ class RealmRaidTask(BaseBattleTask):
             if started:
                 empty_streak = 0
                 self.log_info(f"点击第 {target} 个")
+                # v92（用户实测：突破点「进攻」也弹「该玩法次数已达本日上限」toast，点完即渲染、
+                # 无转场）：旧流程会白等一整场 BattleTime 超时再把卡标死（9 卡=近半小时/盘）。
+                # 点完立即探一次，命中 → 置标记，个人阶段结束（不算失败，调用方按标记干净收尾）
+                if self._raid_cap_hit('个人阶段'):
+                    return False
 
                 if self.trigger_count == 1 and not team_ready:
                     self.log_info("进入检测1")
@@ -1218,6 +1242,10 @@ class RealmRaidTask(BaseBattleTask):
                 self.snapshot(f"寮页-第{target}个未弹面板")
                 skipped.add(target)
                 continue
+            # v92: 上限时点「进攻」只弹「该玩法次数已达本日上限」toast、面板还开着——不限时段先探
+            # toast（下面的「面板还在」检查只在 21 点前走，上限却随时可能命中），命中即干净收尾
+            if self._raid_cap_hit('寮阶段'):
+                return True
             if datetime.now() < datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) \
                     and self.ocr(match=re.compile("进攻"),
                                  box=self.box_of_screen(0.32, 0.18, 0.87, 0.92)):

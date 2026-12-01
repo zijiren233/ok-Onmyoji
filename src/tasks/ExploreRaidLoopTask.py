@@ -144,9 +144,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             #    之前执行，同一详情页画面读一次票即可：满票 0 圈收圈走下方门控进突破，票不足直接连打。
             #    旧版开局/进场景前两处背靠背 OCR 同一画面，每阶段平白多一次读票 ~1.4 秒）
             if not self._explore_phase(deadline):
-                # v88: 探索每日次数上限（toast「该玩法次数已达本日上限，请明天再来！」）——
-                # 当天不会再恢复，不算失败不刷屏，干净收尾（明天 05:00 刷新后再跑）
-                if getattr(self, '_explore_daily_capped', False):
+                # v88/v92: 探索每日次数上限（toast「该玩法次数已达本日上限，请明天再来！」）——
+                # 当天不会再恢复，不算失败不刷屏，干净收尾（标记通用化到 BaseOmjTask，按玩法+日期）
+                if self._daily_capped('探索'):
                     self.log_info("探索今日次数已达上限，循环任务结束（明天恢复后再跑）")
                     return True
                 explore_fails += 1
@@ -170,6 +170,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             if remain < self.MIN_PHASE_MARGIN:
                 self.log_info(f"探索连打用完时间，循环收尾（共 {cycles} 轮）")
                 break
+            # v92: 突破命中每日上限（点「进攻」弹「该玩法次数已达本日上限」toast，点完立即探一次）——
+            # 票打不掉，探索→突破循环失去意义，与探索上限同样的干净收尾语义（明天恢复后再跑）
+            if self._daily_capped('突破'):
+                self.log_info("突破今日次数已达上限，循环任务结束（明天恢复后再跑）")
+                return True
             # 探索→突破过渡：此刻在主页且加成已关，是票满路径上唯一的主页时机（它不经循环顶）
             self.idle_humanize()
             abort, raid_fails = self._raid_checked(deadline - time.time(), raid_fails)

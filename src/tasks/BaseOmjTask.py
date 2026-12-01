@@ -791,6 +791,46 @@ class BaseOmjTask(BaseTask):
         # v85: 被挤下线标记不再在运行入口清（入口盲清会让调度重试把同一事件当新事件重复推送）；
         # 改由门禁扫描确认弹窗已消失时清（见 _coop_gate 的 elif 分支）
 
+    # ---------- 玩法每日次数上限（v92，探索 v88 标记的通用化） ----------
+    # 「该玩法次数已达本日上限，请明天再来！」toast 是游戏通用横幅（位置固定在屏幕同一层）：
+    # v88 困28点怪/点「探索」实锤（15:41 截图，x0.32~0.69/y0.315~0.35）；v92 用户实测突破点
+    # 「进攻」同样弹。各玩法在点完「进攻/探索」后探一次，命中即置标记并干净收尾。
+
+    _DAILY_CAP_TOAST_BOX = (0.12, 0.18, 0.78, 0.42)
+    _daily_capped_areas = None   # {area: 'YYYY-MM-DD'}：按玩法记标记；日期就是生命周期（换日自动失效，无需清理）
+
+    def _daily_capped(self, area):
+        """今日该玩法是否已命中每日次数上限标记（同日有效；跨日残留自动失效）。"""
+        d = (getattr(self, '_daily_capped_areas', None) or {}).get(area)
+        return d == time.strftime('%Y-%m-%d')
+
+    def _mark_daily_capped(self, area):
+        """置某玩法的每日上限标记；当日首次置位推送留证一次（幂等，不刷屏）。"""
+        today = time.strftime('%Y-%m-%d')
+        if getattr(self, '_daily_capped_areas', None) is None:
+            self._daily_capped_areas = {}
+        first = self._daily_capped_areas.get(area) != today
+        self._daily_capped_areas[area] = today
+        if first:
+            self.log_warning(f"识别到「该玩法次数已达本日上限」（{area}）：今天该玩法不再恢复",
+                             notify=True, screenshot=True)
+
+    def _daily_capped_toast(self, time_out=1):
+        """探测「该玩法次数已达本日上限」toast 是否在屏。正则整词匹配，上方滚动活动横幅不会误中。
+        ⚠️ 必须走 wait_ocr：框架 self.ocr 是单帧即时扫描，不收 raise_if_not_found/time_out
+        （v92 发现：传了会当场 TypeError——sim 桩直接覆写 ocr 把这个契约差异捂住了）。"""
+        return bool(self.wait_ocr(match=re.compile('本日上限|次数已达'),
+                                  box=self.box_of_screen(*self._DAILY_CAP_TOAST_BOX),
+                                  raise_if_not_found=False, time_out=time_out))
+
+    def _raid_cap_hit(self, where, time_out=0.5):
+        """突破专用：点完「进攻」后探一次上限 toast；命中 → 置标记+记日志，返回 True（调用方收尾）。"""
+        if not self._daily_capped_toast(time_out=time_out):
+            return False
+        self._mark_daily_capped('突破')
+        self.log_info(f"突破今日次数已达上限，{where}结束")
+        return True
+
     TEAM_SESSION = False    # 任务本身是多人玩法（没有 UserStatus 配置也不是单人），如狩猎战；由任务类置 True
 
     def humanize_allowed(self):

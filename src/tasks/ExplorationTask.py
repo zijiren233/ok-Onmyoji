@@ -14,13 +14,10 @@ class ExplorationTask(BuffBattleTask):
     # 15:17 实测体力耗尽后按钮永远在，旧流程照样 Find_finish 干等 180 秒×N。连续阈值触发留证/推送，
     # 战斗真正开始即清零。
     _entry_fail_streak = 0
-    # v88: 探索每日次数上限标记——点怪只弹「该玩法次数已达本日上限，请明天再来！」toast 且
-    # 战斗不开（15:41 用户截图实锤）。识别即置位：_entry_give_up 立即生效、循环任务据此收尾。
-    # toast 是一闪而过的横幅，每次快速失败都补一次 OCR，多次机会总能抓到。
-    # 生命周期同 v85 被挤下线标记的原则：置位后在同进程内保留（同日重复启动不空跑不刷屏），
-    # 换日后第一次 run 入口自动清（_humanize_reset 覆写，按置位日期判断）。
-    _explore_daily_capped = False
-    _explore_daily_capped_day = None
+    # v88/v92: 点怪只弹「该玩法次数已达本日上限，请明天再来！」toast 且战斗不开（15:41 用户截图
+    # 实锤）。识别即置位（BaseOmjTask._mark_daily_capped('探索')）：_entry_give_up 立即生效、
+    # 循环任务据此收尾。toast 是一闪而过的横幅，每次快速失败都补一次 OCR，多次机会总能抓到。
+    # 标记本体与生命周期（按玩法+日期，换日自动失效）已通用化到 BaseOmjTask（v92，突破同款）。
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -301,7 +298,7 @@ class ExplorationTask(BuffBattleTask):
                 self.click(target, after_sleep=0.4)
                 reason = self._explore_block_reason(time_out=1.5)
                 if reason == 'cap':
-                    self._mark_explore_daily_capped()
+                    self._mark_daily_capped('探索')
                 elif reason == 'stamina':
                     self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
                                      notify=True, screenshot=True)
@@ -367,41 +364,23 @@ class ExplorationTask(BuffBattleTask):
         y0.315~0.35）；'stamina'=体力不足弹窗（v86 估计框 0.25,0.30-0.75,0.70）。两框并集
         (0.12,0.18,0.78,0.70)，两段都是大字横幅/居中弹窗，整词正则把上方滚动活动横幅挡在外面。
         不做并行小框扫描：框架 ocr() 走同一 OCR 会话+同一帧截图，线程并行只在引擎锁上排队，
-        合并单框才是这里的省法。返回 'cap'/'stamina'/None。"""
-        hits = self.ocr(match=re.compile('本日上限|次数已达|体力不足|恢复体力|体力不够'),
-                        box=self.box_of_screen(0.12, 0.18, 0.78, 0.70),
-                        raise_if_not_found=False, time_out=time_out)
+        合并单框才是这里的省法。返回 'cap'/'stamina'/None。
+        ⚠️ 必须走 wait_ocr（v92 教训）：框架 self.ocr 单帧即时扫描，不收 raise_if_not_found/
+        time_out，传了当场 TypeError——sim 桩直接覆写 ocr 把契约差异捂住，B22 补真契约用例。"""
+        hits = self.wait_ocr(match=re.compile('本日上限|次数已达|体力不足|恢复体力|体力不够'),
+                             box=self.box_of_screen(0.12, 0.18, 0.78, 0.70),
+                             raise_if_not_found=False, time_out=time_out)
         if not hits:
             return None
         text = ''.join(b.name for b in hits)
         return 'cap' if ('本日上限' in text or '次数已达' in text) else 'stamina'
 
-    def _mark_explore_daily_capped(self):
-        """v88/v89: 置每日上限标记 + 推送留证。幂等：已置位时静默（重复识别不重复推）。
-        生命周期：同日保留（_entry_give_up 立即生效、重复启动不空跑）、换日由 _humanize_reset 清。"""
-        first = not getattr(self, '_explore_daily_capped', False)
-        self._explore_daily_capped = True
-        self._explore_daily_capped_day = time.strftime('%Y-%m-%d')
-        if first:
-            self.log_warning("识别到「该玩法次数已达本日上限」：探索今日已到上限，任务将结束",
-                             notify=True, screenshot=True)
-
-    def _humanize_reset(self):
-        super()._humanize_reset()
-        # v88: 上限标记换日自动清——同日重复启动保留标记（当天确实还打着上限，不空跑不刷屏）；
-        # 跨日残留（进程没重启跑到第二天）在第一次 run 入口清掉。游戏日 05:00 换、这里按自然日
-        # 判，临界时段最多多试一轮重新识别 toast，自愈。
-        if getattr(self, '_explore_daily_capped', False):
-            if getattr(self, '_explore_daily_capped_day', None) != time.strftime('%Y-%m-%d'):
-                self._explore_daily_capped = False
-                self._explore_daily_capped_day = None
-                self.log_info("新的一天，清除探索每日次数上限标记")
-
     def _entry_give_up(self):
         """v86/v87（用户定案：多次点击都没进入就应该停止）：连续 5 次「点怪未进战斗」→ 放弃本场
         等待。真开始一场战斗就会清零，所以只有持续进不去（体力耗尽/弹窗挡住）才会触发。
-        v88: 每日次数上限 toast 一旦识别，立即放弃（当天不会再恢复，等多久都没用）。"""
-        if getattr(self, '_explore_daily_capped', False):
+        v88/v92: 每日次数上限标记（BaseOmjTask._daily_capped('探索')）一旦置位，立即放弃
+        （当天不会再恢复，等多久都没用）。"""
+        if self._daily_capped('探索'):
             return True
         return getattr(self, '_entry_fail_streak', 0) >= 5
 
@@ -467,7 +446,7 @@ class ExplorationTask(BuffBattleTask):
             if self._entry_give_up():
                 # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
                 # 主循环按既有「探索连续失败 3 次即中止+通知」收场
-                if getattr(self, '_explore_daily_capped', False):
+                if self._daily_capped('探索'):
                     self.log_info("探索今日次数已达上限，本阶段结束")  # v88: 上限不算失败，循环任务据此收尾
                 else:
                     self.log_warning("连续点怪未进战斗，本阶段提前结束")
@@ -642,12 +621,12 @@ class ExplorationTask(BuffBattleTask):
             poll_deadline = time.time() + 3
             while time.time() < poll_deadline:
                 if self._explore_block_reason(time_out=0.3) == 'cap':
-                    self._mark_explore_daily_capped()
+                    self._mark_daily_capped('探索')
                     self.log_info("探索今日次数已达上限，本阶段结束")
                     return False
-                if self.ocr(match=re.compile('轮换'),
-                            box=self.box_of_screen(*self.ROTATION_BOX),
-                            raise_if_not_found=False, time_out=0.3):
+                if self.wait_ocr(match=re.compile('轮换'),
+                                 box=self.box_of_screen(*self.ROTATION_BOX),
+                                 raise_if_not_found=False, time_out=0.3):
                     scene_opened = True
                     break
                 self.sleep(0.15)
@@ -678,7 +657,7 @@ class ExplorationTask(BuffBattleTask):
             if self._entry_give_up():
                 # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
                 # 主循环按既有「探索连续失败 3 次即中止+通知」收场
-                if getattr(self, '_explore_daily_capped', False):
+                if self._daily_capped('探索'):
                     self.log_info("探索今日次数已达上限，本阶段结束")  # v88: 上限不算失败，循环任务据此收尾
                 else:
                     self.log_warning("连续点怪未进战斗，本阶段提前结束")
