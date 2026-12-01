@@ -35,9 +35,13 @@ class BondlingTask(BuffBattleTask):
     EXPAND_ARROW_BOX = (0.53, 0.91, 0.59, 0.99)   # [实证] 底栏收起时的 » 展开箭头（17:59 截图）
     EXPAND_BAR_BOX = (0.0, 0.55, 1.0, 1.0)    # [待校准] 底栏展开后「契灵之境」横向入口的区域
     AREA_BTN_BOX = (0.03, 0.84, 0.11, 0.98)   # [实证] 探查界面左下「地域」按钮（19-02 截图）
-    AREA_BOXES = {                            # [实证] 地域选择页两个竖排招牌（19-07 截图）
+    AREA_BOXES = {                            # [实证] 地域选择页两个竖排招牌（仅用于 OCR 确认，招牌本身不可点）
         "平安京": (0.34, 0.30, 0.45, 0.58),
         "逢魔之原": (0.66, 0.08, 0.77, 0.38),
+    }
+    AREA_CLICK_RECTS = {                      # [实证] 19-07 截图：招牌旁边的岛屿地面（点文字招牌无效）
+        "平安京": (0.46, 0.42, 0.56, 0.52),
+        "逢魔之原": (0.52, 0.18, 0.62, 0.28),
     }
     SEARCH_BTN_BOX = (0.86, 0.76, 0.99, 0.96)  # [实证] 探查按钮（19-02 截图右下）
     FIRE_BOX = (0.85, 0.74, 1.0, 0.97)         # [实证] 结契「挑战」按钮（18-48 截图右下）
@@ -216,11 +220,13 @@ class BondlingTask(BuffBattleTask):
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
             self.snapshot("契灵-找不到地域按钮")
             return False
-        if not self.wait_click_ocr(match=re.compile(area),
-                                   box=self.box_of_screen(*self.AREA_BOXES[area]),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1.5):
+        if not self.wait_ocr(match=re.compile(area),
+                             box=self.box_of_screen(*self.AREA_BOXES[area]),
+                             raise_if_not_found=False, time_out=6):
             self.snapshot(f"契灵-找不到地域{area}")
             return False
+        # 实机确认：点文字招牌本身无效，点招牌旁边的岛屿地面才能进入该地域
+        self.click_rect_random(self.AREA_CLICK_RECTS[area], after_sleep=1.5)
         self.log_info(f"进入{area}地域（{self.config['Bondling Class']}）")
         return self._ensure_search_ui()
 
