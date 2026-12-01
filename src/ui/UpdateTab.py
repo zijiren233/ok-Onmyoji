@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QVBoxLayou
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    CheckBox,
     ComboBox,
     FluentIcon,
     IndeterminateProgressBar,
@@ -19,7 +20,6 @@ from qfluentwidgets import (
     PrimaryPushButton,
     PushButton,
     SubtitleLabel,
-    SwitchButton,
     TitleLabel,
 )
 
@@ -166,19 +166,19 @@ class UpdateTab(CustomTab):
         sw_row = QHBoxLayout()
         sw_row.setSpacing(20)
 
-        self.auto_check_sw = SwitchButton("启动时检查更新")
+        self.auto_check_sw = CheckBox("启动时检查更新")
         self.auto_check_sw.setChecked(bool(self.config.get("auto_check_on_startup", True)))
-        self.auto_check_sw.checkedChanged.connect(self._save_prefs)
+        self.auto_check_sw.stateChanged.connect(self._save_prefs)
         sw_row.addWidget(self.auto_check_sw)
 
-        self.deps_sw = SwitchButton("更新后同步依赖")
+        self.deps_sw = CheckBox("更新后同步依赖")
         self.deps_sw.setChecked(bool(self.config.get("install_deps", False)))
-        self.deps_sw.checkedChanged.connect(self._save_prefs)
+        self.deps_sw.stateChanged.connect(self._save_prefs)
         sw_row.addWidget(self.deps_sw)
 
-        self.china_sw = SwitchButton("阿里云 PyPI 镜像")
+        self.china_sw = CheckBox("阿里云 PyPI 镜像")
         self.china_sw.setChecked(bool(self.config.get("china_pypi", True)))
-        self.china_sw.checkedChanged.connect(self._save_prefs)
+        self.china_sw.stateChanged.connect(self._save_prefs)
         sw_row.addWidget(self.china_sw)
         sw_row.addStretch()
         opt_grid.addLayout(sw_row, 2, 0, 1, 2)

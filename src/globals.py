@@ -63,7 +63,9 @@ class Globals(QObject):
         self.home_ui = 2            # 庭院皮肤：1=旧皮肤，2=新皮肤（默认）
 
         from src.state import StateManager
-        self.state = StateManager(
-            get_path_relative_to_exe(os.path.join("configs", "daily_state.json"))
+        from ok import Config as OkConfig
+        state_path = os.path.join(
+            getattr(OkConfig, "config_folder", "configs"), "daily_state.json"
         )
+        self.state = StateManager(get_path_relative_to_exe(state_path))
 

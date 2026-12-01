@@ -22,13 +22,6 @@ def _get_instance_id():
 _instance_id = _get_instance_id()
 _instance_suffix = f"/instance_{_instance_id}" if _instance_id > 1 else ""
 
-key_config_option = ConfigOption('Game Hotkey Config', { #全局配置示例
-    'Echo Key': 'q',
-    'Liberation Key': 'r',
-    'Resonance Key': 'e',
-    'Tool Key': 't',
-}, description='In Game Hotkey for Skills')
-
 character_config = ConfigOption('角色信息', {
     '角色': '',
 }, description='当前控制哪个角色，所有任务共用。设置一次即可。')
@@ -74,7 +67,7 @@ config = {
     'use_gui': True, # 目前只支持True
     'config_folder': f'configs{_instance_suffix}',  # 多开时自动使用子目录（如 configs/instance_2）
     'instance_id': _instance_id,  # 多开实例编号，用于日志等分目录
-    'global_configs': [key_config_option, character_config],
+    'global_configs': [character_config],
     # 'screenshot_processor': make_bottom_right_black, # 在截图的时候对frame进行修改, 可选
     'gui_icon': 'icons/icon.png', #窗口图标, 最好不需要修改文件名
     'wait_until_before_delay': 0,
