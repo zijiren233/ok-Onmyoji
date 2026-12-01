@@ -373,70 +373,8 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning("没有识别到预设")
             return False
 
-    def Change_team_by_name(self, team_name: str):
-        """战斗准备面板按名字选择预设队伍（Change_team 的按名字版本，结尾开战语义一致）。
-        除出战/开战外所有点击都基于 OCR 实际识别到的文字框，杜绝盲坐标误点关闭面板。"""
-        if not team_name or not self.wait_click_ocr(match=re.compile("预设"),
-                                                    box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                                                    raise_if_not_found=False, time_out=120):
-            self.click_relative(0.91, 0.79)
-            self.log_warning("没有识别到预设")
-            return False
-        self.sleep(2.5)
-        # 面板实测布局：整体 x0.02~0.55、上边缘 y≈0.30；分组列 x0.03~0.12（默认分组中心 y≈0.36、
-        # 分组2 y≈0.45）；队伍卡片列表 x0.145~0.525，名字在卡片左上角 x≈0.20~0.28；出战 (0.29~0.36, 0.885~0.93)
-        panel_box = self.box_of_screen(0.0, 0.25, 0.60, 1.0)
-        group_box = self.box_of_screen(0.02, 0.30, 0.14, 0.68)
-        list_box = self.box_of_screen(0.17, 0.28, 0.52, 0.90)
-        found = False
-        tried_groups = set()
-        deadline = time.time() + 60
-        while time.time() < deadline:
-            # 当前分组内查找：先整面板 OCR 直接找目标名，找不到则滚动一次列表再找
-            for attempt in range(2):
-                res = self.ocr(match=re.compile(team_name), box=panel_box)
-                if res:
-                    self.click(res[0], after_sleep=0.5)
-                    found = True
-                    self.log_info(f"已按名字选择预设队伍「{team_name}」")
-                    break
-                if attempt == 0:
-                    names = [b.name for b in (self.ocr(box=list_box) or [])]
-                    self.log_info(f"预设面板当前可见: {names}")
-                    if names:
-                        self._swipe(0.33, 0.74, 0.33, 0.40, 0.5)  # 列表内向上划看更多队伍
-                        self.sleep(random.uniform(1.0, 1.4))
-            if found:
-                break
-            # 换下一个分组：只点击 OCR 确认过的分组标签，跳过 管理/新建/默认 与已试过的
-            groups = self.ocr(match=re.compile('分组'), box=group_box) or []
-            target = None
-            for b in groups:
-                key = b.name.split('_')[0]
-                if any(s in key for s in ('管理', '新建', '默认')) or key in tried_groups:
-                    continue
-                target = b
-                break
-            if target is None:
-                self.log_warning(f"预设面板中没有更多分组可试，未找到「{team_name}」")
-                break
-            key = target.name.split('_')[0]
-            tried_groups.add(key)
-            self.log_info(f"切换到分组「{key}」继续查找")
-            self.click(target, after_sleep=1)
-        if found:
-            if self.wait_click_ocr(match=re.compile("确定"),
-                                   box=self.box_of_screen(0.26, 0.88, 0.40, 0.96),
-                                   raise_if_not_found=False, time_out=2):
-                self.click_relative(0.32, 0.91, after_sleep=0.5)
-                self.log_warning("御魂不一致！！")
-            else:
-                self.click_relative(0.32, 0.91, after_sleep=0.5)
-        else:
-            self.log_warning(f"预设面板中未找到「{team_name}」")
-        # 开战
-        self.click_relative(0.91, 0.79)
-        return found
+    # v76：Change_team_by_name / change_team_by_preset 已删除——「准备面板换队」只剩上游其它任务
+    # 在用的 Change_team(编号)；突破的换队自 v58 起只走「队伍预设」面板（switch_team_by_page_preset）。
 
     def _resolve_preset(self, preset_str: str):
         """解析预设配置 → ('num', 组, 阵容) / ('name', 名字) / None（没有有效配置）。
@@ -466,17 +404,6 @@ class BaseBattleTask(BaseOmjTask):
             return True
         self.log_warning(f"按名字换队失败: {preset[1]}")
         return False
-
-    def change_team_by_preset(self, preset_str: str):
-        """战斗准备面板按解析结果选择预设队伍（结尾统一开战）。"""
-        preset = self._resolve_preset(preset_str)
-        if preset and preset[0] == 'num':
-            self.Change_team(preset[1], preset[2])
-        elif preset and preset[0] == 'name':
-            self.Change_team_by_name(preset[1])
-        else:
-            self.click_relative(0.91, 0.79)
-            self.log_warning("未配置队伍编号且未配置 Team Name，直接开战")
 # endregion
     def Find_finish(self, battle_time, success_box='Battle_Success'):
         """

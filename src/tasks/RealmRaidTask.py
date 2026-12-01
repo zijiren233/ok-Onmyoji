@@ -28,7 +28,10 @@ class RealmRaidTask(BaseBattleTask):
         self.ryou_may_have_work = False
         self.ryou_detoured = False
         self.ryou_certainly_done = False
-
+        # v76：旧换队机制（解锁→首战准备面板按编号换队）已删，突破换队只走「队伍预设」面板
+        # （v58）——该配置键从突破/循环任务的 UI 移除（JSON 里的旧值会被框架按未知键丢弃；
+        # 其它任务不受影响，键仍在 BaseBattleTask 里）
+        self.default_config.pop("Lock Team Enable", None)
 
 
         self.default_config.update({
@@ -603,16 +606,10 @@ class RealmRaidTask(BaseBattleTask):
         # v55: 入场识别到 9 个「破」时 lens+1=10，下面 group_rows[10] 会 KeyError 中止任务并绕过连续失败保护
         # （9/9 通常自动刷新，触发条件未实证；对 0~8 与原式完全等价）
         self.count = lens % 9 + 1
-        if self.config["Preset Enable"]:
-            # 队伍已在进页后用右下角「队伍预设」换好（_raid_alternation，v58），全程保持上锁直进战斗；
-            # 这里兜底确保上锁（手动解锁过的首次运行也能被纠正），首战不再进准备面板换队
-            self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
-        elif self.config["Lock Team Enable"]:
-            #解锁状态 准备换队伍（首战准备面板换队）
-            self.Lock_team((0.50, 0.70, 0.70, 0.90),lock=False)
-        else:
-            #不换
-            self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
+        # v76：突破换队只走「队伍预设」面板（v58 设计，_raid_alternation 在阶段外换好），进场一律
+        # 确保上锁直进战斗。旧 Lock Team Enable 解锁→首战准备面板换队分支（编号模式选 组,队，
+        # 2026-12-01 实测把「挖土」换成 1,1 槽位）已删除，配置键一并移除。
+        self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
 
         dead_targets = set()   # 重试用尽后标记跳过，整盘无目标随刷新清空
         retry = 0              # 当前目标已连败次数
@@ -784,8 +781,7 @@ class RealmRaidTask(BaseBattleTask):
             if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                                  box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                                  raise_if_not_found=False, time_out=6):
-                if relock_once or (self.config["Lock Team Enable"] and not self.config["Preset Enable"]
-                                   and self.trigger_count == 2):
+                if relock_once:
                     self.log_info("锁住阵容")
                     self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
                     relock_once = False
@@ -811,16 +807,13 @@ class RealmRaidTask(BaseBattleTask):
 
                 if self.trigger_count == 1 and not team_ready:
                     self.log_info("进入检测1")
-                    if self.config["Preset Enable"]:
-                        # 队伍已在阶段外换好，锁定直进战斗；万一仍停在准备界面（解锁态），
-                        # OCR 点右下角「准备」按钮直接开战，不再进面板重复选队
-                        if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
-                                               box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
-                                               raise_if_not_found=False, time_out=2, after_sleep=1):
-                            self.log_info("首战停在准备界面，已点击准备开战")
-                            relock_once = True
-                    elif self.config["Lock Team Enable"]:
-                        self.change_team_by_preset(self.config["RealmRaid_Team"])
+                    # 队伍已在阶段外换好（「队伍预设」面板），锁定直进战斗；万一仍停在准备界面，
+                    # OCR 点右下角「准备」按钮直接开战，不再进面板重复选队
+                    if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
+                                           box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
+                                           raise_if_not_found=False, time_out=2, after_sleep=1):
+                        self.log_info("首战停在准备界面，已点击准备开战")
+                        relock_once = True
                     team_ready = True
 
                     self.log_info("检测是否为自动")
@@ -833,11 +826,6 @@ class RealmRaidTask(BaseBattleTask):
                 if res == 2:
                     if retry < 1:
                         retry += 1
-                        if (self.config["Lock Team Enable"] and not self.config["Preset Enable"]
-                                and self.trigger_count == 1):
-                            # 解锁状态下点卡片「进攻」会停在准备界面等确认，重试路径没人点
-                            # 开战按钮会卡死；先上锁让重试直接开打（已锁时 Lock_team 是无操作）
-                            self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
                         self.log_warning(f"第 {target} 个战斗失败，重试同一目标（第 {retry}/1 次）")
                         continue
                     dead_targets.add(target)
@@ -1087,19 +1075,8 @@ class RealmRaidTask(BaseBattleTask):
             else:
                 self.log_info("寮阵容锁图标未识别（两种图标都没到 0.8），不动；若实际未锁会走准备界面自动开战并补锁")
                 self.snapshot("寮页-锁图标未识别")  # v60 留证：2026-11-30 12:45 实战出现过一次，当时没有画面可查
-        elif (self.config["Lock Team Enable"]
-              and (not self.config["RealmRaid"]
-                   or self.config["RyouToppa_Team"] != self.config["RealmRaid_Team"])):
-            # 不走式神录预设时才在首战准备面板换寮队：先解锁（认出闭锁图标才点，防反向误切）
-            state, box = self._ryou_lock_state(time_out=3)
-            if state == 'locked':
-                self.click(box, after_sleep=0.5)
-                unlocked_by_us = True
-                self.log_info("检测到寮阵容上锁，已点击阵容按钮解锁")
-            elif state == 'unlocked':
-                self.log_info("寮阵容已是解锁状态，不重复切换")
-            else:
-                self.log_info("寮阵容锁图标未识别，不动（不盲目切换）")
+        # v76：旧 Lock Team Enable 解锁分支（首战准备面板换寮队）删除——寮队与个人队同样只走
+        # 「队伍预设」面板（v58），进场保持上锁
 
         # v60 重写（起因：2026-11-30 12:45 实战——连续 6 胜全打第 1 张卡；以及读码发现的下面两个问题）：
         #   ① 原来只打第 1~4 张卡，且当前这张卡点不出进攻时直接 return False / 判「次数耗尽」，整个寮阶段就此结束
@@ -1221,16 +1198,13 @@ class RealmRaidTask(BaseBattleTask):
 
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
-                if self.config["Preset Enable"]:
-                    # 队伍已在阶段外换好，锁定直进战斗；万一停在准备界面则点「准备」直接开战
-                    if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
-                                           box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
-                                           raise_if_not_found=False, time_out=2, after_sleep=1):
-                        self.log_info("首战停在准备界面，已点击准备开战")
-                        # 解锁态开战，第二战前由既有 unlocked_by_us 逻辑点「阵容」锁回
-                        unlocked_by_us = True
-                elif self.config["Lock Team Enable"]:
-                    self.change_team_by_preset(self.config["RyouToppa_Team"])
+                # 队伍已在阶段外换好（「队伍预设」面板），锁定直进战斗；万一停在准备界面则点「准备」直接开战
+                if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
+                                       box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
+                                       raise_if_not_found=False, time_out=2, after_sleep=1):
+                    self.log_info("首战停在准备界面，已点击准备开战")
+                    # 解锁态开战，第二战前由既有 unlocked_by_us 逻辑点「阵容」锁回
+                    unlocked_by_us = True
 
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
