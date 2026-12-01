@@ -198,8 +198,11 @@ class BondlingTask(BuffBattleTask):
         icon_box = self.box_of_screen(*self.BONDLING_ICON_BOX)
         if not self.wait_click_feature('Exploration_Bondling', threshold=0.8, box=icon_box,
                                        raise_if_not_found=False, time_out=1.5, after_sleep=1.5):
-            # 底栏收起时点 » 展开，再模板匹配
-            self.click_rect_random(self.EXPAND_ARROW_BOX, after_sleep=0.8)
+            # 底栏收起时优先模板匹配点 » 展开，未命中再兜底坐标，随后模板匹配契灵图标
+            if not self.wait_click_feature('Exploration_Expand', threshold=0.8,
+                                           box=self.box_of_screen(0.54, 0.91, 0.61, 0.99),
+                                           raise_if_not_found=False, time_out=1.5, after_sleep=0.8):
+                self.click_rect_random(self.EXPAND_ARROW_BOX, after_sleep=0.8)
             if not self.wait_click_feature('Exploration_Bondling', threshold=0.8, box=icon_box,
                                            raise_if_not_found=False, time_out=3, after_sleep=1.5):
                 hits = self.wait_ocr(match=re.compile('契灵之境'),
