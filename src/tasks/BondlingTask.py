@@ -695,7 +695,8 @@ class BondlingTask(BuffBattleTask):
                 win = False
                 self.click_rect_random((0.30, 0.83, 0.48, 0.91))   # [实证] 19-09 截图「放弃结契」
                 return True
-            if '式盘不足' in text:
+            if '式盘不足' in text or self.find_one('Bondling_ManualPlate', threshold=0.82,
+                                                 box=self.box_of_screen(0.42, 0.50, 0.60, 0.78)):
                 win = False
                 self._exit_no_plate()
                 return True
