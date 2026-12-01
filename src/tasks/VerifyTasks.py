@@ -502,6 +502,14 @@ class VerifySwitchPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "式神录预设换队（从主页）"
     DESC = "按本任务配置的 Preset Team / Team Name 进式神录换预设队伍，核对换队成功并回到主页。"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # v77: 循环任务已 pop 掉 Preset Team（探索困28不换队）；本项验证的是其它战斗任务
+        # 仍在用的通用式神录换队流程，把键在本项配置里加回
+        self.default_config.setdefault("Preset Team", "1,1")
+        self.config_description.setdefault(
+            "Preset Team", "预设队伍编号，格式：组,队（如 1,1）；留空则按 Team Name 名字搜索")
+
     def verify(self):
         self.in_home_and_back()
         preset = self._resolve_preset(self.config["Preset Team"])
@@ -831,7 +839,8 @@ class VerifyLoopConfig(VerifyTask):
         if self._humanize_gap_minutes() is None:
             notes.append("Humanize 关闭或格式非法（正确示例 1,10,25）")
         if c.get("Preset Enable"):
-            for label, key, required in (("困28 预设", "Preset Team", True), ("个人突破预设", "RealmRaid_Team", True),
+            # v77: 困28 不再预设换队（游戏内自动轮换），只审计突破页两个队伍配置
+            for label, key, required in (("个人突破预设", "RealmRaid_Team", True),
                                          ("寮突破预设", "RyouToppa_Team", bool(c.get("RyouToppa")))):
                 spec = self._resolve_preset(c.get(key, ""))
                 if spec is None:
@@ -840,7 +849,7 @@ class VerifyLoopConfig(VerifyTask):
                 else:
                     self.log_info(f"  {label}: {'编号 ' + str(spec[1:]) if spec[0] == 'num' else '按名字「' + spec[1] + '」'}")
         else:
-            notes.append("Preset Enable 未开启：不换队，用当前队伍")
+            notes.append("Preset Enable 未开启：突破页不换队，用当前锁定阵容（探索困28用游戏内自动轮换）")
         for n in notes:
             self.log_info(f"  ℹ {n}")
         self.check("配置无硬性问题", not problems, "；".join(problems))
@@ -855,7 +864,6 @@ class VerifyLoopExplore(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._last_preset = None
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 10)) * 60
         ok = False
         try:
@@ -878,7 +886,6 @@ class VerifyLoopRaid(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._last_preset = None
         res = self._raid_phase(max(1, int(self.config["Loop Minutes"] or 10)) * 60)
         self.check("突破阶段结束", res != "error", f"结果: {res}（done=打完 cooldown=盘面冷却 error=进不了突破页）")
         self.back_home_checked()
@@ -927,7 +934,7 @@ class VerifyOneLap(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
+        # v77: 不再换预设——与正式任务一致，队伍由游戏内「自动轮换」管理
         before = after = None
         try:
             if not self.check("进入困28详情页", self.Exploration_page(open_buff=True, hard=False)):

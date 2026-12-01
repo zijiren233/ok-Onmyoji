@@ -9,7 +9,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     """困难28突破循环：困28（单人）与个人+寮突破按突破券存量自动交替的长时循环任务。
 
     循环体（按用户语义，v45 修正）：
-      ① 探索连打：主页（可选预设换队）→ 探索大地图开加成 → 进困28详情页 → 首圈边界读票
+      ① 探索连打：主页 → 探索大地图开加成 → 进困28详情页 → 首圈边界读票
+        （队伍由游戏内「自动轮换」管理——v77 起不再经式神录换预设，任务只确保轮换开关已打开）
         （Alone_battle 的 stop_when 钩子在详情页落位之后、点「探索」进场景之前执行——
         v60x：场景自动退出落在大地图时先点「第二十八章」回详情页再检查，大地图右上角没有
         突破券 x/30，旧位置读不到就静默跳过，票满 27+ 还继续白打圈）：
@@ -67,16 +68,18 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Long Rest Minutes": "120",
             "Summary Notify": "1",  # v60：循环结束推送运行小结
         })
-        # v55: 探索阶段换队去重记录。此前只在 _run_impl 里初始化——验证任务直接调 _explore_phase 时
-        # Preset Enable 开着会 AttributeError（_switch_preset 读它）
-        self._last_preset = None
+        # v77: 探索困28不再预设换队——队伍由游戏内「自动轮换」管理（Alone_battle 首圈自动确保
+        # 开启，见 ExplorationTask.ROTATION_BOX），任务里经式神录换预设只会重置轮换进度。
+        # Preset Enable 保留：它是突破页「队伍预设」面板换队的总开关（_raid_alternation.apply_team）
+        self.default_config.pop("Preset Team", None)
         self.config_description.update({
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾，一个任务替代两个任务的错峰调度",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
             "RyouToppa_Team": "寮突破队伍：留空，按 Team Name 的名字在寮突破页右下角「队伍预设」里选（按编号暂不支持）",
             "RealmRaid_Team": "个人突破队伍：留空，按 Team Name 的名字在个人突破页右下角「队伍预设」里选（如 挖土；按编号暂不支持）",
-            "Preset Team": "困28预设队伍：\"组,阵容\"（如 1,1）；留空则按 Team Name 名字搜索",
+            "Preset Enable": "突破页换队总开关：开启后进突破页按 Team Name 在右下角「队伍预设」面板选队"
+                             "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
             "UserStatus": "（循环任务固定单人刷困28，忽略此开关）",
             "AttackNumber": "（循环任务忽略此项：打多少由突破券存量与 Loop Minutes 决定）",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
@@ -104,7 +107,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._last_preset = None  # 最近经式神录换上的预设（只用于探索阶段换队去重；与突破页的锁定阵容无关）
         self._raid_page_teams = None  # v58: 本次运行在各突破页应用过的预设；新一轮运行阵容未知 → 首次进页必换
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         # v49: 探索/突破两类失败分开计「连续」次数。此前共用一个计数且探索阶段一成功就清零——
@@ -179,19 +181,20 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 探索连打 ----------
 
     def _explore_phase(self, deadline):
-        """① 探索连打：确保主页 → 换队 → 探索大地图开加成 → 连续打困28圈（圈间不关加成），
+        """① 探索连打：确保主页 → 探索大地图开加成 → 连续打困28圈（圈间不关加成），
         圈边界 stop_when 票≥Tickets('full')/时间将尽('time')自动停 → 关加成回主页。
         返回 True=阶段正常结束（含首圈边界即满足停止条件的 0 圈情况）。
         v60w：不再在进场景前单独读票（v51~v60v 的预检查）——Alone_battle 首圈边界的 stop_when
         就是开局唯一一次读票，两处背靠背 OCR 纯重复，合并为首查一次。
         v60x：检查位置在详情页落位之后（Alone_battle 内）——场景自动退出可能落探索大地图，
-        大地图右上角没有 x/30，旧的「落位前检查」在大地图落位时读不到静默跳过，票满还继续白打圈。"""
+        大地图右上角没有 x/30，旧的「落位前检查」在大地图落位时读不到静默跳过，票满还继续白打圈。
+        v77：不再经式神录换预设——困28 队伍由游戏内「自动轮换」管理（Alone_battle 首圈自动
+        确保轮换开关已打开），任务里换预设只会把轮换打回 1 号队伍。"""
         # 上一阶段失败路径（raid error / Alone_battle 失败）可能把画面留在探索大地图/章节页，
-        # 不先回主页则换队（底栏不在）与进探索（入口不在）必败，会白吃 3 次失败中止任务
+        # 不先回主页则进探索（入口不在底栏）必败，会白吃 3 次失败中止任务
         if not self._home_visible():
             self.Back_Home()
         self._explore_stop_reason = None
-        self._switch_preset(self._resolve_preset(self.config["Preset Team"]))
         if not self.Exploration_page(hard=False):
             self.log_warning("Exploration_page 失败")
             return False
@@ -245,9 +248,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
-        # v58: 突破的换队记录（_raid_page_teams）与探索阶段的式神录记录（_last_preset）是两回事——
-        # 突破阵容在突破页里锁定、独立于式神录的当前阵容，两边不再互相同步（v55 的同步建立在
-        # "式神录换队对突破生效"这个错误前提上）。首次进突破页时记录为 None → 必换，见 _raid_alternation
+        # v58: 突破的换队记录（_raid_page_teams）只管突破页——突破阵容在突破页里锁定、
+        # 独立于式神录的当前阵容；探索困28不换队（v77），不存在跨页同步问题。
+        # 首次进突破页时记录为 None → 必换，见 _raid_alternation
         ok = self._raid_alternation(max_attacks=cap)
         paused = self.personal_wait_refresh
         self.personal_wait_refresh = False
@@ -280,9 +283,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         m = re.search(r'(\d{1,2})\s*/\s*30', hit[0].name)
         return int(m.group(1)) if m else None
 
-    def _switch_preset(self, preset):
-        """跨阶段换队去重：同一预设不重复进式神录。"""
-        if not self.config["Preset Enable"] or preset is None:
-            return
-        if preset != self._last_preset and self.switch_preset_team(preset):
-            self._last_preset = preset
+    # v77: _switch_preset（探索段式神录预设换队+去重，配套的 _last_preset 一并删除）已删——
+    # 困28 队伍由游戏内「自动轮换」管理（Alone_battle 首圈自动确保开启），换队只剩
+    # 突破页「队伍预设」面板一条路径（RealmRaidTask._apply_raid_team）。
