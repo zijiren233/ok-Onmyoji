@@ -507,7 +507,7 @@ class RealmRaidTask(BaseBattleTask):
                 lv = self._board_level_majority()
                 if lv is None:
                     self._raid_climb = False   # 读不到：不冒险，维持保级
-                    self.log_warning("盘面结界等级读不到，跳过主动降级（先用验证项「突破盘等级识别」校准）")
+                    self.log_warning("盘面结界等级读不到（画面可能被遮挡或盘面未渲染完），本盘不再重复判级，换新盘后再试")
                     return 'skip'
                 if lv <= target:
                     if lv < target:
@@ -691,7 +691,9 @@ class RealmRaidTask(BaseBattleTask):
                 _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
                                               {self._personal_card_of(b) for b in res},
                                               self._raid_retreat_once, downgrade_refresh)
-                dg_block = _r in ('ok', 'stuck', 'cap')
+                # v75：'skip'（读不到）也挡住本盘重复判级——2026-12-01 11:33 日志实锤：画面被遮挡/
+                # 识别抖动时读不到会在同一张盘里反复触发（80 秒内 9 次 WARNING 刷屏）
+                dg_block = _r in ('ok', 'stuck', 'cap', 'skip')
             else:
                 self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
 
@@ -711,14 +713,22 @@ class RealmRaidTask(BaseBattleTask):
             else:
                 retreated = False   # v60l：盘面无破标 → 恢复退四资格，新一盘的「最后一张」还能退
                 if saw_broken:
-                    # v65：有破标→无破标 = 真换新盘（9/9 自动刷新或手动刷新成功）——恢复判级资格
-                    saw_broken = False
-                    dg_block = False
+                    # v65：有破标→无破标 = 真换新盘（9/9 自动刷新或手动刷新成功）——恢复判级资格。
+                    # v75：先复核一次（0.8 秒后重扫）再认——单帧识别抖动（遮挡/结算动画残留）也会
+                    # 扫出空盘，2026-12-01 11:33 日志实锤同一张盘被误判"换新盘"触发判级 9 次
+                    self.sleep(0.8)
+                    broken_now = {self._personal_card_of(b) for b in self.find_feature(
+                        "Real_Raid_Finish", box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7)}
+                    if broken_now:
+                        saw_broken = True   # 复核看到破标 → 刚才是抖动，不算换新盘
+                    else:
+                        saw_broken = False
+                        dg_block = False
                 # v65：每个新盘都判一次降级（不分正反向；机制与防死转见入口处 v65 注释）
                 if not dg_block and self._num_config("Raid Level", 0) > 0:
                     _r = self._personal_downgrade(self._num_config("Raid Level", 0), group_rows,
                                                   set(), self._raid_retreat_once, downgrade_refresh)
-                    if _r in ('stuck', 'cap'):
+                    if _r in ('stuck', 'cap', 'skip'):
                         dg_block = True
 
             target = self.count if self.forward else (10 - self.count)
@@ -834,21 +844,30 @@ class RealmRaidTask(BaseBattleTask):
                     retry = 0
                     self.log_warning(f"第 {target} 个重试后仍失败，跳过")
                 elif res == 3:
-                    dead_targets.add(target)
-                    retry = 0
-                    self.log_warning(f"第 {target} 个战斗超时，跳过")
-                else:
+                    # v75：超时≠没赢——2026-12-01 11:31 那场 Battle_Success 已出（确实打赢），
+                    # 但结算被遮挡/画面卡住拖到超时，旧逻辑直接把这张卡标死亡 + 触发整盘刷新，
+                    # 白白浪费已赢的卡。重扫破标：目标已破 = 实际打赢，按胜利计
+                    broken_rescan = {self._personal_card_of(b) for b in self.find_feature(
+                        "Real_Raid_Finish", box=self.box_of_screen(0.11, 0.20, 0.88, 0.73), threshold=0.7)}
+                    if target in broken_rescan:
+                        res = 1
+                        self.log_info(f"第 {target} 个战斗超时但目标已破（结算被遮挡拖到超时），按胜利计")
+                    else:
+                        dead_targets.add(target)
+                        retry = 0
+                        self.log_warning(f"第 {target} 个战斗超时，跳过")
+                if res == 1:
                     retry = 0
                     refreshed_once = False
-                if res == 1 and self.count % 3 == 0:
-                    # 上游在此等「勾玉结算」页的 Battle_Finish 最多 5 秒。全量日志 11/11 次超时、0 次命中
-                    # （结算页已被 Find_finish 处理掉），每 3 胜白等 5 秒还刷一条误导性 WARN。
-                    # v50: 改单帧尽力检测——真出现就点，没有立刻继续
-                    self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
-                    if res := self.find_one('Battle_Finish', threshold=0.7,
-                                            box=self.box_of_screen(0.39, 0.57, 0.62, 0.88)):
-                        self.sleep(1)
-                        self.click(res, after_sleep=1)
+                    if self.count % 3 == 0:
+                        # 上游在此等「勾玉结算」页的 Battle_Finish 最多 5 秒。全量日志 11/11 次超时、0 次命中
+                        # （结算页已被 Find_finish 处理掉），每 3 胜白等 5 秒还刷一条误导性 WARN。
+                        # v50: 改单帧尽力检测——真出现就点，没有立刻继续
+                        self.log_info(f"方向={'正' if self.forward else '倒'},第 {self.count} 个挑战 ,出现了勾玉结算)")
+                        if res := self.find_one('Battle_Finish', threshold=0.7,
+                                                box=self.box_of_screen(0.39, 0.57, 0.62, 0.88)):
+                            self.sleep(1)
+                            self.click(res, after_sleep=1)
 
             else:
                 empty_streak += 1
