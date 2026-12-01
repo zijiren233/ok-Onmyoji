@@ -10,6 +10,10 @@ class ExplorationTask(BuffBattleTask):
     # 只裁到 211x75px、4 个小字偶尔识别不出（6/8 命中，漏的 2 张每圈白等 10 秒并跳过宝箱领取）；
     # 放宽到此框 8/8 命中、非场景页面零误命中、仅 +3ms
     ROTATION_BOX = (0.06, 0.88, 0.24, 0.99)
+    # v86: 连续「点怪后按钮仍在（战斗未开始）」计数——正常一场战斗按钮会在点击后 ~1 秒内消失；
+    # 15:17 实测体力耗尽后按钮永远在，旧流程照样 Find_finish 干等 180 秒×N。连续阈值触发留证/推送，
+    # 战斗真正开始即清零。
+    _entry_fail_streak = 0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -268,6 +272,32 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info("第一次没点到")
             else:
                 self.log_info("第一次点到")
+            # v86（用户提案）：进入战斗前确认「按钮真的消失=战斗真的开始」。正常场按钮 ~1 秒内消失；
+            # 15:17 实测体力耗尽后按钮一直在，旧流程照样 Find_finish 干等 180 秒×N。仍在 → 快速失败：
+            # 不计战斗数、不进 Find_finish，连续多次则留证+识别体力提示+推送，交回扫描循环换目标
+            entry_ok = False
+            deadline3 = time.time() + 2
+            while time.time() < deadline3:
+                if not self.find_feature('Exploration_Battle', threshold=0.7,
+                                         box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)):
+                    entry_ok = True
+                    break
+                self.sleep(0.2)
+            if not entry_ok:
+                self._entry_fail_streak += 1
+                self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
+                if self._entry_fail_streak in (3, 8, 20, 40):
+                    self.snapshot("点怪未进战斗")
+                if self.ocr(match=re.compile('体力不足|恢复体力|体力不够'),
+                            box=self.box_of_screen(0.25, 0.30, 0.75, 0.70),
+                            raise_if_not_found=False, time_out=1):
+                    self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
+                                     notify=True, screenshot=True)
+                if self._entry_fail_streak == 5:
+                    self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
+                                     notify=True, screenshot=True)
+                return
+            self._entry_fail_streak = 0
             self.log_info("进入战斗")
             if self.count == 1:
                 self.log_info("检测是否为自动")
