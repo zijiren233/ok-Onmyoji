@@ -213,16 +213,22 @@ class BondlingTask(BuffBattleTask):
         return False
 
     def _goto_area(self):
-        """主界面 → 地域按钮 → 点目标地域 → 探查界面（以「探查」按钮可见为准）。"""
+        """主界面 → 地域按钮（点图标中心 (0.065,0.905)，避免底部文字 y=1035 丢点击，最多试 2 次）
+        → 确认地域图打开 → 点目标地域旁边的岛屿地面 → 探查界面（以「探查」按钮可见为准）。"""
         area = self.CLASS_AREA.get(self.config["Bondling Class"], "平安京")
-        if not self.wait_click_ocr(match=re.compile('地域'),
-                                   box=self.box_of_screen(*self.AREA_BTN_BOX),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.snapshot("契灵-找不到地域按钮")
-            return False
-        if not self.wait_ocr(match=re.compile(area),
+        for attempt in range(2):
+            if not self.wait_ocr(match=re.compile('地域'),
+                                 box=self.box_of_screen(*self.AREA_BTN_BOX),
+                                 raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
+                self.snapshot("契灵-找不到地域按钮")
+                return False
+            # 20:45 留证实锤：点底部文字 y=1035 被吞，改点「地域」图标中心 (0.065, 0.905)
+            self.click_relative(0.065, 0.905, after_sleep=1.2)
+            if self.wait_ocr(match=re.compile(area),
                              box=self.box_of_screen(*self.AREA_BOXES[area]),
-                             raise_if_not_found=False, time_out=6):
+                             raise_if_not_found=False, time_out=3):
+                break
+        else:
             self.snapshot(f"契灵-找不到地域{area}")
             return False
         # 实机确认：点文字招牌本身无效，点招牌旁边的岛屿地面才能进入该地域
