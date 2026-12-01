@@ -62,6 +62,16 @@ class BondlingTask(BuffBattleTask):
     SETTINGS_CONT_YES = (0.411, 0.675)         # 连续使用式盘(最多10次)至结契成功：是
     SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘(最多10次)至结契成功：否
     SETTINGS_OK_BOX = (0.51, 0.85, 0.64, 0.94)
+    # 术印联结按钮与 6 位阴阳师/英杰头像中心（[实证] 19-11 截图）
+    SPELL_LINK_BTN_BOX = (0.88, 0.66, 0.99, 0.75)
+    SPELL_LINK_POS = {
+        "神乐": (0.11, 0.35),
+        "源博雅": (0.22, 0.56),
+        "晴明": (0.40, 0.66),
+        "八百比丘尼": (0.60, 0.66),
+        "源赖光": (0.78, 0.56),
+        "藤原道长": (0.87, 0.35),
+    }
     # 页面预设面板（与突破页同款面板，v58 实证）
     _PRESET_GO_BOX = (0.68, 0.68, 0.82, 0.78)
     _PRESET_NAME_BOX = (0.58, 0.22, 0.84, 0.72)
@@ -86,6 +96,7 @@ class BondlingTask(BuffBattleTask):
             "Stone Enable": "0",
             "Search Enable": "1",
             "Team Name": "",
+            "Spell Link": "不切换",
         })
         self.config_description.update({
             "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低级盘子=自动配结契设置选百物式盘+不连续"
@@ -100,6 +111,8 @@ class BondlingTask(BuffBattleTask):
                              "捕获成功消耗球后也靠它自动补",
             "Team Name": "按名字在结契页「队伍预设」面板直接换队（开启 Preset Enable 时生效，"
                          "无需进式神录或进战后再切；留空则沿用 Preset Team 编号）",
+            "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
+                          "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
         })
         self.config_type.update({
             "Bondling Mode": {
@@ -109,6 +122,10 @@ class BondlingTask(BuffBattleTask):
             "Bondling Class": {
                 "type": "drop_down",
                 "options": ["镇墓兽", "茨球", "小黑", "火灵", "针女", "薙魂", "月魔兔", "狐火"],
+            },
+            "Spell Link": {
+                "type": "drop_down",
+                "options": ["不切换", "神乐", "源博雅", "晴明", "八百比丘尼", "源赖光", "藤原道长"],
             },
         })
 
@@ -125,6 +142,7 @@ class BondlingTask(BuffBattleTask):
         self.in_home_and_back()
         self.count = 1
         self._catch_settings_applied = False
+        self._spell_link_applied = False
         self._bondling_team_ready = None
         team_name = str(self.config.get("Team Name") or "").strip()
         if self.config["Preset Enable"] and not team_name:
@@ -319,6 +337,7 @@ class BondlingTask(BuffBattleTask):
                 self.snapshot("契灵-不在结契界面")
                 return False
             self._apply_catch_settings()
+            self._apply_spell_link()
             team_name = str(self.config.get("Team Name") or "").strip()
             if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_name:
                 if self._switch_bondling_preset(team_name):
@@ -372,6 +391,41 @@ class BondlingTask(BuffBattleTask):
             return False
         self._catch_settings_applied = True
         self.log_info(f"已自动配置结契设置：{mode} / 连续使用式盘={'是' if want_cont else '否'}")
+        return True
+
+    def _apply_spell_link(self):
+        """首进结契界面按配置切换「术印联结」（19-11 截图实证，每轮运行只切一次）：
+        「不切换」直接跳过；选具体角色时打开面板 → 检查目标头像周边是否已有「已选/再次点击/取消选择」
+        标记（已在就不点，防止重复点击取消选择）；不在才点目标 → 点顶部空白收起面板。"""
+        if getattr(self, '_spell_link_applied', False):
+            return True
+        target = str(self.config.get("Spell Link") or "不切换").strip()
+        pos = self.SPELL_LINK_POS.get(target)
+        if not pos:
+            self._spell_link_applied = True
+            return True
+        if not self.wait_click_ocr(match=re.compile('术印联结'),
+                                   box=self.box_of_screen(*self.SPELL_LINK_BTN_BOX),
+                                   raise_if_not_found=False, time_out=3, after_sleep=0.8):
+            self.log_warning("未找到「术印联结」按钮，跳过切换")
+            return False
+        if not self.wait_ocr(match=re.compile('术印联结|选择一位阴阳师'),
+                             box=self.box_of_screen(0.25, 0.10, 0.75, 0.35),
+                             raise_if_not_found=False, time_out=3):
+            self.log_warning("「术印联结」面板未打开，跳过切换")
+            return False
+        tx, ty = pos
+        local_box = self.box_of_screen(max(0.0, tx - 0.08), max(0.0, ty - 0.14),
+                                       min(1.0, tx + 0.08), min(1.0, ty + 0.14))
+        if self.wait_ocr(match=re.compile('已选|再次点击|取消选择'),
+                         box=local_box, raise_if_not_found=False, time_out=0.6):
+            self.log_info(f"术印联结已是「{target}」，不重复点击（防取消）")
+        else:
+            self.click_relative(tx, ty, after_sleep=0.6)
+            self.log_info(f"已切换术印联结：{target}")
+        # 点顶部空白收起面板
+        self.click_rect_random((0.05, 0.15, 0.15, 0.23), after_sleep=0.6)
+        self._spell_link_applied = True
         return True
 
     def _switch_bondling_preset(self, team_name):
