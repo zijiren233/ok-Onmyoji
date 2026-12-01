@@ -395,9 +395,11 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_catch_ui():
                 self.snapshot("契灵-不在结契界面")
                 return False
-            # 一进结契页立刻查盘子余量，0 则按独立开关尝试自动买 1 个；不买/买不了直接提前结束
-            if self._plate_left() == 0 and not self._try_buy_plate():
-                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完，提前结束结契")
+            # 一进结契页 fast-path：盘子为 0 且未开启自动购买 → 直接提前结束；
+            # 若开启了对应购盘开关，则延迟到 _run_catch 点「挑战」前统一购买并复核余量
+            buy_key = self.BUY_PLATE_KEY.get(self.config.get("Bondling Mode", ""))
+            if self._plate_left() == 0 and not (buy_key and self.config.get(buy_key, False)):
+                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且未开启自动购买，提前结束结契")
                 return True
             self._apply_catch_settings()
             self._apply_spell_link()
@@ -637,7 +639,11 @@ class BondlingTask(BuffBattleTask):
             # 点左上空白关闭「获得奖励」卷轴，再点一次关闭购买框回结契页
             self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
             self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
-            self.log_info(f"已自动购买 1 个{mode}")
+            after = self._plate_left()
+            if after == 0:
+                self.log_warning(f"购买{mode}后复核余量仍为 0，结束结契")
+                return False
+            self.log_info(f"已自动购买 1 个{mode}（当前余量：{after if after is not None else '未知'}）")
             return True
         # 契忆不足或购买失败：点左上空白主动关闭购买弹窗回结契页
         self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
@@ -654,12 +660,13 @@ class BondlingTask(BuffBattleTask):
                     return 'next'
                 self.snapshot("契灵-结契界面丢失")
                 return 'error'
+            # 先查抓捕剩余，再查盘子与购盘——没抓捕次数时不白买盘子
+            if self._ball_left() == 0:
+                self.log_warning("抓捕剩余用完，结契结束")
+                return 'done'
             plate = self._plate_left()
             if plate == 0 and not self._try_buy_plate():
                 self.log_warning("盘子用完，结契结束")
-                return 'done'
-            if self._ball_left() == 0:
-                self.log_warning("抓捕剩余用完，结契结束")
                 return 'done'
             if not self.wait_click_ocr(match=re.compile('挑战|开战'),
                                        box=self.box_of_screen(*self.FIRE_BOX),
