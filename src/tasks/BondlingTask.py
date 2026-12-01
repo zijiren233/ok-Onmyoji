@@ -92,9 +92,9 @@ class BondlingTask(BuffBattleTask):
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
-            "Catch Again Limit": "10",
-            "Stone Enable": "0",
-            "Search Enable": "1",
+            "Catch Again Limit": 10,
+            "Stone Enable": False,
+            "Search Enable": True,
             "Team Name": "",
             "Spell Link": "不切换",
         })

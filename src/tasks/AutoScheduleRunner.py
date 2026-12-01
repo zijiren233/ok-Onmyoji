@@ -87,7 +87,7 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         self.default_config = {'_enabled': True}
         self.default_config.update({"轮询间隔(秒)": 1,
                                     # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
-                                    "Rest Window": "", "Daily Active Hours": "0", "Long Rest Minutes": "120"})
+                                    "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120})
         self.config_description.update({"轮询间隔(秒)": "检查间隔，默认 1 秒。",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不启动到期任务，留到时段结束后再跑",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天经本调度器运行的子任务累计时长达标后长休息一次",

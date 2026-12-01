@@ -121,7 +121,7 @@ class VerifyMixin:
     def _run_owner(self):
         """原样跑一遍正式任务的 run()（本次运行 AttackNumber=1、单人），不写回配置文件。
         这里的 super() 是 MRO 中排在混入类后面的那个正式任务。"""
-        for k, v in (("AttackNumber", "1"), ("UserStatus", "单人")):
+        for k, v in (("AttackNumber", 1), ("UserStatus", "单人")):
             if k in self.config:
                 dict.__setitem__(self.config, k, v)
         ret = super().run()
@@ -683,7 +683,7 @@ class VerifyBuffToggle(_VerifyBuffCloseBase):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config.update({"往返次数": "2"})
+        self.default_config.update({"往返次数": 2})
         self.config_description.update({"往返次数": "开启→关闭 往返几轮"})
 
     def verify(self):
@@ -1158,7 +1158,7 @@ class VerifyCapture(VerifyMixin, BaseOmjTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config.update({"采集秒数": "60", "变化灵敏度": "3"})
+        self.default_config.update({"采集秒数": 60, "变化灵敏度": 3})
         self.config_description.update({"采集秒数": "采集多长时间", "变化灵敏度": "画面平均变化超过多少（0~255）算一帧新的，越小越灵敏"})
 
     def verify(self):

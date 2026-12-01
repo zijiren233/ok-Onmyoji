@@ -36,14 +36,14 @@ class RealmRaidTask(BaseBattleTask):
 
         self.default_config.update({
             "Tickets": 1,
-            "Raid Level": "58",   # v90: 用户定案默认 58（此前 57；已有配置 JSON 落盘值优先于这里）
+            "Raid Level": 58,   # v90: 用户定案默认 58（此前 57；已有配置 JSON 落盘值优先于这里）
             "RealmRaid":True,
             "RyouToppa":False,
             "RealmRaid_Team":"1,1",
             "RyouToppa_Team": "1,1",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
-            "Evidence Shots": "1",
+            "Evidence Shots": True,
             "Swipe Mode": "后台消息",   # v60j 回到后台消息默认（11-30 那次「拖不动」其实没触发到滑动），同日用户实测可以拖动
         })
         self.config_description.update({

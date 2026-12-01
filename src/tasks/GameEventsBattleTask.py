@@ -23,8 +23,8 @@ class GameEventsBattleTask(BaseBattleTask):
             "ApMode": True,
             "GeneralClimb": True,
             "IsOcr":True,
-            "GeneralTickets": "0",
-            "ApTickets": "0",
+            "GeneralTickets": 0,
+            "ApTickets": 0,
             "古迹演武预设": "",
             "刹那试炼预设": "",
         })

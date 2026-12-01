@@ -37,10 +37,10 @@ class BaseBattleTask(BaseOmjTask):
             "Preset Enable": False,
             "Preset Team": "1,1",
             "Team Name":"",
-            "AttackNumber":"1",
-            "Time Limit": "0",
-            "BattleTime": "180",
-            "Green Enable": "0",
+            "AttackNumber":1,
+            "Time Limit": 0,
+            "BattleTime": 180,
+            "Green Enable": False,
         })
 
         self.config_description.update({

@@ -12,7 +12,7 @@ class UberBossTask(BaseBattleTask):
         self.description = "2026.11.11超鬼王,暂时只支持一只四星鬼王的普通战斗，并且只支持一套阵容打所有Boss"
         self.default_config.update({
             "ApTickets":"0,0,0,0,0,0",
-            "Level":"4",
+            "Level":4,
         })
         self.config_description.update({
             "ApTickets": "当前拥有鬼王票数量,请从一星到六星准确的填写",

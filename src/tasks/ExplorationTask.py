@@ -29,7 +29,7 @@ class ExplorationTask(BuffBattleTask):
             "FindMode": "好友",
             "Coop Invite": "接受",
             "Humanize": "1,10,25",
-            "Evidence Shots": "1",      # v60 留证截图（说明见 BaseOmjTask.snapshot）
+            "Evidence Shots": True,      # v60 留证截图（说明见 BaseOmjTask.snapshot）
             "Swipe Mode": "后台消息",    # v60j 回到后台消息默认（11-30 那次「拖不动」其实没触发到滑动），同日用户实测可以拖动；说明见 BaseOmjTask.swipe
         })
         self.config_description.update({

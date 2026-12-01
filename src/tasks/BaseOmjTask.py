@@ -1032,7 +1032,8 @@ class BaseOmjTask(BaseTask):
     _EVIDENCE_FRAMES = 3
 
     def _evidence_enabled(self):
-        return str(self.config.get("Evidence Shots", "1")) == "1"
+        _ev = self.config.get("Evidence Shots", True)
+        return _ev if isinstance(_ev, bool) else str(_ev).strip().lower() in ("1", "true")
 
     def _evidence_take(self):
         """留证配额还有没有：有则扣 1 返回 True。只在每轮运行首次调用时数一次目录（_humanize_reset 清缓存）。"""

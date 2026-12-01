@@ -70,9 +70,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "UserStatus": "单人",
             # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
             "Rest Window": "",
-            "Daily Active Hours": "0",
-            "Long Rest Minutes": "120",
-            "Summary Notify": "1",  # v60：循环结束推送运行小结
+            "Daily Active Hours": 0,
+            "Long Rest Minutes": 120,
+            "Summary Notify": True,  # v60：循环结束推送运行小结
         })
         # v77: 探索困28不再预设换队——队伍由游戏内「自动轮换」管理（Alone_battle 首圈自动确保
         # 开启，见 ExplorationTask.ROTATION_BOX），任务里经式神录换预设只会重置轮换进度。
@@ -109,7 +109,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             self.close_buff_after_task()  # 兜底：任何退出路径不带加成（异常/手动停止同理）
             self._record_active(time.time() - t0)   # v57: 记入当日活跃累计（供「每日活跃上限」使用）
             # v60 运行小结：长循环无人值守，结束时往手机上推一条（用时/战绩/休息/超时）
-            self.log_summary(t0, "循环小结", notify=str(self.config.get("Summary Notify", "1")) == "1")
+            _sn = self.config.get("Summary Notify", True)
+            self.log_summary(t0, "循环小结", notify=_sn if isinstance(_sn, bool) else str(_sn).strip().lower() in ("1", "true"))
 
     def _run_impl(self):
         self.in_home_and_back()
