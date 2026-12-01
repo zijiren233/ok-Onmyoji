@@ -54,11 +54,21 @@ class BondlingTask(BuffBattleTask):
     SEARCH_BTN_BOX = (0.86, 0.76, 0.99, 0.96)  # [实证] 探查按钮（19-02 截图右下）
     FIRE_BOX = (0.85, 0.74, 1.0, 0.97)         # [实证] 结契「挑战」按钮（18-48 截图右下）
     LOCK_BOX = (0.52, 0.88, 0.70, 0.98)        # [实证] 结契页(x≈0.565)与探查首页(x≈0.655)底栏「阵容」锁（18-48/19-02 截图）
-    # 盘子/资源计数（[实证] 18-48 截图：低 22/200、中 34/200、高 45/200）
+    # 盘子/资源计数（[实证] 18-48/01-27 截图：低 22/200、中 34/200、高 45/200，右侧 + 购买按钮）
     PLATE_BOXES = {
         "低级盘子": (0.40, 0.01, 0.51, 0.08),
         "中级盘子": (0.56, 0.01, 0.66, 0.08),
         "高级盘子": (0.71, 0.01, 0.81, 0.08),
+    }
+    PLATE_PLUS_POS = {
+        "低级盘子": (0.514, 0.043),
+        "中级盘子": (0.668, 0.043),
+        "高级盘子": (0.818, 0.043),
+    }
+    BUY_PLATE_KEY = {
+        "低级盘子": "Buy Low Plate",
+        "中级盘子": "Buy Mid Plate",
+        "高级盘子": "Buy High Plate",
     }
     STONE_BOX = (0.67, 0.01, 0.75, 0.08)       # [实证] 探查首页顶部鸣契石 10/30（19-02 截图，原 OAS 0.88 是体力）
     BALL_BOX = (0.87, 0.90, 0.99, 0.98)        # [实证] 抓捕契灵剩余 x/99（18-48 截图右下）
@@ -118,6 +128,9 @@ class BondlingTask(BuffBattleTask):
             "Priority Bond": False,
             "Stone Enable": False,
             "Search Enable": True,
+            "Buy Low Plate": False,
+            "Buy Mid Plate": False,
+            "Buy High Plate": False,
             "Group Name": "",
             "Team Name": "",
             "Spell Link": "不切换",
@@ -135,6 +148,9 @@ class BondlingTask(BuffBattleTask):
             "Stone Enable": "目标契灵没有球时用鸣契石自动召唤 1 只（20-57 截图实证：点击「1 鸣契」）；关则转探查补球",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
+            "Buy Low Plate": "低级盘子（百物式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
+            "Buy Mid Plate": "中级盘子（千咒式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
+            "Buy High Plate": "高级盘子（万象式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
             "Group Name": "队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "队伍预设名字（开启 Preset Enable 时在结契页「队伍预设」面板直接换队，留空不换）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
@@ -379,8 +395,8 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_catch_ui():
                 self.snapshot("契灵-不在结契界面")
                 return False
-            # 一进结契页立刻查盘子余量，0 则直接提前结束，不白跑结契设置/术印联结/换队
-            if self._plate_left() == 0:
+            # 一进结契页立刻查盘子余量，0 则按独立开关尝试自动买 1 个；不买/买不了直接提前结束
+            if self._plate_left() == 0 and not self._try_buy_plate():
                 self.log_warning(f"{self.config['Bondling Mode']}盘子已用完，提前结束结契")
                 return True
             self._apply_catch_settings()
@@ -597,6 +613,37 @@ class BondlingTask(BuffBattleTask):
             return 'empty'
         return 'error'
 
+    def _try_buy_plate(self):
+        """当前模式对应的独立购盘开关开启时，点顶部 + 购买 1 个式盘（00:29/01:27/01:32/01:33 截图实证）：
+        - 没弹出购买框 = 已达购买上限无 + 号 → 返回 False；
+        - 点购买后出现「获得奖励」= 购买成功 → 点左上空白关奖励卷轴 + 关购买框 → 返回 True；
+        - 出现「契忆不足」或未见奖励 = 失败 → 点左上空白关购买框 → 返回 False。"""
+        mode = self.config.get("Bondling Mode", "低级盘子")
+        cfg_key = self.BUY_PLATE_KEY.get(mode)
+        plus_pos = self.PLATE_PLUS_POS.get(mode)
+        if not cfg_key or not plus_pos or not self.config.get(cfg_key, False):
+            return False
+        self.click_relative(plus_pos[0], plus_pos[1], after_sleep=0.8)
+        if not self.wait_ocr(match=re.compile('百物式盘|千咒式盘|万象式盘|剩余'),
+                             box=self.box_of_screen(0.40, 0.14, 0.60, 0.32),
+                             raise_if_not_found=False, time_out=2):
+            self.log_warning(f"{mode}没有购买弹窗（可能已达购买上限无 + 号）")
+            return False
+        # 默认数量为 1，直接点底部购买按钮
+        self.click_rect_random((0.44, 0.76, 0.56, 0.84), after_sleep=0.8)
+        if self.wait_ocr(match=re.compile('获得奖励'),
+                         box=self.box_of_screen(*self.REWARD_BOX),
+                         raise_if_not_found=False, time_out=2.5):
+            # 点左上空白关闭「获得奖励」卷轴，再点一次关闭购买框回结契页
+            self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
+            self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
+            self.log_info(f"已自动购买 1 个{mode}")
+            return True
+        # 契忆不足或购买失败：点左上空白主动关闭购买弹窗回结契页
+        self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
+        self.log_warning(f"购买{mode}失败（契忆不足或已达上限），已返回结契页")
+        return False
+
     def _run_catch(self):
         """结契循环：失败→点「放弃结契」→同一只 boss 再挑战；成功→球被消耗，返回 'next' 回探查换下一球；
         盘子/抓捕剩余用完或次数/时限/上限到达返回 'done' 正常结束整个结契任务；异常返回 'error'。"""
@@ -608,7 +655,7 @@ class BondlingTask(BuffBattleTask):
                 self.snapshot("契灵-结契界面丢失")
                 return 'error'
             plate = self._plate_left()
-            if plate == 0:
+            if plate == 0 and not self._try_buy_plate():
                 self.log_warning("盘子用完，结契结束")
                 return 'done'
             if self._ball_left() == 0:

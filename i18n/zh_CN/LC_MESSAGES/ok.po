@@ -2072,3 +2072,12 @@ msgstr "周二"
 
 msgid "Wednesday"
 msgstr "周三"
+
+msgid "Buy Low Plate"
+msgstr "自动购买低级式盘"
+
+msgid "Buy Mid Plate"
+msgstr "自动购买中级式盘"
+
+msgid "Buy High Plate"
+msgstr "自动购买高级式盘"
