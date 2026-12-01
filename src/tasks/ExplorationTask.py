@@ -238,16 +238,33 @@ class ExplorationTask(BuffBattleTask):
 
     def _explore_battle_once(self, after_win_sleep):
         """点普通怪打一场（没点中则滑动找怪）。after_win_sleep=胜后停顿：
-        队长模式传 3（sleep(3) 等队友），单人传 0.3-0.5s 只等场景回落（v37）。"""
-        if self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                   box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                   raise_if_not_found=False, time_out=2, after_sleep=0.5):
+        队长模式传 3（sleep(3) 等队友），单人传 0.3-0.5s 只等场景回落（v37）。
+        v79：同框多怪时随机选一个点——原先 wait_click_feature 恒点第一个命中（实测总是
+        最右侧那只，用户要求随机化）；Boss 优先在 _explore_scan 分流，不受影响。"""
+        target = None
+        deadline = time.time() + 2
+        while target is None and time.time() < deadline:
+            cands = self.find_feature('Exploration_Battle', threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+            if cands:
+                target = random.choice(cands)
+            else:
+                self.sleep(0.2)
+        if target is not None:
+            self.click(target, after_sleep=0.5)
             # 注：点怪后这 2 秒是"按钮还在就补点"。它几乎每次都等满（真实日志 276/276 场），看似空等，
             # 但与战斗开场动画重叠（点怪→胜利横幅 ≈8.3 秒），不在关键路径上——v56 仿真证实改短它并不省时间，
-            # 所以保持原样，不要"修"它
-            if self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                       raise_if_not_found=False, time_out=2, after_sleep=0.5):
+            # 所以保持原样，不要"修"它（v79 只把"补点谁"也随机化，节奏不变）
+            still = None
+            deadline2 = time.time() + 2
+            while time.time() < deadline2:
+                still = self.find_feature('Exploration_Battle', threshold=0.7,
+                                          box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+                if still:
+                    break
+                self.sleep(0.1)
+            if still:
+                self.click(random.choice(still), after_sleep=0.5)
                 self.log_info("第一次没点到")
             else:
                 self.log_info("第一次点到")
