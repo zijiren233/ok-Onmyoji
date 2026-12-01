@@ -118,6 +118,8 @@ def list_remote_refs(repo, proxy=None):
 def _archive_url(repo, ref_type, ref, mirror=None):
     if ref_type == "tag":
         raw = f"https://github.com/{repo}/archive/refs/tags/{ref}.zip"
+    elif ref_type == "commit":
+        raw = f"https://github.com/{repo}/archive/{ref}.zip"
     else:
         raw = f"https://github.com/{repo}/archive/refs/heads/{ref}.zip"
     if mirror:
@@ -126,6 +128,15 @@ def _archive_url(repo, ref_type, ref, mirror=None):
             m += "/"
         return m + raw
     return raw
+
+
+def get_remote_commit(repo, ref, proxy=None):
+    """查询指定分支/Tag/Commit 对应的远程最新 commit SHA（失败返回空串，不阻断下载）。"""
+    try:
+        data = _fetch_json(f"https://api.github.com/repos/{repo}/commits/{ref}", proxy=proxy)
+        return (data.get("sha") or "") if isinstance(data, dict) else ""
+    except Exception:
+        return ""
 
 
 def _overlay_directory(src_dir, dst_dir):
@@ -172,8 +183,18 @@ def _stamp_version(root, ref_type, ref):
         print(f"[WARN] 更新版本号标记失败：{e}")
 
 
-def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None):
+def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
     repo = _normalize_repo(repo)
+    state = _load_state(root)
+    remote_sha = get_remote_commit(repo, ref, proxy=proxy)
+    if (not force and remote_sha
+            and state.get("repo") == repo
+            and state.get("ref_type") == ref_type
+            and state.get("ref") == ref
+            and state.get("commit") == remote_sha):
+        print(f"已是最新版本（{repo} @ {ref_type}:{ref} [{remote_sha[:12]}]），无需下载")
+        return False
+
     url = _archive_url(repo, ref_type, ref, mirror=mirror)
     print(f"正在下载：{url}")
     opener = _build_opener(proxy)
@@ -198,15 +219,18 @@ def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None):
 
         copied = _overlay_directory(src_root, root)
         _stamp_version(root, ref_type, ref)
-        state = {
+        new_state = {
             "repo": repo,
             "ref_type": ref_type,
             "ref": ref,
+            "commit": remote_sha,
             "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
-        _save_state(root, state)
+        _save_state(root, new_state)
+        sha_txt = f" [{remote_sha[:12]}]" if remote_sha else ""
         print(f"部署完成：共更新 {copied} 个文件（用户配置/日志/截图已保留）")
-        print(f"当前版本：{repo} @ {ref_type}:{ref}")
+        print(f"当前版本：{repo} @ {ref_type}:{ref}{sha_txt}")
+        return True
 
 
 def install_deps(root, china=False):
@@ -275,8 +299,11 @@ def main():
     parser = argparse.ArgumentParser(description="ok-Onmyoji 部署与仓库/分支/Tag 切换工具")
     parser.add_argument("--repo", help=f"GitHub 仓库（owner/repo 或 URL，默认沿用当前配置或 {DEFAULT_REPO}）")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--branch", help=f"切换到指定分支（如 {DEFAULT_BRANCH} / master）")
+    group.add_argument("--branch", help=f"切换到指定分支最新 commit（如 {DEFAULT_BRANCH} / master）")
     group.add_argument("--tag", help="切换到指定 Tag（如 v1.5.0）")
+    group.add_argument("--commit", help="切换到指定 commit SHA")
+    parser.add_argument("--auto", action="store_true", help="自动检查更新：仅在远程有新 commit 时下载覆盖")
+    parser.add_argument("--launch", action="store_true", help="更新检查完成后自动启动 main.py")
     parser.add_argument("--status", action="store_true", help="查看当前部署状态")
     parser.add_argument("--list-refs", action="store_true", help="列出远程分支与 Tag")
     parser.add_argument("--install-deps", action="store_true", help="部署后安装/更新 requirements.txt 依赖")
@@ -301,20 +328,32 @@ def main():
         print("Tags:", ", ".join(tags) if tags else "(无)")
         return
 
-    if not args.repo and not args.branch and not args.tag and not args.install_deps:
+    if (not args.repo and not args.branch and not args.tag and not args.commit
+            and not args.auto and not args.launch and not args.install_deps):
         _interactive_menu(root, proxy=args.proxy, mirror=args.mirror)
         return
 
+    force = not args.auto
     if args.branch:
-        deploy_ref(root, repo, "branch", args.branch, proxy=args.proxy, mirror=args.mirror)
+        deploy_ref(root, repo, "branch", args.branch, proxy=args.proxy, mirror=args.mirror, force=force)
     elif args.tag:
-        deploy_ref(root, repo, "tag", args.tag, proxy=args.proxy, mirror=args.mirror)
-    elif args.repo:
+        deploy_ref(root, repo, "tag", args.tag, proxy=args.proxy, mirror=args.mirror, force=force)
+    elif args.commit:
+        deploy_ref(root, repo, "commit", args.commit, proxy=args.proxy, mirror=args.mirror, force=force)
+    elif args.auto or args.repo:
         deploy_ref(root, repo, state.get("ref_type", "branch"), state.get("ref", DEFAULT_BRANCH),
-                   proxy=args.proxy, mirror=args.mirror)
+                   proxy=args.proxy, mirror=args.mirror, force=force)
 
     if args.install_deps:
         install_deps(root, china=args.china)
+
+    if args.launch:
+        main_py = os.path.join(root, "main.py")
+        if os.path.exists(main_py):
+            print("正在启动 ok-Onmyoji ...")
+            subprocess.Popen([sys.executable, main_py], cwd=root)
+        else:
+            print("[WARN] 未找到 main.py，无法启动")
 
 
 if __name__ == "__main__":

@@ -39,11 +39,15 @@ python deploy.py --status
 # 查看远程可用分支与 Tag
 python deploy.py --list-refs
 
-# 更新到默认仓库的 full-fixed 分支
+# 更新到默认仓库的 full-fixed 分支最新 commit
 python deploy.py --branch full-fixed
 
-# 切换到指定 Tag
+# 自动检查更新并启动（仅远程有新 commit 时下载，否则直接启动）
+python deploy.py --auto --launch
+
+# 切换到指定 Tag 或指定 Commit SHA
 python deploy.py --tag v1.5.0
+python deploy.py --commit 692b32cd3063
 
 # 切换到自定义仓库与分支，并使用国内镜像更新依赖
 python deploy.py --repo owner/ok-Onmyoji --branch main --install-deps --china
