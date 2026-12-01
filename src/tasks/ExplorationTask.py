@@ -349,6 +349,11 @@ class ExplorationTask(BuffBattleTask):
         self.log_info("移动")
         return None
 
+    def _entry_give_up(self):
+        """v86/v87（用户定案：多次点击都没进入就应该停止）：连续 5 次「点怪未进战斗」→ 放弃本场
+        等待。真开始一场战斗就会清零，所以只有持续进不去（体力耗尽/弹窗挡住）才会触发。"""
+        return getattr(self, '_entry_fail_streak', 0) >= 5
+
     def _seek_explore_target(self, battle):
         """wait_until 的 pre_action：合并扫描分流 Boss/普通怪/空扫描（队长与单人共用，v36）。
         状态在实例属性 self._boss_done / self._empty_scans；v38 教训：boss_done 必须每圈重置，
@@ -402,11 +407,16 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(2):
                 battle()
             if not self.wait_until(
-                    lambda: self._boss_done,
+                    lambda: self._boss_done or self._entry_give_up(),
                     time_out=600, settle_time=0,
                     pre_action=lambda: self._seek_explore_target(battle),
                     raise_if_not_found=False,
             ):
+                return False
+            if self._entry_give_up():
+                # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
+                # 主循环按既有「探索连续失败 3 次即中止+通知」收场
+                self.log_warning("连续点怪未进战斗，本阶段提前结束")
                 return False
 
             if self.wait_click_feature('Back', threshold=0.7,
@@ -584,11 +594,16 @@ class ExplorationTask(BuffBattleTask):
             for _ in range(3):
                 battle()
             if not self.wait_until(
-                    lambda: self._boss_done,
+                    lambda: self._boss_done or self._entry_give_up(),
                     time_out=600, settle_time=0,
                     pre_action=lambda: self._seek_explore_target(battle),
                     raise_if_not_found=False,
             ):
+                return False
+            if self._entry_give_up():
+                # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
+                # 主循环按既有「探索连续失败 3 次即中止+通知」收场
+                self.log_warning("连续点怪未进战斗，本阶段提前结束")
                 return False
             # v48: 圈间休息改时间制（Humanize 到期才休，与圈数/战斗快慢无关）——每圈结束回到
             # 章节页是天然停顿点；队长/队员模式不加（队友会干等），只放单人圈流程里
