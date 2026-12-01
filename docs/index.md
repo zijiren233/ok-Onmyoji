@@ -6,9 +6,9 @@
 
 ## 下载
 
-[下载最新版本](https://github.com/YunLiuZ/ok-Onmyoji/releases/latest){ .md-button .md-button--primary }
+[下载最新版本](https://github.com/zijiren233/ok-Onmyoji/releases/latest){ .md-button .md-button--primary }
 
-[GitHub 仓库](https://github.com/YunLiuZ/ok-Onmyoji){ .md-button }
+[GitHub 仓库](https://github.com/zijiren233/ok-Onmyoji){ .md-button }
 
 ## 主要功能
 

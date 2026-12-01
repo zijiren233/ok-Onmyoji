@@ -115,7 +115,7 @@ config = {
     },
     'links': { # 关于里显示的链接, 可选
             'default': {
-                'github': 'https://github.com/YunLiuZ/ok-Onmyoji',
+                'github': 'https://github.com/zijiren233/ok-Onmyoji',
             }
         },
     'screenshots_folder': "screenshots", #截图存放目录, 每次重新启动会清空目录

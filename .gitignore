@@ -30,6 +30,7 @@ thread_dumps.txt
 # C extensions
 *.so
 *.bat
+!deploy.bat
 
 # Distribution / packaging
 .Python
