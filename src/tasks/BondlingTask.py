@@ -28,6 +28,13 @@ class BondlingTask(BuffBattleTask):
         "镇墓兽": "平安京", "茨球": "平安京", "小黑": "平安京", "火灵": "平安京",
         "针女": "逢魔之原", "薙魂": "逢魔之原", "月魔兔": "逢魔之原", "狐火": "逢魔之原",
     }
+    # 契灵类型 → 探查首页 4 槽固定下标（逢魔之原 19-02/20-57 实证：0=针女, 1=薙魂, 2=月魔兔, 3=狐火）
+    CLASS_SLOT = {
+        "镇墓兽": 0, "茨球": 1, "小黑": 2, "火灵": 3,
+        "针女": 0, "薙魂": 1, "月魔兔": 2, "狐火": 3,
+    }
+    SUMMON_TITLE_BOX = (0.35, 0.06, 0.65, 0.16)  # [实证] 20-57「请选择鸣契的契灵数量」
+    SUMMON_BTN_BOX = (0.42, 0.83, 0.58, 0.94)    # [实证] 20-57「1 鸣契」按钮
 
     # ── 锚点框（见类注释的分层标注；box_of_screen 端点坐标约定） ──
     BANNER_BOX = (0.05, 0.20, 0.80, 0.70)     # [实证] 探索大地图「契灵之境」竖排招牌宽扫
@@ -123,7 +130,7 @@ class BondlingTask(BuffBattleTask):
                                 "万象必定成功无此项）：关=每次只抓一次；开=游戏内连续使用至成功",
             "Minimal Mode": "对应游戏「结契设置」的「结契极简模式」（默认开）；「自动结契」由任务强制开启",
             "Priority Bond": "对应游戏「结契设置」的「优先连接羁绊式神」（是/否）",
-            "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
+            "Stone Enable": "目标契灵没有球时用鸣契石自动召唤 1 只（20-57 截图实证：点击「1 鸣契」）；关则转探查补球",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
             "Group Name": "队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
@@ -337,17 +344,16 @@ class BondlingTask(BuffBattleTask):
         while True:
             if not self._ensure_search_ui():
                 return False
-            if not self._click_ball_slot():
-                if self.config["Stone Enable"]:
-                    self.log_warning("鸣契石召唤流程待校准，暂不执行（已留证）")
-                    self.snapshot("契灵-鸣契石待校准")
-                    return True
+            slot_res = self._click_ball_slot()
+            if slot_res == 'empty':
                 if self.config["Search Enable"] and not self._daily_capped('契灵'):
-                    self.log_info("当前台面未点进契灵球，转探查补球")
+                    self.log_info(f"目标契灵「{self.config['Bondling Class']}」当前无球，转探查补球")
                     if not self._run_search():
                         return False
                     continue
-                self.log_warning("点不进球槽且未开启探查补球，结束结契")
+                self.log_warning(f"目标契灵「{self.config['Bondling Class']}」当前无球且未开启鸣契/探查，结束结契")
+                return True
+            if slot_res != 'catch':
                 self.snapshot("契灵-点不进球槽")
                 return False
             if not self._ensure_catch_ui():
@@ -533,16 +539,36 @@ class BondlingTask(BuffBattleTask):
         return True
 
     def _click_ball_slot(self):
-        """[实证] 探查首页依次尝试 4 个契灵槽位（19-02 截图：空槽点不进结契页，有契灵的槽位点进结契页）。"""
-        n = len(self.BALL_SLOTS)
-        start = (self.count - 1) % n
-        for i in range(n):
-            slot = self.BALL_SLOTS[(start + i) % n]
-            self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
-                                   after_sleep=1.2)
-            if self._ensure_catch_ui():
-                return True
-        return False
+        """[实证] 按 Bondling Class 精准点击对应槽位：
+        - 已有球 → 直接进结契页，返回 'catch'；
+        - 无球 → 弹出「请选择鸣契的契灵数量」（20-57 截图）：开启 Stone Enable 则点「1 鸣契」召唤后进结契页，
+          否则关闭弹窗返回 'empty'（交由外层转探查补球或结束）。"""
+        cls = self.config.get("Bondling Class", "镇墓兽")
+        idx = self.CLASS_SLOT.get(cls, 0)
+        slot = self.BALL_SLOTS[idx]
+        self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
+                               after_sleep=1.2)
+        if self._ensure_catch_ui():
+            return 'catch'
+        if self.wait_ocr(match=re.compile('请选择鸣契|鸣契'),
+                         box=self.box_of_screen(*self.SUMMON_TITLE_BOX),
+                         raise_if_not_found=False, time_out=2):
+            if self.config.get("Stone Enable"):
+                if self.wait_click_ocr(match=re.compile('鸣契'),
+                                       box=self.box_of_screen(*self.SUMMON_BTN_BOX),
+                                       raise_if_not_found=False, time_out=3, after_sleep=1.5):
+                    self.log_info(f"已使用 1 鸣契石召唤「{cls}」")
+                    if self._ensure_catch_ui():
+                        return 'catch'
+                    self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
+                                           after_sleep=1.2)
+                    return 'catch' if self._ensure_catch_ui() else 'error'
+                self.log_warning("未找到「鸣契」召唤按钮")
+                return 'error'
+            # 未开启鸣契石召唤：点左上空白关掉鸣契弹窗
+            self.click_rect_random((0.08, 0.20, 0.18, 0.28), after_sleep=0.6)
+            return 'empty'
+        return 'error'
 
     def _run_catch(self):
         """结契循环：失败→点「放弃结契」→同一只 boss 再挑战；成功→球被消耗，返回 'next' 回探查换下一球；
