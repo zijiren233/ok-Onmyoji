@@ -101,8 +101,8 @@ class BondlingTask(BuffBattleTask):
     CAP_RESULT_BOX = (0.20, 0.30, 0.96, 0.94)  # [实证] 19-09/22-04 截图：结契失败+放弃/再次 + 结契成功展示页(联结成功/升至10级解锁)
     REWARD_BOX = (0.35, 0.25, 0.65, 0.42)      # 「获得奖励」卷轴（v34 同款）
 
-    # 结契结算合并正则（19-09/22-04 截图实证：成功展示页必有「升至10级解锁」，触发术印有「联结成功」）
-    CAP_RESULT_RE = re.compile('结契成功|捕获成功|升至10级解锁|升至20级解锁|联结成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励')
+    # 结契结算合并正则（19-09/22-04/00-54 截图实证：成功展示页/失败放弃/式盘不足）
+    CAP_RESULT_RE = re.compile('结契成功|捕获成功|升至10级解锁|升至20级解锁|联结成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励|式盘不足')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -635,16 +635,36 @@ class BondlingTask(BuffBattleTask):
                 self.change_auto(self.green, self.GreenNum)
             else:
                 self.click_green(self.green, self.GreenNum)
+            self._plate_exhausted = False
             win = self._catch_battle_wait()
             played = self.count
             self.trigger_count += 1
             self.count += 1
+            if getattr(self, '_plate_exhausted', False):
+                self.log_warning("战斗内检测到式盘不足已退出，结束结契")
+                return 'done'
             if win:
                 self.log_info(f"捕获成功（第 {played} 场）")
             else:
                 self.log_warning(f"捕获失败（第 {played} 场）——拿挑战奖励后重刷同一只")
             self._grind_rest("契灵结契")
         return 'done'
+
+    def _exit_no_plate(self):
+        """第二层防护（00:52~00:56 截图实证）：无盘子卡在选盘界面时，点左上退出 → 点「确认」→ 点掉失败页退出。"""
+        self._plate_exhausted = True
+        self.click_rect_random((0.015, 0.02, 0.045, 0.08), after_sleep=0.6)
+        if self.wait_click_ocr(match=re.compile('确认|确定'),
+                               box=self.box_of_screen(0.50, 0.54, 0.66, 0.66),
+                               raise_if_not_found=False, time_out=3, after_sleep=1.0):
+            # 确认后弹出失败结算页（00:56 截图），点空白退出回到结契页
+            for _ in range(3):
+                if not (self.find_one('Battle_Failure', threshold=0.85, box=self.B('Battle_Failure'))
+                        or self.wait_ocr(match=re.compile('失败|点击屏幕继续|再次挑战'),
+                                         box=self.box_of_screen(0.25, 0.15, 0.80, 0.98),
+                                         raise_if_not_found=False, time_out=1.5)):
+                    break
+                self.click_rect_random((0.10, 0.15, 0.22, 0.28), after_sleep=0.6)
 
     def _catch_battle_wait(self):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。
@@ -674,6 +694,10 @@ class BondlingTask(BuffBattleTask):
             if '放弃' in text:
                 win = False
                 self.click_rect_random((0.30, 0.83, 0.48, 0.91))   # [实证] 19-09 截图「放弃结契」
+                return True
+            if '式盘不足' in text:
+                win = False
+                self._exit_no_plate()
                 return True
             if '结契失败' in text or '捕获失败' in text:
                 win = False
@@ -707,6 +731,7 @@ class BondlingTask(BuffBattleTask):
                     break
                 self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.5)
             return win
-        self.log_warning("结契战斗结束超时")
+        self.log_warning("结契战斗结束超时（可能无盘子卡在选盘界面，尝试左上角退出）")
         self._bump('timeout_fight')
+        self._exit_no_plate()
         return False
