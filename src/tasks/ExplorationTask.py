@@ -14,6 +14,13 @@ class ExplorationTask(BuffBattleTask):
     # 15:17 实测体力耗尽后按钮永远在，旧流程照样 Find_finish 干等 180 秒×N。连续阈值触发留证/推送，
     # 战斗真正开始即清零。
     _entry_fail_streak = 0
+    # v88: 探索每日次数上限标记——点怪只弹「该玩法次数已达本日上限，请明天再来！」toast 且
+    # 战斗不开（15:41 用户截图实锤）。识别即置位：_entry_give_up 立即生效、循环任务据此收尾。
+    # toast 是一闪而过的横幅，每次快速失败都补一次 OCR，多次机会总能抓到。
+    # 生命周期同 v85 被挤下线标记的原则：置位后在同进程内保留（同日重复启动不空跑不刷屏），
+    # 换日后第一次 run 入口自动清（_humanize_reset 覆写，按置位日期判断）。
+    _explore_daily_capped = False
+    _explore_daily_capped_day = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -288,9 +295,18 @@ class ExplorationTask(BuffBattleTask):
                 self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
                 if self._entry_fail_streak in (3, 8, 20, 40):
                     self.snapshot("点怪未进战斗")
-                if self.ocr(match=re.compile('体力不足|恢复体力|体力不够'),
-                            box=self.box_of_screen(0.25, 0.30, 0.75, 0.70),
+                if self.ocr(match=re.compile('本日上限|次数已达'),
+                            box=self.box_of_screen(0.12, 0.18, 0.78, 0.42),
                             raise_if_not_found=False, time_out=1):
+                    # v88: 「该玩法次数已达本日上限，请明天再来！」toast（15:41 用户截图实锤）——
+                    # 困28每日次数上限，当天不会恢复：置标记（_entry_give_up 立即生效）+ 推送留证一次
+                    self._explore_daily_capped = True
+                    self._explore_daily_capped_day = time.strftime('%Y-%m-%d')
+                    self.log_warning("识别到「该玩法次数已达本日上限」：探索今日已到上限，任务将结束",
+                                     notify=True, screenshot=True)
+                elif self.ocr(match=re.compile('体力不足|恢复体力|体力不够'),
+                              box=self.box_of_screen(0.25, 0.30, 0.75, 0.70),
+                              raise_if_not_found=False, time_out=1):
                     self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
                                      notify=True, screenshot=True)
                 if self._entry_fail_streak == 5:
@@ -349,9 +365,23 @@ class ExplorationTask(BuffBattleTask):
         self.log_info("移动")
         return None
 
+    def _humanize_reset(self):
+        super()._humanize_reset()
+        # v88: 上限标记换日自动清——同日重复启动保留标记（当天确实还打着上限，不空跑不刷屏）；
+        # 跨日残留（进程没重启跑到第二天）在第一次 run 入口清掉。游戏日 05:00 换、这里按自然日
+        # 判，临界时段最多多试一轮重新识别 toast，自愈。
+        if getattr(self, '_explore_daily_capped', False):
+            if getattr(self, '_explore_daily_capped_day', None) != time.strftime('%Y-%m-%d'):
+                self._explore_daily_capped = False
+                self._explore_daily_capped_day = None
+                self.log_info("新的一天，清除探索每日次数上限标记")
+
     def _entry_give_up(self):
         """v86/v87（用户定案：多次点击都没进入就应该停止）：连续 5 次「点怪未进战斗」→ 放弃本场
-        等待。真开始一场战斗就会清零，所以只有持续进不去（体力耗尽/弹窗挡住）才会触发。"""
+        等待。真开始一场战斗就会清零，所以只有持续进不去（体力耗尽/弹窗挡住）才会触发。
+        v88: 每日次数上限 toast 一旦识别，立即放弃（当天不会再恢复，等多久都没用）。"""
+        if getattr(self, '_explore_daily_capped', False):
+            return True
         return getattr(self, '_entry_fail_streak', 0) >= 5
 
     def _seek_explore_target(self, battle):
@@ -416,7 +446,10 @@ class ExplorationTask(BuffBattleTask):
             if self._entry_give_up():
                 # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
                 # 主循环按既有「探索连续失败 3 次即中止+通知」收场
-                self.log_warning("连续点怪未进战斗，本阶段提前结束")
+                if getattr(self, '_explore_daily_capped', False):
+                    self.log_info("探索今日次数已达上限，本阶段结束")  # v88: 上限不算失败，循环任务据此收尾
+                else:
+                    self.log_warning("连续点怪未进战斗，本阶段提前结束")
                 return False
 
             if self.wait_click_feature('Back', threshold=0.7,
@@ -603,7 +636,10 @@ class ExplorationTask(BuffBattleTask):
             if self._entry_give_up():
                 # v87（用户定案：多次点击都没进入就应该停止）：本阶段提前失败，不再干等 600 秒超时；
                 # 主循环按既有「探索连续失败 3 次即中止+通知」收场
-                self.log_warning("连续点怪未进战斗，本阶段提前结束")
+                if getattr(self, '_explore_daily_capped', False):
+                    self.log_info("探索今日次数已达上限，本阶段结束")  # v88: 上限不算失败，循环任务据此收尾
+                else:
+                    self.log_warning("连续点怪未进战斗，本阶段提前结束")
                 return False
             # v48: 圈间休息改时间制（Humanize 到期才休，与圈数/战斗快慢无关）——每圈结束回到
             # 章节页是天然停顿点；队长/队员模式不加（队友会干等），只放单人圈流程里
