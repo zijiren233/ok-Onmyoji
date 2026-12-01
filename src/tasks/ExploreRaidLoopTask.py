@@ -83,9 +83,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾，一个任务替代两个任务的错峰调度",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
-            "RyouToppa_Team": "寮突破队伍：留空，按 Team Name 的名字在寮突破页右下角「队伍预设」里选（按编号暂不支持）",
-            "RealmRaid_Team": "个人突破队伍：留空，按 Team Name 的名字在个人突破页右下角「队伍预设」里选（如 挖土；按编号暂不支持）",
-            "Preset Enable": "突破页换队总开关：开启后进突破页按 Team Name 在右下角「队伍预设」面板选队"
+            "Preset Enable": "突破页换队总开关：开启后进突破页按 Group Name / Team Name 在右下角「队伍预设」面板选队"
                              "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
             "UserStatus": "（循环任务固定单人刷困28，忽略此开关）",
             "AttackNumber": "（循环任务忽略此项：打多少由突破券存量与 Loop Minutes 决定）",
