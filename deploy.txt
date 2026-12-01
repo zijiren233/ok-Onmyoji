@@ -10,3 +10,4 @@ assets
 pyappify.yml
 deploy.py
 deploy.bat
+start_auto_update.bat

@@ -31,6 +31,7 @@ thread_dumps.txt
 *.so
 *.bat
 !deploy.bat
+!start_auto_update.bat
 
 # Distribution / packaging
 .Python

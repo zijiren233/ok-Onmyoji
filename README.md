@@ -29,6 +29,7 @@ python main.py
 
 仓库根目录提供 `deploy.bat` 与 `deploy.py`（无需安装 Git，更新时自动保留 `configs/`、`logs/`、`screenshots/` 等用户数据）：
 
+- **一键自动更新并启动**：直接双击 `start_auto_update.bat`（自动检查当前分支最新 commit，有更新先拉取、断网则直接启动本地版本）。
 - **交互式菜单**：直接双击运行 `deploy.bat`。
 - **命令行示例**：
 

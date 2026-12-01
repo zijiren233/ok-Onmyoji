@@ -334,15 +334,21 @@ def main():
         return
 
     force = not args.auto
-    if args.branch:
-        deploy_ref(root, repo, "branch", args.branch, proxy=args.proxy, mirror=args.mirror, force=force)
-    elif args.tag:
-        deploy_ref(root, repo, "tag", args.tag, proxy=args.proxy, mirror=args.mirror, force=force)
-    elif args.commit:
-        deploy_ref(root, repo, "commit", args.commit, proxy=args.proxy, mirror=args.mirror, force=force)
-    elif args.auto or args.repo:
-        deploy_ref(root, repo, state.get("ref_type", "branch"), state.get("ref", DEFAULT_BRANCH),
-                   proxy=args.proxy, mirror=args.mirror, force=force)
+    try:
+        if args.branch:
+            deploy_ref(root, repo, "branch", args.branch, proxy=args.proxy, mirror=args.mirror, force=force)
+        elif args.tag:
+            deploy_ref(root, repo, "tag", args.tag, proxy=args.proxy, mirror=args.mirror, force=force)
+        elif args.commit:
+            deploy_ref(root, repo, "commit", args.commit, proxy=args.proxy, mirror=args.mirror, force=force)
+        elif args.auto or args.repo:
+            deploy_ref(root, repo, state.get("ref_type", "branch"), state.get("ref", DEFAULT_BRANCH),
+                       proxy=args.proxy, mirror=args.mirror, force=force)
+    except Exception as e:
+        if args.auto and args.launch:
+            print(f"[WARN] 自动更新检查失败（继续启动本地版本）：{e}")
+        else:
+            raise
 
     if args.install_deps:
         install_deps(root, china=args.china)
