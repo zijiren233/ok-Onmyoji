@@ -490,8 +490,11 @@ class BondlingTask(BuffBattleTask):
         else:
             self.click_relative(tx, ty, after_sleep=0.6)
             self.log_info(f"已切换术印联结：{target}")
-        # 点顶部空白收起面板
-        self.click_rect_random((0.05, 0.15, 0.15, 0.23), after_sleep=0.6)
+        # 点右上角关闭叉收起面板（模板优先，避开左上角误点神乐）
+        if not self.wait_click_feature('Bondling_SpellLink_Close', threshold=0.75,
+                                       box=self.box_of_screen(0.88, 0.04, 0.96, 0.16),
+                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.6):
+            self.click_rect_random((0.910, 0.085, 0.928, 0.105), after_sleep=0.6)
         self._spell_link_applied = True
         return True
 
