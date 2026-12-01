@@ -60,7 +60,9 @@ class BondlingTask(BuffBattleTask):
         "高级盘子": (0.638, 0.418),            # 万象式盘
     }
     SETTINGS_CONT_YES = (0.411, 0.675)         # 连续使用式盘(最多10次)至结契成功：是
-    SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘(最多10次)至结契成功：否
+    SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘至结契成功：否（百物最多10次/千咒最多5次/万象无此项）
+    SETTINGS_BOND_YES = (0.411, 0.805)         # 优先连接羁绊式神：是（20-00/20-01 截图实证）
+    SETTINGS_BOND_NO = (0.569, 0.805)          # 优先连接羁绊式神：否
     SETTINGS_OK_BOX = (0.51, 0.85, 0.64, 0.94)
     # 术印联结按钮与 6 位阴阳师/英杰头像中心（[实证] 19-11 截图）
     SPELL_LINK_BTN_BOX = (0.88, 0.66, 0.99, 0.75)
@@ -93,6 +95,7 @@ class BondlingTask(BuffBattleTask):
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
             "Continuous Catch": False,
+            "Priority Bond": False,
             "Stone Enable": False,
             "Search Enable": True,
             "Team Name": "",
@@ -103,9 +106,9 @@ class BondlingTask(BuffBattleTask):
                              "中选择对应的百物/千咒/万象式盘进行结契",
             "Bondling Class": "目标契灵（决定进入哪个地域：镇墓兽/茨球/小黑/火灵=平安京，"
                               "针女/薙魂/月魔兔/狐火=逢魔之原）",
-            "Continuous Catch": "对应游戏「结契设置」的「连续使用式盘(最多10次)至结契成功」："
-                                "关=每次只抓一次（失败点放弃重刷同一只拿挑战奖励）；"
-                                "开=游戏内连续使用式盘至结契成功（最多10次）",
+            "Continuous Catch": "对应游戏「结契设置」的「连续使用式盘至结契成功」（百物最多10次/千咒最多5次，"
+                                "万象必定成功无此项）：关=每次只抓一次；开=游戏内连续使用至成功",
+            "Priority Bond": "对应游戏「结契设置」的「优先连接羁绊式神」（是/否）",
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
@@ -375,10 +378,15 @@ class BondlingTask(BuffBattleTask):
             return False
         # 1) 选默认式盘
         self.click_relative(plate_pos[0], plate_pos[1], after_sleep=0.4)
-        # 2) 连续使用式盘：直接 1:1 映射 Continuous Catch 开关（单源真理，不与手动连抓重叠）
+        # 2) 连续使用式盘：万象式盘(高级盘子)必定成功无此单选（20-01 截图实证），跳过不点
         want_cont = bool(self.config.get("Continuous Catch", False))
-        cont_pos = self.SETTINGS_CONT_YES if want_cont else self.SETTINGS_CONT_NO
-        self.click_relative(cont_pos[0], cont_pos[1], after_sleep=0.4)
+        if mode != "高级盘子":
+            cont_pos = self.SETTINGS_CONT_YES if want_cont else self.SETTINGS_CONT_NO
+            self.click_relative(cont_pos[0], cont_pos[1], after_sleep=0.4)
+        # 3) 优先连接羁绊式神（三种盘子均有）
+        want_bond = bool(self.config.get("Priority Bond", False))
+        bond_pos = self.SETTINGS_BOND_YES if want_bond else self.SETTINGS_BOND_NO
+        self.click_relative(bond_pos[0], bond_pos[1], after_sleep=0.4)
         # 3) 确定保存
         if not self.wait_click_ocr(match=re.compile('^确定$'),
                                    box=self.box_of_screen(*self.SETTINGS_OK_BOX),
@@ -386,7 +394,8 @@ class BondlingTask(BuffBattleTask):
             self.log_warning("「结契设置」未找到确定按钮")
             return False
         self._catch_settings_applied = True
-        self.log_info(f"已自动配置结契设置：{mode} / 连续使用式盘={'是' if want_cont else '否'}")
+        cont_txt = "无须" if mode == "高级盘子" else ("是" if want_cont else "否")
+        self.log_info(f"已自动配置结契设置：{mode} / 连续={cont_txt} / 优先羁绊={'是' if want_bond else '否'}")
         return True
 
     def _apply_spell_link(self):
