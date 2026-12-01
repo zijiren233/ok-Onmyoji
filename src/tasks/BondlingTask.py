@@ -92,20 +92,20 @@ class BondlingTask(BuffBattleTask):
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
-            "Catch Again Limit": 10,
+            "Continuous Catch": False,
             "Stone Enable": False,
             "Search Enable": True,
             "Team Name": "",
             "Spell Link": "不切换",
         })
         self.config_description.update({
-            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低级盘子=自动配结契设置选百物式盘+不连续"
-                             "（每次只抓一次，失败拿奖励后重刷同一只）；中/高级盘子=选千咒/万象式盘"
-                             "并按 Catch Again Limit 决定是否开启连续使用式盘",
+            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低/中/高级盘子=自动在游戏「结契设置」"
+                             "中选择对应的百物/千咒/万象式盘进行结契",
             "Bondling Class": "目标契灵（决定进入哪个地域：镇墓兽/茨球/小黑/火灵=平安京，"
                               "针女/薙魂/月魔兔/狐火=逢魔之原）",
-            "Catch Again Limit": "仅中级/高级盘子生效：>0 时结契设置开启连续使用式盘且最多连抓 N 次；"
-                                 "低级盘子每次只抓一次，此项无效",
+            "Continuous Catch": "对应游戏「结契设置」的「连续使用式盘(最多10次)至结契成功」："
+                                "关=每次只抓一次（失败点放弃重刷同一只拿挑战奖励）；"
+                                "开=游戏内连续使用式盘至结契成功（最多10次）",
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
@@ -115,7 +115,6 @@ class BondlingTask(BuffBattleTask):
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
         })
         self.config_type.update({
-            "Catch Again Limit": {"min": 0, "max": 10},
             "Bondling Mode": {
                 "type": "drop_down",
                 "options": ["只刷探查", "低级盘子", "中级盘子", "高级盘子"],
@@ -356,7 +355,7 @@ class BondlingTask(BuffBattleTask):
         """进入结契界面后自动配置游戏自带「结契设置」（18-49 截图实证，每轮运行只配一次）：
         1) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）；
         2) 连续使用式盘(最多10次)至结契成功：低级盘子一律「否」（每次只抓一次、拿失败奖励），
-           中/高级盘子按 Catch Again Limit > 0 选「是」或「否」；
+           中/高级盘子按 Continuous Catch > 0 选「是」或「否」；
         3) 点「确定」保存关闭。"""
         if getattr(self, '_catch_settings_applied', False):
             return True
@@ -376,12 +375,8 @@ class BondlingTask(BuffBattleTask):
             return False
         # 1) 选默认式盘
         self.click_relative(plate_pos[0], plate_pos[1], after_sleep=0.4)
-        # 2) 连续使用式盘：低级盘子一律否；中/高级盘子 Catch Again Limit > 0 选是
-        try:
-            limit = int(self.config.get("Catch Again Limit", 0))
-        except (TypeError, ValueError):
-            limit = 0
-        want_cont = (mode in ("中级盘子", "高级盘子")) and limit > 0
+        # 2) 连续使用式盘：直接 1:1 映射 Continuous Catch 开关（单源真理，不与手动连抓重叠）
+        want_cont = bool(self.config.get("Continuous Catch", False))
         cont_pos = self.SETTINGS_CONT_YES if want_cont else self.SETTINGS_CONT_NO
         self.click_relative(cont_pos[0], cont_pos[1], after_sleep=0.4)
         # 3) 确定保存
@@ -542,12 +537,12 @@ class BondlingTask(BuffBattleTask):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。
         结构照 Find_finish 的快轮询骨架（v56 单帧合并扫描 + 轮间 0.2s 小睡），
         OCR 合并扫描+通用结算兜底；超时按 BattleTime 语义返回 False。
-        「再次结契」只在中/高级盘子点（连抓，≤Catch Again Limit）；低级盘子=非连续，
+        「再次结契」只在中/高级盘子点（连抓，≤Continuous Catch）；低级盘子=非连续，
         失败走「放弃」回同一只 boss（用户需求：每次只抓一次）。"""
         result_box = self.box_of_screen(*self.CAP_RESULT_BOX)
         win = False
-        cap_again = self.config["Bondling Mode"] in ("中级盘子", "高级盘子")
-        again_left = int(self.config["Catch Again Limit"] or 10)
+        cap_again = bool(self.config.get("Continuous Catch", False))
+        again_left = 10
 
         def check():
             nonlocal win, again_left
