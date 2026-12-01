@@ -629,9 +629,9 @@ class BondlingTask(BuffBattleTask):
             self.trigger_count += 1
             self.count += 1
             if win:
-                self.log_info(f"捕获成功（第 {played} 场）——球已消耗")
-                return 'next'
-            self.log_warning(f"捕获失败（第 {played} 场）——拿挑战奖励后重刷同一只")
+                self.log_info(f"捕获成功（第 {played} 场）")
+            else:
+                self.log_warning(f"捕获失败（第 {played} 场）——拿挑战奖励后重刷同一只")
             self._grind_rest("契灵结契")
         return 'done'
 
@@ -682,17 +682,19 @@ class BondlingTask(BuffBattleTask):
         if self.wait_until(check, time_out=self.BattleTime, settle_time=0,
                            raise_if_not_found=False, post_action=lambda: self.sleep(0.2)):
             self._bump('win' if win else 'lose')
-            # 结算后的奖励确认与收尾（21:16 截图实证：点「放弃结契」后弹出奖励碗+底栏「点击屏幕继续」）
+            # 成功与失败收尾拆分，避免无效空等：
+            # - 成功：展示页已点 → 等「结契成功」横幅主动点掉 → 等奖励碗「点击屏幕继续」点掉
+            # - 失败：「放弃结契」已点 → 直接等奖励碗「点击屏幕继续」点掉（不再扫横幅）
             cont_box = self.box_of_screen(0.35, 0.88, 0.65, 1.0)
-            for _ in range(4):
-                has_res = self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
-                                        raise_if_not_found=False, time_out=0.8)
-                has_cont = self.wait_ocr(match=re.compile('点击屏幕继续'), box=cont_box,
-                                         raise_if_not_found=False, time_out=0.8)
-                if not has_res and not has_cont:
+            if win:
+                if self.wait_ocr(match=re.compile('结契成功|捕获成功'), box=result_box,
+                                 raise_if_not_found=False, time_out=3):
+                    self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.4)
+            for _ in range(3):
+                if not self.wait_ocr(match=re.compile('点击屏幕继续'), box=cont_box,
+                                     raise_if_not_found=False, time_out=2.5):
                     break
-                self.click_rect_random((0.72, 0.82, 0.88, 0.92))
-                self.sleep(0.5)
+                self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.5)
             return win
         self.log_warning("结契战斗结束超时")
         self._bump('timeout_fight')
