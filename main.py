@@ -50,6 +50,13 @@ if __name__ == '__main__':
 
     config = config
 
+    # 任务配置档案：任务详情「设置」页签注入「配置档案」行（保存/应用/删除命名配置，v147）
+    try:
+        from src.ui.profile_patch import install_profile_patch
+        install_profile_patch()
+    except Exception as _profile_err:
+        logging.getLogger("ok").warning(f"ProfileBar 补丁安装失败: {_profile_err}")
+
     # 多开日志分离：按 instance_id 分目录 logs/{id}/ok-script.log
     import os
     _original_config_logger = ok.config_logger
