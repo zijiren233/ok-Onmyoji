@@ -379,6 +379,10 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_catch_ui():
                 self.snapshot("契灵-不在结契界面")
                 return False
+            # 一进结契页立刻查盘子余量，0 则直接提前结束，不白跑结契设置/术印联结/换队
+            if self._plate_left() == 0:
+                self.log_warning(f"{self.config['Bondling Mode']}盘子已用完，提前结束结契")
+                return True
             self._apply_catch_settings()
             self._apply_spell_link()
             team_name = str(self.config.get("Team Name") or "").strip()
