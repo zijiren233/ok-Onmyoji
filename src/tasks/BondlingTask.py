@@ -200,11 +200,24 @@ class BondlingTask(BuffBattleTask):
                                    raise_if_not_found=False, time_out=4, after_sleep=1.5):
             # 底栏展开（» 是图标无文字，按 17:59 截图位置点）后再扫一次（展开后的横向入口）
             self.click_rect_random(self.EXPAND_ARROW_BOX, after_sleep=0.8)
-            if not self.wait_click_ocr(match=re.compile('契灵之境'),
-                                       box=self.box_of_screen(*self.EXPAND_BAR_BOX),
-                                       raise_if_not_found=False, time_out=4, after_sleep=1.5):
+            hits = self.wait_ocr(match=re.compile('契灵之境'),
+                                 box=self.box_of_screen(*self.EXPAND_BAR_BOX),
+                                 raise_if_not_found=False, time_out=4)
+            if not hits:
                 self.snapshot("契灵-找不到入口（横幅+底栏展开都未命中）")
                 return False
+            # 21:24 日志实锤：底栏三个入口会被 OCR 合并成一个框「英杰试炼 六道之门 契灵之境」，
+            # 直接点框中心会落到中间的「六道之门」→ 按「契灵之境」在字符串中的比例位置精准点击
+            b = hits[0]
+            name = getattr(b, 'name', '') or '契灵之境'
+            idx = name.find('契灵之境')
+            frac = (idx + 2.0) / max(len(name), 1) if idx >= 0 else 0.5
+            cx = int(getattr(b, 'x', 0) + getattr(b, 'width', 0) * frac)
+            cy = int(getattr(b, 'y', 0) + getattr(b, 'height', 0) * 0.5)
+            if cx > 0 and cy > 0:
+                self.click(cx, max(1, cy - 25), after_sleep=1.5)
+            else:
+                self.click_box(b, after_sleep=1.5)
         return self._bondling_ui_confirm()
 
     def _bondling_ui_confirm(self):
