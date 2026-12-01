@@ -67,6 +67,7 @@ class RealmRaidTask(BaseBattleTask):
                           "——2026-11-30 真机实测后台消息可以正常拖动；若某天发现该滑动的地方没动，改回「真实鼠标」",
         })
         self.config_type.update({
+            "Raid Level": {"min": 0, "max": 60},
             "Coop Invite": {
                 "type": "drop_down",
                 "options": ["接受", "拒绝"],

@@ -115,6 +115,7 @@ class BondlingTask(BuffBattleTask):
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
         })
         self.config_type.update({
+            "Catch Again Limit": {"min": 0, "max": 10},
             "Bondling Mode": {
                 "type": "drop_down",
                 "options": ["只刷探查", "低级盘子", "中级盘子", "高级盘子"],

@@ -55,6 +55,9 @@ class BaseBattleTask(BaseOmjTask):
             "Green Enable": "是否绿标，从左到右填写1-6，6为阴阳师，0为不绿标"
         })
         self.config_type.update({
+            "AttackNumber": {"min": 0, "max": 99999},
+            "Time Limit": {"min": 0, "max": 1440},
+            "BattleTime": {"min": 10, "max": 1800},
         })
         if not self.COUNT_DRIVEN:
             # v60t：非次数驱动任务没有「挑战时限」的停止点——移除该无效选项（UI 不出现空旋钮）；

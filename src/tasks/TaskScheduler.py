@@ -21,6 +21,7 @@ class TaskScheduler(BaseOmjTask):
             # v57 宏观作息（默认关闭；借鉴同类项目 OAS 的夜间休息窗 + 每日活跃上限）
             "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120,
         })
+        self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
         for name in self.ALL_TASKS:
             self.default_config.update({f"{name}": 20})
 

@@ -14,6 +14,7 @@ class UberBossTask(BaseBattleTask):
             "ApTickets":"0,0,0,0,0,0",
             "Level":4,
         })
+        self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
             "ApTickets": "当前拥有鬼王票数量,请从一星到六星准确的填写",
             "Level": "自动打多少星以下的鬼王",

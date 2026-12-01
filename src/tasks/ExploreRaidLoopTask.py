@@ -74,6 +74,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Long Rest Minutes": 120,
             "Summary Notify": True,  # v60：循环结束推送运行小结
         })
+        self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
         # v77: 探索困28不再预设换队——队伍由游戏内「自动轮换」管理（Alone_battle 首圈自动确保
         # 开启，见 ExplorationTask.ROTATION_BOX），任务里经式神录换预设只会重置轮换进度。
         # Preset Enable 保留：它是突破页「队伍预设」面板换队的总开关（_raid_alternation.apply_team）
