@@ -658,12 +658,16 @@ class BondlingTask(BuffBattleTask):
         if self.wait_until(check, time_out=self.BattleTime, settle_time=0,
                            raise_if_not_found=False, post_action=lambda: self.sleep(0.2)):
             self._bump('win' if win else 'lose')
-            # 结算后的确认点击/收尾：连续两帧扫不到结算文本为止（捕获面板有自己的翻页节奏）
-            for _ in range(3):
-                if not self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
-                                     raise_if_not_found=False, time_out=1):
+            # 结算后的奖励确认与收尾（21:16 截图实证：点「放弃结契」后弹出奖励碗+底栏「点击屏幕继续」）
+            cont_box = self.box_of_screen(0.35, 0.88, 0.65, 1.0)
+            for _ in range(4):
+                has_res = self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
+                                        raise_if_not_found=False, time_out=0.8)
+                has_cont = self.wait_ocr(match=re.compile('点击屏幕继续'), box=cont_box,
+                                         raise_if_not_found=False, time_out=0.8)
+                if not has_res and not has_cont:
                     break
-                self.click_rect_random((0.3, 0.4, 0.7, 0.8))
+                self.click_rect_random((0.72, 0.82, 0.88, 0.92))
                 self.sleep(0.5)
             return win
         self.log_warning("结契战斗结束超时")

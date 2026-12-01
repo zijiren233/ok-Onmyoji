@@ -40,7 +40,7 @@ class BaseBattleTask(BaseOmjTask):
             "AttackNumber":1,
             "Time Limit": 0,
             "BattleTime": 180,
-            "Green Enable": False,
+            "Green Enable": 0,
         })
 
         self.config_description.update({
@@ -58,6 +58,7 @@ class BaseBattleTask(BaseOmjTask):
             "AttackNumber": {"min": 0, "max": 99999},
             "Time Limit": {"min": 0, "max": 1440},
             "BattleTime": {"min": 10, "max": 1800},
+            "Green Enable": {"min": 0, "max": 6},
         })
         if not self.COUNT_DRIVEN:
             # v60t：非次数驱动任务没有「挑战时限」的停止点——移除该无效选项（UI 不出现空旋钮）；
