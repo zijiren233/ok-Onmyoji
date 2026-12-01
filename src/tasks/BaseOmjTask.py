@@ -1055,7 +1055,9 @@ class BaseOmjTask(BaseTask):
         for key, name in (('rest', '休息'), ('idle', '摸鱼'), ('home', '回主页'), ('timeout', '等待超时')):
             if stat.get(key):
                 parts.append(f"{name} {stat[key]} 次")
-        self.log_info(f"📊 {title}｜" + "｜".join(parts), notify=notify)
+        # v83: 被挤下线时小结只记日志不推送——踢下线的终止推送已经发过，一条就够（日志保留供取证）
+        self.log_info(f"📊 {title}｜" + "｜".join(parts),
+                      notify=notify and not getattr(self, '_kicked_offline', False))
 
     # 聊天面板真实布局（2026-11-30 用户截图，1920x1080）：占左半屏的浮层（x 0~0.50 全高），
     # 最左侧一列频道标签（x≈0.04），中间消息区（x 0.08~0.49, y 0.13~0.85），底部输入栏+「送信」，
