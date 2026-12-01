@@ -437,8 +437,18 @@ class BaseOmjTask(BaseTask):
                                  "回来后请自行处理", notify=True, screenshot=True)
             raise RuntimeError("检测到账号在其他设备登录，任务终止")
 
+    def _dismiss_stamp_popup(self):
+        """关闭「印记获得」成就/印记弹窗（2026-12-01_18-46 实证：标题在屏中 x0.40~0.58/y0.27~0.37）。
+        点击左上空白关闭，禁点屏幕中心。"""
+        if not self.ocr(match=re.compile('印记获得'),
+                        box=self.box_of_screen(0.35, 0.24, 0.65, 0.42)):
+            return False
+        self.log_info("检测到「印记获得」弹窗，自动关闭")
+        self.click_rect_random((0.12, 0.15, 0.24, 0.25), after_sleep=0.6)
+        return True
+
     def _coop_gate(self):
-        """弹窗拦截门禁（协作邀请 + 被挤下线）。挂载点：
+        """弹窗拦截门禁（协作邀请 + 被挤下线 + 印记获得）。挂载点：
         1. 所有点击/滑动类原语（click/swipe 等覆写）；
         2. ocr/find_feature 覆写（框架 wait_ocr/wait_feature 的每轮轮询走 self 分发，
            因此纯等待阶段没有点击也会持续检测，长等待不再被弹窗白白卡满超时）。
@@ -457,9 +467,9 @@ class BaseOmjTask(BaseTask):
         self._coop_last_scan = now
         self._coop_busy = True
         try:
-            # 单次 OCR 同时覆盖协作邀请标题（顶部）与被挤下线标题（中屏），不重复识别；
-            # 命中后各处理函数内部用紧凑框复核再点击，宽框误报不会误点
-            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备登录'),
+            # 单次 OCR 同时覆盖协作邀请标题（顶部）、被挤下线标题（中屏）与「印记获得」弹窗（中屏），
+            # 不增加额外 OCR 次数；命中后各处理函数内部用紧凑框复核再点击，宽框误报不会误点
+            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备登录|印记获得'),
                            box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
             if hit:
                 texts = ' '.join(t.name for t in hit)
@@ -467,6 +477,8 @@ class BaseOmjTask(BaseTask):
                     self.handle_coop_invite()
                 elif '在其他设备登录' in texts:
                     self._kick_check()
+                elif '印记获得' in texts:
+                    self._dismiss_stamp_popup()
             elif getattr(self, '_kicked_offline', False):
                 # v85: 门禁扫描确认被挤下线弹窗已消失（用户处理完/重新登录）→ 事件结束清标记，
                 # 之后的再次被挤是新事件、会重新推送。v83 曾在每轮运行入口盲清——调度重试时

@@ -40,16 +40,33 @@ class BondlingTask(BuffBattleTask):
         "逢魔之原": (0.52, 0.15, 0.65, 0.29),
     }
     SEARCH_BTN_BOX = (0.86, 0.76, 0.99, 0.96)  # [OAS换算] 探查按钮（右下）
-    FIRE_BOX = (0.85, 0.74, 1.0, 0.97)         # [OAS换算] 结契「挑战」按钮（右下）
-    LOCK_BOX = (0.52, 0.83, 0.64, 0.97)        # [OAS换算] 结契界面阵容锁（[待校准]：锁/解锁成对模板更稳，先用 OCR）
-    # 盘子/资源计数（[OAS换算]）：低 0.424-0.499 / 中 0.573-0.651 / 高 0.725-0.798，y 0.019-0.069
+    FIRE_BOX = (0.85, 0.74, 1.0, 0.97)         # [实证] 结契「挑战」按钮（18-48 截图右下）
+    LOCK_BOX = (0.52, 0.88, 0.62, 0.98)        # [实证] 结契界面底栏「阵容」锁（18-48 截图）
+    # 盘子/资源计数（[实证] 18-48 截图：低 22/200、中 34/200、高 45/200）
     PLATE_BOXES = {
-        "低级盘子": (0.42, 0.01, 0.51, 0.08),
+        "低级盘子": (0.40, 0.01, 0.51, 0.08),
         "中级盘子": (0.56, 0.01, 0.66, 0.08),
         "高级盘子": (0.71, 0.01, 0.81, 0.08),
     }
     STONE_BOX = (0.88, 0.01, 0.96, 0.08)       # [OAS换算] 鸣契石数量
-    BALL_BOX = (0.91, 0.90, 1.0, 0.98)         # [OAS换算] 抓捕契灵剩余 x/99
+    BALL_BOX = (0.87, 0.90, 0.99, 0.98)        # [实证] 抓捕契灵剩余 x/99（18-48 截图右下）
+    # 结契页「队伍预设」入口与「结契设置」面板（[实证] 18-48 / 18-49 两张截图）
+    PRESET_BTN_BOX = (0.52, 0.78, 0.73, 0.88)
+    PRESET_BTN_POS = (0.618, 0.81)
+    SETTINGS_BTN_BOX = (0.03, 0.59, 0.12, 0.67)
+    SETTINGS_PLATE_POS = {
+        "低级盘子": (0.422, 0.418),            # 百物式盘
+        "中级盘子": (0.531, 0.418),            # 千咒式盘
+        "高级盘子": (0.638, 0.418),            # 万象式盘
+    }
+    SETTINGS_CONT_YES = (0.411, 0.675)         # 连续使用式盘(最多10次)至结契成功：是
+    SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘(最多10次)至结契成功：否
+    SETTINGS_OK_BOX = (0.51, 0.85, 0.64, 0.94)
+    # 页面预设面板（与突破页同款面板，v58 实证）
+    _PRESET_GO_BOX = (0.68, 0.68, 0.82, 0.78)
+    _PRESET_NAME_BOX = (0.58, 0.22, 0.84, 0.72)
+    _PRESET_GROUP_BOX = (0.50, 0.24, 0.62, 0.72)
+    _PRESET_CONFIRM_BOX = (0.38, 0.55, 0.72, 0.70)
     # [待校准] 球槽点击位（探查界面 5 槽，OAS stone_1..4 中心 rel 换算；stone_5 OAS 也未用）
     BALL_SLOTS = [(0.19, 0.73), (0.35, 0.77), (0.55, 0.74), (0.75, 0.73)]
     CAP_RESULT_BOX = (0.15, 0.25, 0.85, 0.85)  # 结算横幅区（捕获成功/失败/再次结契/放弃）
@@ -68,19 +85,21 @@ class BondlingTask(BuffBattleTask):
             "Catch Again Limit": "10",
             "Stone Enable": "0",
             "Search Enable": "1",
+            "Team Name": "",
         })
         self.config_description.update({
-            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低级盘子=每次只抓一次（游戏内非连续"
-                             "结契，失败拿奖励后重刷同一只）；中/高级盘子=支持「再次结契」连抓"
-                             "（连抓次数受下方 Catch Again Limit）。选哪个盘子须与游戏内结契设置"
-                             "的勾选一致，任务不代改设置",
+            "Bondling Mode": "只刷探查=只打探查战斗攒球不结契；低级盘子=自动配结契设置选百物式盘+不连续"
+                             "（每次只抓一次，失败拿奖励后重刷同一只）；中/高级盘子=选千咒/万象式盘"
+                             "并按 Catch Again Limit 决定是否开启连续使用式盘",
             "Bondling Class": "目标契灵（决定进入哪个地域：镇墓兽/茨球/小黑/火灵=平安京，"
                               "针女/薙魂/月魔兔/狐火=逢魔之原）",
-            "Catch Again Limit": "仅中级/高级盘子生效：「再次结契」连抓上限；低级盘子每次只抓一次，"
-                                 "此项无效",
+            "Catch Again Limit": "仅中级/高级盘子生效：>0 时结契设置开启连续使用式盘且最多连抓 N 次；"
+                                 "低级盘子每次只抓一次，此项无效",
             "Stone Enable": "没有契灵球时用鸣契石召唤（默认关：购买确认流程待校准，开启也只告警跳过）",
             "Search Enable": "结契模式下没有契灵球时自动去探查补球（只刷探查模式忽略此项）；"
                              "捕获成功消耗球后也靠它自动补",
+            "Team Name": "按名字在结契页「队伍预设」面板直接换队（开启 Preset Enable 时生效，"
+                         "无需进式神录或进战后再切；留空则沿用 Preset Team 编号）",
         })
         self.config_type.update({
             "Bondling Mode": {
@@ -105,7 +124,11 @@ class BondlingTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        if self.config["Preset Enable"]:
+        self._catch_settings_applied = False
+        self._bondling_team_ready = None
+        team_name = str(self.config.get("Team Name") or "").strip()
+        if self.config["Preset Enable"] and not team_name:
+            # 未填 Team Name 时兼容旧编号换队；填了 Team Name 则在结契页「队伍预设」面板直接换，不绕式神录
             self.group, self.team = self._parse_preset(self.config["Preset Team"])
             self.SwitchSoul_by_num(self.group, self.team)
         if not self.Bondling_page():
@@ -295,6 +318,11 @@ class BondlingTask(BuffBattleTask):
             if not self._ensure_catch_ui():
                 self.snapshot("契灵-不在结契界面")
                 return False
+            self._apply_catch_settings()
+            team_name = str(self.config.get("Team Name") or "").strip()
+            if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_name:
+                if self._switch_bondling_preset(team_name):
+                    self._bondling_team_ready = team_name
             ok = self._run_catch()
             if self._daily_capped('契灵'):
                 return True
@@ -303,6 +331,107 @@ class BondlingTask(BuffBattleTask):
             # 一轮捕捉完回探查界面继续下一球
             if not self._ensure_search_ui():
                 return False
+
+    def _apply_catch_settings(self):
+        """进入结契界面后自动配置游戏自带「结契设置」（18-49 截图实证，每轮运行只配一次）：
+        1) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）；
+        2) 连续使用式盘(最多10次)至结契成功：低级盘子一律「否」（每次只抓一次、拿失败奖励），
+           中/高级盘子按 Catch Again Limit > 0 选「是」或「否」；
+        3) 点「确定」保存关闭。"""
+        if getattr(self, '_catch_settings_applied', False):
+            return True
+        mode = self.config.get("Bondling Mode", "低级盘子")
+        plate_pos = self.SETTINGS_PLATE_POS.get(mode)
+        if not plate_pos:
+            return True
+        if not self.wait_click_ocr(match=re.compile('结契设置'),
+                                   box=self.box_of_screen(*self.SETTINGS_BTN_BOX),
+                                   raise_if_not_found=False, time_out=3, after_sleep=0.8):
+            self.log_warning("未找到「结契设置」按钮，跳过自动配置")
+            return False
+        if not self.wait_ocr(match=re.compile('选择默认结契式盘|结契极简模式'),
+                             box=self.box_of_screen(0.30, 0.15, 0.70, 0.42),
+                             raise_if_not_found=False, time_out=3):
+            self.log_warning("「结契设置」面板未打开，跳过自动配置")
+            return False
+        # 1) 选默认式盘
+        self.click_relative(plate_pos[0], plate_pos[1], after_sleep=0.4)
+        # 2) 连续使用式盘：低级盘子一律否；中/高级盘子 Catch Again Limit > 0 选是
+        try:
+            limit = int(self.config.get("Catch Again Limit", 0))
+        except (TypeError, ValueError):
+            limit = 0
+        want_cont = (mode in ("中级盘子", "高级盘子")) and limit > 0
+        cont_pos = self.SETTINGS_CONT_YES if want_cont else self.SETTINGS_CONT_NO
+        self.click_relative(cont_pos[0], cont_pos[1], after_sleep=0.4)
+        # 3) 确定保存
+        if not self.wait_click_ocr(match=re.compile('^确定$'),
+                                   box=self.box_of_screen(*self.SETTINGS_OK_BOX),
+                                   raise_if_not_found=False, time_out=3, after_sleep=0.8):
+            self.log_warning("「结契设置」未找到确定按钮")
+            return False
+        self._catch_settings_applied = True
+        self.log_info(f"已自动配置结契设置：{mode} / 连续使用式盘={'是' if want_cont else '否'}")
+        return True
+
+    def _switch_bondling_preset(self, team_name):
+        """在结契页底栏「队伍预设」面板直接按名字换队出战（18-48 截图实证，与突破同款面板，
+        无需进式神录或进战后再切）。"""
+        if not team_name:
+            return False
+        go_box = self.box_of_screen(*self._PRESET_GO_BOX)
+        if not self.wait_ocr(match=re.compile('^出战$'), box=go_box,
+                             raise_if_not_found=False, time_out=0.4):
+            for attempt in range(3):
+                if not self.wait_ocr(match=re.compile('队伍预设'),
+                                     box=self.box_of_screen(*self.PRESET_BTN_BOX),
+                                     raise_if_not_found=False, time_out=3 if attempt == 0 else 1.5):
+                    self.log_warning("找不到结契页底栏「队伍预设」入口")
+                    return False
+                self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=1.0)
+                if self.wait_ocr(match=re.compile('^出战$'), box=go_box,
+                                 raise_if_not_found=False, time_out=2):
+                    break
+            else:
+                self.log_warning("结契页「队伍预设」面板未打开")
+                return False
+        rx = re.compile(team_name)
+        name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
+        others = [b for b in (self.ocr(match=re.compile('分组'),
+                                       box=self.box_of_screen(*self._PRESET_GROUP_BOX)) or [])
+                  if '默认' not in b.name]
+        target = None
+        for group in [None] + others:
+            if group is not None:
+                self.click_box(group, after_sleep=0.8)
+            for page in range(4):
+                target = next((b for b in (self.ocr(match=rx, box=name_box) or [])
+                               if re.search(rx, b.name)), None)
+                if target is not None:
+                    break
+                if page < 3:
+                    self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
+                    self.sleep(0.9)
+            if target is not None:
+                break
+        if target is None:
+            self.log_warning(f"结契页「队伍预设」里未找到「{team_name}」，按当前阵容继续")
+            self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=0.6)
+            return False
+        self.click_box(target, after_sleep=0.6)
+        if not self.wait_click_ocr(match=re.compile('^出战$'), box=go_box,
+                                   raise_if_not_found=False, time_out=3, after_sleep=1.0):
+            self.log_warning("点中预设卡片后找不到「出战」按钮")
+            return False
+        # 出战确认弹窗（与突破 v62/v63/v65 同款：自动装配御魂并出战）
+        for layer in range(2):
+            if not self.wait_click_ocr(match=re.compile('^确定$'),
+                                       box=self.box_of_screen(*self._PRESET_CONFIRM_BOX),
+                                       raise_if_not_found=False, time_out=2 if layer == 0 else 1,
+                                       after_sleep=0.8):
+                break
+        self.log_info(f"已在结契页切换队伍预设：{team_name}")
+        return True
 
     def _click_ball_slot(self):
         """[待校准] 探查界面点球槽进结契界面（OAS stone_1..4 rel 换算的中心点）。"""
