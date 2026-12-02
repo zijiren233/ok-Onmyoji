@@ -1,0 +1,122 @@
+"""配置备份单元测试：任务/全局 bundle 构建导入与调度依赖校验。"""
+import os
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+# 与 test_smoke 相同的框架引入兜底：unittest 按字母序收集，本模块可能先于 test_smoke
+# 被导入，因此必须自带路径探测（默认安装位置的 working/ok）
+try:
+    import ok  # noqa: F401
+except ImportError:
+    _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                             "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(_fallback, "ok")):
+        sys.path.append(_fallback)
+
+from ok.util import config as ok_config  # noqa: E402
+from ok.util.file import read_json_file, write_json_file  # noqa: E402
+
+
+class BackupTest(unittest.TestCase):
+    """备份构建/导入：临时目录隔离，重点验证档案依赖校验。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def test_task_bundle_roundtrip(self):
+        """任务级导出→导入：配置剥离运行时键、档案完整恢复。"""
+        from src import config_backup as cb
+        from src.task_profiles import ConfigProfiles
+        folder = self._tmp.name
+        write_json_file(os.path.join(folder, "DailyTask.json"),
+                        {"次数": 5, "_enabled": False})
+        ConfigProfiles("日常-签到", folder).save("档案A", {"次数": 3})
+        bundle = cb.build_task_bundle("日常-签到", folder)
+        self.assertIsNotNone(bundle)
+        self.assertEqual(bundle["tasks"]["DailyTask"], {"次数": 5})   # _ 键被剥离
+        self.assertEqual(bundle["profiles"]["日常-签到"]["档案A"], {"次数": 3})
+        self.assertEqual(bundle["kind"], "task")
+
+        folder2 = tempfile.mkdtemp()
+        try:
+            summary, problems = cb.import_task_bundle(bundle, "日常-签到", None, folder2)
+            self.assertEqual(problems, [])
+            self.assertEqual(read_json_file(os.path.join(folder2, "DailyTask.json")), {"次数": 5})
+            restored = ConfigProfiles("日常-签到", folder2)
+            self.assertIn("档案A", restored.list())
+            self.assertEqual(restored.load("档案A"), {"次数": 3})
+            self.assertTrue(any("配置" in s for s in summary))
+        finally:
+            import shutil
+            shutil.rmtree(folder2, ignore_errors=True)
+
+    def test_task_bundle_missing_task(self):
+        from src import config_backup as cb
+        self.assertIsNone(cb.build_task_bundle("不存在的任务", self._tmp.name))
+        summary, problems = cb.import_task_bundle({"kind": "task", "task": "别的"}, "日常-签到",
+                                                  None, self._tmp.name)
+        self.assertIsNone(summary)
+        self.assertTrue(problems)
+
+    def test_global_import_reports_missing_profile(self):
+        """全局导入后扫描调度行/批次项：引用的档案缺失要逐条报告。"""
+        from src import batch_model as bm
+        from src import config_backup as cb
+        from src import scheduler_model as sm
+        folder = self._tmp.name
+        row_ok = {"id": "r1", "task": "日常-签到", "enabled": True, "cron": "0 8 * * *",
+                  "priority": 20, "profile": "已有档案", "last_run": "", "next_run": "",
+                  "last_status": "", "last_message": ""}
+        row_missing = dict(row_ok, id="r2", task="战斗-八岐大蛇", profile="被删的档案")
+        sm.save_schedule({"version": 2, "plans": [{"id": "p1", "name": "日常方案",
+                                                   "rows": [row_ok, row_missing]}],
+                          "active_id": "p1"})
+        bm.save_batches({"version": 1, "batches": [
+            {"id": "b1", "name": "批", "items": [{"task": "日常-签到", "profile": "没有的档案"}]}]})
+        from src.task_profiles import ConfigProfiles
+        ConfigProfiles("日常-签到", folder).save("已有档案", {"x": 1})
+
+        bundle = cb.build_global_bundle(folder)
+        # bundle 自身包含「已有档案」，schedule 引用它 → 不缺；「被删的档案」/「没有的档案」→ 报
+        problems = cb.validate_schedule_dependencies(folder)
+        self.assertEqual(len(problems), 2)
+        self.assertIn("日常方案", problems[0])
+        self.assertIn("被删的档案", problems[0])
+        self.assertIn("批", problems[1])
+
+        # 导入到全新目录后同样能扫出缺失（跨机迁移场景）
+        folder2 = tempfile.mkdtemp()
+        try:
+            summary, problems2 = cb.import_bundle(bundle, folder2)
+            self.assertEqual(len(problems2), 2)
+            self.assertTrue(any("调度方案" in s for s in summary))
+            # 包内带上的档案已恢复，不再报缺
+            restored = cb.validate_schedule_dependencies(folder2)
+            self.assertEqual(len(restored), 2)
+            self.assertNotIn("已有档案", "".join(restored))
+        finally:
+            import shutil
+            shutil.rmtree(folder2, ignore_errors=True)
+
+    def test_global_bundle_skips_absent_files(self):
+        """本机没有 schedule/batch 文件时 bundle 不带这两个键，导入不动目标数据。"""
+        from src import config_backup as cb
+        bundle = cb.build_global_bundle(self._tmp.name)
+        self.assertIsNone(bundle["schedule"])
+        self.assertIsNone(bundle["batches"])
+        summary, _problems = cb.import_bundle(bundle, self._tmp.name)
+        self.assertFalse(any("调度方案" in s or "批次" in s for s in summary))
+
+
+if __name__ == "__main__":
+    unittest.main()

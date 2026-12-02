@@ -101,7 +101,8 @@ config = {
     # 截图保存目录；保留策略见 src/ui/screenshot_patch.py（自动修剪旧文件与超限体积）
     'screenshots_folder': "screenshots",
     'custom_tabs': [['src.ui.MyTab', 'MyTab'], ['src.ui.ScheduleTab', 'ScheduleTab'],
-                    ['src.ui.BatchTab', 'BatchTab'], ['src.ui.UpdateTab', 'UpdateTab']],
+                    ['src.ui.BatchTab', 'BatchTab'], ['src.ui.BackupTab', 'BackupTab'],
+                    ['src.ui.UpdateTab', 'UpdateTab']],
     'gui_title': f'ok-Onmyoji #{_instance_id}',
     'template_matching': {
         'coco_feature_json': os.path.join('assets', 'coco_annotations.json'),

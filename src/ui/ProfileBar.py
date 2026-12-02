@@ -9,8 +9,8 @@
 
 import re
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QVBoxLayout
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMenu, QVBoxLayout
 
 from ok import og
 from ok.ui.qt.kit.buttons import Button
@@ -19,6 +19,7 @@ from ok.ui.qt.kit.feedback import Pill
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 
+from src import config_backup as cb
 from src.task_profiles import ConfigProfiles, valid_profile_name
 
 NEW_PROFILE = '➕ 另存为新档案…'
@@ -30,6 +31,7 @@ class ProfileBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._task = None
+        self._task_key = None
         self._profiles = None
         self._loading = False
         self._running = False
@@ -65,6 +67,11 @@ class ProfileBar(QFrame):
         self.delete_btn.clicked.connect(self._on_delete)
         row.addWidget(self.delete_btn)
 
+        self.backup_btn = Button('导入/导出', 'export', 'secondary', 'small')
+        self.backup_btn.setToolTip('导出该任务的配置与全部档案到文件，或从文件导入（同名档案覆盖）')
+        self.backup_btn.clicked.connect(self._on_backup_menu)
+        row.addWidget(self.backup_btn)
+
         self.pill = Pill('', 'success', self.card)
         self.pill.hide()
         row.addWidget(self.pill)
@@ -77,9 +84,9 @@ class ProfileBar(QFrame):
         lay.addWidget(self.card)
 
     def resizeEvent(self, event):
-        """窄宽度自适应：从右往左隐藏按钮（删除→应用→保存），保证下拉框永不重叠。"""
+        """窄宽度自适应：从右往左隐藏按钮（导入/导出→删除→应用→保存），保证下拉框永不重叠。"""
         super().resizeEvent(event)
-        if not hasattr(self, 'delete_btn'):  # 最后创建的按钮，存在即代表三个按钮都已建好
+        if not hasattr(self, 'backup_btn'):  # 最后创建的按钮，存在即代表全部按钮都已建好
             return
         lay = self.card.layout()
         margins = lay.contentsMargins()
@@ -87,7 +94,7 @@ class ProfileBar(QFrame):
         # ProfileBar 布局无边距，卡片宽度≈自身宽度；用自身宽度算可用空间
         avail = self.width() - margins.left() - margins.right() \
             - self.label.sizeHint().width() - spacing - self.combo.minimumWidth() - spacing
-        for btn in (self.delete_btn, self.apply_btn, self.save_btn):
+        for btn in (self.backup_btn, self.delete_btn, self.apply_btn, self.save_btn):
             w = btn.sizeHint().width() + spacing
             if avail < w:
                 btn.setVisible(False)
@@ -109,6 +116,7 @@ class ProfileBar(QFrame):
         # 名字里可能有路径非法字符（个别任务名带特殊符号），清洗掉防止建出多级目录
         key = (getattr(task, 'name', None) or task.__class__.__name__) if task else None
         task_key = re.sub(r'[\\/:*?"<>|]', '_', str(key)) if key else None
+        self._task_key = task_key
         if task:
             self._profiles = (ConfigProfiles(task_key, config_folder=folder) if folder
                               else ConfigProfiles(task_key))
@@ -267,3 +275,65 @@ class ProfileBar(QFrame):
             self._flash('已删除')
         else:
             self._flash('删除失败', 'danger')
+
+    # ---- 任务级导入/导出 -----------------------------------------------------------------
+
+    def _on_backup_menu(self):
+        if self._task is None or self._task_key is None:
+            return
+        menu = QMenu(self.backup_btn)
+        menu.addAction('导出配置（含全部档案）…', self._on_export_task)
+        menu.addAction('导入配置（含档案）…', self._on_import_task)
+        menu.exec(self.backup_btn.mapToGlobal(QPoint(0, self.backup_btn.height())))
+
+    def _on_export_task(self):
+        try:
+            bundle = cb.build_task_bundle(self._task_key)
+            if bundle is None:
+                self._flash('任务不在任务表里，无法导出', 'danger')
+                return
+            default = f"{self._task_key}-配置备份.json"
+            path, _ = QFileDialog.getSaveFileName(self, '导出任务配置', default, 'JSON (*.json)')
+            if not path:
+                return
+            cb.write_bundle_file(path, bundle)
+            count = sum(len(v) for v in bundle['profiles'].values())
+            self._flash(f'已导出（{count} 份档案）')
+        except Exception as e:
+            self._flash(f'导出失败: {e}', 'danger')
+
+    def _on_import_task(self):
+        if self._task is None or self._task_key is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, '导入任务配置', '', 'JSON (*.json)')
+        if not path:
+            return
+        bundle = cb.read_bundle_file(path)
+        if bundle is None:
+            self._flash('文件不是有效的配置备份', 'danger')
+            return
+        if bundle.get('kind') == 'global':
+            self._flash('这是全局备份，请到「配置备份」页导入', 'danger')
+            return
+        box = Dialog(self, '导入任务配置',
+                     '将覆盖该任务当前配置；同名档案覆盖、其余保留。继续？',
+                     ok_text='导入')
+        if not box.exec():
+            return
+        try:
+            summary, problems = cb.import_task_bundle(bundle, self._task_key, task=self._task)
+        except Exception as e:
+            self._flash(f'导入失败: {e}', 'danger')
+            return
+        if summary is None:
+            self._flash(problems[0] if problems else '导入失败', 'danger')
+            return
+        form = self._detail_form()
+        if form is not None:
+            form.update_config()
+        self._reload()
+        if problems:
+            Dialog(self, '导入完成，但以下引用缺失',
+                   '\n'.join(problems) + '\n\n调度触发时会跳过这些行并记失败，请修复后重新启用。').exec()
+        else:
+            self._flash('；'.join(summary) or '已导入')

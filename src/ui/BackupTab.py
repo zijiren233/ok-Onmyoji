@@ -1,0 +1,158 @@
+"""「配置备份」面板：全局级配置导出导入。
+
+打包内容 = 全部任务配置 + 全部配置档案 + 调度方案 + 一键多任务批次（文件级快照，
+多开实例各自独立）；导入前弹确认，导入后扫描调度行/批次项的任务与档案引用，
+缺失项逐条告知（不阻断恢复）。任务级（单个任务）的导出导入在各任务页
+「配置档案」栏的「导入/导出」按钮。
+"""
+import os
+
+from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QVBoxLayout
+from qfluentwidgets import (
+    BodyLabel, CaptionLabel, CardWidget, FluentIcon, InfoBar, InfoBarPosition,
+    MessageBox, PrimaryPushButton, PushButton, TitleLabel,
+)
+
+from ok.gui.widget.CustomTab import CustomTab
+from src import config_backup as cb
+
+
+class BackupTab(CustomTab):
+    """全局配置备份页：导出/导入整站配置快照。"""
+
+    def __init__(self):
+        super().__init__()
+        self.icon = FluentIcon.SAVE
+        self._setup_ui()
+
+    def _setup_ui(self):
+        header = CardWidget()
+        header_lay = QVBoxLayout(header)
+        header_lay.setContentsMargins(16, 14, 16, 14)
+        header_lay.setSpacing(8)
+        header_lay.addWidget(TitleLabel("配置备份"))
+        intro = BodyLabel(
+            "全局备份把当前实例的全部任务配置、配置档案、调度方案与一键多任务批次打包成一个 "
+            "JSON 文件，可在另一台机器/实例导入恢复。单个任务的导出导入在各任务页「配置档案」"
+            "栏的「导入/导出」按钮。")
+        intro.setWordWrap(True)
+        header_lay.addWidget(intro)
+        self.add_widget(header)
+
+        # ── 导出 ──
+        export_card = CardWidget()
+        export_lay = QVBoxLayout(export_card)
+        export_lay.setContentsMargins(16, 14, 16, 14)
+        export_lay.setSpacing(6)
+        export_lay.addWidget(CaptionLabel("导出"))
+        export_tip = CaptionLabel(
+            "生成包含全部任务配置、配置档案、调度方案与批次的备份文件；"
+            "本机没有的项（如从未保存过的任务配置）不会出现在包里。")
+        export_tip.setWordWrap(True)
+        export_lay.addWidget(export_tip)
+        export_row = QHBoxLayout()
+        export_row.setSpacing(10)
+        self.export_btn = PrimaryPushButton(FluentIcon.SHARE, "导出全部配置…")
+        self.export_btn.clicked.connect(self._on_export)
+        export_row.addWidget(self.export_btn)
+        export_row.addStretch()
+        export_lay.addLayout(export_row)
+        self.add_widget(export_card)
+
+        # ── 导入 ──
+        import_card = CardWidget()
+        import_lay = QVBoxLayout(import_card)
+        import_lay.setContentsMargins(16, 14, 16, 14)
+        import_lay.setSpacing(6)
+        import_lay.addWidget(CaptionLabel("导入"))
+        import_tip = CaptionLabel(
+            "选择备份文件恢复：任务配置整体覆盖、档案同名覆盖其余保留、调度方案与批次整体替换。"
+            "导入后自动校验调度行与批次引用的任务/档案是否存在，缺失项会逐条列出——"
+            "引用缺失的调度行触发时会跳过并记失败，请按提示修复。")
+        import_tip.setWordWrap(True)
+        import_lay.addWidget(import_tip)
+        import_row = QHBoxLayout()
+        import_row.setSpacing(10)
+        self.import_btn = PushButton(FluentIcon.DOWNLOAD, "选择备份文件导入…")
+        self.import_btn.clicked.connect(self._on_import)
+        import_row.addWidget(self.import_btn)
+        import_row.addStretch()
+        import_lay.addLayout(import_row)
+        self.report = BodyLabel("")
+        self.report.setWordWrap(True)
+        import_lay.addWidget(self.report)
+        self.add_widget(import_card)
+
+    def _on_export(self):
+        default = f"ok-Onmyoji-全局配置备份-{cb.datetime.datetime.now():%Y%m%d}.json"
+        path, _ = QFileDialog.getSaveFileName(self, "导出全部配置", default, "JSON (*.json)")
+        if not path:
+            return
+        try:
+            bundle = cb.build_global_bundle()
+            cb.write_bundle_file(path, bundle)
+        except Exception as e:
+            InfoBar.error("导出失败", str(e), duration=5000, position=InfoBarPosition.TOP, parent=self)
+            return
+        count_profiles = sum(len(v) for v in bundle.get("profiles", {}).values())
+        self.report.setText(
+            f"已导出到 {path}\n包含 {len(bundle.get('tasks', {}))} 个任务配置、"
+            f"{count_profiles} 份配置档案"
+            + ("、调度方案" if bundle.get("schedule") else "")
+            + ("、一键多任务批次" if bundle.get("batches") else ""))
+        InfoBar.success("导出完成", os.path.abspath(path), duration=4000,
+                        position=InfoBarPosition.TOP, parent=self)
+
+    def _on_import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "导入配置备份", "", "JSON (*.json)")
+        if not path:
+            return
+        bundle = cb.read_bundle_file(path)
+        if bundle is None:
+            InfoBar.error("导入失败", "文件不是有效的 ok-Onmyoji 配置备份", duration=4000,
+                          position=InfoBarPosition.TOP, parent=self)
+            return
+        kind = "全局配置（任务配置/档案/调度方案/批次）" if bundle.get("kind") == "global" \
+            else f"任务级备份（{bundle.get('task', '?')}）——建议到对应任务页导入"
+        box = MessageBox("确认导入？",
+                         f"备份创建于 {bundle.get('created', '未知时间')}，类型：{kind}。\n"
+                         "将覆盖当前实例的对应配置（档案同名覆盖、其余保留），此操作不可撤销。",
+                         parent=self)
+        box.yesButton.setText("导入")
+        box.cancelButton.setText("取消")
+        if box.exec() != QDialog.Accepted:
+            return
+        try:
+            if bundle.get("kind") == "task":
+                from src.globals import TASK_MAP
+                task_name = bundle.get("task", "")
+                cls = TASK_MAP.get(task_name)
+                if cls is None:
+                    raise ValueError(f"任务「{task_name}」不在当前版本的任务表里，无法导入")
+                summary, problems = cb.import_task_bundle(
+                    bundle, task_name,
+                    task=self.executor.get_task_by_class(cls) if self.executor else None)
+            else:
+                summary, problems = cb.import_bundle(bundle)
+        except Exception as e:
+            InfoBar.error("导入失败", str(e), duration=5000, position=InfoBarPosition.TOP, parent=self)
+            return
+        lines = [f"已从 {os.path.basename(path)} 导入完成。"]
+        lines += [f"· {s}" for s in summary]
+        if bundle.get("kind") == "global":
+            lines.append("· 运行中的任务页需重启应用后显示新值；调度引擎下次触发即用新配置")
+        if problems:
+            lines.append("")
+            lines.append("⚠ 以下调度/批次引用存在缺失，触发时会跳过并记失败：")
+            lines += [f"· {p}" for p in problems]
+        self.report.setText("\n".join(lines))
+        if problems:
+            InfoBar.warning("导入完成，但有引用缺失", f"共 {len(problems)} 处，详见下方报告",
+                            duration=5000, position=InfoBarPosition.TOP, parent=self)
+        else:
+            InfoBar.success("导入完成", "；".join(summary) or "配置已恢复", duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+
+    @property
+    def name(self):
+        return "配置备份"
