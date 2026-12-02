@@ -76,7 +76,6 @@ class DuelTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        self.switch_task_preset()
 
         if self.duel_page() is False:
             return False
@@ -123,6 +122,9 @@ class DuelTask(BaseBattleTask):
                     self.log_info(f"当前段位:{DUEL_RANKS[cur_idx]}")
                 else:
                     self.log_info("未识别到段位")
+            if self.count == 1 and self._preset_pending():
+                # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点开始
+                self.apply_preset_on_prep(start_battle=False)
             self.sleep(1)
             self.click_rect_random((0.92, 0.81, 0.95, 0.88)) #start
             if not self.wait_click_feature('Duel_Auto_Choose', threshold=0.8,

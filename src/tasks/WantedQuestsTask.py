@@ -10,7 +10,7 @@ class WantedQuestsTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "日常-悬赏封印"
         self.description = "自动完成悬赏封印；勾协、需邀请好友的协作任务不自动完成，检测到时仅提示，请手动处理"
-        # 悬赏不打预设阵容，也不做式神录换队；按 4 张悬赏卡固定打完，次数不由配置驱动
+        # 悬赏按 4 张悬赏卡固定打完，不换预设队伍，次数不由配置驱动
         self._drop_config_keys("Preset Enable", "Team Name", "AttackNumber")
     def run(self):
         self._humanize_reset()

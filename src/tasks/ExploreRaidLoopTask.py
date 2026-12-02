@@ -15,7 +15,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
   满 27 才关加成转突破；**突破段必须含寮突破**。
 - 圈边界读票在困28详情页（右上角 x/30 只有详情页可读，大地图读不到）。
 - 探索/突破连续失败各自计数 3 次中止+推送；每日次数上限（探索/突破）→ 干净收尾不算失败。
-- 队伍由游戏内「自动轮换」管理：任务只确保轮换开关已打开，不做式神录换预设。
+- 队伍由游戏内「自动轮换」管理：任务只确保轮换开关已打开，探索段不做预设换队。
 - 突破段的个人/寮细节见「日常-战斗-个人、寮突破」任务的流程页。"""
     FLOW_CHART = [
         ("start", "启动：困28突破循环（总窗 = Loop Minutes）"),
@@ -95,12 +95,16 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         # 循环任务固定单人连打：隐藏继承自探索任务的多人配置项（humanize_allowed 读不到 UserStatus
         # 时按「单人」缺省，与固定单人语义一致；Friend 1 / FindMode 仅队长邀请流程读取，循环内不触达）
         self._drop_config_keys("UserStatus", "Friend 1", "FindMode", "AttackNumber")
+        # 探索继承链已裁掉预设换队（困28不换队）；突破段仍要在突破页「队伍预设」面板按名字换队，按突破语义重新声明
+        self.default_config.update({"Preset Enable": False, "Team Name": "", "Group Name": ""})
         self.config_description.update({
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
             "Preset Enable": "突破页换队总开关：开启后进突破页按 Group Name / Team Name 在右下角「队伍预设」面板选队"
                              "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
+            "Team Name": "突破队伍预设名字（开启 Preset Enable 时在突破页右下角「队伍预设」面板选队并出战，留空不换）",
+            "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
             "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",

@@ -9,12 +9,12 @@ class GoryouRealmTask(BuffBattleTask):
 循环点「挑战」打满次数/时限；场间 _grind_rest 时间制短休。失败/超时直接结束。"""
     FLOW_CHART = [
         ("start", "启动：战斗-御灵"),
-        ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
+        ("step", "回主页"),
         ("step", "进探索 → 开加成 → 底栏「御灵」→ 确认「御灵|之境」页"),
         ("step", "按配置点对应御灵", "神龙/白藏主/黑豹/孔雀 各自固定区域"),
-        ("step", "锁定阵容（解锁流程换队）"),
+        ("step", "锁定阵容；首场开启预设换队则先解锁阵容"),
         ("loop", "战斗循环（AttackNumber / 时限）", [
-            ("step", "点「挑战」→ 首场换预设/检测自动，后续 click_green"),
+            ("step", "点「挑战」→（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
             ("step", "Find_finish 等结算", "失败/超时 → return False"),
             ("step", "_grind_rest 短休（时间制）"),
         ]),
@@ -48,7 +48,6 @@ class GoryouRealmTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        self.switch_task_preset()
         if not self.GoryouRealm_page():
             self.log_warning("找不到页面")
             return False
@@ -84,7 +83,10 @@ class GoryouRealmTask(BuffBattleTask):
         return False
     def battle(self):
         self.count = 1
-        self.Lock_team((0.53, 0.9, 0.63, 1.0))
+        if self._preset_pending():
+            self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=False)  # 解锁才会出现准备界面与「预设」按钮
+        else:
+            self.Lock_team((0.53, 0.9, 0.63, 1.0))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
@@ -93,6 +95,9 @@ class GoryouRealmTask(BuffBattleTask):
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")
+            if self.count == 1 and self._preset_pending():
+                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
+                self.apply_preset_on_prep(lock_box=(0.53, 0.9, 0.63, 1.0))
             if self.count == 1:
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")

@@ -131,20 +131,6 @@ class VerifyRyouPage(VerifyTask):
         return self.passed
 
 
-class VerifySwitchPreset(VerifyTask):
-    ICON, SECTION, TITLE = "🧭", "导航", "式神录预设换队（从主页）"
-    DESC = "按本任务配置的 Team Name 进式神录换预设队伍，核对换队成功并回到主页。"
-
-    def verify(self):
-        self.in_home_and_back()
-        preset = self._resolve_preset()
-        if not self.check("已填 Team Name", preset is not None, str(preset)):
-            return False
-        self.check("式神录换队成功", self.switch_preset_team(preset))
-        self.back_home_checked("换队后")
-        return self.passed
-
-
 class VerifyRaidPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "突破页队伍预设换队（不打）"
     DESC = ("主页→探索→结界突破：在个人页与阴阳寮页按 Team Name（可配 Group Name 定位分组）"

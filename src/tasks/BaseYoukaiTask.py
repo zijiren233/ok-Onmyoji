@@ -79,7 +79,6 @@ class BaseYoukaiTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        self.switch_task_preset()
 
         status = self.config["UserStatus"]
         if status == "队长":
@@ -206,6 +205,9 @@ class BaseYoukaiTask(BuffBattleTask):
                 raise_if_not_found=False,
                 time_out=60,
             ):
+                if self._preset_pending():
+                    # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点出战
+                    self.apply_preset_on_prep(start_battle=False)
                 self.sleep(2)
                 self.click_relative(0.91, 0.79)
             self.log_info("检测是否为自动")
@@ -234,6 +236,9 @@ class BaseYoukaiTask(BuffBattleTask):
                 raise_if_not_found=False,
                 time_out=60,
             ):
+                if self._preset_pending():
+                    # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点出战
+                    self.apply_preset_on_prep(start_battle=False)
                 self.sleep(2)
                 self.log_info("检测到预设")
                 self.click_rect_random((0.89, 0.79, 0.95, 0.85))
@@ -279,6 +284,9 @@ class BaseYoukaiTask(BuffBattleTask):
                 self.log_warning("未检测到战斗准备页面")
                 return False
 
+            if self._preset_pending():
+                # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点准备
+                self.apply_preset_on_prep(start_battle=False)
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")

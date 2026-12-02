@@ -17,7 +17,6 @@ class UberBossTask(BaseBattleTask):
     FLOW_CHART = [
         ("start", "启动：活动-战斗-超鬼王"),
         ("step", "回主页 → 解析配置", "等级上限 Level；鬼王票数 6 项（缺失按 0）"),
-        ("step", "预设队伍切换（Preset Enable 时经式神录）"),
         ("step", "进超鬼王页面 → 读当前体力 ap"),
         ("loop", "选怪挑战循环（select_boss 没有可打对象即停）", [
             ("dec", "体力 ≥ 90?", [
@@ -55,8 +54,9 @@ class UberBossTask(BaseBattleTask):
             "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
             "Level": "自动打多少星以下的鬼王",
         })
-        # 超鬼王由票数存量与星级驱动：次数、时限、绿标都不适用
-        self._drop_config_keys("AttackNumber", "Green Enable")
+        # 超鬼王由票数存量与星级驱动：次数、时限、绿标都不适用；
+        # 点「挑战」直接开打、没有准备界面，也没有页面级「队伍预设」面板，预设换队不成立
+        self._drop_config_keys("AttackNumber", "Green Enable", "Preset Enable", "Team Name", "Group Name")
         self.ap = 0
         self.one = 0
         self.two = 0
@@ -79,7 +79,6 @@ class UberBossTask(BaseBattleTask):
                 tickets.append(0)
         tickets += [0] * (6 - len(tickets))
         self.one, self.two, self.three, self.four, self.five, self.six = tickets
-        self.switch_task_preset()
 
         if not self.page():
             self.log_warning("进入超鬼王页面失败")

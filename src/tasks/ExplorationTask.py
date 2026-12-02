@@ -25,7 +25,6 @@ class ExplorationTask(BuffBattleTask):
 - 独立任务里 AttackNumber=场数；循环任务传 laps=真圈数（每圈≈3 普通怪+1 Boss）。"""
     FLOW_CHART = [
         ("start", "启动：战斗-困难二十八"),
-        ("step", "预设换队（Preset Enable 时经式神录按 Team Name 切换）"),
         ("dec", "UserStatus 角色?", [
             ("队长", [
                 ("title", "队长流程"),
@@ -34,7 +33,7 @@ class ExplorationTask(BuffBattleTask):
                 ("loop", "战斗循环（AttackNumber 场 / 时限）", [
                     ("step", "等好友进队（配置了才等）→ 点挑战进战斗"),
                     ("step", "首圈白度检测确保「自动轮换」已开", "左下角白度检测，白占比达标即已开"),
-                    ("step", "首战检测自动/换预设，后续 click_green 协战标"),
+                    ("step", "首战检测自动，后续 click_green 协战标"),
                     ("step", "Find_finish 等结算", "单场失败/超时只计数继续；点怪未进战斗走快速失败"),
                     ("step", "续杯：扫「邀请|继续」→ 确定"),
                 ]),
@@ -106,6 +105,8 @@ class ExplorationTask(BuffBattleTask):
                 "options": ["好友", "跨区", "寮友"],
             },
         })
+        # 探索队伍由游戏内「自动轮换」管理，点怪进战也没有准备界面，「预设换队」不成立
+        self._drop_config_keys("Preset Enable", "Team Name", "Group Name")
         # 探索图里会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
         self._init_coop_invite_config()
 
@@ -120,7 +121,6 @@ class ExplorationTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self.switch_task_preset()
 
         if self.config["UserStatus"] == "队长":
             if not self.Exploration_page():

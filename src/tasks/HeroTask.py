@@ -34,7 +34,6 @@ class HeroTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self.switch_task_preset()
         if not self.hero_page():
             return False
         if not self.battle_page():
@@ -122,7 +121,10 @@ class HeroTask(BuffBattleTask):
         self.count = 1
         self._no_challenge = 0  # 入口清零连败计数，避免实例复用残留
 
-        self.Lock_team((0.56, 0.86, 0.76, 0.99))
+        if self._preset_pending():
+            self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=False)  # 解锁才会出现准备界面与「预设」按钮
+        else:
+            self.Lock_team((0.56, 0.86, 0.76, 0.99))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
@@ -133,6 +135,9 @@ class HeroTask(BuffBattleTask):
                                 time_out=6,raise_if_not_found=False):
                 self._no_challenge = 0   # 成功点中即清零：实例跨轮复用，残留计数会让下一轮 OCR 抖动误判连败
                 self.log_info("进入战斗")
+                if self.count == 1 and self._preset_pending():
+                    # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
+                    self.apply_preset_on_prep(lock_box=(0.56, 0.86, 0.76, 0.99))
                 if self.count == 1:
                     self.log_info("进入检测1")
                     self.log_info("检测是否为自动")

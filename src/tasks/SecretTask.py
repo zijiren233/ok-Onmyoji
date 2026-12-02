@@ -18,7 +18,7 @@ class SecretTask(BaseBattleTask):
         self._drop_config_keys("AttackNumber")
     FLOW_CHART = [
         ("start", "启动：周常-秘闻竞速"),
-        ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
+        ("step", "回主页"),
         ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
         ("step", "点顶部 → 下滑到列表底部 → 点第一个副本 → 「进入」竞速"),
         ("loop", "逐层挑战（count ≤ 10）", [
@@ -27,8 +27,8 @@ class SecretTask(BaseBattleTask):
                     ("step", "挑战完成，退出循环"),
                 ]),
                 ("是", [
-                    ("step", "第二场起重新上锁 → 点进入战斗"),
-                    ("step", "首场换预设/检测自动，后续 click_green"),
+                    ("step", "锁定阵容（首场开启预设换队则先解锁）→ 点进入战斗"),
+                    ("step", "（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
                     ("step", "秘闻专用结算识别", "失败/超时 → return False"),
                 ]),
             ]),
@@ -46,7 +46,6 @@ class SecretTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        self.switch_task_preset()
         if not self.secret_page():
             self.log_warning("找不到页面")
             return False
@@ -89,7 +88,10 @@ class SecretTask(BaseBattleTask):
                                raise_if_not_found=False):
             self.log_info("进入秘闻战斗")
         self.count = 1
-        self.Lock_team((0.86, 0.93, 0.9, 1.0))
+        if self._preset_pending():
+            self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=False)  # 解锁才会出现准备界面与「预设」按钮
+        else:
+            self.Lock_team((0.86, 0.93, 0.9, 1.0))
         while self.count <= 10:
             if self.wait_click_ocr(match=re.compile("未通关"),
                                                      box=self.box_of_screen(0.33, 0.21, 0.43, 0.89),
@@ -107,6 +109,9 @@ class SecretTask(BaseBattleTask):
             self.click_rect_random((0.87, 0.77, 0.94, 0.89))
             self.log_info("进入战斗")
 
+            if self.count == 1 and self._preset_pending():
+                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
+                self.apply_preset_on_prep(lock_box=(0.86, 0.93, 0.9, 1.0))
             if self.count == 1:
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")

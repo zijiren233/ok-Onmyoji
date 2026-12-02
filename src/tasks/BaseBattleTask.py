@@ -28,6 +28,7 @@ class BaseBattleTask(BaseOmjTask):
         self.default_config.update({
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
             "AttackNumber": 1,
             "Time Limit": 0,
             "BattleTime": 180,
@@ -37,8 +38,9 @@ class BaseBattleTask(BaseOmjTask):
         self.config_description.update({
             "AttackNumber": "挑战次数：打满即结束；0 或留空表示不限次数",
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
-            "Preset Enable": "预设换队总开关：开启后任务开始时按下方 Team Name 在式神录的预设列表里查找并应用；多人玩法自动跳过",
-            "Team Name": "预设队伍名称（式神录 → 预设列表里的名字）：开启预设换队后按名字查找并应用，留空不换队",
+            "Preset Enable": "预设换队总开关：开启后首场战斗解锁阵容，在准备界面的「预设」弹窗里按下方 Team Name 查找并应用队伍（突破/契灵使用各自页面的「队伍预设」面板）；之后场次锁定直打",
+            "Team Name": "队伍预设名称（游戏内「队伍预设」里的名字）：开启预设换队后按名字查找并应用，留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后在预设弹窗左列先定位到该分组再找队伍；留空则逐个分组搜索队伍名",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
         })
@@ -119,15 +121,95 @@ class BaseBattleTask(BaseOmjTask):
         return False
 
     def _preset_team_name(self):
-        """本次任务要切换的预设队伍名（式神录 → 预设列表里的名字）；留空返回 None。"""
+        """本次任务要切换的预设队伍名（游戏内「队伍预设」里的名字）；留空返回 None。"""
         name = str(self.config.get("Team Name") or "").strip()
         return name or None
 
-    def switch_task_preset(self, team_name=None):
-        """任务开始的式神录换队入口：Preset Enable 开启且确定了队伍名才动作。
+    # ---- 战斗准备界面按名字换预设 ----
+    # 队伍的更换只能在战斗准备界面的「预设」弹窗（或突破页/结契页等各自的
+    # 「队伍预设」面板）里完成；式神录的预设只能套用某个队伍的御魂配置，
+    # 不能更换出战式神，因此不作为换队手段。
 
-        team_name=None 读取 Team Name 配置；显式传入空串表示该阶段未配置队伍名
-        （如活动任务的两个阶段各自配队），直接告警跳过。
+    _PREP_PRESET_BTN_BOX = (0.02, 0.87, 0.14, 1.0)   # 准备界面左下角「预设」按钮
+    _PREP_GROUP_BOX = (0.02, 0.30, 0.13, 0.96)       # 弹窗左列分组名区域
+    _PREP_TEAM_BOX = (0.13, 0.28, 0.92, 0.93)        # 弹窗队伍名列表区域
+    _PREP_CONFIRM_BOX = (0.26, 0.55, 0.75, 0.97)     # 御魂不一致/覆盖预设确认弹窗的按钮行
+    # 弹窗左列分组行的纵坐标（历史实现验证过的点击位置，最多 8 组可见）
+    _PREP_GROUP_ROWS = (
+        (0.04, 0.35, 0.11, 0.40), (0.04, 0.43, 0.11, 0.49), (0.04, 0.52, 0.11, 0.57),
+        (0.04, 0.61, 0.11, 0.66), (0.04, 0.69, 0.11, 0.75), (0.04, 0.78, 0.11, 0.83),
+        (0.04, 0.87, 0.11, 0.93), (0.04, 0.95, 0.11, 0.96),
+    )
+
+    def switch_team_on_prep(self, team_name: str, group_name: str = "", start_battle: bool = True):
+        """战斗准备界面点「预设」打开队伍弹窗，按名字查找并应用队伍。
+
+        需要在解锁阵容后、准备界面可见时调用（锁定阵容点挑战不会出现准备界面）。
+        group_name 非空时先在左列按名字选中分组；未找到队伍时关掉弹窗按当前阵容继续。
+        start_battle=True 时代点「出战」开打（含换队失败回退，保证一定会开战）；
+        False 时不代点，由任务自己按原有节奏点准备/出战。
+        """
+        rx = re.compile(re.escape(team_name))
+        if not self.wait_click_ocr(match=re.compile("预设"), box=self.box_of_screen(*self._PREP_PRESET_BTN_BOX),
+                                   raise_if_not_found=False, time_out=8, after_sleep=1.5):
+            self.log_warning("战斗准备界面没有找到「预设」按钮，按当前阵容继续")
+            if start_battle:
+                self.click_relative(0.91, 0.79, after_sleep=0.5)   # 直接出战，避免停在准备界面
+            return False
+
+        group_matched = False
+        if group_name:
+            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
+                                box=self.box_of_screen(*self._PREP_GROUP_BOX),
+                                raise_if_not_found=False, time_out=2)
+            if grp:
+                self.click_box(grp[0], after_sleep=0.8)
+                group_matched = True
+            else:
+                self.log_info(f"弹窗左列没有看到分组「{group_name}」，改为逐组搜索队伍")
+
+        def find_team_in_view():
+            return next((b for b in (self.ocr(match=rx, box=self.box_of_screen(*self._PREP_TEAM_BOX)) or [])
+                         if rx.search(b.name)), None)
+
+        target = find_team_in_view()
+        if target is None and not group_matched:
+            # 未指定（或未命中）分组：逐个分组点过去找
+            for row in self._PREP_GROUP_ROWS:
+                self.click_rect_random(row)
+                self.sleep(0.8)
+                target = find_team_in_view()
+                if target is not None:
+                    break
+        if target is None:
+            self.log_warning(f"预设弹窗里没有找到名为「{team_name}」的队伍，按当前阵容继续")
+            self.click_relative(0.33, 0.93, after_sleep=0.5)   # 关闭弹窗回到准备界面
+            if start_battle:
+                self.click_relative(0.91, 0.79, after_sleep=0.5)   # 直接出战，避免停在准备界面
+            return False
+
+        self.click_box(target, after_sleep=0.8)
+        # 御魂不一致/覆盖预设等确认弹窗可能连弹两层
+        for _ in range(2):
+            if not self.wait_click_ocr(match=re.compile("^确定$"),
+                                       box=self.box_of_screen(*self._PREP_CONFIRM_BOX),
+                                       raise_if_not_found=False, time_out=2, after_sleep=0.8):
+                break
+            self.log_info("已确认预设应用弹窗")
+        self.click_relative(0.33, 0.93, after_sleep=0.5)           # 确定选择
+        if start_battle:
+            self.click_relative(0.91, 0.79, after_sleep=0.5)       # 点出战开打
+        self.log_info(f"已在战斗准备界面应用预设队伍「{team_name}」")
+        return True
+
+    def apply_preset_on_prep(self, lock_box=None, team_name=None, start_battle: bool = True):
+        """首场战斗准备阶段的换队入口：解锁 → 弹窗按名字换队 → （换队成功后）重新锁定。
+
+        Preset Enable 未开启或未填 Team Name 时直接返回 False，不碰阵容锁。
+        lock_box 是该任务战斗准备界面阵容锁的搜索框；不传则不做解锁/上锁
+        （适用于准备界面没有锁切换的任务）。
+        team_name 显式传入空串表示该阶段未配置队伍名，告警跳过。
+        start_battle=False 时不代点出战。
         """
         if not self.config.get("Preset Enable"):
             return False
@@ -135,7 +217,17 @@ class BaseBattleTask(BaseOmjTask):
         if not name:
             self.log_warning("开启了预设换队但未填队伍名，跳过换队")
             return False
-        return self.SwitchSoul_by_name(name)
+        group = str(self.config.get("Group Name") or "").strip()
+        if lock_box is not None:
+            self.Lock_team(lock_box, lock=False)   # 解锁才会出现准备界面与「预设」按钮
+        switched = self.switch_team_on_prep(name, group, start_battle=start_battle)
+        if lock_box is not None and switched:
+            self.Lock_team(lock_box)               # 换队完成后重新锁定，后续场次直打
+        return switched
+
+    def _preset_pending(self):
+        """首场准备界面是否需要换队：Preset Enable 开启且填了队伍名。"""
+        return bool(self.config.get("Preset Enable")) and bool(self._preset_team_name())
 
     def _grind_rest(self, what="连续作战"):
         """战斗间隙的时间制短休：Humanize 到期时原地休息 20~60 秒。
@@ -152,98 +244,25 @@ class BaseBattleTask(BaseOmjTask):
         self.sleep(rest)
         self.humanize_done()
 
-
-
-
-
-    def SwitchSoul_by_name(self, team_name: str):
-        """按名字切换预设阵容：式神录→预设，在「队伍预设」列表中 OCR 查找名字并应用。
-        先搜当前列表，再依次用右栏分组过滤搜索，每组内自动翻页。"""
-        if not team_name:
-            return False
-        if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
-                                   box=self.B('bottom'),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info("进入式神录")
-        elif not self.ocr_and_click(['式神'], 1, box=self.B('Home_Shikigami_Chronicles')):
-            self.log_warning('找不到式神录入口')
-            return False
-
-        if not self.wait_click_ocr(match='预设',
-                                   box=self.B('Home_Shikigami_Presets'), time_out=6, after_sleep=1):
-            self.log_warning('找不到预设页签')
-            self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
-                                    raise_if_not_found=False, time_out=3, after_sleep=1)
-            return False
-        self.sleep(1)
-
-        name_box = self.box_of_screen(0.39, 0.12, 0.68, 0.92)
-
-        def search_current_view():
-            # 下滑回到列表顶部，待滚动惯性停止后再 OCR
-            for _ in range(2):
-                self._swipe(0.59, 0.30, 0.59, 0.74, 0.4)
-                self.sleep(random.uniform(0.9, 1.2))
-            last = None
-            for _ in range(5):
-                res = self.ocr(match=re.compile(re.escape(team_name)), box=name_box)
-                if res:
-                    return res[0]
-                names = [b.name for b in (self.ocr(box=name_box) or [])]
-                if names and names == last:
-                    return None
-                last = names
-                # 上滑向后翻页，等待列表停稳
-                self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)
-                self.sleep(random.uniform(1.0, 1.4))
-            return None
-
-        target = search_current_view()
-        if target is None:
-            # 按右栏分组依次过滤搜索，每轮滚动分组列以露出更多分组
-            for _round in range(3):
-                for gy in (0.14, 0.22):
-                    self.click_relative(0.91, gy, after_sleep=0.8)
-                    target = search_current_view()
-                    if target is not None:
-                        break
-                if target is not None:
-                    break
-                self._swipe(0.91, 0.68, 0.91, 0.30, 0.4)
-                self.sleep(random.uniform(1.0, 1.3))
-
-        found = target is not None
-        if found:
-            h = self.frame.shape[0]
-            self.click_relative(0.77, (target.y + target.height / 2) / h)
-            self.sleep(0.5)
-            for _ in range(2):  # 确认弹窗可能连续弹出两次
-                if t := self.ocr(match=re.compile('确认'), box=self.box_of_screen(0.50, 0.53, 0.66, 0.63)):
-                    self.click(t[0], after_sleep=0.5)
-            self.log_info(f"已应用预设队伍「{team_name}」")
-        else:
-            self.log_warning(f"预设列表中未找到名为「{team_name}」的队伍")
-
-        if self.wait_click_feature('Back', threshold=0.7,
-                                   box=self.B('Back'),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info('换队完成，返回主页')
-        else:
-            self.log_warning('找不到返回按钮')
-        self.in_home_and_back()
-        return found
-
-    def Lock_team(self, confirm_box: tuple):
-        """确保战斗准备界面的阵容处于锁定状态（锁定=跳过阵容确认，直接开打）。"""
+    def Lock_team(self, confirm_box: tuple, lock: bool = True):
+        """切换战斗准备界面的阵容锁：锁定=点挑战直接开打；解锁=出现准备界面（可换预设）。
+        所有调用方只在需要改变当前状态时传入 lock，识别不到图标时按原状继续。"""
         LOCK_NAMES = ["Soul_Lock", "Lock", "Areaboss_Lock", "RealmRaid_Lock","Secret_Lock","Challenge_Lock"]
         NOT_LOCK_NAMES = ["Soul_Not_Lock", "Not_Lock", "Areaboss_Not_Lock", "RealmRaid_Not_Lock","Secret_Not_Lock","Challenge_Not_Lock"]
         if res := self.find_one(LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
-            self.log_info("检测到阵容已锁定")
-            return True
-        elif res := self.find_one(NOT_LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
+            if lock:
+                self.log_info("检测到阵容已锁定")
+                return True
             self.click(res)
-            self.log_info("已锁定阵容")
-            return True
+            self.log_info("已解锁阵容")
+            return False
+        elif res := self.find_one(NOT_LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
+            if lock:
+                self.click(res)
+                self.log_info("已锁定阵容")
+                return True
+            self.log_info("保持解锁阵容")
+            return False
         self.log_warning("无法识别阵容锁定状态")
         return False
 
@@ -251,16 +270,6 @@ class BaseBattleTask(BaseOmjTask):
         """解析当前预设配置，返回 ('name', 队伍名) 或 None（未填 Team Name）。"""
         name = str(self.config.get("Team Name") or "").strip()
         return ('name', name) if name else None
-
-    def switch_preset_team(self, preset):
-        """在式神录中按 _resolve_preset 的解析结果切换预设阵容，返回是否切换成功。"""
-        if preset is None:
-            self.log_warning("未填 Team Name，跳过换队")
-            return False
-        if self.SwitchSoul_by_name(preset[1]):
-            return True
-        self.log_warning(f"按名字换队失败: {preset[1]}")
-        return False
 
     def Find_finish(self, battle_time):
         """等待战斗结束并处理结算画面。

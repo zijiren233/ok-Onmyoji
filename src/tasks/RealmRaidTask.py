@@ -146,7 +146,6 @@ class RealmRaidTask(BaseBattleTask):
             "Raid Level": 58,
             "RealmRaid": True,
             "RyouToppa": False,
-            "Group Name": "",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",

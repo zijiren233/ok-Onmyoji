@@ -14,10 +14,10 @@ class HuntTask(BaseBattleTask):
 不支持更换协战式神。"""
     FLOW_CHART = [
         ("start", "启动：日常-寮内-狩猎战"),
-        ("step", "回主页 → 预设换队（Preset Enable 时经式神录按 Team Name 切换）"),
+        ("step", "回主页"),
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
         ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
-        ("step", "点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
+        ("step", "（开启预设换队：「预设」弹窗按名字应用队伍）→ 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
         ("step", "等 Battle_Success（BattleTime 上限）", "没等到 → 战斗失败 return False"),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -41,7 +41,6 @@ class HuntTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        self.switch_task_preset()
 
         if not self.hunt_page():
             self.log_warning("没有进入狩猎战页面")
@@ -93,6 +92,9 @@ class HuntTask(BaseBattleTask):
                          box=self.box_of_screen(0.0, 0.89, 0.14, 1),
                          raise_if_not_found=False):
             self.log_info("进入狩猎战战斗页面")
+        if self._preset_pending():
+            # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点准备
+            self.apply_preset_on_prep(start_battle=False)
         self.sleep(1)
         self.log_info("点击准备")
         self.click_rect_random((0.87, 0.73, 0.96, 0.86))

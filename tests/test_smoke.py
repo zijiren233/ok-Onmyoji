@@ -223,6 +223,40 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertIsNone(t._resolve_preset())
         self.assertFalse(hasattr(t, "_parse_preset"))   # 编号制解析已删除
 
+    def test_preset_switch_is_prep_popup_only(self):
+        """换队页面化契约：弹窗换队 API 在基类，式神录换队路径整体删除。"""
+        stub = _stub_executor()
+        from src.tasks.BaseBattleTask import BaseBattleTask
+
+        t = BaseBattleTask(stub, None)
+        for method in ("switch_team_on_prep", "apply_preset_on_prep", "_preset_pending"):
+            self.assertTrue(callable(getattr(t, method, None)), f"缺少 {method}")
+        for gone in ("switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
+            self.assertFalse(hasattr(t, gone), f"{gone} 应已删除")
+
+        t.config = {"Preset Enable": True, "Team Name": ""}
+        self.assertFalse(t._preset_pending())           # 未填队伍名不换队
+        t.config["Team Name"] = "一阵"
+        self.assertTrue(t._preset_pending())
+        t.config["Preset Enable"] = False
+        self.assertFalse(t._preset_pending())           # 总开关关闭不换队
+
+    def test_tasks_without_prep_screen_drop_preset_keys(self):
+        """没有准备界面/不换队的任务不得声明预设配置；循环任务突破段需显式恢复。"""
+        from src.tasks.ExplorationTask import ExplorationTask
+        from src.tasks.ExploreRaidLoopTask import ExploreRaidLoopTask
+        from src.tasks.UberBossTask import UberBossTask
+
+        for cls in (ExplorationTask, UberBossTask):
+            t = cls(_stub_executor(), None)
+            for key in ("Preset Enable", "Team Name", "Group Name"):
+                self.assertNotIn(key, t.default_config,
+                                 f"{cls.__name__} 不应声明 {key}")
+        t = ExploreRaidLoopTask(_stub_executor(), None)
+        for key in ("Preset Enable", "Team Name", "Group Name"):
+            self.assertIn(key, t.default_config,
+                          f"ExploreRaidLoopTask 突破段缺少 {key}")
+
     def test_bootstrap_ui_patch_entrypoints(self):
         import src.bootstrap  # noqa: F401
         from src.ui.favorite_patch import install_favorite_patch
