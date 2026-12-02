@@ -128,8 +128,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
     def _prepare_and_start_battle(self):
         """魂土不做准备页扫描，第二场起重新上锁后直接点开战。"""
         if self.count >= 2:
-            # 解锁换队流程第二场起重新上锁，否则停在准备界面等人工开战
-            self._lock_team_by_config(lock=True)
+            # 第二场起重新上锁，否则停在准备界面等人工开战
+            self._lock_team()
         self.click_relative(0.95, 0.90, after_sleep=0.5)
         self.log_info("进入battle")
 

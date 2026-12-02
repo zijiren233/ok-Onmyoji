@@ -113,12 +113,12 @@ def migrate_legacy_task_names(value):
 
 # 拆分后已被新键取代、无需保留旧值的键
 _REMOVED_CONFIG_KEYS = (
+    "Preset Team", "Preset Group", "Lock Team Enable",  # 序号换队方案整体下线，只保留名字方案
     "OrochiMoans", "OrochiJudgement", "OrochiNothingness",  # 魂土改为按副本填专用队伍名
     "古迹演武预设", "刹那试炼预设",     # 活动爬塔改为按阶段填专用队伍名
     "RealmRaid_Team", "RyouToppa_Team",  # 从未声明过的幽灵键，读取恒为空
 )
 _HUMANIZE_RE = re.compile(r'^\s*([01])\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$')
-_PRESET_RE = re.compile(r'^\s*(\d+)\s*,\s*(\d+)\s*$')
 
 
 def _migrate_task_config(data, filename):
@@ -134,15 +134,6 @@ def _migrate_task_config(data, filename):
             data["Humanize Enable"] = bool(int(m.group(1)))
             data["Humanize Min"] = int(round(float(m.group(2))))
             data["Humanize Max"] = int(round(float(m.group(3))))
-    # 旧的 "组,队" 字符串 → 锁队位置换队的两个独立整数（键同名但类型变了，必须转换）
-    preset = data.get("Preset Team")
-    if isinstance(preset, str):
-        del data["Preset Team"]
-        changed = True
-        m = _PRESET_RE.match(preset)
-        if m:
-            data["Preset Group"] = max(1, int(m.group(1)))
-            data["Preset Team"] = max(1, int(m.group(2)))
     for key in _REMOVED_CONFIG_KEYS:
         if key in data:
             del data[key]

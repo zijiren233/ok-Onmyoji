@@ -10,7 +10,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
     - LOCK_BOX：准备页阵容锁识别区域（相对坐标元组）
     - INVITE_CONFIRM_BOXES：邀请好友确认框区域（第 1/2 位队友各一个）
     - TEAM_SLOT_BOXES / TEAM_WAIT_TIMEOUT：队长模式队友就位检测区域与单个等待上限
-    - ALONE_INITIAL_LOCK：单人模式开始前是否按锁队配置处理阵容锁
+    - ALONE_INITIAL_LOCK：单人模式开始前是否先锁定阵容
     - EXIT_CONFIRM_BOX / LEADER_EXIT_HOME_AND_BACK：队长模式结束确认框与回主页方式
     - MEMBER_FIRST_ROUND_GREEN / MEMBER_FAIL_BACK_HOME / MEMBER_CONFIRM_TIMEOUT：队员模式差异
     - dungeon_page：进入副本导航；_dungeon_team_name：进入前按副本选择预设队伍名
@@ -127,8 +127,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
             self.log_info("进入战斗准备页面")
             self.sleep(1)
             if self.count >= 2:
-                # 解锁换队流程第二场起重新上锁，否则停在准备界面等人工开战
-                self._lock_team_by_config(lock=True)
+                # 第二场起重新上锁，否则停在准备界面等人工开战
+                self._lock_team()
             self.click_rect_random((0.92, 0.85, 0.98, 0.95))
 
     def _leader_first_settle_extra(self):
@@ -140,8 +140,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
     def _alone_round(self):
         """单人模式单场战斗：点挑战 → 战斗 → 结算，失败返回 False。"""
         if self.count >= 2:
-            # 解锁换队流程第二场起重新上锁，否则停在准备界面等人工开战
-            self._lock_team_by_config(lock=True)
+            # 第二场起重新上锁，否则停在准备界面等人工开战
+            self._lock_team()
         if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.88, 0.8, 0.98, 0.96),
                                raise_if_not_found=False, time_out=6):
             self.log_info("进入挑战")
@@ -175,17 +175,13 @@ class BaseTeamDungeonTask(BuffBattleTask):
     # ---------- 公共步骤 ----------
 
     def _first_round_switch(self):
-        """首场战斗准备：解锁换队流程换预设并检测自动战斗。"""
+        """首场战斗准备：检测自动战斗。"""
         self.log_info("进入检测1")
-        if self.config["Lock Team Enable"]:
-            self.Change_team(*self._preset_position)
         self.log_info("检测是否为自动")
         self.change_auto(self.green, self.GreenNum)
 
-    def _lock_team_by_config(self, lock=None):
-        """按「锁队」配置锁定/解锁阵容，lock 缺省时解锁以准备换队。"""
-        if lock is None:
-            lock = not self.config["Lock Team Enable"]
+    def _lock_team(self, lock=True):
+        """锁定/解锁阵容；换队已统一走式神录名字方案，战斗准备界面始终直接锁定开打。"""
         self.Lock_team(self.LOCK_BOX, lock=lock)
 
     def _wait_battle_result(self):
@@ -253,7 +249,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
     def leader_battle(self):
         """队长模式循环：等全部队友到位才开战，直至次数/时限用完。"""
         targets = self._invite_targets()
-        self._lock_team_by_config()
+        self._lock_team()
         self.count = 1
 
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
@@ -296,7 +292,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
     def Alone_battle(self):
         """单人模式循环：点挑战 → 战斗 → 结算，直至次数/时限用完。"""
         if self.ALONE_INITIAL_LOCK:
-            self._lock_team_by_config()
+            self._lock_team()
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not self._alone_round():
@@ -309,7 +305,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
     def Member_battle(self):
         """队员模式循环：跟随队长进战与结算，直至次数/时限用完。"""
         self.count = 1
-        self._lock_team_by_config()
+        self._lock_team()
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count == 1:
                 self._first_round_switch()

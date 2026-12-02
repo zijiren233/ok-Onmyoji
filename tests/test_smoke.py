@@ -174,16 +174,15 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertNotIn("Humanize", data)
         self.assertEqual(data["AttackNumber"], 3)
 
-        # 旧的 "组,队" 字符串 → 锁队位置换队的两个独立整数
-        data = {"Preset Team": "2,3", "RealmRaid_Team": ""}
+        # 序号换队方案整体下线：旧键（含同名不同型的 "组,队" 字符串）直接移除
+        data = {"Preset Team": "2,3", "Preset Group": 2, "Lock Team Enable": True,
+                "RealmRaid_Team": "", "Team Name": "一阵"}
         self.assertTrue(_migrate_task_config(data, "GoryouRealmTask.json"))
-        self.assertEqual(data["Preset Group"], 2)
-        self.assertEqual(data["Preset Team"], 3)
-        self.assertNotIn("RealmRaid_Team", data)
-        data = {"Preset Team": "bad"}
-        self.assertTrue(_migrate_task_config(data, "WantedQuestsTask.json"))
         self.assertNotIn("Preset Team", data)
         self.assertNotIn("Preset Group", data)
+        self.assertNotIn("Lock Team Enable", data)
+        self.assertNotIn("RealmRaid_Team", data)
+        self.assertEqual(data["Team Name"], "一阵")
 
         # 超鬼王 6 段票数字符串 → 整数列表；活动爬塔的同名 int 键不动
         data = {"ApTickets": "1,2,3"}

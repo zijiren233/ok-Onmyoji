@@ -35,7 +35,6 @@ class AreaBossTask(BaseBattleTask):
         })
         self.config_description.update({
             "Area Boss": "要挑战的鬼王筛选页签：悬赏/热门/最新/征服/收藏；页内三只鬼王按 1→2→3 轮换挑战",
-            "Lock Team Enable": "地域鬼王很特殊，为了避免出现打鬼王限定式神建议不要勾选此项，锁定阵容打1级自动战斗即可",
         })
         self.config_type.update({
             "Area Boss": {
@@ -104,13 +103,7 @@ class AreaBossTask(BaseBattleTask):
                                     time_out=3)
             self.sleep(1)
             self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模
-            if self.config["Lock Team Enable"]:#地域鬼王的锁定是放在循环内部的
-                # 解锁状态 准备换队伍
-                self.Lock_team((0.86,0.88,1,1), lock=False)
-            else:
-                # 不换
-                self.Lock_team((0.86,0.88,1,1), lock=True)
-             
+            self.Lock_team((0.86, 0.88, 1, 1), lock=True)
 
             if self.ocr_and_click(['挑战'],0.5,box=self.box_of_screen(0.86,0.73,0.93,0.79)):
                 self.log_info("已点击「挑战」")
@@ -119,8 +112,6 @@ class AreaBossTask(BaseBattleTask):
                 self.log_warning("未找到「挑战」按钮，结束本轮地域鬼王")
                 return False
             if self.count == 1:
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(*self._preset_position)
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)
             else:

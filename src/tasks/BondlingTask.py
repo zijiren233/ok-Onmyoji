@@ -194,9 +194,8 @@ class BondlingTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
 
         self.name = "战斗-契灵之境"
-        # 契灵换队走结契页「队伍预设」面板（Group Name / Team Name），位置换队的两个序号用不到；
-        # 单人玩法也用不到邀请（FindMode）与加成（Buff Enable）
-        for _inherited_key in ("Preset Team", "Preset Group", "Buff Enable", "FindMode"):
+        # 契灵之境为单人玩法：无邀请（FindMode）也用不到加成（Buff Enable），一并移除
+        for _inherited_key in ("Buff Enable", "FindMode"):
             self.default_config.pop(_inherited_key, None)
             self.config_description.pop(_inherited_key, None)
             self.config_type.pop(_inherited_key, None)
@@ -449,7 +448,7 @@ class BondlingTask(BaseBattleTask):
             # 上限 toast 探测：探查被拒时战斗不会开启，需立即识别避免死等 BattleTime
             if self._cap_hit('契灵', '探查阶段'):
                 return True
-            if self.trigger_count == 1 and self.config["Lock Team Enable"]:
+            if self.trigger_count == 1:
                 self.Lock_team(self.LOCK_BOX, lock=True)   # 上锁直进最稳
             if self.trigger_count == 1:
                 self.log_info("首战自动检测")
@@ -818,8 +817,7 @@ class BondlingTask(BaseBattleTask):
             if self._cap_hit('契灵', '结契阶段'):
                 return 'done'
             if self.trigger_count == 1:
-                if self.config["Lock Team Enable"]:
-                    self.Lock_team(self.LOCK_BOX, lock=True)   # 上锁直进
+                self.Lock_team(self.LOCK_BOX, lock=True)   # 上锁直进
                 self.log_info("首战自动检测")
                 self.change_auto(self.green, self.GreenNum)
             else:

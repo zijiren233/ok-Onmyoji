@@ -200,21 +200,16 @@ class BaseYoukaiTask(BuffBattleTask):
 
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("点击开战，进入战斗")
-            if self.config["Lock Team Enable"]:
-                self.Change_team(*self._preset_position)
-                self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
-            else:
-                if self.wait_ocr(
-                    match=re.compile("预设|加成"),
-                    box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                    raise_if_not_found=False,
-                    time_out=60,
-                ):
-                    self.sleep(2)
-                    self.click_relative(0.91, 0.79)
-                    self.log_info("检测是否为自动")
-                    self.change_auto(self.green, self.GreenNum)
+            if self.wait_ocr(
+                match=re.compile("预设|加成"),
+                box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
+                raise_if_not_found=False,
+                time_out=60,
+            ):
+                self.sleep(2)
+                self.click_relative(0.91, 0.79)
+            self.log_info("检测是否为自动")
+            self.change_auto(self.green, self.GreenNum)
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.LEADER_SETTLE_RECT):
@@ -233,22 +228,17 @@ class BaseYoukaiTask(BuffBattleTask):
                 return False
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
-            if self.config["Lock Team Enable"]:
-                self.Change_team(*self._preset_position)
+            if self.wait_ocr(
+                match=re.compile("预设|加成"),
+                box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
+                raise_if_not_found=False,
+                time_out=60,
+            ):
+                self.sleep(2)
+                self.log_info("检测到预设")
+                self.click_rect_random((0.89, 0.79, 0.95, 0.85))
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
-            else:
-                if self.wait_ocr(
-                    match=re.compile("预设|加成"),
-                    box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                    raise_if_not_found=False,
-                    time_out=60,
-                ):
-                    self.sleep(2)
-                    self.log_info("检测到预设")
-                    self.click_rect_random((0.89, 0.79, 0.95, 0.85))
-                    self.log_info("检测是否为自动")
-                    self.change_auto(self.green, self.GreenNum)
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.ALONE_SETTLE_RECT):
@@ -289,15 +279,10 @@ class BaseYoukaiTask(BuffBattleTask):
                 self.log_warning("未检测到战斗准备页面")
                 return False
 
-            if self.config["Lock Team Enable"]:
-                self.Change_team(*self._preset_position)
-                self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
-            else:
-                self.sleep(1)
-                self.click_rect_random((0.93, 0.85, 0.98, 0.94))
-                self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+            self.sleep(1)
+            self.click_rect_random((0.93, 0.85, 0.98, 0.94))
+            self.log_info("检测是否为自动")
+            self.change_auto(self.green, self.GreenNum)
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self.wait_click_feature(

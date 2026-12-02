@@ -12,7 +12,7 @@ class GameEventsBattleTask(BaseBattleTask):
 战斗（刹那试炼，GeneralClimb）；票数可 OCR 自动识别或手动填写，不支持普通票。
 **请每日手动领取活动票、消除活动弹窗**。
 ## 要点
-- 两段各自独立导航进活动页，锁队/换预设逻辑同其它战斗任务（第二场起重新上锁）。
+ - 两段各自独立导航进活动页，换预设逻辑同其它战斗任务（式神录按名字换队；第二场起重新上锁）。
 - 短线段结算随机点上下两处、长线段固定右下确认区（防固定点位失效）；场间时间制短休。
 - OCR 票数识别失败按 0 处理（循环不打）；IsOcr 关闭时读手填票数。"""
     FLOW_CHART = [
@@ -158,28 +158,20 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.ap_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"体力爬塔票数{self.ap_tickets}")
-        if self.config["Lock Team Enable"]:
-            # 解锁状态 准备换队伍
-            self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=False)
-        else:
-            # 不换
-            self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=True)
+        self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=True)
 
         self.count = 0
 
         while self.count < self.ap_tickets:
-            if self.config["Lock Team Enable"] and self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
+            if self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
                 self.log_info("进入第二次战斗锁住阵容")
                 self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.96, 0.95)):
                 self.click_rect_random((0.88, 0.82, 0.96, 0.94))
-            if self.count == 0:  # 首场战斗执行换队与自动战斗检测
+            if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(*self._preset_position)
-
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
@@ -226,28 +218,20 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.general_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"长线爬塔票数：{self.general_tickets}")
-        if self.config["Lock Team Enable"]:
-            # 解锁状态 准备换队伍
-            self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=False)
-        else:
-            # 不换
-            self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=True)
+        self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=True)
 
         self.count = 0
 
         while self.count < self.general_tickets:
-            if self.config["Lock Team Enable"] and self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
+            if self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
                 self.log_info("进入第二次战斗锁住阵容")
                 self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.97, 0.93)):
                 self.click_rect_random((0.89, 0.84, 0.96, 0.9))
-            if self.count == 0:  # 首场战斗执行换队与自动战斗检测
+            if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(*self._preset_position)
-
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:

@@ -92,11 +92,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Summary Notify": True,  # 循环结束推送运行小结
         })
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
-        # 探索困28队伍由游戏内「自动轮换」管理，移除式神录换队与锁队位置换队配置；保留 Preset Enable 供突破页换队使用
-        for _inherited_key in ("Preset Team", "Preset Group"):
-            self.default_config.pop(_inherited_key, None)
-            self.config_description.pop(_inherited_key, None)
-            self.config_type.pop(_inherited_key, None)
         # 循环任务固定单人连打：隐藏继承自探索任务的多人配置项（humanize_allowed 读不到 UserStatus
         # 时按「单人」缺省，与固定单人语义一致；Friend 1 / FindMode 仅队长邀请流程读取，循环内不触达）
         for _inherited_key in ("UserStatus", "Friend 1", "FindMode"):

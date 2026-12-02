@@ -25,7 +25,7 @@ class ExplorationTask(BuffBattleTask):
 - 独立任务里 AttackNumber=场数；循环任务传 laps=真圈数（每圈≈3 普通怪+1 Boss）。"""
     FLOW_CHART = [
         ("start", "启动：战斗-困难二十八"),
-        ("step", "解析预设队伍编号（Preset Enable 时经式神录切换，仅其它战斗任务的编号模式）"),
+        ("step", "预设换队（Preset Enable 时经式神录按 Team Name 切换）"),
         ("dec", "UserStatus 角色?", [
             ("队长", [
                 ("title", "队长流程"),
@@ -98,7 +98,6 @@ class ExplorationTask(BuffBattleTask):
             "UserStatus": "队伍角色：队长创建队伍，队员加入队伍，单人独自挑战",
             "Friend 1": "填写要邀请的好友昵称，不邀请请留空",
             "FindMode": "邀请好友时的查找页签：好友 / 跨区 / 寮友",
-            "Lock Team Enable": "困28使用游戏内「自动轮换」管理阵容，启动前请在游戏里设置好轮换队伍，任务会自动确认开启",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
             "Evidence Shots": "留证截图：在异常或关键节点自动将当前画面保存到 screenshots/evidence/（1 开启 0 关闭）",
             "Swipe Mode": "滑动方式：后台消息（默认）通过窗口消息滑动，不占用鼠标；真实鼠标通过光标拖动，会占用鼠标"

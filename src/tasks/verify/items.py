@@ -737,10 +737,10 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
 
     def verify(self):
         # 延迟导入：src.config 启动阶段即导入验证模块，src.globals 依赖 Qt 与完整任务表，
-        # AutoScheduleRunner 会在导入时按 Config.config_folder 计算 CONFIG_FILE（多开路径需在框架初始化后才确定），
+        # 调度配置路径按 Config.config_folder 计算（多开路径需在框架初始化后才确定），
         # 留到运行期导入可避免循环/过早导入与多开路径错位
         from src.globals import TASK_MAP, migrate_legacy_task_names
-        from src.tasks.AutoScheduleRunner import CONFIG_FILE, parse_interval, parse_time
+        from src.schedule_common import parse_interval, parse_time, schedule_config_file
         bad = []
         try:
             with open(CONFIG_FILE, encoding="utf-8") as f:

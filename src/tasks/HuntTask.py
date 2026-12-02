@@ -96,8 +96,6 @@ class HuntTask(BaseBattleTask):
                          box=self.box_of_screen(0.0, 0.89, 0.14, 1),
                          raise_if_not_found=False):
             self.log_info("进入狩猎战战斗页面")
-        if self.config["Lock Team Enable"]:
-            self.Change_team(*self._preset_position)
         self.sleep(1)
         self.log_info("点击准备")
         self.click_rect_random((0.87, 0.73, 0.96, 0.86))

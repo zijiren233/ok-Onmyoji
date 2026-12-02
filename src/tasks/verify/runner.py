@@ -4,7 +4,7 @@ from ok import TaskDisabledException, communicate
 from src.tasks.verify.mixin import VerifyTask
 
 # 收藏夹/全量自检运行子项时，把这些配置从运行器同步给子项（在运行器里配一次即可）
-SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name", "Lock Team Enable",
+SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name",
                "Humanize Enable", "Humanize Min", "Humanize Max")
 
 

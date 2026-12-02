@@ -81,14 +81,9 @@ class GoryouRealmTask(BuffBattleTask):
         return False
     def battle(self):
         self.count = 1
-        if self.config["Lock Team Enable"]:
-            # 解锁状态 准备换队伍
-            self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=False)
-        else:
-            # 不换
-            self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
+        self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
-            if self.count >= 2 and self.config["Lock Team Enable"]:
+            if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
                 self.log_info("第二场起重新锁定阵容")
                 self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
@@ -97,9 +92,6 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_info("进入战斗")
             if self.count == 1:
                 self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(*self._preset_position)
-
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:

@@ -139,9 +139,6 @@ class RealmRaidTask(BaseBattleTask):
         self.ryou_may_have_work = False
         self.ryou_detoured = False
         self.ryou_certainly_done = False
-        # 突破换队走页面内「队伍预设」面板，移除基类的锁队与位置换队配置
-        for _inherited_key in ("Lock Team Enable", "Preset Team", "Preset Group"):
-            self.default_config.pop(_inherited_key, None)
 
 
         self.default_config.update({

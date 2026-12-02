@@ -26,11 +26,8 @@ class BaseBattleTask(BaseOmjTask):
         self.count = 1  # 本轮战斗次数
 
         self.default_config.update({
-            "Lock Team Enable": False,
             "Preset Enable": False,
             "Team Name": "",
-            "Preset Group": 1,
-            "Preset Team": 1,
             "AttackNumber": 1,
             "Time Limit": 0,
             "BattleTime": 180,
@@ -40,11 +37,8 @@ class BaseBattleTask(BaseOmjTask):
         self.config_description.update({
             "AttackNumber": "挑战次数：打满即结束；0 或留空表示不限次数",
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
-            "Lock Team Enable": "关闭时默认锁定阵容；开启后首场战斗在「预设」弹窗按下面的分组/队伍序号换队，次场起锁定阵容",
             "Preset Enable": "预设换队总开关：开启后任务开始时按下方 Team Name 在式神录的预设列表里查找并应用；多人玩法自动跳过",
             "Team Name": "预设队伍名称（式神录 → 预设列表里的名字）：开启预设换队后按名字查找并应用，留空不换队",
-            "Preset Group": "锁队换队用：战斗准备界面「预设」弹窗左列的分组序号（1 起）",
-            "Preset Team": "锁队换队用：分组内的队伍序号（1-4）",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
         })
@@ -53,8 +47,6 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": {"min": 0, "max": 1440},
             "BattleTime": {"min": 10, "max": 1800},
             "Green Enable": {"min": 0, "max": 6},
-            "Preset Group": {"min": 1, "max": 8},
-            "Preset Team": {"min": 1, "max": 4},
         })
         if not self.COUNT_DRIVEN:
             # 非次数驱动任务不使用挑战时限，移除该配置项避免界面出现无效选项
@@ -125,14 +117,6 @@ class BaseBattleTask(BaseOmjTask):
         if budget and budget - self.count + 1 <= 2:
             return True
         return False
-
-    @property
-    def _preset_position(self):
-        """锁队换队（Lock Team Enable）使用的预设位置：弹窗左列分组序号 + 组内队伍序号。"""
-        try:
-            return max(1, int(self.config["Preset Group"])), max(1, int(self.config["Preset Team"]))
-        except (TypeError, ValueError):
-            return 1, 1
 
     def _preset_team_name(self):
         """本次任务要切换的预设队伍名（式神录 → 预设列表里的名字）；留空返回 None。"""
@@ -270,54 +254,6 @@ class BaseBattleTask(BaseOmjTask):
                 self.log_info("保持解锁阵容")
                 return False
         self.log_warning("无法识别阵容锁定状态")
-
-    def Change_team(self,group:int,team:int):
-        self.log_info("等待战斗准备界面的预设按钮")
-        if self.wait_click_ocr(match=re.compile("预设"),
-                            box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-                            raise_if_not_found=False, time_out=120):
-            self.sleep(2)
-            group_rows = {
-                1: (0.04, 0.35, 0.11, 0.4),
-                2: (0.04, 0.43, 0.11, 0.49),
-                3: (0.04, 0.52, 0.11, 0.57),
-                4: (0.04, 0.61, 0.11, 0.66),
-                5: (0.04, 0.69, 0.11, 0.75),
-                6: (0.04, 0.78, 0.11, 0.83),
-                7: (0.04, 0.87, 0.11, 0.93),
-                8: (0.04, 0.95, 0.11, 0.96),
-            }
-            self.click_rect_random(group_rows[group])
-            self.sleep(1)
-            team_rows = {
-                1: (0.36, 0.33, 0.45, 0.43),
-                2: (0.36, 0.5, 0.45, 0.63),
-                3: (0.35, 0.67, 0.45, 0.78),
-                4: (0.35, 0.84, 0.45, 0.87),
-            }
-            self.click_rect_random(team_rows[team])
-            self.sleep(0.5)
-
-            team_rows = {1: 0.36, 2: 0.53, 3: 0.69, 4: 0.85}
-            self.click_nth('x', 0.35, team_rows, team, "预设队伍")
-            self.sleep(0.5)
-            if self.wait_click_ocr(match=re.compile("确定"),
-                                   box=self.box_of_screen(0.26, 0.88, 0.40, 0.96),
-                                   raise_if_not_found=False, time_out=2):
-                self.click_relative(0.33, 0.93, after_sleep=0.5)
-                self.log_warning("御魂不一致，已确认切换")
-                # 开战
-                self.click_relative(0.91, 0.79)
-                return True
-            else:
-                # 开战
-                self.click_relative(0.33,0.93,after_sleep=0.5)
-                self.click_relative(0.91, 0.79)
-                return True
-        else:
-            self.click_relative(0.91, 0.79)
-            self.log_warning("未识别到预设按钮，直接点击准备")
-            return False
 
     def _resolve_preset(self):
         """解析当前预设配置，返回 ('name', 队伍名) 或 None（未填 Team Name）。"""

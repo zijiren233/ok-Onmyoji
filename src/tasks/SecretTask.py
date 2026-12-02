@@ -82,12 +82,7 @@ class SecretTask(BaseBattleTask):
                                raise_if_not_found=False):
             self.log_info("进入秘闻战斗")
         self.count = 1
-        if self.config["Lock Team Enable"]:
-            #解锁状态 准备换队伍
-            self.Lock_team((0.86, 0.93, 0.9, 1.0),lock=False)
-        else:
-            #不换
-            self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
+        self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
         while self.count <= 10:
             if self.wait_click_ocr(match=re.compile("未通关"),
                                                      box=self.box_of_screen(0.33, 0.21, 0.43, 0.89),
@@ -97,8 +92,8 @@ class SecretTask(BaseBattleTask):
             else:
                 self.log_info("挑战完成")
                 break
-            if self.count == 2 and self.config.get("Lock Team Enable"):
-                # 仅第二场补锁一次：解锁换队后重新上锁，后续场次保持锁定
+            if self.count == 2:
+                # 仅第二场补锁一次：确保后续场次保持锁定直进
                 self.log_info("第二场重新锁定阵容")
                 self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
 
@@ -107,9 +102,6 @@ class SecretTask(BaseBattleTask):
 
             if self.count == 1:
                 self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(*self._preset_position)
-
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)
             else:

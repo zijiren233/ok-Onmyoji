@@ -5,49 +5,11 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 from datetime import datetime, timedelta
 
 from ok import TriggerTask, TaskDisabledException
-from ok.util.config import Config
 from src.globals import ALL_TASK_NAMES, TASK_MAP, migrate_legacy_task_names
+from src.schedule_common import (DEFAULT_INTERVAL, DEFAULT_TIME, fmt_time,
+                                 parse_interval, parse_time, schedule_config_file)
 
-
-DEFAULT_TIME = "2000.1.1 0:00"
-DEFAULT_INTERVAL = "24:00"
-
-
-# ---- 文件路径 ----
-def _config_file():
-    """延迟读取 Config.config_folder，确保多开子目录生效后再拼接路径。"""
-    return os.path.join(Config.config_folder or "configs", "schedule_runner.json")
-
-
-# 保留模块级常量兼容外部引用（如诊断项读取默认路径）
-CONFIG_FILE = _config_file()
-
-
-# ---- 解析工具 ----
-def parse_time(s):
-    """ "YYYY.M.D HH:MM" → datetime，失败返回 None """
-    try:
-        date_part, time_part = str(s).strip().split()
-        y, m, d = [int(x) for x in date_part.split(".")]
-        h, mi = [int(x) for x in time_part.split(":")]
-        return datetime(y, m, d, h, mi)
-    except (ValueError, IndexError):
-        return None
-
-def parse_interval(s):
-    """ "H:MM" 或小时数（支持全角冒号与小数小时） → 分钟数 """
-    try:
-        s = str(s).strip().replace("：", ":")
-        if ":" in s:
-            h, m = s.split(":")
-            return max(1, int(h.strip() or 0) * 60 + int(m.strip() or 0))
-        return max(1, round(float(s) * 60))
-    except (ValueError, IndexError, OverflowError):
-        return 60
-
-def fmt_time(dt):
-    """格式化时间为 "YYYY.M.D H:MM"。"""
-    return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}"
+CONFIG_FILE = schedule_config_file()
 
 
 # ---- 默认配置 ----
@@ -61,7 +23,7 @@ _cfg_cache = {"path": None, "sig": None, "data": None}
 
 
 def _load_cfg(use_cache=True):
-    path = _config_file()
+    path = schedule_config_file()
     try:
         st = os.stat(path)
         sig = (st.st_mtime_ns, st.st_size)
@@ -78,7 +40,7 @@ def _load_cfg(use_cache=True):
         return {"schedules": _default_schedules()}
 
 def _save_cfg(data):
-    path = _config_file()
+    path = schedule_config_file()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
