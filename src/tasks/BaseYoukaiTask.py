@@ -25,15 +25,14 @@ class BaseYoukaiTask(BuffBattleTask):
             "FindMode": "最近",
             "Preset Enable": False,
             "Team Name": "",
-            "Group Name": "",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
-            "Preset Enable": "预设换队：开启后首场在协战队伍准备界面点「预设」按「队伍名」查找并应用队伍，再点出战开战",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+            "Preset Enable": "预设御魂：妖气组队页面没有「队伍预设」面板，协战准备界面的预设也不会替换御魂；"
+                             "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神）",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
         self.config_type.update({
             "UserStatus": {
@@ -91,6 +90,8 @@ class BaseYoukaiTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
+        # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
+        self._apply_preset_souls()
 
         status = self.config["UserStatus"]
         if status == "队长":
@@ -217,9 +218,6 @@ class BaseYoukaiTask(BuffBattleTask):
                 raise_if_not_found=False,
                 time_out=60,
             ):
-                if self._preset_pending():
-                    # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点出战
-                    self.apply_preset_on_prep(start_battle=False)
                 self.sleep(2)
                 self.click_relative(0.91, 0.79)
             self.log_info("检测是否为自动")
@@ -248,9 +246,6 @@ class BaseYoukaiTask(BuffBattleTask):
                 raise_if_not_found=False,
                 time_out=60,
             ):
-                if self._preset_pending():
-                    # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点出战
-                    self.apply_preset_on_prep(start_battle=False)
                 self.sleep(2)
                 self.log_info("检测到预设")
                 self.click_rect_random((0.89, 0.79, 0.95, 0.85))
@@ -296,9 +291,6 @@ class BaseYoukaiTask(BuffBattleTask):
                 self.log_warning("未检测到战斗准备页面")
                 return False
 
-            if self._preset_pending():
-                # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点准备
-                self.apply_preset_on_prep(start_battle=False)
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")

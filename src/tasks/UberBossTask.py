@@ -48,14 +48,20 @@ class UberBossTask(BaseBattleTask):
         self.default_config.update({
             "Ap Tickets": [0, 0, 0, 0, 0, 0],
             "Level": 4,
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
             "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
             "Level": "自动打多少星以下的鬼王",
+            "Preset Enable": "预设换队：超鬼王挑战的「队伍预设」选队出战会同时替换御魂和队伍。"
+                             "面板自动选队接入中：开启后暂按当前阵容继续（换队未生效）",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
         })
-        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用；
-        # 点「挑战」直接开打、没有准备界面，也没有页面级「队伍预设」面板，预设换队不成立（不声明相关配置）
+        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用
         self._drop_config_keys("AttackNumber", "Green Enable")
         self.ap = 0
         self.one = 0
@@ -79,6 +85,7 @@ class UberBossTask(BaseBattleTask):
                 tickets.append(0)
         tickets += [0] * (6 - len(tickets))
         self.one, self.two, self.three, self.four, self.five, self.six = tickets
+        self._warn_preset_panel_pending("超鬼王")
 
         if not self.page():
             self.log_warning("进入超鬼王页面失败")

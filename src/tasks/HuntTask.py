@@ -17,7 +17,7 @@ class HuntTask(BaseBattleTask):
         ("step", "回主页"),
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
         ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
-        ("step", "（开启预设换队：「预设」弹窗按名字应用队伍）→ 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
+        ("step", "点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
         ("step", "等胜利横幅（战斗耗时上限）", "没等到 → 战斗失败 return False"),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -33,9 +33,10 @@ class HuntTask(BaseBattleTask):
             "Group Name": "",
         })
         self.config_description.update({
-            "Preset Enable": "预设换队：开启后在狩猎战准备界面点「预设」按「队伍名」查找并应用队伍，再点准备开战",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+            "Preset Enable": "预设换队：狩猎战页面的「队伍预设」选队出战会同时替换御魂和队伍。"
+                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
         })
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber",
@@ -51,6 +52,7 @@ class HuntTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
+        self._warn_preset_panel_pending("狩猎战")
 
         if not self.hunt_page():
             self.log_warning("没有进入狩猎战页面")
@@ -102,9 +104,6 @@ class HuntTask(BaseBattleTask):
                          box=self.box_of_screen(0.0, 0.89, 0.14, 1),
                          raise_if_not_found=False):
             self.log_info("进入狩猎战战斗页面")
-        if self._preset_pending():
-            # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点准备
-            self.apply_preset_on_prep(start_battle=False)
         self.sleep(1)
         self.log_info("点击准备")
         self.click_rect_random((0.87, 0.73, 0.96, 0.86))

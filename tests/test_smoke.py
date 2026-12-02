@@ -223,26 +223,27 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertIsNone(t._resolve_preset())
         self.assertFalse(hasattr(t, "_parse_preset"))   # 编号制解析已删除
 
-    def test_preset_switch_is_prep_popup_only(self):
-        """换队页面化契约：弹窗换队 API 在基类，式神录换队路径整体删除。"""
+    def test_preset_paths_are_split_by_scenario(self):
+        """预设应用双路径契约：式神录御魂 API 在基类；战斗内弹窗换队 API 整体删除。"""
         stub = _stub_executor()
         from src.tasks.BaseBattleTask import BaseBattleTask
 
         t = BaseBattleTask(stub, None)
-        for method in ("switch_team_on_prep", "apply_preset_on_prep", "_preset_pending"):
+        for method in ("_apply_preset_souls", "_shikigami_apply_souls", "_warn_preset_panel_pending"):
             self.assertTrue(callable(getattr(t, method, None)), f"缺少 {method}")
-        for gone in ("switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
+        for gone in ("switch_team_on_prep", "apply_preset_on_prep", "_preset_pending",
+                     "switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
             self.assertFalse(hasattr(t, gone), f"{gone} 应已删除")
 
+        # 开关关闭或未填队伍名时不动作
         t.config = {"Preset Enable": True, "Team Name": ""}
-        self.assertFalse(t._preset_pending())           # 未填队伍名不换队
-        t.config["Team Name"] = "一阵"
-        self.assertTrue(t._preset_pending())
+        self.assertFalse(t._apply_preset_souls())
         t.config["Preset Enable"] = False
-        self.assertFalse(t._preset_pending())           # 总开关关闭不换队
+        t.config["Team Name"] = "一阵"
+        self.assertFalse(t._apply_preset_souls())
 
-    def test_tasks_without_prep_screen_drop_preset_keys(self):
-        """没有准备界面/不换队的任务不得声明预设配置；换队任务各自声明且描述只讲自己。"""
+    def test_preset_config_ownership_matches_scenario(self):
+        """预设配置归属契约：面板类任务含分组键，式神录御魂类任务无分组键，不换队任务无预设键。"""
         from src.tasks.AreaBossTask import AreaBossTask
         from src.tasks.AwakeTask import AwakeTask
         from src.tasks.BondlingTask import BondlingTask
@@ -260,30 +261,39 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         from src.tasks.UberBossTask import UberBossTask
         from src.tasks.WantedQuestsTask import WantedQuestsTask
 
-        # 无准备界面/不换队的任务：不出现任何预设配置
-        for cls in (ExplorationTask, UberBossTask, WantedQuestsTask):
-            t = cls(_stub_executor(), None)
-            for key in ("Preset Enable", "Team Name", "Group Name"):
-                self.assertNotIn(key, t.default_config,
-                                 f"{cls.__name__} 不应声明 {key}")
+        def keys(t):
+            return set(t.default_config)
 
-        # 换队任务：各自声明预设配置与描述（基类不再统一声明）
-        with_prep = (AreaBossTask, GoryouRealmTask, HeroTask, SecretTask, DuelTask, HuntTask,
-                     GoldYoukaiTask, AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask,
-                     ExploreRaidLoopTask)
-        for cls in with_prep:
+        # 不换队的任务：不出现任何预设配置
+        for cls in (ExplorationTask, WantedQuestsTask):
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
-                self.assertIn(key, t.default_config, f"{cls.__name__} 缺少 {key}")
+                self.assertNotIn(key, keys(t), f"{cls.__name__} 不应声明 {key}")
+
+        # 页面「队伍预设」面板类：开关 + 队伍名 + 分组名
+        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask, UberBossTask,
+                       RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
+        for cls in panel_tasks:
+            t = cls(_stub_executor(), None)
+            for key in ("Preset Enable", "Team Name", "Group Name"):
+                self.assertIn(key, keys(t), f"{cls.__name__} 缺少 {key}")
                 self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
+
+        # 式神录御魂类：开关 + 队伍名，无分组名（式神录列表搜索不用分组过滤）
+        souls_tasks = (DuelTask, SecretTask, GoldYoukaiTask, AwakeTask, SoulZonesTask)
+        for cls in souls_tasks:
+            t = cls(_stub_executor(), None)
+            self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")
+            self.assertIn("Team Name", keys(t), f"{cls.__name__} 缺少 Team Name")
+            self.assertNotIn("Group Name", keys(t), f"{cls.__name__} 不应声明 Group Name")
 
         # 活动爬塔两段走专用队伍名（Relic/Instant Team），不声明通用 Team Name
         t = GameEventsBattleTask(_stub_executor(), None)
-        self.assertIn("Preset Enable", t.default_config)
-        self.assertNotIn("Team Name", t.default_config)
-        self.assertNotIn("Group Name", t.default_config)
-        self.assertIn("Relic Team", t.default_config)
-        self.assertIn("Instant Team", t.default_config)
+        self.assertIn("Preset Enable", keys(t))
+        self.assertNotIn("Team Name", keys(t))
+        self.assertNotIn("Group Name", keys(t))
+        self.assertIn("Relic Team", keys(t))
+        self.assertIn("Instant Team", keys(t))
 
     def test_findmode_declared_only_by_invite_tasks(self):
         """邀请好友的查找页签只由有邀请流程的任务声明。"""

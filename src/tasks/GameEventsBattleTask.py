@@ -12,19 +12,20 @@ class GameEventsBattleTask(BaseBattleTask):
 战斗（刹那试炼，GeneralClimb）；票数可 OCR 自动识别或手动填写，不支持普通票。
 **请每日手动领取活动票、消除活动弹窗**。
 ## 要点
- - 两段各自独立导航进活动页，换预设逻辑同其它战斗任务（首场解锁，在准备界面「预设」弹窗按名字换队；第二场起重新上锁）。
+ - 两段各自独立导航进活动页；活动战斗准备界面的预设不会替换御魂，
+   开启预设御魂后各段进战斗前在式神录套用对应御魂配置。
 - 短线段结算随机点上下两处、长线段固定右下确认区（防固定点位失效）；场间时间制短休。
 - OCR 票数识别失败按 0 处理（循环不打）；IsOcr 关闭时读手填票数。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-当期爬塔"),
         ("dec", "ApMode（短线·古迹演武）开启?", [
             ("是", [
-                ("step", "回主页"),
+                ("step", "回主页 →（开启预设御魂：式神录按「古迹演武队伍」应用御魂后回主页）"),
                 ("step", "进活动页 → 点「战斗|古迹|演武」入口"),
-                ("step", "读体力票数（OCR 或手填）→ 锁定阵容（首场开启预设换队则按「古迹演武队伍」先解锁）"),
+                ("step", "读体力票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "短线战斗循环（count < 票数）", [
                     ("step", "第二场起重新上锁 → 点「挑战」"),
-                    ("step", "（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
+                    ("step", "首场检测自动，后续 click_green"),
                     ("step", "等 Battle_Finish → 随机上/下结算点击（两次保险）"),
                     ("step", "_grind_rest 短休"),
                 ]),
@@ -36,12 +37,12 @@ class GameEventsBattleTask(BaseBattleTask):
         ]),
         ("dec", "GeneralClimb（长线·刹那试炼）开启?", [
             ("是", [
-                ("step", "回主页"),
+                ("step", "回主页 →（开启预设御魂：式神录按「刹那试炼队伍」应用御魂后回主页）"),
                 ("step", "进活动页 → 点「挑战|刹那|试炼」入口"),
-                ("step", "读长线票数（OCR 或手填）→ 锁定阵容（首场开启预设换队则按「刹那试炼队伍」先解锁）"),
+                ("step", "读长线票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "长线战斗循环（count < 票数）", [
                     ("step", "第二场起重新上锁 → 点「挑战」"),
-                    ("step", "（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
+                    ("step", "首场检测自动，后续 click_green"),
                     ("step", "等 Soul_1 特征 → 结算点击（右下确认区）"),
                     ("step", "_grind_rest 短休"),
                 ]),
@@ -81,10 +82,10 @@ class GameEventsBattleTask(BaseBattleTask):
             "IsOcr": "是否采用自动识别票数，当识别不出请关闭该参数然后手动填写",
             "GeneralTickets": "长线体力票数量",
             "ApTickets": "短线体力票数量",
-            "Preset Enable": "预设换队：开启后古迹演武首场按「古迹演武队伍」、刹那试炼首场按「刹那试炼队伍」，"
-                             "各自在挑战准备界面点「预设」应用队伍后重新锁定；之后场次锁定直打",
-            "Relic Team": "古迹演武专用预设队伍名称（游戏内「队伍预设」里的名字），开启预设换队时生效，留空不换",
-            "Instant Team": "刹那试炼专用预设队伍名称，开启预设换队时生效，留空不换",
+            "Preset Enable": "预设御魂：活动战斗准备界面的预设不会替换御魂；开启后各段进战斗前在式神录按"
+                             "「古迹演武队伍」/「刹那试炼队伍」应用对应御魂配置（不换出战式神）",
+            "Relic Team": "古迹演武专用的式神录预设名称（预设列表里的队伍名字），开启预设御魂时生效，留空不应用",
+            "Instant Team": "刹那试炼专用的式神录预设名称，开启预设御魂时生效，留空不应用",
         })
         # 场数由两段的票数存量驱动，挑战次数与时限不适用
         self._drop_config_keys("AttackNumber")
@@ -93,10 +94,13 @@ class GameEventsBattleTask(BaseBattleTask):
         self._humanize_reset()
         if self.config["ApMode"]:
             self.in_home_and_back()
+            # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂
+            self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip())
             if not self.Battle_page1():
                 return False
         if self.config["GeneralClimb"]:
             self.in_home_and_back()
+            self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip())
             if not self.Battle_page2():
                 return False
         return True
@@ -159,12 +163,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.ap_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"体力爬塔票数{self.ap_tickets}")
-        relic = str(self.config.get("Relic Team") or "").strip()
-        preset_phase1 = bool(self.config.get("Preset Enable")) and bool(relic) and self.ap_tickets > 0
-        if preset_phase1:
-            self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=False)  # 解锁才会出现准备界面与「预设」按钮
-        else:
-            self.Lock_team((0.61, 0.88, 0.66, 0.99))
+        self.Lock_team((0.61, 0.88, 0.66, 0.99))
 
         self.count = 0
 
@@ -176,9 +175,6 @@ class GameEventsBattleTask(BaseBattleTask):
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.96, 0.95)):
                 self.click_rect_random((0.88, 0.82, 0.96, 0.94))
-            if self.count == 0 and preset_phase1:
-                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
-                self.apply_preset_on_prep(lock_box=(0.61, 0.88, 0.66, 0.99), team_name=relic)
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
@@ -227,12 +223,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.general_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"长线爬塔票数：{self.general_tickets}")
-        instant = str(self.config.get("Instant Team") or "").strip()
-        preset_phase2 = bool(self.config.get("Preset Enable")) and bool(instant) and self.general_tickets > 0
-        if preset_phase2:
-            self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=False)  # 解锁才会出现准备界面与「预设」按钮
-        else:
-            self.Lock_team((0.57, 0.89, 0.62, 0.96))
+        self.Lock_team((0.57, 0.89, 0.62, 0.96))
 
         self.count = 0
 
@@ -244,9 +235,6 @@ class GameEventsBattleTask(BaseBattleTask):
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.97, 0.93)):
                 self.click_rect_random((0.89, 0.84, 0.96, 0.9))
-            if self.count == 0 and preset_phase2:
-                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
-                self.apply_preset_on_prep(lock_box=(0.57, 0.89, 0.62, 0.96), team_name=instant)
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")

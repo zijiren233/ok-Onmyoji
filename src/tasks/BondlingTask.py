@@ -518,8 +518,15 @@ class BondlingTask(BaseBattleTask):
             team_name = str(self.config.get("Team Name") or "").strip()
             group_name = str(self.config.get("Group Name") or "").strip()
             team_key = (group_name, team_name)
-            if self.config.get("Preset Enable") and team_name and self._bondling_team_ready != team_key:
-                if self._switch_bondling_preset(team_name, group_name=group_name):
+            if self.config.get("Preset Enable"):
+                # 结契页「队伍预设」出战会同时替换御魂和队伍；应用失败按失败收尾，不允许按当前阵容硬打
+                if not team_name:
+                    self.log_warning("开启了预设换队但未填队伍名，结束结契")
+                    return False
+                if self._bondling_team_ready != team_key:
+                    if not self._switch_bondling_preset(team_name, group_name=group_name):
+                        self.log_warning(f"结契页「队伍预设」换队失败（找不到「{team_name}」或面板未响应），结束结契")
+                        return False
                     self._bondling_team_ready = team_key
             res = self._run_catch()
             if self._daily_capped('契灵') or res == 'done':

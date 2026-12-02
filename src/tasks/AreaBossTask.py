@@ -17,8 +17,8 @@ class AreaBossTask(BaseBattleTask):
         ("loop", "挑战循环（挑战次数 / 挑战时限）", [
             ("step", "筛选页已开 → 直点配置的页签", "没开 → 点「筛选」按钮（模板/OCR）再点页签"),
             ("step", "轮换点鬼王行：第 N 场 = (N-1)%3+1 行", "三只鬼王轮换，越界取模"),
-            ("step", "锁定阵容；首场开启预设换队则先解锁阵容", "地域鬼王建议锁定打 1 级自动战斗"),
-            ("step", "点「挑战」→（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 检测自动 → click_green"),
+            ("step", "锁定阵容（地域鬼王建议锁定打 1 级自动战斗）"),
+            ("step", "点「挑战」→ 检测自动 → click_green"),
             ("step", "Find_finish 等结算", "失败/超时 → return False"),
             ("step", "Daily_New_Cancel 关闭「今日挑战完成」弹窗", "找不到 → Back_Home → return False"),
         ]),
@@ -38,9 +38,10 @@ class AreaBossTask(BaseBattleTask):
         })
         self.config_description.update({
             "Area Boss": "要挑战的鬼王筛选页签：悬赏/热门/最新/征服/收藏；页内三只鬼王按 1→2→3 轮换挑战",
-            "Preset Enable": "预设换队：开启后首场鬼王挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+            "Preset Enable": "预设换队：地域鬼王页面的「队伍预设」选队出战会同时替换御魂和队伍。"
+                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
         })
         self.config_type.update({
             "Area Boss": {
@@ -54,6 +55,7 @@ class AreaBossTask(BaseBattleTask):
 
         self._humanize_reset()
         self.in_home_and_back()
+        self._warn_preset_panel_pending("地域鬼王")
         if not self.AreaBoss_page():
             self.log_warning("找不到鬼王页面")
             return False
@@ -108,10 +110,7 @@ class AreaBossTask(BaseBattleTask):
                                     time_out=3)
             self.sleep(1)
             self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模
-            if self.count == 1 and self._preset_pending():
-                self.Lock_team((0.86, 0.88, 1, 1), lock=False)  # 解锁才会出现准备界面与「预设」按钮
-            else:
-                self.Lock_team((0.86, 0.88, 1, 1))
+            self.Lock_team((0.86, 0.88, 1, 1))
 
             if self.ocr_and_click(['挑战'],0.5,box=self.box_of_screen(0.86,0.73,0.93,0.79)):
                 self.log_info("已点击「挑战」")
@@ -119,9 +118,6 @@ class AreaBossTask(BaseBattleTask):
                 # 未识别到「挑战」（如当日已打完），打日志并中止，不再干等换队与结算超时
                 self.log_warning("未找到「挑战」按钮，结束本轮地域鬼王")
                 return False
-            if self.count == 1 and self._preset_pending():
-                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
-                self.apply_preset_on_prep(lock_box=(0.86, 0.88, 1, 1))
             if self.count == 1:
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)

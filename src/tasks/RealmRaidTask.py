@@ -217,13 +217,19 @@ class RealmRaidTask(BaseBattleTask):
             return False
 
         def apply_team(page):
-            """把配置的预设应用到该页的锁定阵容上。失败不记录（下次进页重试），按该页当前阵容继续。"""
+            """把配置的预设应用到该页的锁定阵容上。
+            页面「队伍预设」出战会同时替换御魂和队伍；开启预设后应用失败按失败收尾，
+            不允许按当前阵容硬打（面板里没找到队伍/面板没弹出都不回落）。"""
             if not self.config["Preset Enable"]:
                 return True
             spec = self._resolve_preset()
-            if spec != applied[page] and self._apply_raid_team(spec, page):
+            if spec == applied[page]:
+                return True   # 本页已应用过同一队伍
+            if self._apply_raid_team(spec, page):
                 applied[page] = spec
-            return True
+                return True
+            self.log_warning(f"{'寮' if page == 'ryou' else '个人'}突破页换预设失败（未填队伍名/面板未响应/找不到队伍），结束任务")
+            return False
 
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
@@ -346,7 +352,7 @@ class RealmRaidTask(BaseBattleTask):
                                 box=self.box_of_screen(*self._PRESET_GROUP_BOX),
                                 raise_if_not_found=False, time_out=2)
             if not grp:
-                self.log_warning(f"页面「队伍预设」面板里没有找到分组「{group_name}」，按当前阵容继续")
+                self.log_warning(f"页面「队伍预设」面板里没有找到分组「{group_name}」，换队失败")
                 self._page_preset_close()
                 return False
             self.click_box(grp[0], after_sleep=0.8)
@@ -361,7 +367,7 @@ class RealmRaidTask(BaseBattleTask):
                 self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
                 self.sleep(0.9)
         if target is None:
-            self.log_warning(f"页面「队伍预设」面板里没有找到名为「{team_name}」的队伍，按当前阵容继续")
+            self.log_warning(f"页面「队伍预设」面板里没有找到名为「{team_name}」的队伍，换队失败")
             self._page_preset_close()
             return False
         self.click_box(target, after_sleep=0.6)
@@ -387,9 +393,9 @@ class RealmRaidTask(BaseBattleTask):
 
     def _apply_raid_team(self, spec, page):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。
-        按队伍名称通过突破页「队伍预设」面板切换；未填 Team Name 时告警并按当前阵容继续。"""
+        按队伍名称通过突破页「队伍预设」面板切换；spec=None（未填队伍名）按失败返回。"""
         if spec is None:
-            self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（未填队伍名），不换队")
+            self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（未填队伍名）")
             return False
         group_name = str(self.config.get("Group Name") or "").strip()
         return self.switch_team_by_page_preset(spec[1], group_name=group_name)

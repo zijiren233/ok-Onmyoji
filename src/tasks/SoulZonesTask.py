@@ -13,12 +13,12 @@ class SoulZonesTask(BaseTeamDungeonTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 魂土（悲鸣之底）：队长组队带好友、队员跟随、单人三种模式；战斗中「发现宝藏」弹窗自动点掉，
-首场后处理默认队伍确认弹窗；首场解锁换预设队伍（准备界面「预设」弹窗），第二场起自动重新上锁
-（否则会停在准备界面等人工开战）。
+首场后处理默认队伍确认弹窗；第二场起自动重新上锁（否则会停在准备界面等人工开战）。
 ## 要点
 - 队长模式**全员到位才开战**（缺席的队友会被丢下）；
   等不齐 60 秒记缺席收队返回。
-- 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用默认预设队伍。
+- 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用游戏内自动轮换阵容。
+- 开启预设御魂后，进战斗前在式神录按队伍名套用对应御魂配置。
 - 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
 - 配置了第一/第二个队友名字才等待队友。"""
     FLOW_CHART = [
@@ -32,8 +32,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
                 ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
-                    ("step", "锁定阵容（首场开启预设换队则先解锁；第二场起重新上锁）", "否则停在准备界面等人工点开战"),
-                    ("step", "点开战 →（换队场：准备界面「预设」弹窗按名字应用队伍后重新锁定）→ 首场检测自动，后续 click_green"),
+                    ("step", "锁定阵容（第二场起重新上锁）", "否则停在准备界面等人工点开战"),
+                    ("step", "点开战 → 首场检测自动，后续 click_green"),
                     ("step", "Find_finish 等结算", "失败/超时 → return False"),
                     ("step", "首场后：处理「发现宝藏」与默认队伍确认弹窗"),
                 ]),
@@ -87,10 +87,10 @@ class SoulZonesTask(BaseTeamDungeonTask):
         })
         self.config_description.update({
             "Soul Zones": "选择要挑战的御魂副本，拾层使用游戏内自动轮换阵容",
-            "Team Name": "通用队伍预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用，留空不换队",
-            "Moans Team": "悲鸣专用预设队伍名称（游戏内「队伍预设」里的名字），留空则使用上方通用 Team Name",
-            "Judgement Team": "神罚专用预设队伍名称，留空则使用上方通用 Team Name",
-            "Nothingness Team": "虚无专用预设队伍名称，留空则使用上方通用 Team Name",
+            "Team Name": "通用式神录预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用，留空不应用",
+            "Moans Team": "悲鸣专用预设队伍名称（式神录预设列表里的名字），留空则使用上方通用队伍名",
+            "Judgement Team": "神罚专用预设队伍名称，留空则使用上方通用队伍名",
+            "Nothingness Team": "虚无专用预设队伍名称，留空则使用上方通用队伍名",
         })
         self.config_type.update({
             "Soul Zones": {
@@ -127,11 +127,7 @@ class SoulZonesTask(BaseTeamDungeonTask):
                             time_out=6, raise_if_not_found=False)
 
     def _prepare_and_start_battle(self):
-        """魂土不做准备页扫描，首场换预设、第二场起重新上锁后直接点开战。"""
-        preset_name = self._preset_name_for_dungeon()
-        if self.count == 1 and preset_name:
-            # 准备界面「预设」弹窗按名字应用队伍并重新锁定；不代点出战，下方统一点开战
-            self.apply_preset_on_prep(lock_box=self.LOCK_BOX, team_name=preset_name, start_battle=False)
+        """魂土不做准备页扫描，第二场起重新上锁后直接点开战。"""
         if self.count >= 2:
             # 第二场起重新上锁，否则停在准备界面等人工开战
             self._lock_team()
@@ -153,10 +149,6 @@ class SoulZonesTask(BaseTeamDungeonTask):
         """单人模式单场：点挑战 → Treasure 双识别等战斗结束。"""
         if self.ocr_and_click(['挑战'], box=self.box_of_screen(0.87, 0.79, 0.98, 0.90)):
             self.log_info('点击挑战')
-        preset_name = self._preset_name_for_dungeon()
-        if self.count == 1 and preset_name:
-            # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
-            self.apply_preset_on_prep(lock_box=self.LOCK_BOX, team_name=preset_name, start_battle=True)
         result = self.Treasure()  # 每场都等待战斗结束
         if result == 'treasure':
             self.click_relative(0.1, 0.1, after_sleep=0.5)

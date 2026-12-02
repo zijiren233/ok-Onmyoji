@@ -20,7 +20,6 @@ class DuelTask(BaseBattleTask):
             "Duel": "一段",
             "Preset Enable": False,
             "Team Name": "",
-            "Group Name": "",
         })
         self.config_type.update({
             "Duel": {
@@ -31,9 +30,9 @@ class DuelTask(BaseBattleTask):
         self.config_description.update({
             "Duel": "目标段位：选「一段」时按挑战次数挂机，其它段位会一直打到该段位后收尾",
             "AttackNumber": "「Duel」选「一段」时生效：按挑战次数挂机，打满该次数即收尾，适合每周刷斗技积分换蓝票的玩家",
-            "Preset Enable": "预设换队：开启后首场斗技在准备界面点「预设」按「队伍名」应用队伍，之后场次沿用该队伍",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+            "Preset Enable": "预设御魂：斗技页面没有「队伍预设」面板，战斗准备界面的预设也不会替换御魂；"
+                             "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神）",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
 
         # 绿标点击点，格式 (x, y)，与基类 change_auto/click_green 一致
@@ -82,6 +81,8 @@ class DuelTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
+        # 斗技没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
+        self._apply_preset_souls()
 
         if self.duel_page() is False:
             return False
@@ -128,9 +129,6 @@ class DuelTask(BaseBattleTask):
                     self.log_info(f"当前段位:{DUEL_RANKS[cur_idx]}")
                 else:
                     self.log_info("未识别到段位")
-            if self.count == 1 and self._preset_pending():
-                # 准备界面「预设」弹窗按名字应用队伍；不代点出战，下方统一点开始
-                self.apply_preset_on_prep(start_battle=False)
             self.sleep(1)
             self.click_rect_random((0.92, 0.81, 0.95, 0.88)) #start
             if not self.wait_click_feature('Duel_Auto_Choose', threshold=0.8,

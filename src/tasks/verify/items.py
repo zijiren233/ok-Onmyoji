@@ -131,6 +131,21 @@ class VerifyRyouPage(VerifyTask):
         return self.passed
 
 
+class VerifyShikigamiSouls(VerifyTask):
+    ICON, SECTION, TITLE = "🧭", "导航", "式神录预设应用御魂（按队伍名）"
+    DESC = ("按本任务配置的「队伍名」进式神录预设列表应用对应御魂配置"
+            "（只套御魂不换出战式神，斗技/妖气组队/秘闻类场景用），核对应用成功并回主页。")
+
+    def verify(self):
+        self.in_home_and_back()
+        preset = self._resolve_preset()
+        if not self.check("已填队伍名", preset is not None, str(preset)):
+            return False
+        self.check("式神录应用御魂成功", self._shikigami_apply_souls(preset[1]))
+        self.back_home_checked("应用御魂后")
+        return self.passed
+
+
 class VerifyRaidPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "突破页队伍预设换队（不打）"
     DESC = ("主页→探索→结界突破：在个人页与阴阳寮页按「队伍名」（可配「队伍分组名」定位分组）"

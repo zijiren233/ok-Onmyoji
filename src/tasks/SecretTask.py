@@ -18,7 +18,7 @@ class SecretTask(BaseBattleTask):
         self._drop_config_keys("AttackNumber")
     FLOW_CHART = [
         ("start", "启动：周常-秘闻竞速"),
-        ("step", "回主页"),
+        ("step", "回主页 →（开启预设御魂：式神录按队伍名应用御魂后回主页）"),
         ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
         ("step", "点顶部 → 下滑到列表底部 → 点第一个副本 → 「进入」竞速"),
         ("loop", "逐层挑战（count ≤ 10）", [
@@ -27,8 +27,8 @@ class SecretTask(BaseBattleTask):
                     ("step", "挑战完成，退出循环"),
                 ]),
                 ("是", [
-                    ("step", "锁定阵容（首场开启预设换队则先解锁）→ 点进入战斗"),
-                    ("step", "（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
+                    ("step", "锁定阵容 → 点进入战斗"),
+                    ("step", "首场检测自动，后续 click_green"),
                     ("step", "秘闻专用结算识别", "失败/超时 → return False"),
                 ]),
             ]),
@@ -44,16 +44,17 @@ class SecretTask(BaseBattleTask):
         self.default_config.update({
             "Preset Enable": False,
             "Team Name": "",
-            "Group Name": "",
         })
         self.config_description.update({
-            "Preset Enable": "预设换队：开启后首层秘闻挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+            "Preset Enable": "预设御魂：秘闻页面没有「队伍预设」面板，战斗准备界面的预设也不会替换御魂；"
+                             "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神）",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
+        # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
+        self._apply_preset_souls()
         if not self.secret_page():
             self.log_warning("找不到页面")
             return False
@@ -96,10 +97,7 @@ class SecretTask(BaseBattleTask):
                                raise_if_not_found=False):
             self.log_info("进入秘闻战斗")
         self.count = 1
-        if self._preset_pending():
-            self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=False)  # 解锁才会出现准备界面与「预设」按钮
-        else:
-            self.Lock_team((0.86, 0.93, 0.9, 1.0))
+        self.Lock_team((0.86, 0.93, 0.9, 1.0))
         while self.count <= 10:
             if self.wait_click_ocr(match=re.compile("未通关"),
                                                      box=self.box_of_screen(0.33, 0.21, 0.43, 0.89),
@@ -117,9 +115,6 @@ class SecretTask(BaseBattleTask):
             self.click_rect_random((0.87, 0.77, 0.94, 0.89))
             self.log_info("进入战斗")
 
-            if self.count == 1 and self._preset_pending():
-                # 准备界面「预设」弹窗按名字应用队伍 → 出战 → 重新锁定，之后场次直打
-                self.apply_preset_on_prep(lock_box=(0.86, 0.93, 0.9, 1.0))
             if self.count == 1:
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")

@@ -47,6 +47,7 @@ from src.tasks.verify.items import (
     VerifyScheduleConfig,
     VerifyStop,
     VerifySwipeMode,
+    VerifyShikigamiSouls,
 )
 from src.tasks.verify.mixin import SHOT_FOLDER, VERIFY_GROUP, VerifyMixin, VerifyTask
 from src.tasks.verify.runner import SHARED_KEYS, VerifyAll, VerifyFavorites, VerifyRunner
@@ -72,7 +73,7 @@ RUNNABLE = (
     + [
         VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene,
         VerifyHomeProbe, VerifySceneProbe,
-        VerifyRaidPage, VerifyRaidLevel, VerifyRyouPage, VerifyRaidPreset,
+        VerifyRaidPage, VerifyRaidLevel, VerifyRyouPage, VerifyShikigamiSouls, VerifyRaidPreset,
         VerifyBondlingPage,
         VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
         VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
