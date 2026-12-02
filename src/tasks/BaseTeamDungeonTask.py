@@ -4,7 +4,7 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 
 
 class BaseTeamDungeonTask(BuffBattleTask):
-    """组队副本基类（觉醒之塔与魂土共用）：队长/单人/队员三分支与战斗循环骨架。
+    """组队副本基类（觉醒之塔与御魂八岐大蛇共用）：队长/单人/队员三分支与战斗循环骨架。
 
     差异通过类属性与钩子方法参数化：
     - LOCK_BOX：准备页阵容锁识别区域（相对坐标元组）
@@ -133,7 +133,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
             return False
 
     # ---------- 单人模式：页面「队伍预设」面板换队 ----------
-    # 觉醒与御魂（魂土）的副本选层页共用同一面板布局：入口在页面底部
+    # 觉醒与御魂（八岐大蛇）的副本选层页共用同一面板布局：入口在页面底部
     # 「阴阳术/队伍预设/式神录」图标行，面板居中弹出，左栏分组、右侧预设卡片列、
     # 底部「出战」；面板不遮住入口行（见素材 27/31「面板打开」截图，1920x1080）。
     PANEL_ENTRY_BOX: tuple[float, float, float, float] = (0.56, 0.84, 0.66, 0.90)   # 底部「队伍预设」文字

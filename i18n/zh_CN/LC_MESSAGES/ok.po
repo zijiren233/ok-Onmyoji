@@ -191,7 +191,7 @@ msgid "Search Enable"
 msgstr "无球自动探查补球"
 
 msgid "Soul Zones"
-msgstr "御魂副本"
+msgstr "挑战层"
 
 msgid "Spell Link"
 msgstr "术印联结"

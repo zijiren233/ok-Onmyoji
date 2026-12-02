@@ -4,7 +4,7 @@ from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 
 
 class SoulZonesTask(BaseTeamDungeonTask):
-    """魂土（悲鸣之底）：组队/单人/队员骨架复用 BaseTeamDungeonTask。
+    """御魂八岐大蛇（俗称魂土）：组队/单人/队员骨架复用 BaseTeamDungeonTask。
 
     与觉醒流程的差异通过类属性与钩子覆写表达：锁区域、队友等待 60s、
     建房走「创建队伍」、开战直接点击、首场结算多一步「发现宝藏」弹窗、
@@ -12,24 +12,25 @@ class SoulZonesTask(BaseTeamDungeonTask):
     """
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-魂土（悲鸣之底）：队长组队带好友、队员跟随、单人三种模式；战斗中「发现宝藏」弹窗自动点掉，
+御魂八岐大蛇（俗称魂土）：队长组队带好友、队员跟随、单人三种模式；战斗中「发现宝藏」弹窗自动点掉，
 首场后处理默认队伍确认弹窗；第二场起自动重新上锁（否则会停在准备界面等人工开战）。
 ## 要点
 - 队长模式**全员到位才开战**（缺席的队友会被丢下）；
   等不齐 60 秒记缺席收队返回。
-- 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用游戏内自动轮换阵容。
+- 「挑战层」可选八岐大蛇 13 层中的最高四档：拾层=第10层、悲鸣=第11层、神罚=第12层、
+  虚无=第13层；拾层使用游戏内自动轮换阵容。
 - 御魂选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
   队伍名换队（悲鸣/神罚/虚无优先取各自的专用队伍名），失败即结束任务；
   队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
 - 配置了第一/第二个队友名字才等待队友。"""
     FLOW_CHART = [
-        ("start", "启动：战斗-魂土"),
+        ("start", "启动：战斗-八岐大蛇"),
         ("dec", "身份（队长/队员/单人）?", [
             ("队长", [
                 ("title", "队长流程"),
                 ("step", "进探索 → 开加成 → 底栏「御魂」→ 御魂页点八岐大蛇"),
-                ("step", "下滑两屏 → 点所选层（悲鸣/神罚/虚无/拾层）"),
+                ("step", "下滑两屏 → 点所选层（拾层/悲鸣/神罚/虚无）"),
                 ("step", "组队：点「组队」→ 创建队伍 → 不公开/仅邀请"),
                 ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
@@ -62,8 +63,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
         ("end", "结束"),
     ]
 
-    # 魂土与基类（觉醒流程）默认参数的差异项
-    PRESET_PAGE_NAME = "御魂（魂土）"
+    # 八岐大蛇与基类（觉醒流程）默认参数的差异项
+    PRESET_PAGE_NAME = "御魂（八岐大蛇）"
     LOCK_BOX = (0.02, 0.87, 0.27, 0.96)
     INVITE_CONFIRM_BOXES = (
         (0.39, 0.07, 0.62, 0.28),
@@ -83,7 +84,9 @@ class SoulZonesTask(BaseTeamDungeonTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.name = "战斗-魂土"
+        self.name = "战斗-八岐大蛇"
+        self.description = ("御魂八岐大蛇（俗称魂土）挂机：可选挑战层 拾层(第10层)/悲鸣(第11层)/"
+                            "神罚(第12层)/虚无(第13层)，支持队长组队、队员跟随、单人三种模式")
         self.default_config.update({
             "Soul Zones": "悲鸣",
             "Moans Team": "",
@@ -91,8 +94,9 @@ class SoulZonesTask(BaseTeamDungeonTask):
             "Nothingness Team": "",
         })
         self.config_description.update({
-            "Soul Zones": "选择要挑战的御魂副本，拾层使用游戏内自动轮换阵容",
-            "Team Name": "通用队伍预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用",
+            "Soul Zones": "选择挑战的八岐大蛇层数：拾层=第10层、悲鸣=第11层、神罚=第12层、"
+                          "虚无=第13层；拾层使用游戏内自动轮换阵容",
+            "Team Name": "通用队伍预设名称：所选层（悲鸣/神罚/虚无）未配置专用队伍名时使用",
             "Moans Team": "悲鸣专用队伍预设名称（游戏内「队伍预设」里的名字），留空则使用上方通用队伍名",
             "Judgement Team": "神罚专用队伍预设名称，留空则使用上方通用队伍名",
             "Nothingness Team": "虚无专用队伍预设名称，留空则使用上方通用队伍名",
@@ -127,12 +131,12 @@ class SoulZonesTask(BaseTeamDungeonTask):
         return None
 
     def _enter_team_room(self):
-        """魂土组队页多一步「创建队伍」确认。"""
+        """八岐大蛇组队页多一步「创建队伍」确认。"""
         self.wait_click_ocr(match=re.compile("创建|队伍"), box=self.box_of_screen(0.75, 0.8, 0.93, 0.94),
                             time_out=6, raise_if_not_found=False)
 
     def _prepare_and_start_battle(self):
-        """魂土不做准备页扫描，第二场起重新上锁后直接点开战。"""
+        """八岐大蛇不做准备页扫描，第二场起重新上锁后直接点开战。"""
         if self.count >= 2:
             # 第二场起重新上锁，否则停在准备界面等人工开战
             self._lock_team()

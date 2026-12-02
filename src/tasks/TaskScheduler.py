@@ -3,8 +3,7 @@ from ok import TaskDisabledException, communicate
 from src.globals import (
     ALL_TASK_NAMES,
     TASK_MAP as TM,
-    _LEGACY_TASK_NAME,
-    _NEW_TASK_NAME,
+    _TASK_NAME_RENAMES,
     migrate_legacy_task_names,
 )
 from src.tasks.BaseOmjTask import BaseOmjTask
@@ -51,14 +50,19 @@ class TaskScheduler(BaseOmjTask):
         from ok.util.file import get_relative_path, read_json_file
         raw_path = get_relative_path(Config.config_folder, f"{self.__class__.__name__}.json")
         raw = read_json_file(raw_path)
-        legacy_pri = None
-        if isinstance(raw, dict) and _LEGACY_TASK_NAME in raw:
-            cur = raw.get(_NEW_TASK_NAME)
-            if cur is None or (isinstance(cur, str) and not cur.strip()):
-                legacy_pri = raw.get(_LEGACY_TASK_NAME)
+        legacy_pri = {}
+        if isinstance(raw, dict):
+            for old_name, new_name in _TASK_NAME_RENAMES.items():
+                if old_name not in raw:
+                    continue
+                cur = raw.get(new_name)
+                if cur is None or (isinstance(cur, str) and not cur.strip()):
+                    legacy_pri[new_name] = raw.get(old_name)
         super().load_config()
-        if legacy_pri is not None and self.config is not None:
-            self.config[_NEW_TASK_NAME] = legacy_pri
+        if legacy_pri and self.config is not None:
+            for new_name, pri in legacy_pri.items():
+                if pri is not None:
+                    self.config[new_name] = pri
 
     def after_init(self, executor=None, scene=None):
         super().after_init(executor=executor, scene=scene)
@@ -71,11 +75,13 @@ class TaskScheduler(BaseOmjTask):
             migrated = migrate_legacy_task_names(lst)
             if migrated != lst:
                 self.config["任务列表"] = migrated
-        if _LEGACY_TASK_NAME in self.config:
-            old_pri = self.config.pop(_LEGACY_TASK_NAME)
-            cur_pri = self.config.get(_NEW_TASK_NAME)
+        for old_name, new_name in _TASK_NAME_RENAMES.items():
+            if old_name not in self.config:
+                continue
+            old_pri = self.config.pop(old_name)
+            cur_pri = self.config.get(new_name)
             if cur_pri is None or (isinstance(cur_pri, str) and not cur_pri.strip()):
-                self.config[_NEW_TASK_NAME] = old_pri
+                self.config[new_name] = old_pri
 
     def disable(self):
         super().disable()

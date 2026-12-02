@@ -158,7 +158,12 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertIn("日常-战斗-个人、寮突破", migrated["schedules"])
         self.assertNotIn("日常-战斗-个人突破", migrated["schedules"])
         self.assertNotIn("日常-逢魔之时", migrated["schedules"])
-        self.assertEqual(migrated["list"], ["日常-战斗-个人、寮突破", "战斗-魂土"])
+        self.assertIn("战斗-八岐大蛇", migrated["schedules"])
+        self.assertNotIn("战斗-魂土", migrated["schedules"])
+        self.assertEqual(migrated["list"], ["日常-战斗-个人、寮突破", "战斗-八岐大蛇"])
+        # 改名映射里的旧名仍要能查到任务（运行时兼容），但不进规范名列表
+        self.assertIs(TASK_MAP.get("战斗-魂土"), TASK_MAP.get("战斗-八岐大蛇"))
+        self.assertNotIn("战斗-魂土", ALL_TASK_NAMES)
         for name in ALL_TASK_NAMES:
             self.assertIn(name, TASK_MAP)
 

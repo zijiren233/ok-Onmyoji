@@ -41,7 +41,7 @@ TASK_MAP = {
     "日常-战斗-经验妖怪": ExperienceYoukaiTask,
     "日常-战斗-金币妖怪": GoldYoukaiTask,
     "日常-寮内-狩猎战": HuntTask,
-    "战斗-魂土": SoulZonesTask,
+    "战斗-八岐大蛇": SoulZonesTask,
     "战斗-困难二十八": ExplorationTask,
     "战斗-困28突破循环": ExploreRaidLoopTask,
     "战斗-御灵": GoryouRealmTask,
@@ -53,14 +53,17 @@ TASK_MAP = {
 
 ALL_TASK_NAMES = list(TASK_MAP.keys())
 
-# 旧键兼容：用户已存的调度/一键多任务配置里引用过旧名「日常-战斗-个人突破」。
-# 别名保证 TASK_MAP.get(name) 新旧两键都能解析到 RealmRaidTask；别名不进
+# 旧键兼容：用户已存的调度/一键多任务配置里引用过旧任务名（任务更名后旧名仍需可解析）。
+# 改名映射统一维护；别名保证 TASK_MAP.get(name) 新旧两键都能解析到同一任务；别名不进
 # ALL_TASK_NAMES，调度下拉只显示规范键，落盘由 migrate_legacy_task_names 统一改写。
-_LEGACY_TASK_NAME = "日常-战斗-个人突破"
-_NEW_TASK_NAME = "日常-战斗-个人、寮突破"
+_TASK_NAME_RENAMES = {
+    "日常-战斗-个人突破": "日常-战斗-个人、寮突破",
+    "战斗-魂土": "战斗-八岐大蛇",   # 任务更名：覆盖八岐大蛇第10~13层（拾层/悲鸣/神罚/虚无）
+}
 # 已移除的任务名：迁移时从配置数据里剔除，避免调度面板残留无法执行的行
 _REMOVED_TASK_NAMES = ("日常-逢魔之时",)
-TASK_MAP.setdefault(_LEGACY_TASK_NAME, RealmRaidTask)
+for _legacy_name, _new_name in _TASK_NAME_RENAMES.items():
+    TASK_MAP.setdefault(_legacy_name, TASK_MAP[_new_name])
 
 
 def migrate_legacy_task_names(value):
@@ -72,17 +75,17 @@ def migrate_legacy_task_names(value):
     """
     if value in _REMOVED_TASK_NAMES:
         return None
-    if value == _LEGACY_TASK_NAME:
-        return _NEW_TASK_NAME
+    if isinstance(value, str) and value in _TASK_NAME_RENAMES:
+        return _TASK_NAME_RENAMES[value]
     if isinstance(value, dict):
         cleaned = {}
         for k, v in value.items():
             if k in _REMOVED_TASK_NAMES:
                 continue
+            nk = _TASK_NAME_RENAMES.get(k, k)
             # 新旧键共存时以新键为准，直接丢弃旧键避免覆盖新键值
-            if k == _LEGACY_TASK_NAME and _NEW_TASK_NAME in value:
+            if nk != k and nk in value:
                 continue
-            nk = _NEW_TASK_NAME if k == _LEGACY_TASK_NAME else k
             cleaned[nk] = migrate_legacy_task_names(v)
         return cleaned
     if isinstance(value, list):
