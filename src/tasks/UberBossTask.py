@@ -16,7 +16,7 @@ class UberBossTask(BaseBattleTask):
 - 鬼王召唤：点「全部|队列」→ 选对应星级鬼王 → 立即召唤 → 挑战；战斗成功后重新识别体力。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-超鬼王"),
-        ("step", "回主页 → 解析配置", "等级上限 Level；鬼王票数 6 项（缺失按 0）"),
+        ("step", "回主页 → 解析配置", "等级上限；鬼王票数 6 项（缺失按 0）"),
         ("step", "进超鬼王页面 → 读当前体力 ap"),
         ("loop", "选怪挑战循环（select_boss 没有可打对象即停）", [
             ("dec", "体力 ≥ 90?", [
@@ -49,8 +49,6 @@ class UberBossTask(BaseBattleTask):
             "Ap Tickets": [0, 0, 0, 0, 0, 0],
             "Level": 4,
             "Preset Enable": False,
-            "Team Name": "",
-            "Group Name": "",
         })
         self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
@@ -58,11 +56,9 @@ class UberBossTask(BaseBattleTask):
             "Level": "自动打多少星以下的鬼王",
             "Preset Enable": "预设换队：超鬼王挑战的「队伍预设」选队出战会同时替换御魂和队伍。"
                              "面板自动选队接入中：开启后暂按当前阵容继续（换队未生效）",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：填写后先定位到该分组再找队伍，留空在当前分组里直接找",
         })
-        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用
-        self._drop_config_keys("AttackNumber", "Green Enable")
+        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用；面板换队未接入，队伍名/分组名先不上界面
+        self._drop_config_keys("AttackNumber", "Team Name", "Group Name", "Green Enable")
         self.ap = 0
         self.one = 0
         self.two = 0

@@ -40,7 +40,7 @@ PAGE_ITEMS = [
     ("VerifyPageAwake", "AwakeTask", "awake_page", "觉醒材料页", ["Exploration_Awake"], "觉醒|之塔",
      (0, 0, 1, 0.35), "主页→探索→觉醒材料：核对觉醒入口与页标题。"),
     ("VerifyPageGoryou", "GoryouRealmTask", "GoryouRealm_page", "御灵页", ["Exploration_GoryouRealm"], "御灵|之境",
-     (0, 0, 1, 0.35), "主页→探索→御灵（按配置 GoryouRealm）：核对入口与页标题。"),
+     (0, 0, 1, 0.35), "主页→探索→御灵（按配置的御灵）：核对入口与页标题。"),
     ("VerifyPageHero", "HeroTask", "hero_page", "英杰试炼页", ["Exploration_Hero"], "英杰|试炼",
      (0, 0, 1, 0.35), "主页→探索→英杰试炼：核对入口与页标题。"),
     ("VerifyPageSecret", "SecretTask", "secret_page", "秘闻副本页", ["Exploration_Secret"], "秘闻|副本",
@@ -87,16 +87,16 @@ STEP_ITEMS = [
 # ═══════════════════ 声明表：完整跑一次（战斗类）═══════════════════
 # (类名, 正式任务类, 标题, 说明)
 ONCE_ITEMS = [
-    ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「觉醒材料」任务单人模式打 1 场（挑战次数为 1）。消耗体力。"),
-    ("VerifyOnceGoryou", "GoryouRealmTask", "御灵打一场", "按正式「御灵」任务单人模式打 1 场。消耗体力。"),
-    ("VerifyOnceHero", "HeroTask", "英杰试炼打一场", "按正式「英杰试炼」任务单人模式打 1 场。消耗体力。"),
+    ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「战斗-觉醒」任务单人模式打 1 场（挑战次数为 1）。消耗体力。"),
+    ("VerifyOnceGoryou", "GoryouRealmTask", "御灵打一场", "按正式「战斗-御灵」任务单人模式打 1 场。消耗体力。"),
+    ("VerifyOnceHero", "HeroTask", "英杰试炼打一场", "按正式「战斗-英杰试炼」任务单人模式打 1 场。消耗体力。"),
     # SecretTask.run 不受挑战次数限制，会逐个打未通关章节直到打完（最多 10 场）
     ("VerifyOnceSecret", "SecretTask", "秘闻副本：跑一遍未通关章节",
-     "按正式「秘闻副本」任务跑一遍：正式任务不看挑战次数，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
-    ("VerifyOnceSoulZones", "SoulZonesTask", "御魂副本打一场", "按正式「御魂」任务单人模式打 1 场。消耗体力。"),
-    ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
-    ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
-    ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「斗技」任务打 1 场（挑战次数为 1）。消耗斗技券。"),
+     "按正式「周常-秘闻竞速」任务跑一遍：正式任务不看挑战次数，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
+    ("VerifyOnceSoulZones", "SoulZonesTask", "八岐大蛇打一场", "按正式「战斗-八岐大蛇」任务单人模式打 1 场。消耗体力。"),
+    ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「日常-战斗-金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
+    ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「日常-战斗-经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
+    ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「周常-斗技」任务打 1 场（挑战次数为 1）。消耗斗技券。"),
     ("VerifyOnceHunt", "HuntTask", "狩猎战打一轮", "按正式「狩猎战」任务跑一轮。"),
     ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「地域鬼王」任务打 1 只（挑战次数为 1）。消耗体力。"),
 ]

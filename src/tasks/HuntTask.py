@@ -29,17 +29,14 @@ class HuntTask(BaseBattleTask):
         self.description = "寮内狩猎战，每周一~周四开放。暂不支持更换协战式神；多人玩法全程不休息、不摸鱼（队友会干等）"
         self.default_config.update({
             "Preset Enable": False,
-            "Team Name": "",
-            "Group Name": "",
         })
         self.config_description.update({
             "Preset Enable": "预设换队：狩猎战页面的「队伍预设」选队出战会同时替换御魂和队伍。"
                              "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：填写后先定位到该分组再找队伍，留空在当前分组里直接找",
         })
-        # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
-        self._drop_config_keys("AttackNumber",
+        # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类；
+        # 面板换队未接入，队伍名/分组名先不上界面（接入时随面板流程一并声明）
+        self._drop_config_keys("AttackNumber", "Team Name", "Group Name",
                                "Humanize Enable", "Humanize Min", "Humanize Max")
         self.green = {
             1: (0.04, 0.59),

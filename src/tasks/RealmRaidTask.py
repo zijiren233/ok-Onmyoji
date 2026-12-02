@@ -68,7 +68,7 @@ class RealmRaidTask(BaseBattleTask):
         ("note", "铁律：突破失败/主动退战不耗突破券，只有打赢扣 1 张"),
         ("title", "个人突破"),
         ("step", "进个人突破页，读右上角票数 HUD", "读不到沿用旧值继续"),
-        ("dec", "票 ≥ 配置 Tickets?", [
+        ("dec", "结界挑战票 ≥ 配置值?", [
             ("是", [
                 ("step", "换预设队", "「队伍预设」面板按名字选卡+出战；出战弹窗探按钮行「确定」最多两层"),
                 ("sub", "进入 realmraid_battle（见下）"),
@@ -153,7 +153,8 @@ class RealmRaidTask(BaseBattleTask):
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "Raid Level": "结界等级目标（默认 58，0 或留空表示不检测等级、仅维持保级）。高于目标时自动降级，低于目标时自动打满升级。",
-            "Preset Enable": "预设换队：开启后进个人/寮突破页时在右下角「队伍预设」面板按「队伍名」选队出战",
+            "Preset Enable": "预设换队：开启后进个人/寮突破页时在右下角「队伍预设」面板按「队伍名」选队出战"
+                             "（同时替换御魂和队伍）；换队失败直接结束任务，不按当前阵容硬打",
             "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "突破队伍预设名字（开启预设换队后在突破页右下角「队伍预设」面板选队并出战，留空不换）",
         })
@@ -305,22 +306,12 @@ class RealmRaidTask(BaseBattleTask):
 
     # ---------- 换队：突破页右下角「队伍预设」面板 ----------
     # 个人页与寮页共用相同布局：入口在右下角，左栏为分组列表，右侧为可滚动预设卡片列，底部为「出战」按钮
+    # （41b 个人页面板/42 寮页面板实测 1920x1080，2026-12-03 逐项核对）
     _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
     _PRESET_ENTRY_POINT = (0.955, 0.805)   # 有效入口固定坐标，避免 OCR 框偏低导致点击失效
     _PRESET_GROUP_BOX = (0.49, 0.25, 0.60, 0.46)
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
-
-    def _page_preset_open(self):
-        return bool(self.ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX)))
-
-    def _page_preset_close(self):
-        """再点一次入口收起面板，并确认「出战」消失。"""
-        if self.wait_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
-                         raise_if_not_found=False, time_out=2):
-            self.click_relative(*self._PRESET_ENTRY_POINT, after_sleep=0.8)
-        return bool(self.wait_until(lambda: not self._page_preset_open(), time_out=2, settle_time=0,
-                                    raise_if_not_found=False))
 
     def switch_team_by_page_preset(self, team_name, group_name=""):
         """在突破页右下角「队伍预设」面板中按名称选队并点击「出战」（需停留在个人页或寮页）。

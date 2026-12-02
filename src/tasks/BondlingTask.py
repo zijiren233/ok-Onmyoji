@@ -17,12 +17,14 @@ class BondlingTask(BaseBattleTask):
 - 入口两路导航：先宽扫探索大地图竖幅「契灵之境」，未命中点底栏收起箭头 » 展开后扫。
 - 地域选择：点左下地域图标，再点**招牌旁的岛屿地面**（点招牌无效）；4 个固定槽位
   （0=针女 / 1=薙魂 / 2=月魔兔 / 3=狐火）。
-- 空槽时按 Stone Enable 自动召唤 1 只，或转探查攒球。
-- 首进结契自动配置游戏自带「结契设置」：「连续使用式盘」按 Continuous Catch 开关选是/否
+- 空槽时按「鸣契石召唤」开关自动召唤 1 只，或转探查攒球。
+- 首进结契自动配置游戏自带「结契设置」：「连续使用式盘」按开关选是/否
   （高级盘子游戏无此选项，自动跳过）；式盘较少(<10)弹窗自动勾「今日不再提示」+继续挑战。
 - 结算分成功三段（展示页→「结契成功」横幅→奖励碗）与失败（「放弃结契」→奖励碗）；
-  失败点「放弃」立即重刷同一只拿挑战奖励；「再次结契」仅在 Continuous Catch 开启时点击（最多 10 次）。
+  失败点「放弃」立即重刷同一只拿挑战奖励；「再次结契」仅在连续使用式盘开启时点击（最多 10 次）。
 - 两层无盘子防护：挑战前检查购买开关与加号按钮；战斗中检测到无盘子卡在选盘界面会自动退出。
+- 开启预设换队：进结契页后在底栏「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），
+  未填队伍名或换队失败直接结束结契，不按当前阵容硬打；只刷探查模式不使用预设。
 - 最后一只结契成功后游戏自动返回场景地图，由界面检查自然接管。"""
     FLOW_CHART = [
         ("start", "启动：战斗-契灵之境"),
@@ -33,7 +35,7 @@ class BondlingTask(BaseBattleTask):
                 ("step", "直接进结契（跳到下方结契阶段）"),
             ]),
             ("空槽", [
-                ("dec", "Stone Enable（自动召唤）?", [
+                ("dec", "鸣契石召唤（自动召唤）?", [
                     ("开", [
                         ("step", "用鸣契石召唤 1 只", "石数读不到一律保守处理，购买未校准前不代点"),
                     ]),
@@ -57,7 +59,15 @@ class BondlingTask(BaseBattleTask):
         ]),
         ("title", "结契阶段 _run_catch（捕捉）"),
         ("step", "球槽进结契界面 → 自动配置「结契设置」",
-         "式盘选择 / 强制开自动结契 / 连续使用式盘按 Continuous Catch 开关（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
+         "式盘选择 / 强制开自动结契 / 连续使用式盘按开关选择（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
+        ("dec", "开启预设换队?", [
+            ("是", [
+                ("step", "底栏「队伍预设」面板按队伍名选队出战", "同时替换御魂和队伍；未填队伍名或换队失败 → return False"),
+            ]),
+            ("否", [
+                ("note", "按当前锁定阵容直接挑战"),
+            ]),
+        ]),
         ("dec", "盘子余量 > 0?", [
             ("是", [
                 ("step", "点「挑战」捕捉（首场上锁+自动检测）"),
@@ -81,7 +91,7 @@ class BondlingTask(BaseBattleTask):
                      "最后一只成功后游戏自动返回场景地图，由界面检查自然接管，不多做 OCR"),
                 ]),
                 ("捕获失败", [
-                    ("step", "Continuous Catch 开 → 点「再次结契」连抓；关 → 点「放弃结契」", "拿挑战奖励 → 重刷同一只 boss；再次结契最多 10 次"),
+                    ("step", "连续使用式盘开 → 点「再次结契」连抓；关 → 点「放弃结契」", "拿挑战奖励 → 重刷同一只 boss；再次结契最多 10 次"),
                 ]),
                 ("超时", [
                     ("step", "左上退出（不记账「式盘不足」）", "超时≠盘子耗尽，不当作正常结束"),
@@ -149,8 +159,9 @@ class BondlingTask(BaseBattleTask):
     STONE_BOX = (0.67, 0.01, 0.75, 0.08)       # 探查首页顶部鸣契石 x/30（避开体力位置）
     BALL_BOX = (0.87, 0.90, 0.99, 0.98)        # 抓捕契灵剩余 x/99（右下）
     # 结契页「队伍预设」入口与「结契设置」面板
+    # 入口行 协战/契灵录/队伍预设/式神录 实测 y≈0.80-0.885（44b 面板展开图），「队伍预设」文字 x≈0.583-0.643
     PRESET_BTN_BOX = (0.52, 0.78, 0.73, 0.88)
-    PRESET_BTN_POS = (0.618, 0.81)
+    PRESET_BTN_POS = (0.618, 0.81)               # 「队伍预设」图标中心，OCR 框偏低点图标不点文字
     SETTINGS_BTN_BOX = (0.03, 0.59, 0.12, 0.67)
     # 顶部两个开关（开启时左半滑槽为暖橙 RGB≈[223,150,56]）
     SETTINGS_MINIMAL_TRACK = (0.599, 0.226, 0.616, 0.246)
@@ -177,7 +188,9 @@ class BondlingTask(BaseBattleTask):
         "源赖光": (0.78, 0.56),
         "藤原道长": (0.87, 0.35),
     }
-    # 结契页「队伍预设」面板（位于 x 0.33~0.74）
+    # 结契页「队伍预设」面板几何（44b_契灵_结契页_队伍预设面板打开 实测 1920x1080）：
+    # 分组列 x≈0.328-0.411；卡名列（⑬麒麟/⑭金币/⑮月魔兔）x≈0.476-0.529；出战 (0.536-0.622, 0.676-0.722)；
+    # 确认弹窗沿用全游戏同版式取消/确定（05/09/40/43 实证）
     _PRESET_GO_BOX = (0.52, 0.65, 0.64, 0.73)
     _PRESET_NAME_BOX = (0.43, 0.20, 0.62, 0.65)
     _PRESET_GROUP_BOX = (0.33, 0.21, 0.42, 0.68)
@@ -226,9 +239,11 @@ class BondlingTask(BaseBattleTask):
             "Buy Low Plate": "低级盘子（百物式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
             "Buy Mid Plate": "中级盘子（千咒式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
             "Buy High Plate": "高级盘子（万象式盘）用完时自动点 + 购买 1 个（独立开关防切换模式误买）",
-            "Preset Enable": "预设换队：开启后进入结契页时在右下角「队伍预设」面板按「队伍名」选队出战",
+            "Preset Enable": "预设换队：开启后进入结契页时在底栏「队伍预设」面板按「队伍名」选队出战"
+                             "（同时替换御魂和队伍）；换队失败直接结束结契，不按当前阵容硬打。"
+                             "只刷探查模式不使用预设",
             "Group Name": "结契页队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
-            "Team Name": "结契页队伍预设名字（开启预设换队后在「队伍预设」面板选队并出战，留空不换）",
+            "Team Name": "结契页队伍预设名字（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
             "Summary Notify": "任务结束时推送运行小结通知（战绩/用时/休息等）",
@@ -646,63 +661,14 @@ class BondlingTask(BaseBattleTask):
         return True
 
     def _switch_bondling_preset(self, team_name, group_name=""):
-        """在结契页底栏「队伍预设」面板直接按分组名/队伍名换队出战（group_name 留空不切分组）。"""
-        if not team_name:
-            return False
-        go_box = self.box_of_screen(*self._PRESET_GO_BOX)
-        if not self.wait_ocr(match=re.compile('^出战$'), box=go_box,
-                             raise_if_not_found=False, time_out=0.4):
-            for attempt in range(3):
-                if not self.wait_ocr(match=re.compile('队伍预设'),
-                                     box=self.box_of_screen(*self.PRESET_BTN_BOX),
-                                     raise_if_not_found=False, time_out=3 if attempt == 0 else 1.5):
-                    self.log_warning("找不到结契页底栏「队伍预设」入口")
-                    return False
-                self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=1.0)
-                if self.wait_ocr(match=re.compile('^出战$'), box=go_box,
-                                 raise_if_not_found=False, time_out=2):
-                    break
-            else:
-                self.log_warning("结契页「队伍预设」面板未打开")
-                return False
-        if group_name:
-            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
-                                box=self.box_of_screen(*self._PRESET_GROUP_BOX),
-                                raise_if_not_found=False, time_out=2)
-            if not grp:
-                self.log_warning(f"结契页「队伍预设」里未找到分组「{group_name}」，按当前阵容继续")
-                self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=0.6)
-                return False
-            self.click_box(grp[0], after_sleep=0.8)
-        rx = re.compile(re.escape(team_name))
-        name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
-        target = None
-        for page in range(4):
-            target = next((b for b in (self.ocr(match=rx, box=name_box) or [])
-                           if re.search(rx, b.name)), None)
-            if target is not None:
-                break
-            if page < 3:
-                self._swipe(0.58, 0.60, 0.58, 0.28, 0.4)
-                self.sleep(0.9)
-        if target is None:
-            self.log_warning(f"结契页「队伍预设」里未找到「{team_name}」，按当前阵容继续")
-            self.click_relative(self.PRESET_BTN_POS[0], self.PRESET_BTN_POS[1], after_sleep=0.6)
-            return False
-        self.click_box(target, after_sleep=0.6)
-        if not self.wait_click_ocr(match=re.compile('^出战$'), box=go_box,
-                                   raise_if_not_found=False, time_out=3, after_sleep=1.0):
-            self.log_warning("点中预设卡片后找不到「出战」按钮")
-            return False
-        # 出战确认弹窗：自动装配御魂并出战
-        for layer in range(2):
-            if not self.wait_click_ocr(match=re.compile('^确定$'),
-                                       box=self.box_of_screen(*self._PRESET_CONFIRM_BOX),
-                                       raise_if_not_found=False, time_out=2 if layer == 0 else 1,
-                                       after_sleep=0.8):
-                break
-        self.log_info(f"已在结契页切换队伍预设：{team_name}")
-        return True
+        """在结契页底栏「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。
+        可选先按 group_name 切分组，再翻页查找 team_name；任一步失败返回 False 并收起面板，
+        由调用方按失败收尾（不允许按当前阵容继续结契）。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self.PRESET_BTN_BOX, entry_point=self.PRESET_BTN_POS,
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX, confirm_box=self._PRESET_CONFIRM_BOX)
 
     def _click_ball_slot(self):
         """按 Bondling Class 点击对应槽位：

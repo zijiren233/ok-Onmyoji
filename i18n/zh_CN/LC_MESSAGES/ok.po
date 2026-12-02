@@ -164,7 +164,7 @@ msgid "Nothingness Team"
 msgstr "虚无专用队伍"
 
 msgid "Preset Enable"
-msgstr "启用切换预设队伍"
+msgstr "预设换队"
 
 msgid "Priority Bond"
 msgstr "优先连接羁绊式神"

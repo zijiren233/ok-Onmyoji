@@ -275,14 +275,22 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             for key in ("Preset Enable", "Team Name", "Group Name"):
                 self.assertNotIn(key, keys(t), f"{cls.__name__} 不应声明 {key}")
 
-        # 页面「队伍预设」面板类：开关 + 队伍名 + 分组名
-        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask, UberBossTask,
+        # 页面「队伍预设」面板类（已接入）：开关 + 队伍名 + 分组名
+        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask,
                        AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
         for cls in panel_tasks:
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
                 self.assertIn(key, keys(t), f"{cls.__name__} 缺少 {key}")
                 self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
+
+        # 面板未接入的 pending 任务：只保留开关供诚实告警，队伍名/分组名不上界面
+        for cls in (HuntTask, UberBossTask):
+            t = cls(_stub_executor(), None)
+            self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")
+            for key in ("Team Name", "Group Name"):
+                self.assertNotIn(key, keys(t), f"{cls.__name__} 未接入不应声明 {key}")
+                self.assertNotIn(key, t.config_description, f"{cls.__name__} 未接入不应声明 {key} 描述")
 
         # 式神录御魂类：开关 + 队伍名，无分组名（式神录列表搜索不用分组过滤）
         souls_tasks = (DuelTask, SecretTask, GoldYoukaiTask)

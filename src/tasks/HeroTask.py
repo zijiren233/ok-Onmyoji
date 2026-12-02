@@ -24,7 +24,7 @@ class HeroTask(BuffBattleTask):
                 ("step", "左上角切换英杰 → 选择 → 点对应副本进详情页"),
             ]),
         ]),
-        ("dec", "Preset Enable 且已填队伍名?", [
+        ("dec", "开启预设换队且已填队伍名?", [
             ("是", [
                 ("step", "「队伍预设」面板换队出战", "按「队伍名」选卡+「出战」（同时替换御魂和队伍，出战直接开战）；失败 → return False"),
                 ("sub", "进入 battle 循环（见下）"),
