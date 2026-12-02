@@ -5,6 +5,46 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class OrchidsTask(BaseOmjTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+同心之兰（好友互送礼物得 30 勾玉）：需要两个号配合——一个配置 First=开（主动邀请），
+另一个 First=关（等待邀请）。使用前请给好友发个消息保证在「最近」列表顶部，并保证有 30 勾玉。
+## 要点
+- 邀请方（First=开）：好友 → 最近 → 点好友 → 同心之兰 → 点福袋赠送（左下 0.7,0.87）。
+- 受邀方（First=关）：等 Invitation_Confirm（30s）→ 收到后进好友页点福袋接受（右下 0.9,0.85）。
+- 福袋弹窗处理后 Cancel_Old 关闭好友面板回主页。"""
+    FLOW_CHART = [
+        ("start", "启动：日常-同心之兰"),
+        ("dec", "First（谁先邀请）?", [
+            ("邀请方", [
+                ("step", "好友 → 「最近」页签 → 点配置的好友（Friend 1）"),
+                ("step", "点「同心之兰」→ 等福袋（6s）→ 点赠送（左下）→ 点空白关弹窗"),
+                ("step", "等待对方接受邀请（Invitation_Confirm，30s）"),
+                ("dec", "收到完成确认?", [
+                    ("是", [
+                        ("end", "完成邀请"),
+                    ]),
+                    ("否", [
+                        ("step", "超时（对方未响应）"),
+                    ]),
+                ]),
+            ]),
+            ("受邀方", [
+                ("step", "等邀请弹窗（Invitation_Confirm，30s）"),
+                ("dec", "收到邀请?", [
+                    ("是", [
+                        ("step", "好友 → 最近 → 点好友 → 同心之兰 → 等福袋 → 点接受（右下）→ 关弹窗"),
+                        ("step", "In_Home 验证回主页"),
+                    ]),
+                    ("否", [
+                        ("step", "没接收到邀请（对方可能没发）"),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ("end", "结束"),
+    ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-同心之兰"
@@ -16,13 +56,14 @@ class OrchidsTask(BaseOmjTask):
         })
         self.config_description.update({
             "First": "谁先邀请，一个启用另一个不启用，强烈建议让没有什么好友的小号优先邀请，大号添加好友可能会导致小号在最近消失",
-            "Friend 1": "在使用之前请给好友发个消息，保证好友在最近列表，",
+            "Friend 1": "使用前先给该好友发一条消息，保证其在「最近」列表顶部",
         })
 
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if self.config["First"]:
-            self.log_info("，开始邀请")
+            self.log_info("开始邀请")
             self.Orchids()
             self.sleep(2)
             self.log_info("等待邀请")
@@ -41,6 +82,9 @@ class OrchidsTask(BaseOmjTask):
             else:
                 self.log_info("没接收到邀请")
     def Orchids(self):
+        if not self.config["Friend 1"]:
+            self.log_warning("未配置 Friend 1，跳过赠送")  # 空串会匹配到列表里任意好友
+            return False
         if not self.wait_click_feature('Home_Friend', threshold=0.7,
                                        box=self.box_of_screen(0.66, 0.82, 0.76, 0.97),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):

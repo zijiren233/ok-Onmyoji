@@ -1,24 +1,29 @@
 from src.tasks.BaseOmjTask import BaseOmjTask
 from ok import TriggerTask, og
 
+
 class AutoRecover(TriggerTask, BaseOmjTask):
+    """后台自动恢复任务：检测任务失败标志，尝试返回庭院并续跑待执行任务。"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config = {'_enabled': True}
         self.trigger_interval = 20
         self.trigger_count = 0
-        self.name = "Auto Recover"
+        self.name = "自动恢复"
+        self.description = "任务失败后自动返回庭院并重试待执行任务"
 
     def on_create(self):
         super().on_create()
         self._enabled = False
 
     def run(self):
+        self._humanize_reset()
         need = self.onetime_failed or self.schedule_failed
-        self.log_info(f"如果onetime={self.onetime_failed} "
-                      f"schedule={self.schedule_failed} task={self.failed_task}")
+        self.log_info(f"失败状态检查：手动任务={self.onetime_failed}，"
+                      f"调度任务={self.schedule_failed}，失败任务={self.failed_task}")
         if not self.logged_in:
-            self.log_info("未登录，等待 AutoLoginTask...")
+            self.log_info("未登录，等待登录完成后再恢复")
             return False
         if not need:
             return False
@@ -26,7 +31,7 @@ class AutoRecover(TriggerTask, BaseOmjTask):
         for i in range(2):
             if self.in_home_and_back():
                 break
-            self.log_info(f"in_home_and_back 第{i+1}次失败")
+            self.log_info(f"返回庭院第 {i+1} 次失败")
         else:
             if self.unexpected_error():
                 return True
@@ -34,55 +39,55 @@ class AutoRecover(TriggerTask, BaseOmjTask):
             self.restart_game()
             return True
 
-        # ── 环境 OK，分情况处理 ──
+        # ── 环境正常，按失败来源分流处理 ──
         if self.schedule_failed:
-            # 调度器会自己重试（next_run 未更新），只清标志
-            self.log_info("schedule 失败已恢复，交给调度器重试")
+            # 调度失败时仅清标志，由调度器按原计划处理
+            self.log_info("调度任务失败已恢复，交由调度器处理")
             self._clear_flags()
             return True
 
-        # onetime 失败 → 重试
+        # 手动任务失败 → 续跑待执行列表
         return self._handle_onetime_retry()
 
     def _handle_onetime_retry(self):
-        """依次执行 pending_tasks（含失败任务 + 后续任务）。"""
+        """依次执行 pending_tasks（含失败任务及后续任务）。"""
         pending = list(og.my_app.pending_tasks)
         og.my_app.pending_tasks = []
 
         if not pending:
-            self.log_warning("pending_tasks 为空，无法重试")
+            self.log_warning("待续跑任务列表为空，无法重试")
             self._clear_flags()
             return True
 
         for i, (order, name) in enumerate(pending):
             count = og.my_app.fail_count.get(name, 0)
             if count >= 2:
-                self.log_warning(f"[{name}] 已连续失败2次，跳过（不再执行）")
+                self.log_warning(f"[{name}] 已连续失败 2 次，跳过不再执行")
                 og.my_app.fail_count[name] = 0
                 continue
 
-            self.log_info(f"[{order}] {name} 续跑...")
+            self.log_info(f"[{order}] {name} 开始续跑")
             self._clear_flags()
             ok = self._retry_task(name)
 
             if not ok:
                 new_count = og.my_app.fail_count.get(name, 0)
                 if new_count >= 2:
-                    self.log_warning(f"[{name}] 第二次执行失败，跳过（不再执行）")
+                    self.log_warning(f"[{name}] 第二次执行失败，跳过不再执行")
                     og.my_app.fail_count[name] = 0
                     continue
                 else:
-                    # 还没到上限，存入剩余任务等下轮恢复再试
+                    # 未达上限，保留剩余任务等下轮恢复再试
                     og.my_app.pending_tasks = pending[i:]
-                    self.log_info(f"[{name}] 再次失败，剩余 {len(pending[i:])} 个任务等下轮恢复")
+                    self.log_info(f"[{name}] 再次失败，剩余 {len(pending[i:])} 个任务等待下轮恢复")
                     return True
 
-        # 全部跑完
         self._clear_flags()
-        self.log_info("all pending tasks done")
+        self.log_info("所有待续跑任务执行完成")
         return True
 
     def _retry_task(self, name):
+        """按任务名重新构造并安全运行指定子任务。"""
         from src.globals import TASK_MAP
         task_cls = TASK_MAP.get(name)
         if task_cls is None:
@@ -90,6 +95,6 @@ class AutoRecover(TriggerTask, BaseOmjTask):
             return False
         t = task_cls(self.executor, self._app)
         t.after_init(executor=self.executor, scene=self.scene)
+        # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
+        t._enabled = True
         return t.run_safe()
-
-    

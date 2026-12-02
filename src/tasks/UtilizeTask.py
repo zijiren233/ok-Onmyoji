@@ -3,6 +3,54 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class UtilizeTask(BaseOmjTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+阴阳寮结界日常两段（均可开关）：①结界激活 KekkaiActivation——收自己结界卡的奖励并续挂
+同类型卡；②寄养 KekkaiUtilize——把式神寄养到好友/跨区的太鼓/斗鱼结界（同卡种 6 星优先）。
+## 要点
+- 卡种与优先级由配置决定：Card Rule（续挂卡种）、UtilizeConfig（好友/跨区优先）、
+  UtilizeRule（太鼓/斗鱼优先）、UtilizeTarget（检测范围）。
+- 挂卡前识别结界卡剩余时间，供定时任务参考。
+- 寄养目标最多尝试 4 次查找（未找到则下拉刷新）；找到后「进入结界」→ 放置式神 → 确定 → 返回自己结界。"""
+    FLOW_CHART = [
+        ("start", "启动：日常-寄养"),
+        ("step", "回主页 → 阴阳寮 → 结界入口（模板优先，OCR「结界」兜底）"),
+        ("dec", "KekkaiActivation（结界激活）开启?", [
+            ("是", [
+                ("step", "进结界 → 收取挂卡奖励"),
+                ("step", "再进挂卡页 → 识别「位置」列", "结界卡还在 → OCR 剩余时间存 kekkai_expire_time → 完成"),
+                ("step", "卡已用完 → 「全部」筛选 → 按配置卡种（太鼓/斗鱼）排序"),
+                ("step", "识别「结界寄养」（上四星标记）→ 点寄养位 → 确定"),
+                ("step", "Cancel_Old 取下旧卡"),
+            ]),
+            ("否", [
+                ("step", "跳过激活段"),
+            ]),
+        ]),
+        ("dec", "KekkaiUtilize（寄养）开启?", [
+            ("是", [
+                ("step", "点「寄养」→ 智能放入清经验满的式神 → Utilize_Select 选择"),
+                ("step", "按配置切页签：好友/跨区（UtilizeConfig 决定先后）"),
+                ("loop", "最多 4 次查找（含下拉刷新）", [
+                    ("step", "find_feature 按优先级找目标卡", "同卡种 6 星优先（Shop_Kaiko_6/Douyu_6 在前）"),
+                    ("dec", "找到目标卡?", [
+                        ("是", [
+                            ("step", "点卡 → 「进入|结界」→ 确认寄养页面 → 放置 → 确定"),
+                            ("step", "返回自己结界"),
+                        ]),
+                        ("否", [
+                            ("step", "下拉刷新再找", "该页签没有 → 换下一个页签"),
+                        ]),
+                    ]),
+                ]),
+            ]),
+            ("否", [
+                ("step", "跳过寄养段"),
+            ]),
+        ]),
+        ("step", "Back_Home"),
+        ("end", "结束"),
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -44,15 +92,22 @@ class UtilizeTask(BaseOmjTask):
         self.kekkai_expire_time = None  # 格式: "HH:MM:SS"
 
     def run(self):
-        if self.in_home_and_back():
-            self.Utilize_page()
-            if self.config.get("KekkaiActivation"):
-                self.KekkaiActivation()
+        self._humanize_reset()
+        if not self.in_home_and_back():
+            self.log_warning("回主页失败")
+            return False
+        if not self.Utilize_page():
+            self.log_warning("进入结界页失败")
+            return False
+        if self.config.get("KekkaiActivation"):
+            if not self.KekkaiActivation():
+                return False
 
-            if self.config.get("KekkaiUtilize"):
-                self.KekkaiUtilize()
+        if self.config.get("KekkaiUtilize"):
+            if not self.KekkaiUtilize():
+                return False
         self.Back_Home()
-            
+        return True
 
     def _extract_kekkai_time(self, ocr_results):
         """从 OCR 结果中提取结界卡剩余时间并保存。"""
@@ -77,17 +132,16 @@ class UtilizeTask(BaseOmjTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             if not (text := self.ocr_and_click(['结界'],
                                   box=self.box_of_screen(0.66, 0.84, 1, 1), time_out=6)):
-                
+
                 self.log_warning("找不到Utilize_Kekkai")
+                return False
             else:
                 self.log_info(f"OCR: {text}")
         self.info_set("步骤", "进入Utilize_Kekkai")
 
-        
-        self.sleep(1)
 
-        # 这一段 需要识别一个结界卡是否 已经用完了
-        
+        self.sleep(1)
+        return True
 
     def KekkaiActivation(self):
         if not self.wait_feature('Kekkai_Activation', threshold=0.7,
@@ -134,7 +188,6 @@ class UtilizeTask(BaseOmjTask):
             self.sleep(1)
             self.click_relative(0.26, 0.32)
             self.sleep(1)
-            # rgb(221,199,136) → BGR(136,199,221) ±20
             if res := self.ocr(match="结界寄养", box=self.box_of_screen(0.44, 0.7, 0.54, 0.78)):
                 self.log_info(f"OCR result: {res}")
                 self.log_info(f"找到{res}")
@@ -154,7 +207,7 @@ class UtilizeTask(BaseOmjTask):
             self.log_warning("找不到结界寄养")
             return False
         self.info_set("步骤", "回到结界")
-        # 找到合适的星级并寄养 可以选择私有或者公开寄养 激活会变亮
+        return True
 
     def KekkaiUtilize(self):
         if not self.wait_click_feature('Kekkai_Utilize', threshold=0.7,
@@ -174,20 +227,16 @@ class UtilizeTask(BaseOmjTask):
                                     raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("找到Utilize_Select")
         else:
-            self.log_info("式神寄养世界未到，返回")
+            self.log_info("未找到式神放置入口（可能寄养未开放），返回")
             self.sleep(1)
             self.click_rect_random((0.02, 0.04, 0.05, 0.09))
             return True
-
-            # if results := self.ocr(box=self.box_of_screen(0.88, 0.13, 0.97, 0.22)):
-            #     self._extract_kekkai_time(results)
-
 
         tabs = ['好友', '跨区'] if self.config.get("UtilizeConfig", "好友优先") == "好友优先" else ['跨区', '好友']
 
         for tab in tabs:
                 if not self.ocr_and_click(tab, box=self.box_of_screen(0.17, 0.15, 0.35, 0.22)):
-                    self.log_warning(tab)
+                    self.log_warning(f"找不到「{tab}」页签，尝试下一个")
                     continue
 
                 self.log_info(f"切换到 {tab} 标签")
@@ -207,7 +256,7 @@ class UtilizeTask(BaseOmjTask):
 
                 found_kaiko = False
 
-                for attempt in range(4):  # 最多下拉2次
+                for attempt in range(4):  # 最多尝试 4 次，未找到则下拉刷新
                     # 一次性查找所有目标特征，按优先级排序
                     self.sleep(1)
                     if res := self.find_feature(feature_list, threshold=0.8,
@@ -245,3 +294,4 @@ class UtilizeTask(BaseOmjTask):
                     break  # 找到并处理完就退出 tab 循环
                 else:
                     self.log_warning(f"{tab} 标签下未找到可寄养的好友")
+        return True

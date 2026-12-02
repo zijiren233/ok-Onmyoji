@@ -1,18 +1,56 @@
 import re
-import random
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class UberBossTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # 按活动票数驱动，隐藏基类中的「挑战时限」配置项
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+超鬼王活动爬塔：按配置的一~六星票数与等级上限自动选星挑战——消耗模式优先
+三星→二星→一星；体力 ≥90 切恢复模式专打四星回体力（≤50 或四星票尽退出）。
+目前只支持一只四星鬼王的普通战斗、一套阵容打所有 Boss。
+## 要点
+- ApTickets 配置为 6 段（一星到六星各自票数），格式不对按全 0 处理。
+- 体力消耗模型：3星≈5 / 2星≈7 / 1星≈9；体力上限 90 的取舍由 select_boss 决定。
+- 鬼王召唤：点「全部|队列」→ 选对应星级鬼王 → 立即召唤 → 挑战；战斗成功后重新识别体力。"""
+    FLOW_CHART = [
+        ("start", "启动：活动-战斗-超鬼王"),
+        ("step", "回主页 → 解析配置", "等级上限 Level；ApTickets 6 段票数（格式不对按全 0）"),
+        ("step", "预设队伍切换（Preset Enable 时经式神录）"),
+        ("step", "进超鬼王页面 → 读当前体力 ap"),
+        ("loop", "选怪挑战循环（select_boss 没有可打对象即停）", [
+            ("dec", "体力 ≥ 90?", [
+                ("是", [
+                    ("note", "进入恢复模式：专打四星回体力；体力 ≤50 / 四星票尽 / 等级 <4 → 退出恢复"),
+                ]),
+                ("否", [
+                    ("note", "消耗模式：优先 3星(≈5体) → 2星(≈7体) → 1星(≈9体)，票足且不超 90 才选；低星都不满足 → 切四星恢复体力"),
+                ]),
+            ]),
+            ("dec", "选到鬼王?", [
+                ("否", [
+                    ("step", "当前没有满足条件的鬼王 → 结束"),
+                ]),
+                ("是", [
+                    ("step", "点「全部|队列」→ 选对应星级鬼王 → 立即召唤"),
+                    ("step", "点「挑战」→ 等 Battle_Success（BattleTime）", "没确认成功 → 结束"),
+                    ("step", "结算点击（两次保险）→ 该星票数 -1"),
+                    ("step", "重新识别体力 → 下一轮"),
+                ]),
+            ]),
+        ]),
+        ("end", "结束"),
+    ]
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "活动-战斗-超鬼王"
-        self.description = "2026.11.11超鬼王,暂时只支持一只四星鬼王的普通战斗，并且只支持一套阵容打所有Boss"
+        self.description = "超鬼王活动爬塔，当前支持单只四星鬼王普通战斗与单套阵容挑战所有 Boss"
         self.default_config.update({
             "ApTickets":"0,0,0,0,0,0",
-            "Level":"4",
+            "Level":4,
         })
+        self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
             "ApTickets": "当前拥有鬼王票数量,请从一星到六星准确的填写",
             "Level": "自动打多少星以下的鬼王",
@@ -35,16 +73,25 @@ class UberBossTask(BaseBattleTask):
         self.level = 0
         self.battle_mode = "consume"
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         self.level = int(self.config["Level"])
-        self.is_sleep,self.count_range , self.time_range = self._random_sleep(self.config["RandomSleep"])
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        self.one,self.two,self.three,self.four,self.five,self.six = self._parse_preset(self.config["ApTickets"])
+        _preset = self._parse_preset(self.config["ApTickets"])
+        # 配置段数不为 6 时按全 0 兜底，避免解包异常
+        if len(_preset) != 6:
+            self.log_warning(f"ApTickets 配置段数 {len(_preset)} 不为 6，按默认 0 处理")
+            _preset = (0, 0, 0, 0, 0, 0)
+        self.one, self.two, self.three, self.four, self.five, self.six = _preset
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)
 
-        self.page()
-        self.battle()
+        if not self.page():
+            self.log_warning("进入超鬼王页面失败")
+            return False
+        if not self.battle():
+            return False
+        return True
 
     def get_ap(self):
         if self.wait_ocr(match=re.compile("祸主|降临"),
@@ -80,6 +127,7 @@ class UberBossTask(BaseBattleTask):
         else:
             return False
         self.get_ap()
+        return True
 
     def select_boss(self):
         # 进入恢复模式
@@ -153,7 +201,7 @@ class UberBossTask(BaseBattleTask):
                          box=self.box_of_screen(0.87, 0.79, 0.98, 0.96),
                          raise_if_not_found=False):
             self.sleep(2)
-            self.log_info("未发现鬼王")
+            self.log_info("已识别到鬼王召唤入口，准备选择鬼王")
         if self.wait_click_ocr(match=re.compile("全部|队列"),
                                time_out=3,
                                box=self.box_of_screen(0.85, 0.68, 0.99, 0.75),
@@ -192,20 +240,7 @@ class UberBossTask(BaseBattleTask):
         self.sleep(2)
         self.log_info(f"开始挑战{star}星鬼王")
 
-        # # 4. 点击预设并准备
-        # if not self.wait_ocr(
-        #         match=re.compile("预设"),
-        #         box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
-        #         raise_if_not_found=False,
-        #         time_out=6
-        # ):
-        #     self.log_info("未找到预设")
-        #     return False
-        #
-        # self.sleep(2)
-        # self.click_rect_random((0.88, 0.75, 0.95, 0.85))
-
-        # 5. 等待战斗成功
+        # 4. 等待战斗成功
         if self.wait_feature(
                 "Battle_Success",
                 time_out=self.BattleTime,
@@ -221,7 +256,7 @@ class UberBossTask(BaseBattleTask):
 
         self.sleep(1)
 
-        # 6. 再次尝试点击战斗成功界面
+        # 5. 再次尝试点击战斗成功界面
         if self.wait_feature(
                 "Battle_Success",
                 time_out=3,
@@ -234,13 +269,13 @@ class UberBossTask(BaseBattleTask):
         else:
             self.log_info("第一次点到")
 
-        # 7. 更新剩余票数
+        # 6. 更新剩余票数
         remaining = getattr(self, attr) - 1
         setattr(self, attr, remaining)
 
         self.log_info(f"{star}星鬼王战斗结束，剩余票数：{remaining}")
 
-        # 8. 重新识别体力
+        # 7. 重新识别体力
         self.sleep(4)
         if self.get_ap():
             self.log_info("体力识别成功")
@@ -249,200 +284,15 @@ class UberBossTask(BaseBattleTask):
         return True
 
     def battle(self):
+        # 退出条件：select_boss 返回 None（票数耗尽或无满足条件的星级）或单场战斗失败
         while True:
             star = self.select_boss()
 
             if star is None:
                 self.log_info("当前没有满足条件的鬼王")
-                break
+                return True
 
             if not self.fight_boss(star):
                 self.log_info(f"{star}星鬼王战斗失败")
-                break
-
-
-
-
-
-
-
-
-
-    def Battle_page(self):
-        self.click_relative(0.37,0.6,after_sleep=2)
-        if not self.wait_click_ocr(match=re.compile("修行|合训"),
-                               time_out=6,
-                               raise_if_not_found=False):
-            self.log_warning("没有进入战斗")
-        if not self.wait_ocr(match=re.compile("修行|合训"),
-                             time_out=3,
-                             box=self.box_of_screen(0,0,0.2,0.2),
-                             raise_if_not_found=False):
-            self.log_warning("没有进入战斗页面")
-            return False
-        if text := self.ocr(match=re.compile("注灵"),
-                            box=self.box_of_screen(0.83, 0.79, 0.94, 0.93)):
-            self.log_info(f"OCR: {text}")
-            self.log_info("现在是注灵模式")
-            self.isap = True
-        else:
-            self.log_info(f"OCR: {text}")
-            self.log_info("现在是爬塔模式")
-            self.isap = False
-        self.ap_tickets = int(self.config["ApTickets"])
-        self.general_tickets = int(self.config["GeneralTickets"])
-        self.log_info(f"普通搜索票数：{self.general_tickets}")
-        self.log_info(f"注灵搜索的票数{self.ap_tickets}")
-        # if text := self.ocr(threshold=0.8,box=self.box_of_screen(0.76, 0.02, 0.79, 0.06)):
-        #     nums = re.findall(r'\d+', text[0].name)
-        #     self.general_tickets = int(nums[0]) if nums else 0
-        #     self.log_info(f"普通搜索票数：{self.general_tickets}")
-        # if text := self.ocr(threshold=0.8,box=self.box_of_screen(0.93, 0.03, 0.95, 0.06)):
-        #     nums = re.findall(r'\d+', text[0].name)
-        #     self.ap_tickets = int(nums[0]) if nums else 0
-        #     self.log_info(f"注灵搜索的票数{self.ap_tickets}")
-        if self.config["GeneralClimb"]:
-            self.count = 0
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
-            if self.isap:
-                self.click_rect_random((0.91, 0.75, 0.93, 0.78))
-                self.log_info("切换为爬塔")
-                self.isap = False
-
-                self.sleep(0.5)
-            else:
-                self.log_info("爬塔")
-            while self.count < self.general_tickets:
-                self.Battle_process()
-                self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
-                self.log_info(f"第 {self.count} 次体力爬塔战斗结束")
-        if self.config["ApMode"]:
-            if not self.wait_ocr(match=re.compile("修行|合训"),
-                                       time_out=6,
-                                       raise_if_not_found=False):
-                self.log_warning("没有进入战斗")
-            self.count = 0
-            if self.is_sleep:
-                self.next_sleep_count = random.randrange(*(self.count_range))
-            if not self.isap:
-                self.click_rect_random((0.91, 0.75, 0.93, 0.78))
-                self.log_info("切换为注灵爬塔")
-                self.isap = True
-                self.sleep(0.5)
-            else:
-                self.log_info("体力")
-            while self.count < self.ap_tickets:
-                self.log_info("123")
-                self.Battle_process()
-                self.count += 1
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(f"第 {self.count} 次体力爬塔战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
-                self.log_info(f"第 {self.count} 次体力爬塔战斗结束")
-        self.Back_Home()
-
-    def Battle_process(self):
-        if self.wait_ocr(match=re.compile("尚未|发现"),
-                                   box=self.box_of_screen(0.04, 0.54, 0.15, 0.62),
-                                   time_out=3,
-                                   raise_if_not_found=False):
-            self.log_info("没有发现御灵")
-
-            if self.wait_ocr(match=re.compile("搜寻"),
-                                       box=self.box_of_screen(0.83, 0.79, 0.94, 0.93),
-                                       time_out=3,
-                                       raise_if_not_found=False):
-                self.click_rect_random((0.85, 0.8, 0.94, 0.92))
-        else:
-            self.click_rect_random((0.09, 0.18, 0.22, 0.26))
-            self.log_info("发现御灵")
-
-        if text := self.wait_ocr(match=re.compile("挑战"),
-                                       box=self.box_of_screen(0.86, 0.72, 0.94, 0.9)):
-            self.log_info(f"OCR: {text},进入战斗")
-        # self.sleep(1)
-        # self.click_relative(random.uniform(0.705, 0.745), random.uniform(0.827, 0.883))
-        # self.sleep(1)
-        # self.click_relative(random.uniform(0.639, 0.711), random.uniform(0.725, 0.765))
-        self.Lock_team((0.85, 0.6, 0.93, 0.68), lock=True)
-        if self.wait_ocr(match=re.compile("挑战"),
-                                       box=self.box_of_screen(0.86, 0.72, 0.94, 0.9),
-                                   time_out=6,
-                                   raise_if_not_found=False):
-            self.click_rect_random((0.86, 0.74, 0.93, 0.86))
-        else:
-            self.log_info("找不到战斗按钮")
-            return False
-        self.log_info("检测是否为自动")
-        if self.count == 1:
-            self.log_info("进入检测1")
-            self.log_info("检测是否为自动")
-            self.change_auto(self.green,self.GreenNum)
-        else:
-            self.click_green(self.green,self.GreenNum)
-        fail_count = 0
-        while fail_count < 2:
-            result = 1
-            def check():
-                nonlocal result
-                if self.wait_feature('Battle_Success', threshold=0.9,
-                                                   box=self.B('success_box'),
-                                                    raise_if_not_found=False, time_out=1,):
-                    self.log_info("战斗成功")
-                    result = 1
-                    self.sleep(0.2)
-                    self.click_rect_random((0.1, 0.1, 0.9, 0.47))
-                    if res1 := self.find_one('Battle_Success', threshold=0.95,
-                                                              box=self.B('success_box')):
-                        self.click_rect_random((0.1, 0.1, 0.9, 0.47))
-                        self.sleep(0.5)
-                        self.log_info("第一次没点到")
-                    else:
-                        self.log_info("第一次点到")
-                    return True
-                if res := self.find_one('Battle_Failure', threshold=0.95,
-                                        box=self.B('Battle_Failure')):
-                    self.log_info("战斗失败")
-                    result = 2
-                    self.click_rect_random(res)
-                    self.sleep(0.5)
-                    if res1 := self.find_one('Battle_Failure', threshold=0.9,
-                                             box=self.B('Battle_Failure')):
-                        self.click_rect_random(res1)
-                        self.log_info("第一次没点到")
-                        self.sleep(1)
-                        return True
-                    else:
-                        self.log_info("第一次点到")
-                        return True
                 return False
-
-            if self.wait_until(check, time_out=self.BattleTime, settle_time=0, raise_if_not_found=False):
-                if result == 1:
-                    return True
-                fail_count += 1
-                self.log_warning(f"战斗失败，第 {fail_count} 次，重新挑战")
-                if self.wait_ocr(match=re.compile("挑战"),
-                                 box=self.box_of_screen(0.86, 0.72, 0.94, 0.9),
-                                 time_out=6,
-                                 raise_if_not_found=False):
-                    self.click_rect_random((0.86, 0.74, 0.93, 0.86))
-                self.sleep(1)
-            else:
-                self.log_warning("战斗结束超时")
-                return False
-        self.log_warning("失败超过2次")
-        return False
 

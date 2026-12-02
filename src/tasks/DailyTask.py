@@ -2,12 +2,32 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class DailyTask(BaseOmjTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+每日签到 + 礼包屋签到两段：庭院签到位点「一键完成」处理各弹窗；再进商店礼包屋领每日礼包。
+礼包屋签到完成后会推送通知。"""
+    FLOW_CHART = [
+        ("start", "启动：日常-签到"),
+        ("step", "回主页"),
+        ("title", "第一段：庭院签到 Sign"),
+        ("step", "点签到入口 → 签到页 → 点右上方「一键完成」"),
+        ("step", "弹窗清理：结界经验满「确认」/ 五日签到 / Daily_New_Cancel / 万花关闭（点右上）"),
+        ("step", "签到成功弹窗（模板/OCR「成功」）"),
+        ("step", "Home_Button 返回主页"),
+        ("title", "第二段：礼包屋签到 Gift_Shop_Sign"),
+        ("step", "回主页 → 点「商店」→ 点中间 → 确认在商店（不在重进一次）"),
+        ("step", "点「礼包」页签 → Gift_Daily → Gift_Daily_Finish 领取"),
+        ("step", "「获得奖励」卷轴 → 点左上空白关闭（禁点屏幕中心，会弹物品详情）"),
+        ("step", "Home_Button 返回主页（找不到 → return False）"),
+        ("end", "完成（礼包屋段完成时推送通知）"),
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-签到"
         self.description = "签到，黑蛋"
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if not self.Sign():
             return False
@@ -123,17 +143,11 @@ class DailyTask(BaseOmjTask):
         else:
             self.log_info("找不到奖励")
 
-        if self.wait_click_feature('Home_Button', threshold=0.7,
+        if not self.wait_click_feature('Home_Button', threshold=0.7,
                                 box=self.B('Home_Button'),
-                                raise_if_not_found=False, time_out=6,after_sleep=2):
-            return True
-        # self.state.mark_done("gift_shop")  # 测试期间注释
+                                raise_if_not_found=False, time_out=6, after_sleep=2):
+            self.log_warning("礼包屋签到后找不到返回按钮")
+            return False
         self.log_info("礼包屋签到完成", notify=True)
+        return True
 
-
-
-    # ---------- 测试辅助方法 ----------
-
-    def find_home_sign(self):
-        """测试用：在当前帧中匹配 Home_Sign 模板"""
-        return self.find_one('Home_Sign', threshold=0.6)

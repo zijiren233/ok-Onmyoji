@@ -1,91 +1,107 @@
-import random
 import re
 
-from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 
 
+class SoulZonesTask(BaseTeamDungeonTask):
+    """魂土（悲鸣之底）：组队/单人/队员骨架复用 BaseTeamDungeonTask。
 
-class SoulZonesTask(BuffBattleTask):
+    与觉醒流程的差异通过类属性与钩子覆写表达：锁区域、队友等待 60s、
+    建房走「创建队伍」、开战直接点击、首场结算多一步「发现宝藏」弹窗、
+    队长结束走 Back_Home、单人结算走 Treasure 双识别。
+    """
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+魂土（悲鸣之底）：队长组队带好友、队员跟随、单人三种模式；战斗中「发现宝藏」弹窗自动点掉，
+首场后处理默认队伍确认弹窗；解锁换队流程第二场起自动重新上锁（否则会停在准备界面等人工开战）。
+## 要点
+- 队长模式**全员到位才开战**（缺席的队友会被丢下）；
+  等不齐 60 秒记缺席收队返回。
+- 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用默认预设队伍。
+- 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
+- 配置了 Friend 1/2 才等待队友。"""
+    FLOW_CHART = [
+        ("start", "启动：战斗-魂土"),
+        ("dec", "UserStatus 角色?", [
+            ("队长", [
+                ("title", "队长流程"),
+                ("step", "进探索 → 开加成 → 底栏「御魂」→ 御魂页点八岐大蛇"),
+                ("step", "下滑两屏 → 点所选层（悲鸣/神罚/虚无/拾层）"),
+                ("step", "组队：点「组队」→ 创建队伍 → 不公开/仅邀请"),
+                ("step", "邀请好友（Friend 1/2，FindMode 查找）"),
+                ("loop", "战斗循环（AttackNumber / 时限）", [
+                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
+                    ("step", "第二场起重新上锁（解锁换队流程）", "否则停在准备界面等人工点开战"),
+                    ("step", "点开战 → 首场换预设/检测自动，后续 click_green"),
+                    ("step", "Find_finish 等结算", "失败/超时 → return False"),
+                    ("step", "首场后：处理「发现宝藏」与默认队伍确认弹窗"),
+                ]),
+                ("step", "Back → 确认 → Home_Button → Back_Home"),
+            ]),
+            ("单人", [
+                ("title", "单人流程"),
+                ("step", "进探索 → 开加成 → 御魂 → 点所选层（同队长导航）"),
+                ("loop", "战斗循环（AttackNumber / 时限）", [
+                    ("step", "点「挑战」→ Treasure() 等战斗结束", "识别「发现宝藏」（OCR）或 Battle_Finish（模板），先到先处理"),
+                    ("step", "宝藏弹窗点左上关闭；Battle_Finish 补点一次"),
+                ]),
+                ("step", "Home_Button → in_home_and_back"),
+            ]),
+            ("队员", [
+                ("title", "队员流程"),
+                ("step", "解锁换队准备 / 确保锁定"),
+                ("step", "Member_battle：跟随队长进战", "首场换预设/自动；等 Member_Confirm 与队长邀请弹窗"),
+                ("step", "Find_finish 失败/超时 → Back_Home → return False"),
+                ("step", "循环结束 → Back_Home"),
+            ]),
+        ]),
+        ("end", "结束"),
+    ]
+
+    # 魂土与基类（觉醒流程）默认参数的差异项
+    LOCK_BOX = (0.02, 0.87, 0.27, 0.96)
+    INVITE_CONFIRM_BOXES = (
+        (0.39, 0.07, 0.62, 0.28),
+        (0.72, 0.1, 0.94, 0.29),
+    )
+    TEAM_SLOT_BOXES = (
+        (0.39, 0.07, 0.62, 0.28),
+        (0.72, 0.07, 0.94, 0.29),
+    )
+    TEAM_WAIT_TIMEOUT = 60
+    ALONE_INITIAL_LOCK = False
+    EXIT_CONFIRM_BOX = (0.32, 0.52, 0.68, 0.67)
+    LEADER_EXIT_HOME_AND_BACK = False
+    MEMBER_FIRST_ROUND_GREEN = False
+    MEMBER_FAIL_BACK_HOME = True
+    MEMBER_CONFIRM_TIMEOUT = 30
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-魂土"
         self.default_config.update({
-            "UserStatus": "队长",
-            "Friend 1": "",
-            "Friend 2": "",
             "Soul Zones": "悲鸣",
             "OrochiMoans": "",
             "OrochiJudgement": "",
             "OrochiNothingness": "",
         })
         self.config_description.update({
-            "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
-            "Friend 1": "邀请几位就填几位，不邀请请不要填写",
-            "OrochiMoans": "预设队伍编号，格式：组,队（对应悲鸣）请务必填写，不填写会全部用默认队伍，十层使用默认队伍（真的会有大佬打第十层吗）",
+            "Soul Zones": "选择要挑战的御魂副本，拾层使用默认预设队伍",
+            "OrochiMoans": "预设队伍编号，格式：组,队（对应悲鸣）请务必填写，不填写会全部用默认队伍",
             "OrochiJudgement": "预设队伍编号，格式：组,队（对应神罚）请务必填写，不填写会全部用默认队伍",
             "OrochiNothingness": "预设队伍编号，格式：组,队（对应虚无）请务必填写，不填写会全部用默认队伍",
         })
         self.config_type.update({
-            "UserStatus": {
-                "type": "drop_down",
-                "options": ["队长", "队员", "单人"],
-            },
             "Soul Zones": {
                 "type": "drop_down",
                 "options": ["拾层","悲鸣", "神罚", "虚无"],
             },
         })
 
-    def run(self):
-        self.in_home_and_back()
-        self.group, self.team = self._switch_preset_by_soul_zone()
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+    # ---------- 差异钩子 ----------
 
-        if self.config["UserStatus"] == "队长":
-            if not self.SoulZones_page():
-                self.log_warning("SoulZones_page 失败")
-                return False
-            if not self.Leader_page():
-                self.log_warning("Leader_page 失败")
-                return False
-            if not self.Invitation():
-                self.log_warning("Invitation 失败")
-                return False
-            self.log_info("进入battle")
-            self.Leader_battle()
-            return True
-
-        elif self.config["UserStatus"] == "单人":
-            if not self.SoulZones_page():
-                self.log_warning("SoulZones_page 失败")
-                return False
-            self.Alone_battle()
-            return True
-
-        else:  # 队员
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_warning("找不到探索 Home_Sign")
-            self.info_set("步骤", "进入探索页面")
-
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
-            else:
-                self.log_info("not open buff")
-
-            self.log_info("等待邀请")
-            if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
-                                        box=self.B('Invitation_Confirm'),
-                                        raise_if_not_found=False, time_out=300, after_sleep=1):
-                if self.Member_battle():
-                    return True
-                else:
-                    return False
-            else:
-                self.log_warning("等待邀请超时")
-                return False
+    def _before_dungeon_enter(self):
+        return self._switch_preset_by_soul_zone()
 
     def _switch_preset_by_soul_zone(self):
         """根据 Soul Zones 选择，从对应的魂XX配置中解析 组,队 并切换预设。"""
@@ -109,6 +125,63 @@ class SoulZonesTask(BuffBattleTask):
         group, team = self._parse_preset(self.config["Preset Team"])
         return group, team
 
+    def _enter_team_room(self):
+        """魂土组队页多一步「创建队伍」确认。"""
+        self.wait_click_ocr(match=re.compile("创建|队伍"), box=self.box_of_screen(0.75, 0.8, 0.93, 0.94),
+                            time_out=6, raise_if_not_found=False)
+
+    def _prepare_and_start_battle(self):
+        """魂土不做准备页扫描，第二场起重新上锁后直接点开战。"""
+        if self.count >= 2:
+            # 解锁换队流程第二场起重新上锁，否则停在准备界面等人工开战
+            self._lock_team_by_config(lock=True)
+        self.click_relative(0.95, 0.90, after_sleep=0.5)
+        self.log_info("进入battle")
+
+    def _leader_first_settle_extra(self):
+        """队长模式首场结算后先处理「发现宝藏」弹窗。"""
+        if self.wait_ocr(match=re.compile('发现宝藏'), time_out=1, box=self.box_of_screen(0.36, 0.18, 0.65, 0.33)):
+            self.click_relative(0.1, 0.1, after_sleep=1)
+        self.sleep(1)
+
+    def _member_first_settle_extra(self):
+        """队员模式首场结算后先处理「发现宝藏」弹窗。"""
+        if self.wait_ocr(match=re.compile('发现宝藏'), time_out=1, box=self.box_of_screen(0.36, 0.18, 0.65, 0.33)):
+            self.click_relative(0.1, 0.1, after_sleep=0.5)
+
+    def _alone_round(self):
+        """单人模式单场：点挑战 → Treasure 双识别等战斗结束。"""
+        if self.ocr_and_click(['挑战'], box=self.box_of_screen(0.87, 0.79, 0.98, 0.90)):
+            self.log_info('点击挑战')
+        result = self.Treasure()  # 每场都等待战斗结束
+        if result == 'treasure':
+            self.click_relative(0.1, 0.1, after_sleep=0.5)
+            self.log_info("战斗结算：发现宝藏")
+            return True
+        if result == 'finish':
+            self.wait_click_feature('Battle_Finish', threshold=0.7,
+                                    box=self.B('Battle_Finish'),
+                                    raise_if_not_found=False, time_out=5,
+                                    after_sleep=1)
+            return True
+        if res := self.wait_feature('Battle_Finish', threshold=0.7,
+                                    box=self.B('Battle_Finish'),
+                                    raise_if_not_found=False, time_out=5):
+            self.sleep(1)
+            self.click(res, after_sleep=1)
+        else:
+            self.log_warning("单人战斗：未找到结算按钮 Battle_Finish")
+        return True
+
+    def _alone_exit(self):
+        """单人模式结束：Home_Button → 回主页。"""
+        self.wait_click_feature("Home_Button", box=self.B("Home_Button"), threshold=0.8,
+                                raise_if_not_found=False, time_out=6, after_sleep=2)
+        self.in_home_and_back()
+        return True
+
+    # ---------- 副本导航与结算识别 ----------
+
     def SoulZones_page(self):
         self.into_explore()
 
@@ -128,7 +201,7 @@ class SoulZonesTask(BuffBattleTask):
             self.log_info('找不到Soul')
             return False
 
-        if text:=self.wait_ocr(match=re.compile("御魂"),box=self.box_of_screen(0.11,0,0.17,0.1)):
+        if text:=self.wait_ocr(match=re.compile("御魂"),box=self.box_of_screen(0.11,0,0.17,0.1),time_out=6):
 
             self.click_relative(0.2,0.5,after_sleep=1)
             self.log_info('点击八岐大蛇')
@@ -138,20 +211,22 @@ class SoulZonesTask(BuffBattleTask):
         self._swipe(0.11,0.69,0.11,0.22,0.5)
         self.sleep(0.5)
         if text:=self.ocr_and_click(self.config["Soul Zones"],1,box=self.box_of_screen(0.06,0.43,0.16,0.94),time_out=6):
-                self.log_info('寻找悲鸣')
+                self.log_info(f"寻找{self.config['Soul Zones']}")
                 return True
         else:
-            self.log_info('找不到悲鸣')
+            self.log_info(f"找不到{self.config['Soul Zones']}")
             return False
+
     def Treasure(self):
+        """等待战斗结束：先到先处理「发现宝藏」（OCR）与 Battle_Finish（模板）。"""
         def check_battle_end():
             if self.count == 1:
                 if self.find_one('Battle_Finish', threshold=0.7,
                                     box=self.B('Battle_Finish')):
                     return 'finish'
-                if self.ocr("发现宝藏",
-                            box=self.box_of_screen(0.36, 0.18, 0.65, 0.33)):
-                    return 'treasure'
+            if self.ocr(match=re.compile('发现宝藏'),
+                        box=self.box_of_screen(0.36, 0.18, 0.65, 0.33)):
+                return 'treasure'
             else:
                 if self.find_one('Battle_Finish', threshold=0.7,
                                     box=self.B('Battle_Finish')):
@@ -163,225 +238,6 @@ class SoulZonesTask(BuffBattleTask):
                 raise_if_not_found=False,
             )
         return result
-        
 
-
-#region 队长   
-    def Leader_page(self):
-        if self.ocr_and_click(['组队'],box=self.box_of_screen(0.74,0.82,0.83,0.92)):
-            self.log_info('点击组队')
-        self.sleep(0.5)
-        self.wait_click_ocr(match=re.compile("创建|队伍"),box=self.box_of_screen(0.75, 0.8, 0.93, 0.94),time_out=6,
-                            raise_if_not_found=False)
-
-        if text:=self.ocr_and_click(['不公开','仅邀请',],box=self.box_of_screen(0.61,0.67,0.78,0.74)):
-            self.log_info(f"OCR: {text}")
-            self.click_relative(0.68,0.80,after_sleep=1)
-            return True
-        return False
-
-
-    def Invitation(self):
-        if text := self.wait_ocr(match = re.compile("协战|队伍"),
-                                  box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
-            self.log_info(f"OCR: {text}")
-
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
-
-        for i, f in enumerate(targets):
-            if i == 0:
-                ok = self._invite_one(f, (0.50, 0.34), (0.39, 0.07, 0.62, 0.28),findmode=self.config["FindMode"])
-            else:
-                ok = self._invite_one(f, (0.83, 0.34), (0.72, 0.1, 0.94, 0.29),findmode=self.config["FindMode"])
-            if not ok:
-                return False
-        return True
-
-            
-
-    def Leader_battle(self):
-        targets = [self.config["Friend 1"]]
-        if self.config["Friend 2"]:
-            targets.append(self.config["Friend 2"])
-        if self.config["Lock Team Enable"]:
-            # 解锁状态 准备换队伍
-            self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=False)
-        else:
-            # 不换
-            self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=True)
-
-    
-        self.count = 1
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
-
-        while(self.count <= self.AttackNumber):
-            ok = False
-            ok1 = False
-            ok2 = False
-            # if i == 0:
-            #     ok = self.wait_feature("Is_Friend", threshold=0.9,
-            #                            box=self.box_of_screen(0.48, 0.33, 0.53, 0.38),
-            #                            raise_if_not_found=False, time_out=30)
-            # else:
-            #     ok = self.wait_feature("Is_Friend", threshold=0.9,
-            #                            box=self.box_of_screen(0.81, 0.33, 0.86, 0.38),
-            #                            raise_if_not_found=False, time_out=30)
-            for i, f in enumerate(targets):
-                if i == 0:
-                    self.log_info("等待队友1")
-                    if self.wait_ocr(box=self.box_of_screen(0.39, 0.07, 0.62, 0.28),time_out=60,
-                                       raise_if_not_found=False):
-                        ok1 = True
-                        ok = True
-                        self.log_info("队友1进入队伍")
-
-                else:
-                    self.log_info("等待队友2")
-                    if self.wait_ocr(box=self.box_of_screen(0.72, 0.07, 0.94, 0.29), time_out=60,
-                                       raise_if_not_found=False):
-                        ok2 = True
-                        ok = True
-                        self.log_info("队友2进入队伍")
-            if ok:
-                self.click_relative(0.95,0.90,after_sleep=0.5)
-                self.log_info("进入battle")
-
-                if self.count == 1:
-                    self.log_info("进入检测1")
-                    if self.config["Lock Team Enable"]:
-                        self.Change_team(self.group, self.team)
-
-                    self.log_info("检测是否为自动")
-                    self.change_auto(self.green,self.GreenNum)
-                else:
-                    self.click_green(self.GreenNum)
-
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("战斗失败！！")
-                    return False
-                elif res == 3:
-                    self.log_warning("战斗超时！！")
-                    return False
-
-                if self.count == 1:
-                    if self.wait_ocr("发现宝藏",time_out=1,box=self.box_of_screen(0.36,0.18,0.65,0.33)):
-                        self.click_relative(0.1,0.1,after_sleep=1)
-                    self.sleep(1)
-                    if self.wait_click_ocr(match=re.compile("默认"),box=self.box_of_screen(0.43, 0.45, 0.6, 0.56),raise_if_not_found=False, time_out=6):
-                        if not (self.ocr_and_click('确定',time_out=6,box=self.box_of_screen(0.31, 0.5, 0.69, 0.79))):
-                            self.log_warning("找不到确定")
-                    else:
-                        self.log_warning("找不到Leader_Invitation")
-
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(
-                            f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
-                self.count+=1
-                self.trigger_count+=1
-            else:
-                if not ok1:
-                    self.log_info("队友1不在了")
-                if not ok2:
-                    self.log_info("队友2不在了")
-                self.Back_Home()
-                return False
-        if not self.wait_click_feature('Back', threshold=0.7,
-                                            box=self.B('Back'),
-                                            raise_if_not_found=False, time_out=5, after_sleep=1):
-            self.log_warning("找不到Back")
-        if self.ocr_and_click("确定",box=self.box_of_screen(0.32, 0.52, 0.68, 0.67)):
-            self.wait_click_feature("Home_Button",box=self.B("Home_Button"),threshold=0.8,time_out=6,after_sleep=2)
-        if self.Back_Home():
-            return True
-        else:
-            return False
-#endregion
-
-    def Alone_battle(self):
-        self.count = 1
-        while(self.count <= self.AttackNumber):
-            if self.ocr_and_click(['挑战'],box=self.box_of_screen(0.87,0.79,0.98,0.90)):
-                self.log_info('点击挑战')   
-            if self.count == 1:
-                result = self.Treasure()
-                if result == 'treasure':
-                    self.click_relative(0.1, 0.1, after_sleep=0.5)
-                    self.log_info(f"第 {self.count} 次战斗结束(宝藏) 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    continue
-                elif result == 'finish':
-                    self.wait_click_feature('Battle_Finish', threshold=0.7,
-                                                box=self.B('Battle_Finish'),
-                                                raise_if_not_found=False, time_out=5,
-                                                after_sleep=1)
-                    self.log_info(f"第 {self.count} 次战斗结束 总共{self.config['AttackNumber']} 第 {self.trigger_count} 次战斗")
-                    self.count += 1
-                    self.trigger_count += 1
-                    continue
-            if res := self.wait_feature('Battle_Finish', threshold=0.7,
-                                    box=self.B('Battle_Finish'),
-                                    raise_if_not_found=False, time_out=5):
-                    self.sleep(1)
-                    self.click(res,after_sleep=1)
-            else:
-                self.log_warning("找不到Battle_Finish 222")
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-            self.count+=1
-            self.trigger_count+=1
-        self.wait_click_feature("Home_Button",box=self.B("Home_Button"),threshold=0.8,time_out=6,after_sleep=2)
-        self.in_home_and_back()
-
-    def Member_battle(self):
-        self.count = 1
-        if self.config["Lock Team Enable"]:
-            # 解锁状态 准备换队伍
-            self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=False)
-        else:
-            # 不换
-            self.Lock_team((0.02, 0.87, 0.27, 0.96), lock=True)
-        while self.count <= self.AttackNumber :
-            if self.count == 1:
-                self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
-
-                self.log_info("检测是否为自动")
-                self.change_auto(self.green,self.GreenNum)
-            else:
-                self.click_green(self.green,self.GreenNum)
-
-            if self.Find_finish(self.BattleTime) != 1:
-                self.Back_Home()
-                return False
-            if self.count == 1:      
-                if self.wait_ocr("发现宝藏",time_out=1,box=self.box_of_screen(0.36,0.18,0.65,0.33)):
-                    self.click_relative(0.1,0.1,after_sleep=0.5)
-                if not self.wait_click_feature('Member_Confirm', threshold=0.7,
-                                        box=self.B('Member_Confirm'),
-                                        raise_if_not_found=False, time_out=30, after_sleep=1):
-                    self.log_warning("找不到Member_Confirm")
-                if  self.wait_click_feature('Leader_Invitation', threshold=0.7,
-                                        box=self.B('Leader_Invitation'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-                        if not (self.ocr_and_click('确定',time_out=6,box=self.box_of_screen(0.45,0.45,0.70,0.70))):
-                            self.log_warning("找不到确认")       
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
-            self.count += 1
-            self.trigger_count+=1
-        if self.Back_Home():
-            return True
-        else:
-            return False
-
-
+    # 基类 _run_impl 调用的副本导航钩子
+    dungeon_page = SoulZones_page

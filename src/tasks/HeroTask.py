@@ -9,12 +9,12 @@ class HeroTask(BuffBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-英杰试炼"
-        self.description = "暂时只支持阴阳师经验本"
+        self.description = "英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼"
         self.default_config.update({
             "Hero": "源赖光",
         })
         self.config_description.update({
-            "Hero":"经验副本选择"
+            "Hero": "选择挑战的英杰：源赖光（鬼兵演武）或藤原道长（传承试炼）",
         })
         self.config_type.update({
             "Hero": {
@@ -24,15 +24,22 @@ class HeroTask(BuffBattleTask):
         })
         self.israikou = True
     def run(self):
+        self._humanize_reset()
+        try:
+            return self._run_impl()
+        finally:
+            self.close_buff_after_task()
+
+    def _run_impl(self):
         self.in_home_and_back()
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        self.is_sleep, self.count_range, self.time_range = self._random_sleep(self.config["RandomSleep"])
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)
         if not self.hero_page():
             return False
         if not self.battle_page():
             return False
+        return True
 
 
     def hero_page(self):
@@ -92,30 +99,30 @@ class HeroTask(BuffBattleTask):
                 if self.wait_ocr(match=re.compile("鬼兵|演武"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
                          time_out=6,raise_if_not_found=False):
                     self.log_info("进入鬼兵演武经验副本")
-                    self.battle()
+                    return self.battle()
                 else:
                     return False
+            return False
         else:
             if self.wait_click_ocr(match=re.compile("传承|试炼|经验"), box=self.box_of_screen(0.22, 0.23, 0.32, 0.68),
                          time_out=6,raise_if_not_found=False):
                 if self.wait_ocr(match=re.compile("传承|试炼"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
                          time_out=6,raise_if_not_found=False):
                     self.log_info("进入传承试炼经验副本")
-                    self.battle()
+                    return self.battle()
                 else:
                     return False
+            return False
     def battle(self):
         self.count = 1
 
-        if self.is_sleep:
-            self.next_sleep_count = random.randrange(*(self.count_range))
         if self.config["Lock Team Enable"]:
             # 解锁状态 准备换队伍
             self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=False)
         else:
             # 不换
             self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
-        while self.count <= self.AttackNumber:
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
@@ -124,10 +131,11 @@ class HeroTask(BuffBattleTask):
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
 
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
                                 time_out=6,raise_if_not_found=False):
+                self._no_challenge = 0   # 成功点中即清零：实例跨轮复用，残留计数会让下一轮 OCR 抖动误判连败
                 self.log_info("进入战斗")
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
@@ -136,15 +144,14 @@ class HeroTask(BuffBattleTask):
                 elif res == 3:
                     self.log_warning("战斗超时！！")
                     return False
-                if self.is_sleep:
-                    self.log_info(f"会在第{self.next_sleep_count}次休息")
-                    if self.count >= self.next_sleep_count:
-                        self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                        a = random.randrange(*(self.time_range))
-                        self.log_info(
-                            f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                        self.sleep(a)
+                self._grind_rest("英杰试炼")  # 时间制短休
                 self.count += 1
+            else:
+                # 连续找不到「挑战」（当日次数用尽/入口异常）时按上限退出，避免空转
+                self._no_challenge = getattr(self, '_no_challenge', 0) + 1
+                if self._no_challenge >= 3:
+                    self.log_warning("连续 3 次找不到「挑战」按钮，结束英杰试炼")
+                    return False
         return True
 
 

@@ -1,11 +1,26 @@
 import re
 import random
-from datetime import datetime, timedelta
-from src.tasks.BaseBattleTask import BaseBattleTask
-from datetime import datetime, timedelta
 from src.tasks.BuffBattleTask import BuffBattleTask
 
 class GoryouRealmTask(BuffBattleTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+御灵副本（神龙/白藏主/黑豹/孔雀四选一）：进探索开加成 → 底栏「御灵」→ 点选配置的御灵 →
+循环点「挑战」打满次数/时限；场间 _grind_rest 时间制短休。失败/超时直接结束。"""
+    FLOW_CHART = [
+        ("start", "启动：战斗-御灵"),
+        ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
+        ("step", "进探索 → 开加成 → 底栏「御灵」→ 确认「御灵|之境」页"),
+        ("step", "按配置点对应御灵", "神龙/白藏主/黑豹/孔雀 各自固定区域"),
+        ("step", "锁定阵容（解锁流程换队）"),
+        ("loop", "战斗循环（AttackNumber / 时限）", [
+            ("step", "点「挑战」→ 首场换预设/检测自动，后续 click_green"),
+            ("step", "Find_finish 等结算", "失败/超时 → return False"),
+            ("step", "_grind_rest 短休（时间制）"),
+        ]),
+        ("step", "Back_Home"),
+        ("end", "结束"),
+    ]
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-御灵"
@@ -21,6 +36,13 @@ class GoryouRealmTask(BuffBattleTask):
             },
         })
     def run(self):
+        self._humanize_reset()
+        try:
+            return self._run_impl()
+        finally:
+            self.close_buff_after_task()
+
+    def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
@@ -30,7 +52,7 @@ class GoryouRealmTask(BuffBattleTask):
             self.log_warning("找不到页面")
             return False
         if not self.battle():
-            self.log_warning("Leader_page 失败")
+            self.log_warning("御灵战斗失败")
             return False
         self.Back_Home()
 
@@ -66,7 +88,7 @@ class GoryouRealmTask(BuffBattleTask):
         else:
             # 不换
             self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
-        while self.count <= self.AttackNumber:
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")
@@ -78,7 +100,7 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
-                self.click_green(self.GreenNum)
+                self.click_green(self.green, self.GreenNum)
             res = self.Find_finish(self.BattleTime)
             if res == 2:
                 self.log_warning("战斗失败！！")
@@ -87,16 +109,7 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
 
-            if self.is_sleep:
-                self.log_info(f"会在第{self.next_sleep_count}次休息")
-                if self.count >= self.next_sleep_count:
-                    self.next_sleep_count = self.count + random.randrange(*(self.count_range))
-                    a = random.randrange(*(self.time_range))
-                    self.log_info(
-                        f"第 {self.count} 次战斗结束,休息{a}秒，下次休息{self.next_sleep_count}")
-                    self.sleep(a)
-            else:
-                self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber}")
+            self._grind_rest("御灵")  # 时间制短休
             self.count += 1
             self.trigger_count += 1
         return True

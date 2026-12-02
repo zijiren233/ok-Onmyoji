@@ -1,37 +1,36 @@
-from datetime import datetime
-
 from src.tasks.BaseOmjTask import BaseOmjTask
-from ok import TriggerTask , Logger
-logger = Logger.get_logger(__name__)
+from ok import TriggerTask
+
 
 class AutoLoginTask(TriggerTask, BaseOmjTask):
+    """后台自动登录任务：定时检测登录状态并在未登录时尝试进入游戏。"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config = {'_enabled': True}
         self.trigger_interval = 5
         self.count = 0
-        self.name = "Auto Login"
-        self.description = "Auto Login After Game Starts"
+        self.name = "自动登录"
+        self.description = "游戏启动后自动检测并完成登录"
 
     def on_create(self):
         super().on_create()
         self._enabled = False
         self.logged_in = False  # 每次启动强制重置
-        self.recovery_needed = False
 
     def run(self):
+        self._humanize_reset()
         if self.logged_in:
-            self.log_info(f"{self.logged_in} logged in")
-            self.log_info(f"logged in: {self.logged_in}")
-            pass
+            self.log_debug("当前已登录，跳过登录检查")
         elif self.base_scene():
             self.logged_in = True
-            self.recovery_needed = False
-            self.onetime_failed =False
+            # 现状：会清除全局手动任务失败标志，若同时启用 AutoRecover 可能吞掉待恢复的失败状态
+            self.onetime_failed = False
         else:
             while self.count < 10 and self.logged_in is False:
                 self.count += 1
                 if self.log_page():
+                    self.count = 0  # 登录成功后归零，避免实例跨轮复用残留计数
                     return True
             self.count = 0
             self.restart_game()

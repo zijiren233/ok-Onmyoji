@@ -10,6 +10,7 @@ class RestartGameTask(BaseOmjTask):
         self.description = "强制停止阴阳师并重新启动"
 
     def run(self):
+        self._humanize_reset()
         if self.restart_game():
             self.log_info("游戏重启成功", notify=True)
         else:

@@ -4,6 +4,54 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class DelegationTask(BaseOmjTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+式神委派日常：先收取已完成的委派（「完成」→ 确认弹窗 → 「顺利/达成」结算关闭），再按配置
+勾选的委派任务（鸟之羽/寻找耳环/猫老大/接送弥助/奇怪的痕迹/弥助的画/以鱼为礼）逐个派团。
+## 要点
+- 收尾点 OCR 命中的「完成」按钮 + 最多 6 轮防死循环。
+- 派团流程：点任务 → 「召回」在=未完成跳过；「跳过」动画 → 上滑；正常 → 一键选择 → 出发。
+- 未配置任何委派 → 直接完成（只收不派）。"""
+    FLOW_CHART = [
+        ("start", "启动：日常-式神委派"),
+        ("step", "进探索 → 底栏「式神委派」入口（模板优先，OCR 兜底）"),
+        ("title", "收取已完成的委派 Finish_delegation"),
+        ("step", "上滑到委派列表顶部"),
+        ("loop", "逐个收取（最多 6 轮）", [
+            ("step", "点 OCR 命中的「完成」按钮", "点命中位置而非固定坐标"),
+            ("step", "等确认弹窗「完成」（pre_action 点领取位）→ 点「顺利/达成」关结算"),
+            ("dec", "回到式神委派页?", [
+                ("否", [
+                    ("step", "警告「没有回到式神委派」→ return False"),
+                ]),
+                ("是", [
+                    ("step", "继续收下一个"),
+                ]),
+            ]),
+        ]),
+        ("title", "派出新委派 Delegation_select"),
+        ("step", "按配置收集已启用的委派名 → 正则一键匹配可见任务"),
+        ("dec", "有启用的委派?", [
+            ("无", [
+                ("step", "只收不派，直接完成"),
+            ]),
+            ("有", [
+                ("loop", "逐个点击匹配到的委派", [
+                    ("step", "点任务 → 「召回」在 = 未完成，跳过"),
+                    ("dec", "「跳过」动画出现?", [
+                        ("是", [
+                            ("step", "重新进委派 → 上滑刷新"),
+                        ]),
+                        ("否", [
+                            ("step", "委派面板：一键选择 → 出发 → 回式神委派页"),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ("step", "Home_Button → in_home_and_back"),
+        ("end", "结束"),
+    ]
 
     # 配置项 → 游戏内中文翻译
     DELEGATION_MAP = {
@@ -29,25 +77,26 @@ class DelegationTask(BaseOmjTask):
             "Fish":False ,
         })
         self.config_description.update({
-            "Bird Feather": "50体力->20片大蛇的逆鳞",
-            "Find Earring": "300体力->金币28万",
-            "Cat Boss": "300体力->四星白蛋",
-            "Miyoshino": "100体力->三星结界卡",
-            "Miyoshino Painting": "300体力->六星变异卡",
-            "Strange Trace": "100体力->金币九万八",
-            "Fish":"四星结界卡" ,
+            "Bird Feather": "委派「鸟之羽」：50体力→大蛇的逆鳞×20",
+            "Find Earring": "委派「寻找耳环」：300体力→金币×28万",
+            "Cat Boss": "委派「猫老大」：300体力→四星白蛋",
+            "Miyoshino": "委派「接送弥助」：100体力→三星结界卡",
+            "Strange Trace": "委派「奇怪的痕迹」：100体力→金币×9.8万",
+            "Miyoshino Painting": "委派「弥助的画」：300体力→六星变异卡",
+            "Fish": "委派「以鱼为礼」：四星结界卡",
         })
 
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         if not self.Delegation_page():
-            self.log_warning("Delegation_page 失败")
+            self.log_warning("进入式神委派页面失败")
             return False
         if not self.Finish_delegation():
-            self.log_warning("Finish_delegation 失败")
+            self.log_warning("收取已完成委派失败")
             return False
-        if not self.Delegation_selet():
-            self.log_warning("Delegation_selet 失败")
+        if not self.Delegation_select():
+            self.log_warning("派出新委派失败")
             return False
         if self.wait_click_feature('Home_Button', box=self.B('Home_Button'), time_out=3,threshold=0.8):
             self.log_info('点击 Home_Button')
@@ -73,7 +122,7 @@ class DelegationTask(BaseOmjTask):
             else:
                 self.log_info('找不到式神委派')
                 return False
-    def Delegation_selet(self):
+    def Delegation_select(self):
         """根据用户配置，在委派列表中识别并点击已启用的委派任务。"""
         self.log_info('进入委派任务')
         self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
@@ -131,11 +180,15 @@ class DelegationTask(BaseOmjTask):
         self.log_info('检查是否有已完成的委派')
         self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
         self.sleep(1)
-        while (self.ocr(match=re.compile("完成"),
-                                        box=self.B("Delegation"))):
+        # 直接点 OCR 命中的「完成」按钮（固定坐标只对第一行有效），轮数上限防死循环
+        rounds = 0
+        while self.wait_click_ocr(match=re.compile("完成"), time_out=1,
+                                  box=self.B("Delegation")):
+            rounds += 1
+            if rounds > 6:
+                self.log_warning("完成委派收尾超过 6 轮，放弃")
+                return False
             self.sleep(0.5)
-            self.click_relative(0.93, 0.27)
-            # self.click_relative(0.89, 0.44, after_sleep=1) ？？？
             self.wait_until(condition=lambda:self.wait_click_ocr(match=re.compile("完成"),time_out=1,
                                                                  box=self.box_of_screen(0.73, 0.35, 0.93, 0.53)),
                                             time_out=20, pre_action= click, settle_time=0
@@ -143,7 +196,7 @@ class DelegationTask(BaseOmjTask):
 
             if not self.ocr_and_click(['顺利', "达成"], 1,
                                         box=self.box_of_screen(0.26, 0.05, 0.8, 0.29), raise_if_not_found=False):
-                self.log_warning("找不到Battle_Success_Soul")
+                self.log_warning("找不到「顺利/达成」结算")
             if not self.wait_ocr(match=re.compile("式神|委派"),time_out=6,
                                  box=self.box_of_screen(0.11,0,0.17,0.1),
                                  raise_if_not_found=False):

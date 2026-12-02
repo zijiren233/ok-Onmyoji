@@ -4,6 +4,28 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class AreaBossTask(BaseBattleTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+地域鬼王每日挑战：按「Area Boss」配置筛选页签（悬赏/热门/最新/征服/收藏），三只鬼王轮换
+挑战（1 级锁定阵容自动战斗即可）；建议锁定阵容（打鬼王限定式神）。
+## 要点
+- 筛选页已开时直点配置页签；没开 → 点「筛选」按钮（模板优先、OCR 兜底）再点页签。
+- 三只鬼王按 1→2→3 轮换挑战；每日挑战完成后自动关弹窗收尾。"""
+    FLOW_CHART = [
+        ("start", "启动：日常-战斗-地域鬼王"),
+        ("step", "进探索 → 底栏「地域鬼王」入口（模板优先，OCR 兜底）"),
+        ("loop", "挑战循环（AttackNumber / 时限）", [
+            ("step", "筛选页已开 → 直点配置的页签", "没开 → 点「筛选」按钮（模板/OCR）再点页签"),
+            ("step", "轮换点鬼王行：第 N 场 = (N-1)%3+1 行", "三只鬼王轮换，越界取模"),
+            ("step", "锁定阵容（地域鬼王建议锁定打 1 级自动战斗）"),
+            ("step", "点「挑战」→ 解锁流程换预设 → 检测自动 → click_green"),
+            ("step", "Find_finish 等结算", "失败/超时 → return False"),
+            ("step", "Daily_New_Cancel 关闭「今日挑战完成」弹窗", "找不到 → Back_Home → return False"),
+        ]),
+        ("step", "Back_Home"),
+        ("end", "结束"),
+    ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-地域鬼王"
@@ -12,8 +34,7 @@ class AreaBossTask(BaseBattleTask):
             "Area Boss": "悬赏",
         })
         self.config_description.update({
-            "RandomSleep": "对于鬼王来说这个功能没什么用将参数改为0,0,0,0,0即可",
-            "Area Boss": "打谁，强烈建议打收藏",
+            "Area Boss": "要挑战的鬼王筛选页签：悬赏/热门/最新/征服/收藏；页内三只鬼王按 1→2→3 轮换挑战",
             "Lock Team Enable": "地域鬼王很特殊，为了避免出现打鬼王限定式神建议不要勾选此项，锁定阵容打1级自动战斗即可",
         })
         self.config_type.update({
@@ -26,6 +47,7 @@ class AreaBossTask(BaseBattleTask):
 
     def run(self):
 
+        self._humanize_reset()
         self.in_home_and_back()
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
         if self.config["Preset Enable"]:
@@ -34,14 +56,13 @@ class AreaBossTask(BaseBattleTask):
             self.log_warning("找不到鬼王页面")
             return False
         if not self.Battle():
-            self.log_warning("battle失败")
+            self.log_warning("地域鬼王挑战失败")
             return False
         self.sleep(1)
         self.Back_Home()
         return True
 
     def AreaBoss_page(self):
-        # self.In_Home()
         self.into_explore()
 
         if self.wait_click_feature('Exploration_AreaBoss', threshold=0.7,
@@ -61,9 +82,17 @@ class AreaBossTask(BaseBattleTask):
     def Battle(self):
         self.log_info("进入battle")
         self.count = 1
-        while(self.count <= self.AttackNumber):
-            if not (text := self.ocr_and_click(['收', '藏'],0.5, time_out=2, box=self.B('Areaboss_Filter_Page'))):
+        self.trigger_count = 1  # 任务实例跨次启动复用，不重置会在第二次运行首战越界
+        group_rows = {
+            1: (0.84, 0.32, 0.9, 0.42),
+            2: (0.84, 0.53, 0.9, 0.63),
+            3: (0.84, 0.75, 0.9, 0.84),
+        }
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            # 筛选页已开时直点配置的页签
+            if text := self.ocr_and_click(self.config["Area Boss"], 0.5, time_out=2, box=self.B('Areaboss_Filter_Page')):
                 self.log_info(f"OCR: {text}")
+            else:
                 if self.wait_click_feature('Areaboss_Filter', threshold=0.7,
                                             box=self.B('Areaboss_Filter'),
                                             raise_if_not_found=False, time_out=5, after_sleep=1):
@@ -75,12 +104,7 @@ class AreaBossTask(BaseBattleTask):
                                     box=self.B('Areaboss_Filter_Page'),
                                     time_out=3)
             self.sleep(1)
-            group_rows = {
-                1: (0.84, 0.32, 0.9, 0.42),
-                2: (0.84, 0.53, 0.9, 0.63),
-                3: (0.84, 0.75, 0.9, 0.84),
-            }
-            self.click_rect_random(group_rows[self.trigger_count])
+            self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模
             if self.config["Lock Team Enable"]:#地域鬼王的锁定是放在循环内部的
                 # 解锁状态 准备换队伍
                 self.Lock_team((0.86,0.88,1,1), lock=False)
@@ -111,14 +135,7 @@ class AreaBossTask(BaseBattleTask):
                 self.log_warning("找不到Daily_New_Cancel")
                 self.Back_Home()
                 return False
-            self.log_info(f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count+=1
             self.trigger_count+=1
         return True
-
-    def Battle_process(self):
-        pass
-
-        
-        
-        

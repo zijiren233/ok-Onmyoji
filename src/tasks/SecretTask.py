@@ -1,19 +1,45 @@
 import re
 
 from src.tasks.BaseBattleTask import BaseBattleTask
-from datetime import datetime, timedelta
 class SecretTask(BaseBattleTask):
+    COUNT_DRIVEN = False   # 非次数驱动：逐个「未通关」章节打完为止，移除无效的「挑战时限」选项
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+周常秘闻副本竞速：进秘闻页 → 下滑到最底 → 点第一个副本 → 「进入」竞速 → 循环扫「未通关」
+逐个打完（最多 10 层），全部通关后退出回主页。定位是给小号/不打竞速的玩家稳定通关，
+组一套稳定阵容即可。
+## 要点
+- 解锁换队流程第二场起重新上锁（否则会停在准备界面等人工开战）。
+- 结算是秘闻专用链路（Battle_Finish/Battle_Success 合并识别）。"""
+    FLOW_CHART = [
+        ("start", "启动：周常-秘闻竞速"),
+        ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
+        ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
+        ("step", "点顶部 → 下滑到列表底部 → 点第一个副本 → 「进入」竞速"),
+        ("loop", "逐层挑战（count ≤ 10）", [
+            ("dec", "扫到「未通关」?", [
+                ("否", [
+                    ("step", "挑战完成，退出循环"),
+                ]),
+                ("是", [
+                    ("step", "第二场起重新上锁 → 点进入战斗"),
+                    ("step", "首场换预设/检测自动，后续 click_green"),
+                    ("step", "秘闻专用结算识别", "失败/超时 → return False"),
+                ]),
+            ]),
+        ]),
+        ("step", "点左上退出 → Back_Home"),
+        ("end", "结束"),
+    ]
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "周常-秘闻竞速"
-        self.description = "本任务的初衷是给小号和不挑战竞速的玩家使用，组一个可以稳定通关的阵容即可，重点是稳定"
+        self.description = "自动通关秘闻副本竞速：逐层挑战「未通关」章节直到全部通关，配置一套稳定通关的阵容即可"
 
         self.default_config.update({
         })
-        self.config_description.update({
-            "AttackNumber": "对于秘闻无需填写",
-        })
     def run(self):
+        self._humanize_reset()
         self.in_home_and_back()
         self.group, self.team = self._parse_preset(self.config["Preset Team"])
         if self.config["Preset Enable"]:
@@ -59,7 +85,6 @@ class SecretTask(BaseBattleTask):
             self.log_info("进入秘闻战斗")
         self.count = 1
         if self.config["Lock Team Enable"]:
-            self.log_info("1")
             #解锁状态 准备换队伍
             self.Lock_team((0.86, 0.93, 0.9, 1.0),lock=False)
         else:

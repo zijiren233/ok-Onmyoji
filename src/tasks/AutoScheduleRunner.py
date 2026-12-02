@@ -1,13 +1,12 @@
 """后台调度器：按用户配置的时间表自动执行任务。"""
 import json
 import os
-import re
 from src.tasks.BaseOmjTask import BaseOmjTask
 from datetime import datetime, timedelta
 
-from ok import TriggerTask
+from ok import TriggerTask, TaskDisabledException
 from ok.util.config import Config
-from src.globals import ALL_TASK_NAMES, TASK_MAP
+from src.globals import ALL_TASK_NAMES, TASK_MAP, migrate_legacy_task_names
 
 
 # ---- 文件路径 ----
@@ -40,20 +39,8 @@ def parse_interval(s):
         return 60
 
 def fmt_time(dt):
-    """ datetime → "2026.7.14 15:35" """
+    """格式化时间为 "YYYY.M.D H:MM"。"""
     return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}"
-
-def calc_next(last_run_str, interval_str):
-    """ 下次运行 = last_run + interval，跳过已过时间点 """
-    last = parse_time(last_run_str)
-    if last is None:
-        return None
-    m = parse_interval(interval_str)
-    nr = last + timedelta(minutes=m)
-    if nr <= datetime.now():
-        elapsed = (datetime.now() - last).total_seconds()
-        nr = last + timedelta(minutes=int(elapsed / (m * 60) + 1) * m)
-    return nr
 
 
 # ---- 默认配置 ----
@@ -66,7 +53,7 @@ def _default_schedules():
 def _load_cfg():
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+            return migrate_legacy_task_names(json.load(f))
     except (FileNotFoundError, json.JSONDecodeError):
         return {"schedules": _default_schedules()}
 
@@ -77,15 +64,78 @@ def _save_cfg(data):
 
 
 class ScheduleRunner(TriggerTask,BaseOmjTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+后台调度器：按设定的时间表自动执行启用的任务，每行可配置开关与运行间隔。每次应用启动默认关闭，需要手动打开开关。
+## 宏观作息（默认关闭）
+- Rest Window 夜间休息窗（如 2:00-8:00）：处在这个时段不启动到期任务，留到时段结束后再跑。
+- Daily Active Hours 每日活跃上限（小时）：当天经本调度器运行的子任务累计时长达标后
+  长休息 Long Rest Minutes（默认 120 分钟）。**休息截止时间会持久保存**
+  （休息期内每秒轮询都维持休息状态，到点自动恢复）。
+- 作息拦截不更新 next_run——休息结束后的下一次触发会再轮到它。
+- 任务触发前即更新 last_run 与 next_run，无论执行成功或失败均按间隔照常排入下一轮；同一任务连续失败 3 次推送一次、之后每 10 次再提醒；调度器自身被停止就不再启动下一个到期任务。"""
+    FLOW_CHART = [
+        ("start", "启动：后台调度器（每 N 秒轮询 schedule_runner.json）"),
+        ("step", "未登录 → 等登录（120s，超时报失败）"),
+        ("loop", "遍历启用的调度行", [
+            ("dec", "到期（now ≥ next_run）?", [
+                ("否", [
+                    ("step", "跳过该行"),
+                ]),
+                ("是", [
+                    ("dec", "已登录?", [
+                        ("否", [
+                            ("step", "等待登录完成，下一轮再试（不更新 next_run）"),
+                        ]),
+                        ("是", [
+                            ("dec", "作息拦截：夜间休息窗 / 当日活跃已满?", [
+                                ("拦截", [
+                                    ("step", "暂不启动", "状态变化才打一条日志（notify）；不更新 next_run"),
+                                ]),
+                                ("放行", [
+                                    ("step", "更新 last_run / next_run（now + interval）"),
+                                    ("dec", "调度器已被停止?", [
+                                        ("是", [
+                                            ("note", "当前到期任务也不启动（默认 2000.1.1 会让所有启用行同时到期）"),
+                                        ]),
+                                        ("否", [
+                                            ("step", "启动子任务执行"),
+                                            ("dec", "执行失败?", [
+                                                ("是", [
+                                                    ("step", "连续失败计数 +1", "第 3 次推送、之后每 10 次再提醒"),
+                                                ]),
+                                                ("否", [
+                                                    ("step", "连续失败计数清零"),
+                                                ]),
+                                            ]),
+                                        ]),
+                                    ]),
+                                ]),
+                            ]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ("step", "有变更 → 保存调度配置（界面即时可见）"),
+        ("end", "本轮轮询结束"),
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "后台调度器"
         self.description = "按设定的时间表自动执行日常任务"
         self.trigger_count = 0
+        self._sched_rest_log = ''      # 记录上次作息提示文案，状态变化时才输出日志
         self.default_config = {'_enabled': True}
-        self.default_config.update({"轮询间隔(秒)": 1 })
-        self.config_description.update({"轮询间隔(秒)": "检查间隔，默认 1 秒。"})
+        self.default_config.update({"轮询间隔(秒)": 1,
+                                    # 宏观作息配置（默认关闭：夜间休息窗与每日活跃上限）
+                                    "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120})
+        self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
+        self.config_description.update({"轮询间隔(秒)": "检查间隔，默认 1 秒。",
+            "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不启动到期任务，留到时段结束后再跑",
+            "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天经本调度器运行的子任务累计时长达标后长休息一次",
+            "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）"})
 
     def enable(self):
         super().enable()
@@ -105,18 +155,17 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
     # ==================== 主循环 ====================
 
     def run(self):
-        """
-        now >= next_run → 执行 → 更新 last_run 和 next_run。
-        """
+        """检查调度表，到期后执行子任务并更新 last_run 与 next_run。"""
+        self._humanize_reset()
         self.trigger_count += 1
-        self.log_debug(f'MyTriggerTask run {self.trigger_count}')
+        self.log_debug(f'后台调度器轮询第 {self.trigger_count} 次')
         now = datetime.now()
         cfg = _load_cfg()
         schedules = cfg.get("schedules", _default_schedules())
         changed = False
-        self.log_info(f"{fmt_time(now)},{self.trigger_interval}")
+        self.log_debug(f"调度轮询：{fmt_time(now)}，间隔 {self.trigger_interval} 秒")
         if self.logged_in is False:
-            self.log_info("没登陆等待登录")
+            self.log_info("未登录，等待进入游戏主页")
             if not self.wait_until(condition=lambda: self.base_scene(),
                                    time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False):
                 self.log_warning("登录失败，请检查环境")
@@ -124,7 +173,7 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         for name, s in schedules.items():
             if not s.get("enabled") or name not in TASK_MAP:
                 continue
-            self.log_info(f"{name},{s.get('next_run', '未设置')}")
+            self.log_debug(f"检查调度行：{name}，下次运行 {s.get('next_run', '未设置')}")
             next_run = parse_time(s.get("next_run", ""))
             if next_run is None:
                 continue
@@ -132,8 +181,16 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
             if now >= next_run:                                    # 时间到了
                 from ok import og
                 if not og.my_app.logged_in:
-                    self.log_info(f"  {name}: 未登录，跳过（等待 AutoLoginTask）")
+                    self.log_info(f"  {name}: 未登录，跳过（等待登录完成后下轮重试）")
                     continue                                     # 不更新 next_run，下一轮再试
+                # 宏观作息检查：处于休息窗或当日活跃已满时暂不启动子任务，且不更新 next_run
+                blocked, why = self.humanize_schedule_blocked()
+                if blocked:
+                    if self._sched_rest_log != why:
+                        self._sched_rest_log = why
+                        self.log_info(f"作息：{why}，暂不启动 {name}", notify=True)
+                    continue
+                self._sched_rest_log = ''
                 s["last_run"] = fmt_time(now)
 
                 next_time = now + timedelta(
@@ -145,33 +202,34 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 s["next_run"] = fmt_time(next_time)
 
                 changed = True
+                # 调度器已停止则立即中断，避免同时到期的后续任务继续启动
+                if not self.enabled:
+                    break
                 ok = self._execute_task(name)
                 if not ok:
-                    self.log_warning(
-                        f"[{name}] 执行失败"
-                    )
+                    # 同一任务连续失败第 3 次推送提醒，之后每 10 次再提醒，不自动停用该调度行
+                    streak = self._sched_streak(name, ok=False)
+                    self.log_warning(f"[{name}] 执行失败（连续 {streak} 次）",
+                                     notify=streak == 3 or streak % 10 == 0)
+                else:
+                    self._sched_streak(name, ok=True)
 
-                # 立即保存，让UI马上看到
+                # 立即保存，让界面即时可见
                 _save_cfg(cfg)
-                # ok = self._execute_task(name)                     # → 执行
-                # if ok:                                           # 成功才更新
-                #     s["last_run"] = fmt_time(now)
-                #     s["next_run"] = fmt_time(now + timedelta(
-                #         minutes=parse_interval(s.get("interval", "6:0"))))
-                #     changed = True
-                # elif og.my_app.fail_count.get(name, 0) >= 2:
-                #     self.log_warning(f"[{name}] 第二次执行失败，取消调度")
-                #     s["enabled"] = False
-                #     og.my_app.fail_count[name] = 0
-                #     changed = True
-                # else:
-                #     self.log_info(f"  {name}: 执行失败，next_run 保持不变，下轮重试")
 
         if changed:
             _save_cfg(cfg)                                         # 持久化
         return changed
 
     # ==================== 执行任务 ====================
+
+    def _sched_streak(self, name, ok):
+        """记录并返回指定任务当前的连续失败次数（成功清零，仅保存在内存中）。"""
+        streaks = getattr(self, '_fail_streak', None)
+        if streaks is None:
+            streaks = self._fail_streak = {}
+        streaks[name] = 0 if ok else streaks.get(name, 0) + 1
+        return streaks[name]
 
     def _execute_task(self, name: str):
         task_cls = TASK_MAP.get(name)
@@ -180,11 +238,16 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         try:
             t = task_cls(self.executor, self._app)
             t.after_init(executor=self.executor, scene=self.scene)
+            # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
+            t._enabled = True
             ok = t.run_safe()
             if not ok:
                 from ok import og
                 og.my_app.schedule_failed = True  # 调度器额外标记
             return ok
+        except TaskDisabledException:
+            # 停止异常继续向上传播，避免被常规异常捕获吞掉而继续执行后续任务
+            raise
         except Exception as e:
             self.log_error(f"[调度] {name} 执行异常", e)
             from ok import og
