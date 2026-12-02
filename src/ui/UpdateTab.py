@@ -55,7 +55,9 @@ class UpdateTab(CustomTab):
         self._deploy = self._import_deploy()
 
         self.config = Config("UpdateTab", {
-            "proxy": os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "",
+            # 空 = 跟随系统代理（deploy 的 urllib 默认行为，读环境变量 + Windows 系统设置）；
+            # 不把环境变量快照进配置，避免系统代理变化后界面还停留在旧值
+            "proxy": "",
             "mirror": "",
             "auto_check_on_startup": True,
             "install_deps": False,
@@ -151,7 +153,7 @@ class UpdateTab(CustomTab):
         lbl_proxy.setFixedWidth(96)
         self.proxy_edit = LineEdit()
         self.proxy_edit.setText(self.config.get("proxy", ""))
-        self.proxy_edit.setPlaceholderText("可选，如 http://127.0.0.1:7897（留空直连）")
+        self.proxy_edit.setPlaceholderText("留空 = 跟随系统代理（Clash 等系统代理自动生效）；自定义如 http://127.0.0.1:7897")
         self.proxy_edit.editingFinished.connect(self._save_prefs)
         opt_grid.addWidget(lbl_proxy, 0, 0)
         opt_grid.addWidget(self.proxy_edit, 0, 1)
@@ -229,7 +231,7 @@ class UpdateTab(CustomTab):
         log_lay.addWidget(self.log_box)
         self.add_widget(log_card)
 
-        self._append_log("就绪。")
+        self._append_log(f"就绪（网络：{self._proxy_label()}）。")
         if self.config.get("auto_check_on_startup", True) and self._deploy:
             QTimer.singleShot(2500, self._startup_check)
 
@@ -257,6 +259,11 @@ class UpdateTab(CustomTab):
         self.config["auto_check_on_startup"] = self.auto_check_sw.isChecked()
         self.config["install_deps"] = self.deps_sw.isChecked()
         self.config["china_pypi"] = self.china_sw.isChecked()
+
+    def _proxy_label(self):
+        """当前代理来源的中文描述（就绪日志与更新日志共用一套口径）。"""
+        custom = self.proxy_edit.text().strip()
+        return f"自定义代理 {custom}" if custom else "跟随系统代理"
 
     def _refresh_status_label(self, state):
         sha = (state.get("commit") or "")[:12]
@@ -396,7 +403,7 @@ class UpdateTab(CustomTab):
                 self._root, repo, ref_type, ref, proxy=proxy, mirror=mirror, force=force
             )
             if updated and do_deps:
-                self._deploy.install_deps(self._root, china=china)
+                self._deploy.install_deps(self._root, china=china, proxy=proxy)
             return updated
 
         action = "强制部署" if force else "检查并更新"
@@ -425,8 +432,10 @@ class UpdateTab(CustomTab):
             return
         self._save_prefs()
         china = self.china_sw.isChecked()
+        proxy = self.proxy_edit.text().strip() or None
         # 先占住 worker 名额再进入忙碌态：被拒绝时保持页面可操作
-        if self._start_worker(self._deploy.install_deps, self._after_deps, self._root, china=china):
+        if self._start_worker(self._deploy.install_deps, self._after_deps, self._root,
+                              china=china, proxy=proxy):
             self._set_busy(True, f"正在安装/更新依赖（{'阿里云镜像' if china else '官方 PyPI'}）...")
 
     def _after_deps(self, ok, msg, _res):

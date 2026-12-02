@@ -99,6 +99,7 @@ def _normalize_repo(repo):
 
 
 def _build_opener(proxy=None):
+    """proxy 为空时使用 urllib 默认行为 = 跟随系统代理（环境变量 + Windows 系统代理设置）。"""
     handlers = []
     if proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
@@ -300,12 +301,15 @@ def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
         return True
 
 
-def install_deps(root, china=False):
+def install_deps(root, china=False, proxy=None):
+    """安装 requirements.txt 依赖；pip 默认同样跟随系统代理，仅在显式指定自定义代理时透传 --proxy。"""
     req = os.path.join(root, "requirements.txt")
     if not os.path.exists(req):
         print("[WARN] 未找到 requirements.txt，跳过依赖安装")
         return
     cmd = [sys.executable, "-m", "pip", "install"]
+    if proxy:
+        cmd += ["--proxy", proxy]
     bundled_ok = os.path.isdir(os.path.join(root, "ok"))
     tmp_req = None
     if bundled_ok:
@@ -403,7 +407,7 @@ def main():
     parser.add_argument("--install-deps", action="store_true", help="部署后安装/更新 requirements.txt 依赖")
     parser.add_argument("--china", action="store_true", help="安装依赖时使用阿里云国内 PyPI 镜像")
     parser.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY"),
-                        help="HTTP(S) 代理地址（默认读取环境变量 HTTPS_PROXY）")
+                        help="HTTP(S) 代理地址；不传时跟随系统代理（环境变量 + Windows 系统设置）")
     parser.add_argument("--mirror", default="", help="GitHub 下载加速前缀（如 https://gh-proxy.com/）")
     args = parser.parse_args()
 
