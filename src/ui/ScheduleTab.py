@@ -10,7 +10,8 @@
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QTime, QTimer
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QSizePolicy,
+                               QVBoxLayout, QWidget)
 from qfluentwidgets import (
     BodyLabel, CaptionLabel, CardWidget, CheckBox, ComboBox, FluentIcon, InfoBar,
     InfoBarPosition, LineEdit, MessageBox, MessageBoxBase, PrimaryPushButton,
@@ -451,6 +452,35 @@ def _single_step(values):
     return step if all(values[i + 1] - values[i] == step for i in range(len(values) - 1)) else 0
 
 
+def _when_words(dt, now=None):
+    """人性化时刻：今天/明天/周X + HH:MM，更远退回日期。"""
+    now = now or datetime.now()
+    days = (dt.date() - now.date()).days
+    hm = f"{dt.hour:02d}:{dt.minute:02d}"
+    if days == 0:
+        return f"今天 {hm}"
+    if days == 1:
+        return f"明天 {hm}"
+    if 1 < days < 7:
+        return f"{sm.WEEKDAY_NAMES[dt.isoweekday()]} {hm}"
+    return sm.fmt_time(dt)
+
+
+def _in_words(dt, now=None):
+    """人性化倒计时：即将运行 / N 分钟后 / N 小时 M 分后 / N 天后。"""
+    now = now or datetime.now()
+    seconds = (dt - now).total_seconds()
+    if seconds <= 45:
+        return "即将运行"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{minutes} 分钟后"
+    hours, rest = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours} 小时 {rest} 分后" if rest else f"{hours} 小时后"
+    return f"{hours // 24} 天后"
+
+
 class ScheduleTab(CustomTab):
 
     def __init__(self):
@@ -465,17 +495,24 @@ class ScheduleTab(CustomTab):
         self._timer.start(3000)
 
     def _setup_ui(self):
-        self.add_widget(TitleLabel("计划任务"))
+        # 标题/说明/两行工具栏打包成一个 header 块：框架 Tab 在每个顶层 widget 之间
+        # 统一加 24px 间距（Tab.PAGE_SPACING），逐行平铺会把工具栏各行也隔开 24px，
+        # 视觉上稀疏散架；块内自控 8px 间距，块间走框架统一节奏，与其他页面一致
+        header = QWidget()
+        header_layout = QVBoxLayout(header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(8)
+        header_layout.addWidget(TitleLabel("计划任务"))
         intro = BodyLabel(
             "顶部选择生效方案：每套方案各自一组计划行，同一时刻只执行生效方案，"
             "切换方案时启用行从当前时间重新排期。每行 = 任务 + cron + 优先级（数字小者先跑）"
             "+ 可选配置档案；由后台触发任务「计划任务引擎」自动执行，改行即时生效。")
         intro.setWordWrap(True)                 # 长说明必须换行，否则把整页撑出视口
-        self.add_widget(intro)
+        header_layout.addWidget(intro)
 
-        toolbar = QWidget()
-        layout = QHBoxLayout(toolbar)
-        layout.setContentsMargins(0, 4, 0, 2)
+        controls = QWidget()
+        layout = QHBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         layout.addWidget(CaptionLabel("方案"))
         self._plan_combo = ComboBox()
@@ -502,12 +539,12 @@ class ScheduleTab(CustomTab):
         add_btn = PrimaryPushButton("新增计划")
         add_btn.clicked.connect(self._add_row)
         layout.addWidget(add_btn)
-        self.add_widget(toolbar)
+        header_layout.addWidget(controls)
 
-        # 第二行：视图切换 + 日期导航 + 批量运行
-        toolbar2 = QWidget()
-        layout2 = QHBoxLayout(toolbar2)
-        layout2.setContentsMargins(0, 2, 0, 4)
+        # 视图切换 + 日期导航 + 批量运行
+        view_bar = QWidget()
+        layout2 = QHBoxLayout(view_bar)
+        layout2.setContentsMargins(0, 0, 0, 0)
         layout2.setSpacing(6)
         self._view_combo = ComboBox()
         self._view_combo.addItems(["计划行", "今日时间线", "本周总览"])
@@ -531,7 +568,26 @@ class ScheduleTab(CustomTab):
         run_all.setIcon(FluentIcon.PLAY)
         run_all.clicked.connect(self._run_all_enabled)
         layout2.addWidget(run_all)
-        self.add_widget(toolbar2)
+        header_layout.addWidget(view_bar)
+        self.add_widget(header)
+
+        # 「接下来」条：下一个要跑什么、什么时候、还有多久（_refresh 每轮刷新倒计时）
+        self._next_card = CardWidget()
+        # CardWidget 纵向默认可拉伸，会被页面布局撑高一倍多；锁定为跟随内容
+        self._next_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        next_layout = QHBoxLayout(self._next_card)
+        next_layout.setContentsMargins(14, 8, 14, 8)
+        next_layout.setSpacing(10)
+        next_tag = CaptionLabel("接下来")
+        next_tag.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
+        next_layout.addWidget(next_tag)
+        self._next_main = BodyLabel("")
+        next_layout.addWidget(self._next_main)
+        next_layout.addStretch()
+        self._next_more = CaptionLabel("")
+        self._next_more.setStyleSheet("color:" + themeColor().name())
+        next_layout.addWidget(self._next_more)
+        self.add_widget(self._next_card)
 
         self._scroll = ScrollArea()
         self._scroll.setWidgetResizable(True)
@@ -801,13 +857,16 @@ class ScheduleTab(CustomTab):
         for row in rows:
             self._row_ids.append(row.get("id"))
             self._rows_layout.addWidget(self._row_card(row))
-            self._rows_layout.addStretch()
+        if rows:
+            self._rows_layout.addStretch()      # 弹性留白只加一次；逐行加会把行距均摊拉大
         min_height = max(160, min(560, 96 * len(rows) + 40))
         self._scroll.setFixedHeight(min_height)
         # 行结构变化（增删改）后，时间线视图下次显示/刷新时重绘
         self._tl_sig = None
         if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
             self._render_timeline()
+        # 立即同步「接下来」条与行状态，不等 3 秒定时器
+        self._refresh()
 
     def _row_card(self, row):
         """构建一张行卡片；动态字段状态登记到 self._row_cards 供 _refresh 刷新。"""
@@ -1010,6 +1069,44 @@ class ScheduleTab(CustomTab):
 
     # ---------- 刷新 ----------
 
+    def _upcoming_fires(self, count=3):
+        """生效方案启用行接下来的运行，按引擎将执行的顺序（过期的排最前）。
+
+        next_run 缺失的启用行按 cron 现算（引擎推进前的初始状态）。
+        """
+        now = datetime.now()
+        items = []
+        for row in sm.plan_rows():
+            if not row.get("enabled") or not row.get("task"):
+                continue
+            nxt = sm.parse_time(row.get("next_run", ""))
+            if nxt is None:
+                nxt = sm.compute_next_run(row, now)
+            items.append((nxt, row))
+        items.sort(key=lambda pair: pair[0])
+        return items[:count]
+
+    def _update_next_strip(self, now):
+        """「接下来」条：下一个任务/时刻/倒计时 + 之后的队列。"""
+        fires = self._upcoming_fires(3)
+        if not fires:
+            self._next_main.setText("还没有启用的计划——添加并启用后，这里显示下一个要运行的任务")
+            self._next_more.setText("")
+            return
+        nxt, row = fires[0]
+        name = (row.get("remark") or "").strip() or row.get("task", "")
+        if nxt <= now:
+            head = f"{name} —— 已到期，引擎开启后立即执行"
+        else:
+            head = f"{name} · {_when_words(nxt, now)}（{_in_words(nxt, now)}）"
+        self._next_main.setText(head)
+        self._next_main.setToolTip(row.get("task", ""))
+        rest = " · ".join(
+            f"{_when_words(t, now)} {(r.get('remark') or '').strip() or r.get('task', '')}"
+            for t, r in fires[1:])
+        self._next_more.setText(("之后 " + rest) if rest else "")
+        self._next_more.setToolTip(rest)
+
     def _row_by_id(self, row_id):
         for row in sm.plan_rows():
             if row.get("id") == row_id:
@@ -1028,11 +1125,13 @@ class ScheduleTab(CustomTab):
     def _refresh(self):
         if not self.isVisible():
             return
+        now = datetime.now()
         # 引擎状态
         on = self._engine_on()
         self._engine_label.setText(
             "引擎状态：运行中（按计划自动执行）" if on
             else "引擎状态：已停止（到「任务」页开启「计划任务引擎」才会执行）")
+        self._update_next_strip(now)
         # 行状态：结构变化则整表重建，否则只刷新引擎写回的动态字段
         rows = {r.get("id"): r for r in sm.plan_rows()}
         if list(rows.keys()) != self._row_ids:
@@ -1040,12 +1139,26 @@ class ScheduleTab(CustomTab):
             return
         for row_id, card in self._row_cards.items():
             row = rows.get(row_id) or {}
-            schedule = row.get("next_run") or "—"
-            last = row.get("last_run") or "—"
-            card["schedule"].setText(f"下次 {schedule} · 上次 {last}")
-            status = _STATUS_TEXT.get(row.get("last_status", ""), "—")
-            message = row.get("last_message") or ""
-            card["result"].setText(f"上次结果：{status}" + (f"（{message}）" if message else ""))
+            if row.get("enabled"):
+                nxt = sm.parse_time(row.get("next_run", ""))
+                if nxt is None:
+                    schedule_text = "下次 未排期"
+                elif nxt <= now:
+                    schedule_text = "下次 已到期（引擎开启后立即执行）"
+                else:
+                    schedule_text = f"下次 {_when_words(nxt, now)}（{_in_words(nxt, now)}）"
+            else:
+                schedule_text = "停用中"
+            parts = [schedule_text]
+            if row.get("last_run"):
+                parts.append(f"上次 {row['last_run']}")
+            card["schedule"].setText(" · ".join(parts))
+            if row.get("last_run") or row.get("last_status"):
+                status = _STATUS_TEXT.get(row.get("last_status", ""), "—")
+                message = row.get("last_message") or ""
+                card["result"].setText(f"上次结果：{status}" + (f"（{message}）" if message else ""))
+            else:
+                card["result"].setText("从未运行")
         # 时间线视图跟随引擎写回的数据变化重绘
         if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
             sig = tuple((rid, r.get("last_run"), r.get("next_run"), r.get("last_status"))
