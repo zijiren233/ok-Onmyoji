@@ -105,5 +105,47 @@ class BatchStoreTest(unittest.TestCase):
         self.assertEqual(data["batches"][0]["items"], [])
 
 
+class FindBatchProblemsTest(unittest.TestCase):
+    """启动前校验：任务存在 + 档案存在，失效项全部列出（档案被删防护）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def test_valid_items_pass(self):
+        from src import batch_model as bm
+        from src.task_profiles import ConfigProfiles
+        ConfigProfiles("日常-签到", self._tmp.name).save("我的档案", {"x": 1})
+        problems = bm.find_batch_problems(
+            [{"task": "日常-签到", "profile": "我的档案"},
+             {"task": "战斗-八岐大蛇", "profile": ""}], self._tmp.name)
+        self.assertEqual(problems, [])
+
+    def test_missing_task_and_profile_reported(self):
+        from src import batch_model as bm
+        from src.task_profiles import ConfigProfiles
+        profiles = ConfigProfiles("日常-签到", self._tmp.name)
+        profiles.save("临时档案", {"x": 1})
+        problems = bm.find_batch_problems([
+            {"task": "日常-签到", "profile": "已删除的档案"},   # 档案不存在
+            {"task": "不存在的任务", "profile": ""},            # 不在任务表
+            {"task": "  ", "profile": ""},                      # 空任务
+            {"task": "日常-签到", "profile": "临时档案"},       # 有效项
+        ], self._tmp.name)
+        self.assertEqual(len(problems), 3)
+        self.assertIn("已删除的档案", problems[0])
+        self.assertIn("不在任务表里", problems[1])
+        self.assertIn("空任务", problems[2])
+        profiles.delete("临时档案")
+        problems = bm.find_batch_problems(
+            [{"task": "日常-签到", "profile": "临时档案"}], self._tmp.name)
+        self.assertEqual(len(problems), 1)                     # 删除后立即判失效
+
+
 if __name__ == "__main__":
     unittest.main()

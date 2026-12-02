@@ -1147,6 +1147,10 @@ class ScheduleTab(CustomTab):
             parts = [schedule_text]
             if row.get("last_run"):
                 parts.append(f"上次 {row['last_run']}")
+            # 档案被删时在行上即时标出，让用户在触发前就能发现
+            profile = str(row.get("profile") or "").strip()
+            if profile and profile not in _profile_names(row.get("task", "")):
+                parts.append("档案不存在，触发时将跳过")
             card["schedule"].setText(" · ".join(parts))
             if row.get("last_run") or row.get("last_status"):
                 status = _STATUS_TEXT.get(row.get("last_status", ""), "—")

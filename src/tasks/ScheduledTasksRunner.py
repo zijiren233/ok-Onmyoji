@@ -31,6 +31,7 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
 - 到期先推进 next_run（按 cron 算，不随执行时长漂移）再执行；错过的计划补跑一次、不叠加；
 - 同轮多行到期按优先级（数字小者优先）依次执行；
 - 行指定「配置档案」时，启动前把该档案写回任务配置（运行后保留，与手动应用档案一致）；
+  档案已被删除时跳过该次触发、记失败并推送提醒（绝不拿任务当前配置执行）；
 - 行修改即时生效（引擎每轮直读磁盘）。「立即运行」= 面板把该行 next_run 拨到现在。
 ## 宏观作息（默认关闭）
 - 夜间休息窗（如 2:00-8:00）与每日活跃上限内不启动到期任务、不推进 next_run；
@@ -157,6 +158,19 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         if not self.enabled:
             return
 
+        # 行指定的配置档案若已被删除，跳过本次触发并记失败——绝不拿任务当前配置蒙头跑
+        #（推进 next_run 避免每轮轮询重试刷屏；通知首次即发、之后每 10 次再提醒）
+        profile = str(row.get("profile") or "").strip()
+        if profile and profile not in ConfigProfiles(name, self._config_folder()).list():
+            now = datetime.now()
+            self._advance_row(row, now, sm.compute_next_run(row, now))
+            streak = self._sched_streak(name, ok=False)
+            self._write_result(row, "failed", f"配置档案「{profile}」不存在，已跳过本次触发")
+            self.log_warning(f"[{name}] 配置档案「{profile}」不存在，跳过本次计划触发——"
+                             "请重建档案或在面板修改该行的档案选择",
+                             notify=streak == 1 or streak % 10 == 0)
+            return
+
         now = datetime.now()
         nxt = sm.compute_next_run(row, now)
         self._advance_row(row, now, nxt)
@@ -222,7 +236,9 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
                 applied, _skipped = ConfigProfiles(name, self._config_folder()).apply(
                     profile, t.config, t.default_config)
                 if not applied:
-                    self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按任务当前配置执行")
+                    # 正常情况下触发前的档案校验已拦截；这里防御档案在校验与执行之间被删/清空
+                    self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按失败处理")
+                    return None
             # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
             t._enabled = True
             ok = t.run_safe()

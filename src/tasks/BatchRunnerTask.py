@@ -17,6 +17,8 @@ class BatchRunnerTask(BaseOmjTask):
 一键多任务：把多个任务组成一个批次，点「运行此批次」后**按顺序**逐个执行。
 在「一键多任务」页编排批次（拖动调整顺序）；通常不需要直接在本页运行。
 ## 执行语义
+- 启动前**整批校验**：任务不在任务表、配置档案已被删除等失效项会让整批拒绝启动并列出明细，
+  绝不拿任务当前配置蒙头跑；
 - 顺序 = 批次项顺序，没有优先级概念；某一项失败（或游戏内条件不满足）记录结果后
   **继续下一项**，最后一并汇总成功/失败数量；
 - 项指定「配置档案」时，启动前把档案逐键写回任务配置（运行后保留，与手动应用档案一致）；
@@ -27,23 +29,28 @@ class BatchRunnerTask(BaseOmjTask):
         ("dec", "批次存在且非空?", [
             ("否", [("end", "记录失败：未指定批次或批次为空")]),
             ("是", [
-                ("loop", "按顺序逐项执行", [
-                    ("dec", "已被停止?", [
-                        ("是", [("note", "中止后续项")]),
-                        ("否", [
-                            ("dec", "项指定配置档案?", [
-                                ("是", [("step", "把档案逐键写回任务配置（运行后保留）")]),
-                                ("否", []),
-                            ]),
-                            ("step", "启动子任务执行"),
-                            ("dec", "执行失败?", [
-                                ("是", [("step", "记录该项失败，继续下一项")]),
-                                ("否", [("step", "记录该项成功")]),
+                ("dec", "全部项的任务/档案有效?", [
+                    ("否", [("end", "整批拒绝启动：列出失效项并推送通知")]),
+                    ("是", [
+                        ("loop", "按顺序逐项执行", [
+                            ("dec", "已被停止?", [
+                                ("是", [("note", "中止后续项")]),
+                                ("否", [
+                                    ("dec", "项指定配置档案?", [
+                                        ("是", [("step", "校验档案存在后逐键写回任务配置（运行后保留）")]),
+                                        ("否", []),
+                                    ]),
+                                    ("step", "启动子任务执行"),
+                                    ("dec", "执行失败?", [
+                                        ("是", [("step", "记录该项失败，继续下一项")]),
+                                        ("否", [("step", "记录该项成功")]),
+                                    ]),
+                                ]),
                             ]),
                         ]),
+                        ("end", "汇总：成功 X 项 / 失败 Y 项（推送通知）"),
                     ]),
                 ]),
-                ("end", "汇总：成功 X 项 / 失败 Y 项（推送通知）"),
             ]),
         ]),
     ]
@@ -62,6 +69,14 @@ class BatchRunnerTask(BaseOmjTask):
                              "请到「一键多任务」页选择批次后点「运行此批次」")
             return False
         items = batch["items"]
+        # 启动前整批校验：任务存在 + 档案存在。存在失效项就整批拒绝（GUI 侧已先校验一次，
+        # 这里防的是校验与启动之间批次被改动）；绝不拿任务当前配置蒙头跑
+        problems = bm.find_batch_problems(items, self._config_folder())
+        if problems:
+            self.log_warning(f"批次「{batch['name']}」存在失效项，未启动：" + "；".join(problems),
+                             notify=True)
+            self.log_warning("请到「一键多任务」页修复或移除这些项后重新运行")
+            return False
         self.log_info(f"开始执行批次「{batch['name']}」共 {len(items)} 项")
         ok_count = 0
         fail_names = []
@@ -88,17 +103,22 @@ class BatchRunnerTask(BaseOmjTask):
         return not fail_names
 
     def _run_item(self, name, item):
-        """执行单项：实例化 → 应用档案 → run_safe。返回 (成功?, 失败备注)。"""
+        """执行单项：实例化 → 校验并应用档案 → run_safe。返回 (成功?, 失败备注)。"""
         task_cls = TASK_MAP.get(name)
         try:
             t = task_cls(self.executor, self._app)
             t.after_init(executor=self.executor, scene=self.scene)
             profile = str(item.get("profile") or "").strip()
             if profile:
+                # 防批次执行中途档案被删/改名：失效即本项失败，绝不拿任务当前配置继续
+                if profile not in ConfigProfiles(name, self._config_folder()).list():
+                    self.log_warning(f"[{name}] 配置档案「{profile}」不存在，本项按失败处理")
+                    return False, "档案不存在"
                 applied, _skipped = ConfigProfiles(name, self._config_folder()).apply(
                     profile, t.config, t.default_config)
                 if not applied:
-                    self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按任务当前配置执行")
+                    self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按失败处理")
+                    return False, "档案没有生效的键"
             # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
             t._enabled = True
             return bool(t.run_safe()), ""

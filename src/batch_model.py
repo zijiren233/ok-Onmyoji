@@ -164,3 +164,28 @@ def set_items(batch_id, items):
             batch["items"] = clean
 
     mutate_batches(_apply)
+
+
+def find_batch_problems(items, config_folder=None):
+    """校验批次项引用，返回问题描述列表（空 = 全部有效，可以直接启动）。
+
+    任务不在任务表、任务为空、配置档案已被删除都会被列出——引擎启动前与面板
+    「运行此批次」前共用本函数，避免档案被删后拿任务当前配置蒙头跑。
+    """
+    from src.globals import TASK_MAP
+    from src.task_profiles import ConfigProfiles
+    from ok.util.config import Config
+    folder = config_folder or Config.config_folder or "configs"
+    problems = []
+    for index, item in enumerate(items, start=1):
+        name = str(item.get("task", "") or "").strip()
+        if not name:
+            problems.append(f"第{index}项：空任务")
+            continue
+        if name not in TASK_MAP:
+            problems.append(f"第{index}项 {name}：不在任务表里")
+            continue
+        profile = str(item.get("profile") or "").strip()
+        if profile and profile not in ConfigProfiles(name, folder).list():
+            problems.append(f"第{index}项 {name}：档案「{profile}」不存在")
+    return problems

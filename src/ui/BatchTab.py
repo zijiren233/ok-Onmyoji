@@ -326,6 +326,14 @@ class BatchTab(CustomTab):
             InfoBar.warning("批次为空", "先添加至少一个任务再运行", duration=2500,
                             position=InfoBarPosition.TOP, parent=self)
             return
+        # 启动前校验任务/档案引用：档案被删的项会让批次跑偏，直接拒绝并列出明细
+        problems = bm.find_batch_problems(batch["items"])
+        if problems:
+            InfoBar.warning("批次存在失效项，未启动", "；".join(problems[:4])
+                            + ("…" if len(problems) > 4 else ""),
+                            duration=6000, position=InfoBarPosition.TOP, parent=self)
+            self._append_log_start_error(batch, problems)
+            return
         from ok import og
         from src.tasks.BatchRunnerTask import BatchRunnerTask
         task = self.executor.get_task_by_class(BatchRunnerTask) if self.executor else None
@@ -338,6 +346,13 @@ class BatchTab(CustomTab):
         og.app.start_controller.start(task)
         InfoBar.success("已开始", f"批次「{batch['name']}」将按顺序执行 {len(batch['items'])} 项",
                         duration=2500, position=InfoBarPosition.TOP, parent=self)
+
+    def _append_log_start_error(self, batch, problems):
+        """启动被校验拦下时写一条可展开的完整明细日志。"""
+        try:
+            self.logger.warning(f"批次「{batch['name']}」存在失效项未启动：{'；'.join(problems)}")
+        except Exception:
+            pass
 
     def _append_log_start(self, batch):
         """把启动写进应用日志，便于与任务日志对照。"""
