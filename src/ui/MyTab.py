@@ -1,29 +1,17 @@
-import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, FluentIcon, LineEdit, PrimaryPushButton, SpinBox, SubtitleLabel, TitleLabel
+from qfluentwidgets import BodyLabel, FluentIcon, InfoBar, InfoBarPosition, PrimaryPushButton, SpinBox, SubtitleLabel, TitleLabel
 
-from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
-from ok.util.config import Config as OkConfig
-
-CHAR_NAME_FILE = os.path.join(OkConfig.config_folder, "character_name.json")
 
 
 class MyTab(CustomTab):
 
     def __init__(self):
         super().__init__()
-        self.logger.info(f'MyTab init {self.__class__.__name__}')
-        self.config = Config(self.__class__.__name__, {
-            'config1': 0,
-            'config2': "test_value"
-        })
         self.icon = FluentIcon.FLAG
 
         # ---- 多开说明 ----
@@ -80,18 +68,6 @@ class MyTab(CustomTab):
         tips_text.setWordWrap(True)
         self.add_widget(tips_text)
 
-    def _load_char_name(self):
-        try:
-            with open(CHAR_NAME_FILE, "r", encoding="utf-8") as f:
-                return json.load(f).get("name", "")
-        except Exception:
-            return ""
-
-    def _save_char_name(self):
-        os.makedirs(os.path.dirname(CHAR_NAME_FILE), exist_ok=True)
-        with open(CHAR_NAME_FILE, "w", encoding="utf-8") as f:
-            json.dump({"name": self.char_name_edit.text()}, f, ensure_ascii=False)
-
     @property
     def name(self):
         return "多开助手"
@@ -99,17 +75,13 @@ class MyTab(CustomTab):
     def launch_instance(self):
         n = self.instance_spin.value()
         main_py = Path(__file__).resolve().parents[2] / "main.py"
+        if not main_py.exists():
+            InfoBar.error("启动失败", f"未找到 {main_py}", position=InfoBarPosition.TOP_RIGHT, duration=4000, parent=self)
+            return
         self.logger.info(f"启动实例 #{n}: {main_py}")
         subprocess.Popen(
             [sys.executable, str(main_py), "--instance", str(n)],
+            cwd=str(main_py.parent),
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if event.type() == QEvent.Show:
-            self.logger.info(f'MyTab Show {self.__class__.__name__}')
-
-    def hideEvent(self, event: QEvent):
-        super().hideEvent(event)
-        self.logger.info(f'MyTab hide {self.__class__.__name__}')
+        InfoBar.success("已启动", f"正在打开新窗口 ok-Onmyoji #{n}", position=InfoBarPosition.TOP_RIGHT, duration=3000, parent=self)

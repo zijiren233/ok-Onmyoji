@@ -1,0 +1,263 @@
+"""任务配置档案 GUI 组件：任务详情「设置」页签顶部的档案操作条。
+
+- 左侧标签 + 档案下拉框（最近保存的排最前）+ 「保存」「应用」「删除」按钮；
+- 「保存」把当前配置写入选中档案或新建档案，同名覆盖前弹确认；
+- 「应用」把选中档案逐键写回当前配置（走框架 __setitem__ 校验与落盘），
+  任务运行中禁用，避免运行中读到半截配置；
+- 「删除」需确认弹窗；未选档案时对应按钮自动禁用。
+"""
+
+import re
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QInputDialog, QVBoxLayout
+
+from ok import og
+from ok.ui.qt.kit.buttons import Button
+from ok.ui.qt.kit.dialogs import Dialog
+from ok.ui.qt.kit.feedback import Pill
+from ok.ui.qt.kit.inputs import ComboBox
+from ok.ui.qt.kit.labels import Label
+
+from src.task_profiles import ConfigProfiles, valid_profile_name
+
+NEW_PROFILE = '➕ 另存为新档案…'
+
+
+class ProfileBar(QFrame):
+    """一行式档案操作条：由 tasks_page 在 show_task 时注入任务类名。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._task = None
+        self._profiles = None
+        self._loading = False
+        self._running = False
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.card = QFrame()
+        self.card.setObjectName('profileCard')
+        row = QHBoxLayout(self.card)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.setSpacing(8)
+
+        self.label = Label('配置档案', 'strong')
+        self.label.setToolTip('一个任务可保存多份命名配置，随时一键切换')
+        row.addWidget(self.label)
+
+        self.combo = ComboBox()
+        self.combo.setMinimumWidth(120)
+        self.combo.setSizeAdjustPolicy(self.combo.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo.addItem(NEW_PROFILE)
+        self.combo.activated.connect(self._on_pick)
+        row.addWidget(self.combo, 1)
+
+        self.save_btn = Button('保存', 'plus', 'tonal', 'small')
+        self.save_btn.clicked.connect(self._on_save)
+        row.addWidget(self.save_btn)
+
+        self.apply_btn = Button('应用', 'check', 'secondary', 'small')
+        self.apply_btn.clicked.connect(self._on_apply)
+        row.addWidget(self.apply_btn)
+
+        self.delete_btn = Button('删除', 'trash', 'danger', 'small')
+        self.delete_btn.clicked.connect(self._on_delete)
+        row.addWidget(self.delete_btn)
+
+        self.pill = Pill('', 'success', self.card)
+        self.pill.hide()
+        row.addWidget(self.pill)
+
+        lay.addWidget(self.card)
+
+    def resizeEvent(self, event):
+        """窄宽度自适应：从右往左隐藏按钮（删除→应用→保存），保证下拉框永不重叠。"""
+        super().resizeEvent(event)
+        if not hasattr(self, 'save_btn'):
+            return
+        lay = self.card.layout()
+        margins = lay.contentsMargins()
+        spacing = lay.spacing()
+        # ProfileBar 布局无边距，卡片宽度≈自身宽度；用自身宽度算可用空间
+        avail = self.width() - margins.left() - margins.right() \
+            - self.label.sizeHint().width() - spacing - self.combo.minimumWidth() - spacing
+        for btn in (self.delete_btn, self.apply_btn, self.save_btn):
+            w = btn.sizeHint().width() + spacing
+            if avail < w:
+                btn.setVisible(False)
+            else:
+                avail -= w
+                btn.setVisible(True)
+
+    # ---- 对外接口（tasks_page 调用） -------------------------------------------------
+
+    def set_task(self, task):
+        self._task = task
+        folder = None
+        try:
+            from ok.util.config import Config
+            folder = Config.config_folder
+        except Exception:
+            folder = None
+        # 档案按任务显示名分目录（与 configs/<任务名>.json 对齐；类名可能同名不同实例）。
+        # 名字里可能有路径非法字符（个别任务名带特殊符号），清洗掉防止建出多级目录
+        key = (getattr(task, 'name', None) or task.__class__.__name__) if task else None
+        task_key = re.sub(r'[\\/:*?"<>|]', '_', str(key)) if key else None
+        if task:
+            self._profiles = (ConfigProfiles(task_key, config_folder=folder) if folder
+                              else ConfigProfiles(task_key))
+        else:
+            self._profiles = None
+        # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务不显示档案条
+        # （set_task 在框架 _open_tab→_show_tab 之后执行，会覆盖 _show_tab 的 setVisible，
+        # 所以这里必须同样按 default_config 判定）
+        self.setVisible(bool(task) and bool(getattr(task, 'default_config', None)))
+        self._reload()
+
+    def refresh_state(self, running):
+        """任务开始/停止时由 tasks_page 调：运行中不允许应用/保存。"""
+        self._running = bool(running)
+        self._update_buttons()
+
+    # ---- 内部逻辑 -------------------------------------------------------------------
+
+    def _names(self):
+        return self._profiles.list() if self._profiles else []
+
+    def _reload(self):
+        self._loading = True
+        try:
+            self.combo.clear()
+            self.combo.addItem(NEW_PROFILE)
+            for name in self._names():
+                self.combo.addItem(name, name)
+            self.combo.setCurrentIndex(0)
+        finally:
+            self._loading = False
+        self._update_buttons()
+
+    def _current_name(self):
+        if self.combo.currentIndex() <= 0:
+            return None
+        return self.combo.currentData() or self.combo.currentText()
+
+    def _update_buttons(self):
+        has = self._current_name() is not None
+        # 运行中禁用保存/应用（refresh_state 记录状态）——否则下拉切换触发重算时会把
+        # 运行中被禁用的按钮重新点亮
+        ok = bool(self._task) and not getattr(self, '_running', False)
+        self.apply_btn.setEnabled(has and ok)
+        self.save_btn.setEnabled(ok)
+        self.delete_btn.setEnabled(has)
+
+    def _on_pick(self, _index):
+        if self._loading:
+            return
+        if self.combo.currentText() == NEW_PROFILE:
+            self._on_save()
+        else:
+            self._update_buttons()
+
+    def _flash(self, text, tone='success'):
+        self.pill.set_tone(tone)
+        self.pill.setText(text)
+        self.pill.show()
+        QTimer.singleShot(2500, self.pill.hide)
+
+    def _on_save(self):
+        if self._task is None or self._profiles is None:
+            return
+        current = self._current_name()
+        if current is not None:
+            box = Dialog(self, '保存配置档案',
+                         f'把当前配置覆盖保存到「{current}」？',
+                         ok_text='覆盖保存')
+            if not box.exec():
+                return
+            name = current
+        else:
+            name, ok = QInputDialog.getText(self.window(), '保存配置档案',
+                                            '档案名称：', text='方案 1')
+            if not ok:
+                return
+            name = name.strip()
+            if not valid_profile_name(name):
+                self._flash('名称不合法', 'danger')
+                return
+            # 新名字与已有档案同名 = 覆盖，同样要确认（与 combo 覆盖路径一致）
+            if name in self._names():
+                box = Dialog(self, '保存配置档案',
+                             f'档案「{name}」已存在，把当前配置覆盖它？',
+                             ok_text='覆盖保存')
+                if not box.exec():
+                    return
+        try:
+            user_keys = [k for k in (getattr(self._task, 'default_config', {}) or {})
+                         if not str(k).startswith('_')]
+            self._profiles.save(name, self._task.config, user_keys=user_keys or None)
+            self._reload()
+            self._select(name)
+            self._flash('已保存')
+        except Exception as e:
+            self._flash(f'保存失败: {e}', 'danger')
+
+    def _select(self, name):
+        idx = self.combo.findText(name)
+        if idx >= 0:
+            self.combo.setCurrentIndex(idx)
+        self._update_buttons()
+
+    def _detail_form(self):
+        """沿 parent 链找到 TaskDetail（档案条被 insertWidget 进 card 布局，
+        self.parent() 是 Card，其上才是 TaskDetail）。"""
+        w = self.parentWidget()
+        while w is not None:
+            form = getattr(w, 'form', None)
+            if form is not None:
+                return form
+            w = w.parentWidget()
+        return None
+
+    def _on_apply(self):
+        if self._task is None or self._profiles is None:
+            return
+        if getattr(self._task, 'running', False):
+            self._flash('任务运行中，不能应用', 'danger')
+            return
+        name = self._current_name()
+        if name is None:
+            return
+        applied, skipped = self._profiles.apply(
+            name, self._task.config, default_config=getattr(self._task, 'default_config', None))
+        form = self._detail_form()
+        if form is not None:
+            form.update_config()
+        if applied:
+            msg = f'已应用 {len(applied)} 项'
+            if skipped:
+                msg += f'（跳过 {len(skipped)} 项失效键）'
+            self._flash(msg)
+        else:
+            self._flash('档案为空或已损坏', 'danger')
+
+    def _on_delete(self):
+        if self._profiles is None:
+            return
+        name = self._current_name()
+        if name is None:
+            return
+        box = Dialog(self, '删除配置档案', f'确定删除档案「{name}」？此操作不可撤销。',
+                     ok_text='删除', danger=True)
+        if not box.exec():
+            return
+        try:
+            deleted = self._profiles.delete(name)
+        except OSError as e:
+            self._flash(f'删除失败: {e}', 'danger')
+            return
+        if deleted:
+            self._reload()
+            self._flash('已删除')
+        else:
+            self._flash('删除失败', 'danger')

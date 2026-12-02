@@ -12,9 +12,19 @@ from qfluentwidgets import (
 
 from ok.gui.widget.CustomTab import CustomTab
 from ok.util.config import Config
-from src.globals import ALL_TASK_NAMES
+from src.globals import ALL_TASK_NAMES, migrate_legacy_task_names
 
-CONFIG_FILE = os.path.join(Config.config_folder, "schedule_runner.json")
+DEFAULT_TIME = "2000.1.1 0:00"
+DEFAULT_INTERVAL = "24:00"
+
+
+def _config_file():
+    """延迟读取 Config.config_folder，确保多开子目录生效后再拼接路径。"""
+    return os.path.join(Config.config_folder or "configs", "schedule_runner.json")
+
+
+# 保留模块级常量兼容外部引用（如诊断项读取默认路径）
+CONFIG_FILE = _config_file()
 
 
 def parse_time(s):
@@ -26,8 +36,10 @@ def parse_time(s):
     except (ValueError, IndexError):
         return None
 
+
 def fmt_time(dt):
     return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}"
+
 
 def parse_interval(s):
     try:
@@ -38,6 +50,7 @@ def parse_interval(s):
         return max(1, int(float(s)) * 60)
     except (ValueError, IndexError):
         return 60
+
 
 def calc_next(last_run_str, interval_str):
     last = parse_time(last_run_str)
@@ -50,20 +63,32 @@ def calc_next(last_run_str, interval_str):
         nr = last + timedelta(minutes=int(elapsed / (m * 60) + 1) * m)
     return nr
 
+
+def _default_schedule():
+    return {
+        "enabled": False,
+        "last_run": DEFAULT_TIME,
+        "interval": DEFAULT_INTERVAL,
+        "next_run": DEFAULT_TIME,
+    }
+
+
 def _default_schedules():
-    return {n: {"enabled": False, "last_run": "2000.1.1 0:0", "interval": "24:0",
-                "next_run": "2000.1.1 0:0"} for n in ALL_TASK_NAMES}
+    return {n: _default_schedule() for n in ALL_TASK_NAMES}
+
 
 def _load_cfg():
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+        with open(_config_file(), "r", encoding="utf-8") as f:
+            return migrate_legacy_task_names(json.load(f))
+    except (OSError, json.JSONDecodeError):
         return {"schedules": _default_schedules()}
 
+
 def _save_cfg(data):
-    os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+    path = _config_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
@@ -107,7 +132,7 @@ class ScheduleTab(CustomTab):
         cfg = _load_cfg()
         schedules = cfg.get("schedules", _default_schedules())
         for name in ALL_TASK_NAMES:
-            s = schedules.get(name, _default_schedules()[name])
+            s = schedules.get(name) or _default_schedule()
             layout.addWidget(self._row(name, s))
         layout.addStretch()
         self.add_widget(content)
@@ -129,27 +154,27 @@ class ScheduleTab(CustomTab):
         l.addSpacing(20)
 
         lr = LineEdit()
-        lr.setText(str(cfg.get("last_run", "2000.1.1 0:0")))
+        lr.setText(str(cfg.get("last_run", DEFAULT_TIME)))
         lr.setPlaceholderText("YYYY.M.D HH:MM")
         lr.setFixedWidth(155)
         l.addWidget(lr)
         l.addSpacing(8)
 
         iv = LineEdit()
-        iv.setText(str(cfg.get("interval", "24:00")))
+        iv.setText(str(cfg.get("interval", DEFAULT_INTERVAL)))
         iv.setPlaceholderText("H:MM")
         iv.setFixedWidth(60)
         l.addWidget(iv)
         l.addSpacing(12)
 
-        nx = BodyLabel(cfg.get("next_run", "2000.1.1 0:00") if cfg.get("enabled") else "—")
+        nx = BodyLabel(cfg.get("next_run", DEFAULT_TIME) if cfg.get("enabled") else "—")
         nx.setFixedWidth(170)
         l.addWidget(nx)
         l.addStretch()
 
         self._rows[name] = {"enabled": cb, "last_run": lr, "interval": iv, "next": nx}
 
-        # 用户编辑时实时刷新下次运行时间 + 自动保存
+        # 用户编辑时实时刷新下次运行时间并自动保存
         def update_next():
             if cb.isChecked():
                 nr = calc_next(lr.text().strip(), iv.text().strip())
@@ -159,8 +184,8 @@ class ScheduleTab(CustomTab):
             self._save(show_toast=False)
 
         cb.stateChanged.connect(lambda _: update_next())
-        lr.textChanged.connect(lambda _: update_next())
-        iv.textChanged.connect(lambda _: update_next())
+        lr.editingFinished.connect(update_next)
+        iv.editingFinished.connect(update_next)
 
         return w
 
@@ -176,7 +201,7 @@ class ScheduleTab(CustomTab):
                 "enabled": enabled,
                 "last_run": lr_text,
                 "interval": iv_text,
-                "next_run": fmt_time(nr) if nr else "2000.1.1 0:0",
+                "next_run": fmt_time(nr) if nr else DEFAULT_TIME,
             }
 
         _save_cfg({"schedules": schedules})
@@ -189,14 +214,16 @@ class ScheduleTab(CustomTab):
         cfg = _load_cfg()
         schedules = cfg.get("schedules", _default_schedules())
         for name, r in self._rows.items():
-            s = schedules.get(name, _default_schedules()[name])
+            s = schedules.get(name) or _default_schedule()
             enabled = s.get("enabled", False)
             for w in (r["enabled"], r["last_run"], r["interval"]):
                 w.blockSignals(True)
             r["enabled"].setChecked(enabled)
-            r["last_run"].setText(str(s.get("last_run", "2000.1.1 0:0")))
-            r["interval"].setText(str(s.get("interval", "24:00")))
-            r["next"].setText(s.get("next_run", "2000.1.1 0:0") if enabled else "—")
+            if not r["last_run"].hasFocus():
+                r["last_run"].setText(str(s.get("last_run", DEFAULT_TIME)))
+            if not r["interval"].hasFocus():
+                r["interval"].setText(str(s.get("interval", DEFAULT_INTERVAL)))
+            r["next"].setText(s.get("next_run", DEFAULT_TIME) if enabled else "—")
             for w in (r["enabled"], r["last_run"], r["interval"]):
                 w.blockSignals(False)
 

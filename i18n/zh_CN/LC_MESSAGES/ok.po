@@ -1390,7 +1390,7 @@ msgstr "初始值是不合适的，你需要根据自己的情况设置\n\"1,2\"
 
 #. Qt context: Args
 msgid "Group Name"
-msgstr "御魂分组名"
+msgstr "队伍分组名"
 
 #. Qt context: Args
 msgid "Team Name"
@@ -1976,3 +1976,108 @@ msgstr "石距加成"
 # ==============================================================================
 # ===== END: merged from i18n_omj.zip =====
 # ==============================================================================
+
+msgid "Another_DemonEncounter"
+msgstr "额外逢魔"
+
+msgid "ApTickets"
+msgstr "体力门票"
+
+msgid "Awake Zones"
+msgstr "觉醒副本"
+
+msgid "Bondling Class"
+msgstr "目标契灵"
+
+msgid "Bondling Mode"
+msgstr "结契模式"
+
+msgid "Continuous Catch"
+msgstr "连续使用式盘"
+
+msgid "Coop Invite"
+msgstr "协作邀请"
+
+msgid "Daily Active Hours"
+msgstr "每日活跃上限(小时)"
+
+msgid "Evidence Shots"
+msgstr "异常留证截图"
+
+msgid "Friday"
+msgstr "周五"
+
+msgid "GeneralTickets"
+msgstr "通用门票"
+
+msgid "Humanize"
+msgstr "拟人休息"
+
+msgid "IsOcr"
+msgstr "启用OCR识别"
+
+msgid "Level"
+msgstr "星级"
+
+msgid "Long Rest Minutes"
+msgstr "长休息时长(分钟)"
+
+msgid "Loop Minutes"
+msgstr "循环总时长(分钟)"
+
+msgid "Minimal Mode"
+msgstr "结契极简模式"
+
+msgid "Monday"
+msgstr "周一"
+
+msgid "Priority Bond"
+msgstr "优先连接羁绊式神"
+
+msgid "Raid Level"
+msgstr "突破目标等级"
+
+msgid "Rest Window"
+msgstr "夜间休息时段"
+
+msgid "Saturday"
+msgstr "周六"
+
+msgid "Search Enable"
+msgstr "无球自动探查补球"
+
+msgid "Spell Link"
+msgstr "术印联结"
+
+msgid "Stone Enable"
+msgstr "鸣契石召唤"
+
+msgid "Summary Notify"
+msgstr "结束推送运行小结"
+
+msgid "Sunday"
+msgstr "周日"
+
+msgid "Swipe Mode"
+msgstr "滑动方式"
+
+msgid "Thursday"
+msgstr "周四"
+
+msgid "Time Limit"
+msgstr "挑战时限(分钟)"
+
+msgid "Tuesday"
+msgstr "周二"
+
+msgid "Wednesday"
+msgstr "周三"
+
+msgid "Buy Low Plate"
+msgstr "自动购买低级式盘"
+
+msgid "Buy Mid Plate"
+msgstr "自动购买中级式盘"
+
+msgid "Buy High Plate"
+msgstr "自动购买高级式盘"
