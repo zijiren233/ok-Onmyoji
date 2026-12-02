@@ -17,6 +17,7 @@ cron 口径（标准 5 段：分 时 日 月 周）：
 import os
 import re
 import time
+import uuid
 from datetime import date, datetime, time as dtime, timedelta
 
 from ok import Logger
@@ -203,7 +204,7 @@ def schedule_file():
 
 def default_row():
     return {
-        "id": f"r{int(time.time() * 1000)}",
+        "id": f"r{uuid.uuid4().hex[:10]}",
         "task": "",
         "remark": "",           # 行备注：区分同一任务的多行计划（如 上午 1 小时 / 下午 100 次）
         "enabled": False,
@@ -268,9 +269,12 @@ def mutate_rows(mutator):
 
 
 def add_row(row):
-    """追加一行（自动补默认字段与 id）。"""
+    """追加一行（自动补默认字段与唯一 id）。"""
     merged = default_row()
     merged.update({k: v for k, v in row.items() if k in merged})
+    existing = {r.get("id") for r in load_schedule(use_cache=False)["rows"] if isinstance(r, dict)}
+    while merged["id"] in existing:            # 时间戳 id 曾碰撞（毫秒级批量添加），防重名行互串
+        merged["id"] = f"r{uuid.uuid4().hex[:10]}"
     mutate_rows(lambda rows: rows.append(merged))
     return merged
 
