@@ -16,7 +16,7 @@ class SecretTask(BaseBattleTask):
 
     FLOW_CHART = [
         ("start", "启动：周常-秘闻竞速"),
-        ("step", "回主页 →（开启预设御魂：式神录按队伍名应用御魂后回主页）"),
+        ("step", "回主页 →（开启预设御魂：式神录按队伍名应用御魂后回主页；失败 → 结束任务）"),
         ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
         ("step", "点顶部 → 下滑回到列表顶部 → 点第一个副本 → 「进入」竞速"),
         ("loop", "逐层挑战（count ≤ 10）", [
@@ -49,14 +49,17 @@ class SecretTask(BaseBattleTask):
         self.config_description.update({
             "Preset Enable": "预设御魂：秘闻页面没有「队伍预设」面板，战斗准备界面的预设也不会替换御魂；"
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
-                             "应用失败时按当前御魂继续打（不中断任务）",
+                             "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
-        self._apply_preset_souls()
+        # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
+        # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂进入竞速
+        if self.config.get("Preset Enable") and not self._apply_preset_souls():
+            self.log_warning("预设御魂应用失败，结束秘闻竞速")
+            return False
         if not self.secret_page():
             self.log_warning("找不到页面")
             return False

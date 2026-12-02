@@ -22,7 +22,7 @@ class DuelTask(BaseBattleTask):
 - 战败不算失败继续下一场；战斗超时/异常才中止任务。"""
     FLOW_CHART = [
         ("start", "启动：周常-斗技"),
-        ("step", "回主页", "开启预设御魂：先在式神录按「队伍名」应用御魂（失败按当前御魂继续）"),
+        ("step", "回主页", "开启预设御魂：先在式神录按「队伍名」应用御魂（失败直接结束任务）"),
         ("step", "进町中 → 找斗技入口", "原生皮肤点灯笼「斗技」；极致皮肤先进「町中武馆」再点竖牌「斗技」；都未命中 return False"),
         ("step", "进斗技大厅 → 点空白处关赛季弹窗"),
         ("dec", "目标段位?", [
@@ -65,7 +65,7 @@ class DuelTask(BaseBattleTask):
             "AttackNumber": "「斗技」选「一段」时生效：按挑战次数挂机，打满该次数即收尾，适合每周刷斗技积分换蓝票的玩家",
             "Preset Enable": "预设御魂：斗技页面没有「队伍预设」面板，战斗准备界面的预设也不会替换御魂；"
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
-                             "应用失败时按当前御魂继续打（不中断任务）",
+                             "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
 
@@ -115,8 +115,11 @@ class DuelTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        # 斗技没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
-        self._apply_preset_souls()
+        # 斗技没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
+        # 套用失败（含未填队伍名）按失败收尾，绝不拿错误御魂硬打（段位/积分代价不可逆）
+        if self.config.get("Preset Enable") and not self._apply_preset_souls():
+            self.log_warning("预设御魂应用失败，结束斗技")
+            return False
 
         if self.duel_page() is False:
             return False

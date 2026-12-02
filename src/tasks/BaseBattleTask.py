@@ -223,14 +223,15 @@ class BaseBattleTask(BaseOmjTask):
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
 
-        team_name=None 读取「队伍名」配置；显式传入空串表示该阶段未配置队伍名，告警跳过。
-        返回 False 表示未开启、未填名或应用失败（调用方按各自策略处理）。
+        team_name=None 读取「队伍名」配置；显式传入空串表示该阶段未配置队伍名，告警按失败处理。
+        返回 False 表示未开启、未填名或应用失败；开启预设的调用方必须按失败收尾，
+        绝不允许拿错误御魂继续战斗（统一失败即败口径，与 B 类面板换队一致）。
         """
         if not self.config.get("Preset Enable"):
             return False
         name = self._preset_team_name() if team_name is None else str(team_name or "").strip()
         if not name:
-            self.log_warning("开启了预设换队但未填队伍名，跳过")
+            self.log_warning("开启了预设换队但未填队伍名，按失败处理")
             return False
         return self._shikigami_apply_souls(name)
 

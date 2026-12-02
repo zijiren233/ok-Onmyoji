@@ -32,7 +32,7 @@ class BaseYoukaiTask(BuffBattleTask):
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
             "Preset Enable": "预设御魂：妖气组队页面没有「队伍预设」面板，协战准备界面的预设也不会替换御魂；"
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
-                             "应用失败时按当前御魂继续打（不中断任务）",
+                             "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
         self.config_type.update({
@@ -91,8 +91,11 @@ class BaseYoukaiTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂
-        self._apply_preset_souls()
+        # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
+        # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂带队友开打
+        if self.config.get("Preset Enable") and not self._apply_preset_souls():
+            self.log_warning("预设御魂应用失败，结束妖气组队")
+            return False
 
         status = self.config["UserStatus"]
         if status == "队长":

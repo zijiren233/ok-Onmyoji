@@ -20,7 +20,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("start", "启动：活动-战斗-当期爬塔"),
         ("dec", "短线段（古迹演武）开启?", [
             ("是", [
-                ("step", "回主页 →（开启预设御魂：式神录按「古迹演武队伍」应用御魂后回主页）"),
+                ("step", "回主页 →（开启预设御魂：式神录按「古迹演武队伍」应用御魂后回主页；失败 → 结束任务）"),
                 ("step", "进活动页 → 点「战斗|古迹|演武」入口"),
                 ("step", "读体力票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "短线战斗循环（count < 票数）", [
@@ -37,7 +37,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ]),
         ("dec", "长线段（刹那试炼）开启?", [
             ("是", [
-                ("step", "回主页 →（开启预设御魂：式神录按「刹那试炼队伍」应用御魂后回主页）"),
+                ("step", "回主页 →（开启预设御魂：式神录按「刹那试炼队伍」应用御魂后回主页；失败 → 结束任务）"),
                 ("step", "进活动页 → 点「挑战|刹那|试炼」入口"),
                 ("step", "读长线票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "长线战斗循环（count < 票数）", [
@@ -84,7 +84,7 @@ class GameEventsBattleTask(BaseBattleTask):
             "ApTickets": "短线体力票数量",
             "Preset Enable": "预设御魂：活动战斗准备界面的预设不会替换御魂；开启后各段进战斗前在式神录按"
                              "「古迹演武队伍」/「刹那试炼队伍」应用对应御魂配置（不换出战式神），"
-                             "应用失败时按当前御魂继续打（不中断任务）",
+                             "应用失败时直接结束任务，不浪费活动票硬打",
             "Relic Team": "古迹演武专用的式神录预设名称（预设列表里的队伍名字），开启预设御魂时生效，留空不应用",
             "Instant Team": "刹那试炼专用的式神录预设名称，开启预设御魂时生效，留空不应用",
         })
@@ -95,13 +95,18 @@ class GameEventsBattleTask(BaseBattleTask):
         self._humanize_reset()
         if self.config["ApMode"]:
             self.in_home_and_back()
-            # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂
-            self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip())
+            # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂；
+            # 套用失败（含未填名）按失败收尾，不浪费活动票硬打
+            if not self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip()):
+                self.log_warning("古迹演武预设御魂应用失败，结束活动爬塔")
+                return False
             if not self.Battle_page1():
                 return False
         if self.config["GeneralClimb"]:
             self.in_home_and_back()
-            self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip())
+            if not self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip()):
+                self.log_warning("刹那试炼预设御魂应用失败，结束活动爬塔")
+                return False
             if not self.Battle_page2():
                 return False
         return True
