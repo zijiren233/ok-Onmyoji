@@ -9,7 +9,10 @@ cron 口径（标准 5 段：分 时 日 月 周）：
 - 「日」「周」同时受限时按 POSIX/Vixie cron 语义取并集（任一命中即触发）；
 - 到期语义：next_run 已过 → 补跑一次，随后推进到下一个未来时刻（不叠加补跑）。
 
-存储：``configs/schedule.json``，结构 ``{"version": 1, "rows": [...]}``。
+存储：``configs/schedule.json``，结构 ``{"version": 2, "plans": [{"id", "name",
+"rows": [...]}, ...], "active_id"}``。方案=一整套计划行；同一时刻只有一套
+「生效方案」（active_id），引擎只执行生效方案的行，切换方案时启用行的
+next_run 一律从当前时间重算（不补跑陈旧排期）。
 引擎与面板跨进程共写：所有改动都「重新读盘 → 修改 → 写回」，读侧按
 (mtime_ns, size) 缓存，写侧写后立即失效缓存。
 """
@@ -25,7 +28,7 @@ from ok.util.config import Config
 
 logger = Logger.get_logger(__name__)
 
-SCHEDULE_VERSION = 1
+SCHEDULE_VERSION = 2
 
 # 周字段数字 → 中文名（下标 1-7 对应周一~周日）
 WEEKDAY_NAMES = ("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -218,8 +221,44 @@ def default_row():
     }
 
 
+def _new_plan_id():
+    return f"p{uuid.uuid4().hex[:10]}"
+
+
+def default_plan(name="默认方案"):
+    return {"id": _new_plan_id(), "name": name, "rows": []}
+
+
+def _normalize(raw):
+    """任意历史/损坏数据 → 合法 v2 结构：plans 非空、active_id 有效、行任务名迁移。"""
+    from src.globals import migrate_legacy_task_names
+    if isinstance(raw, dict) and isinstance(raw.get("plans"), list):
+        plans = raw["plans"]
+    else:
+        # v1（单 rows 列表）→ 原样包成单个默认方案
+        rows = raw.get("rows", []) if isinstance(raw, dict) else []
+        plans = [{"id": _new_plan_id(), "name": "默认方案",
+                  "rows": rows if isinstance(rows, list) else []}]
+    clean = []
+    for plan in plans:
+        if not isinstance(plan, dict):
+            continue
+        rows = [r for r in plan.get("rows", []) if isinstance(r, dict)]
+        for row in rows:
+            row["task"] = migrate_legacy_task_names(row.get("task", "")) or ""
+        clean.append({"id": str(plan.get("id") or _new_plan_id()),
+                      "name": str(plan.get("name") or "未命名方案"),
+                      "rows": rows})
+    if not clean:
+        clean = [default_plan()]
+    active = str(raw.get("active_id", "")) if isinstance(raw, dict) else ""
+    if active not in {p["id"] for p in clean}:
+        active = clean[0]["id"]
+    return {"version": SCHEDULE_VERSION, "plans": clean, "active_id": active}
+
+
 def load_schedule(use_cache=True):
-    """读取调度数据；文件缺失/损坏返回全新空表。行任务名迁移旧名（防改名残留）。"""
+    """读取调度数据并归一为 v2 结构；文件缺失/损坏返回含空默认方案的全新表。"""
     path = schedule_file()
     try:
         st = os.stat(path)
@@ -229,17 +268,7 @@ def load_schedule(use_cache=True):
             return _read_cache["data"]
         with open(path, "r", encoding="utf-8") as f:
             import json
-            data = json.load(f)
-        if not isinstance(data, dict):
-            raise ValueError("schedule.json 顶层不是对象")
-        rows = data.get("rows")
-        if not isinstance(rows, list):
-            rows = []
-        from src.globals import migrate_legacy_task_names
-        for row in rows:
-            if isinstance(row, dict):
-                row["task"] = migrate_legacy_task_names(row.get("task", "")) or ""
-        data = {"version": SCHEDULE_VERSION, "rows": rows}
+            data = _normalize(json.load(f))
         if use_cache:
             _read_cache.update({"path": path, "sig": sig, "data": data})
         return data
@@ -247,32 +276,123 @@ def load_schedule(use_cache=True):
         # json.JSONDecodeError 是 ValueError 子类，一并兜住
         if use_cache:
             _read_cache.update({"path": None, "sig": None, "data": None})
-        return {"version": SCHEDULE_VERSION, "rows": []}
+        return _normalize(None)
 
 
 def save_schedule(data):
     path = schedule_file()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     import json
-    data["version"] = SCHEDULE_VERSION
+    data = _normalize(data)                    # 写前再归一，保证盘上永远是合法结构
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     _read_cache.update({"path": None, "sig": None, "data": None})
-
-
-def mutate_rows(mutator):
-    """「重读盘 → 修改行 → 写回」的最外层封装，返回新数据；mutator(rows) 就地改行。"""
-    data = load_schedule(use_cache=False)
-    mutator(data.setdefault("rows", []))
-    save_schedule(data)
     return data
 
 
+def active_plan(data=None):
+    """当前生效方案（active_id 失效时退回第一个方案）。"""
+    data = data if data is not None else load_schedule()
+    for plan in data["plans"]:
+        if plan["id"] == data["active_id"]:
+            return plan
+    return data["plans"][0]
+
+
+def plan_rows(data=None):
+    """生效方案的全部行——引擎与面板共同的行来源。"""
+    return active_plan(data)["rows"]
+
+
+def mutate_schedule(mutator):
+    """「重读盘 → 修改整表 → 写回」的最外层封装；mutator(data) 就地改结构。"""
+    data = load_schedule(use_cache=False)
+    mutator(data)
+    return save_schedule(data)
+
+
+def mutate_rows(mutator):
+    """对生效方案的行做「重读盘 → 修改 → 写回」；mutator(rows) 就地改行。"""
+
+    def _apply(data):
+        mutator(active_plan(data)["rows"])
+
+    return mutate_schedule(_apply)
+
+
+# ==================== 方案操作 ====================
+
+def add_plan(name, rows=None):
+    """新建方案（可选带初始行）；不改变当前生效方案，返回新方案。"""
+    plan = default_plan(str(name).strip() or "未命名方案")
+    if rows:
+        plan["rows"] = [dict(r) for r in rows]
+    mutate_schedule(lambda data: data["plans"].append(plan))
+    return plan
+
+
+def copy_plan(plan_id, name):
+    """复制方案：行运行状态清零、行 id 重新生成，返回新方案（源不存在返回 None）。"""
+    source = next((p for p in load_schedule()["plans"] if p.get("id") == plan_id), None)
+    if source is None:
+        return None
+    plan = default_plan(str(name).strip() or f"{source['name']} 副本")
+    for row in source["rows"]:
+        new_row = dict(row)
+        new_row["id"] = default_row()["id"]        # 行 id 全库唯一，复制必须重发
+        for key in ("last_run", "next_run", "last_status", "last_message"):
+            new_row[key] = ""                      # 副本不继承排期/结果，启用行等切换时重算
+        plan["rows"].append(new_row)
+    mutate_schedule(lambda data: data["plans"].append(plan))
+    return plan
+
+
+def rename_plan(plan_id, name):
+    """重命名方案（空白名忽略）。"""
+
+    def _apply(data):
+        for plan in data["plans"]:
+            if plan["id"] == plan_id and str(name).strip():
+                plan["name"] = str(name).strip()
+
+    mutate_schedule(_apply)
+
+
+def delete_plan(plan_id):
+    """删除方案；删的是生效方案则顺延激活第一个，全删光则重建空的「默认方案」。"""
+
+    def _apply(data):
+        data["plans"] = [p for p in data["plans"] if p.get("id") != plan_id]
+        if not data["plans"]:
+            data["plans"] = [default_plan()]
+        if data["active_id"] not in {p["id"] for p in data["plans"]}:
+            data["active_id"] = data["plans"][0]["id"]
+
+    mutate_schedule(_apply)
+
+
+def set_active_plan(plan_id):
+    """切换生效方案；该方案启用行的 next_run 一律从现在重算（不补跑陈旧排期）。"""
+    now = datetime.now()
+
+    def _apply(data):
+        data["active_id"] = plan_id
+        for row in active_plan(data)["rows"]:
+            if row.get("enabled"):
+                row["next_run"] = fmt_time(compute_next_run(row, now))
+
+    mutate_schedule(_apply)
+
+
+# ==================== 行操作（作用于生效方案） ====================
+
 def add_row(row):
-    """追加一行（自动补默认字段与唯一 id）。"""
+    """向生效方案追加一行（自动补默认字段与全库唯一 id）。"""
     merged = default_row()
     merged.update({k: v for k, v in row.items() if k in merged})
-    existing = {r.get("id") for r in load_schedule(use_cache=False)["rows"] if isinstance(r, dict)}
+    existing = {r.get("id")
+                for plan in load_schedule(use_cache=False)["plans"]
+                for r in plan.get("rows", []) if isinstance(r, dict)}
     while merged["id"] in existing:            # 时间戳 id 曾碰撞（毫秒级批量添加），防重名行互串
         merged["id"] = f"r{uuid.uuid4().hex[:10]}"
     mutate_rows(lambda rows: rows.append(merged))
@@ -280,7 +400,7 @@ def add_row(row):
 
 
 def update_row(row_id, patch):
-    """按 id 更新一行字段；返回是否命中。"""
+    """按 id 更新生效方案里的一行字段；返回是否命中。"""
 
     def _apply(rows):
         for row in rows:
@@ -292,7 +412,7 @@ def update_row(row_id, patch):
         return False
 
     data = mutate_rows(_apply)
-    return any(r.get("id") == row_id for r in data["rows"])
+    return any(r.get("id") == row_id for r in active_plan(data)["rows"])
 
 
 def delete_row(row_id):
@@ -302,7 +422,7 @@ def delete_row(row_id):
 
 
 def run_now(row_id=None):
-    """把一行（或全部启用行）拨到立刻到期：next_run 置为上一分钟。"""
+    """把生效方案的一行（或全部启用行）拨到立刻到期：next_run 置为上一分钟。"""
     now = datetime.now() - timedelta(minutes=1)
     stamp = fmt_time(now)
 

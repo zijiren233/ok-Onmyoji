@@ -78,7 +78,7 @@ class _RowEditor(MessageBoxBase):
         self._parent_tab = parent
 
         # ── 任务 ──
-        form.addWidget(CaptionLabel("任务（可重复添加同一任务，用不同档案与计划做多时段方案）"))
+        form.addWidget(CaptionLabel("任务（可重复添加同一任务，用不同档案与计划做多时段排班）"))
         task_combo = ComboBox()
         task_combo.addItems(ALL_TASK_NAMES)
         if row and row.get("task") in ALL_TASK_NAMES:
@@ -97,9 +97,11 @@ class _RowEditor(MessageBoxBase):
         self._widgets["remark"] = remark
 
         # ── 配置档案 ──
-        form.addWidget(CaptionLabel(
+        profile_caption = CaptionLabel(
             "配置档案（运行前写回任务配置；留空=用任务当前配置。"
-            "同一任务多行时，给每行配不同档案即可实现不同参数，如 1 小时 / 100 次）"))
+            "同一任务多行时，给每行配不同档案即可实现不同参数，如 1 小时 / 100 次）")
+        profile_caption.setWordWrap(True)       # 说明较长，避免被对话框宽度截断
+        form.addWidget(profile_caption)
         profile_combo = ComboBox()
         form.addWidget(profile_combo)
         self._widgets["profile"] = profile_combo
@@ -107,12 +109,12 @@ class _RowEditor(MessageBoxBase):
         task_combo.currentTextChanged.connect(lambda _: self._reload_profiles())
 
         profile_btns = QHBoxLayout()
-        save_profile = TransparentToolButton(FluentIcon.SAVE)
-        save_profile.setText("当前配置存为档案")
+        save_profile = TransparentPushButton("当前配置存为档案")
+        save_profile.setIcon(FluentIcon.SAVE)   # ToolButton 带 text 会图标文字重叠，用 PushButton
         save_profile.clicked.connect(self._save_current_profile)
         profile_btns.addWidget(save_profile)
-        copy_profile = TransparentToolButton(FluentIcon.COPY)
-        copy_profile.setText("复制所选档案")
+        copy_profile = TransparentPushButton("复制所选档案")
+        copy_profile.setIcon(FluentIcon.COPY)
         copy_profile.clicked.connect(self._duplicate_profile)
         profile_btns.addWidget(copy_profile)
         profile_btns.addStretch()
@@ -279,7 +281,7 @@ class _RowEditor(MessageBoxBase):
             InfoBar.warning("读不到任务当前配置", "请先到任务页配置并保存一次该任务，再来存档案",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
-        name = _prompt_name(self, f"把「{task_name}」当前配置存为档案", f"{task_name} 方案 1")
+        name = _prompt_name(self, f"把「{task_name}」当前配置存为档案", f"{task_name} 档案 1")
         if not name:
             return
         if not self._confirm_profile_name(name):
@@ -456,6 +458,7 @@ class ScheduleTab(CustomTab):
         self.icon = FluentIcon.CALENDAR
         self._row_cards = {}
         self._row_ids = []
+        self._plan_ids = []
         self._setup_ui()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
@@ -463,16 +466,39 @@ class ScheduleTab(CustomTab):
 
     def _setup_ui(self):
         self.add_widget(TitleLabel("计划任务"))
-        self.add_widget(BodyLabel(
-            "每行一个计划：任务 + cron + 优先级（数字小者先跑）+ 可选配置档案；"
-            "由后台触发任务「计划任务引擎」自动执行，改行即时生效。"))
+        intro = BodyLabel(
+            "顶部选择生效方案：每套方案各自一组计划行，同一时刻只执行生效方案，"
+            "切换方案时启用行从当前时间重新排期。每行 = 任务 + cron + 优先级（数字小者先跑）"
+            "+ 可选配置档案；由后台触发任务「计划任务引擎」自动执行，改行即时生效。")
+        intro.setWordWrap(True)                 # 长说明必须换行，否则把整页撑出视口
+        self.add_widget(intro)
 
         toolbar = QWidget()
         layout = QHBoxLayout(toolbar)
         layout.setContentsMargins(0, 4, 0, 2)
+        layout.setSpacing(6)
+        layout.addWidget(CaptionLabel("方案"))
+        self._plan_combo = ComboBox()
+        self._plan_combo.setMinimumWidth(150)
+        self._plan_combo.currentIndexChanged.connect(self._switch_plan)
+        layout.addWidget(self._plan_combo)
+        plan_add = TransparentToolButton(FluentIcon.ADD)
+        plan_add.setToolTip("新建空方案")
+        plan_add.clicked.connect(self._add_plan)
+        plan_copy = TransparentToolButton(FluentIcon.COPY)
+        plan_copy.setToolTip("复制当前方案（含全部计划行）")
+        plan_copy.clicked.connect(self._copy_plan)
+        plan_rename = TransparentToolButton(FluentIcon.EDIT)
+        plan_rename.setToolTip("重命名当前方案")
+        plan_rename.clicked.connect(self._rename_plan)
+        plan_del = TransparentToolButton(FluentIcon.DELETE)
+        plan_del.setToolTip("删除当前方案")
+        plan_del.clicked.connect(self._delete_plan)
+        for w in (plan_add, plan_copy, plan_rename, plan_del):
+            layout.addWidget(w)
+        layout.addStretch()
         self._engine_label = CaptionLabel("引擎状态：读取中…")
         layout.addWidget(self._engine_label)
-        layout.addStretch()
         add_btn = PrimaryPushButton("新增计划")
         add_btn.clicked.connect(self._add_row)
         layout.addWidget(add_btn)
@@ -527,6 +553,7 @@ class ScheduleTab(CustomTab):
         self._tl_week = self._monday_of(date.today())
         self._tl_sig = None
 
+        self._reload_plans()
         self._rebuild()
         self._refresh()
 
@@ -551,7 +578,7 @@ class ScheduleTab(CustomTab):
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
-        rows = [r for r in sm.load_schedule().get("rows", []) if r.get("enabled")]
+        rows = [r for r in sm.plan_rows() if r.get("enabled")]
         if self._view_combo.currentIndex() == 1:
             self._timeline_layout.addWidget(self._build_day_axis(rows, self._tl_date))
         else:
@@ -766,10 +793,9 @@ class ScheduleTab(CustomTab):
             item = self._rows_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        data = sm.load_schedule()
-        rows = data.get("rows", [])
+        rows = sm.plan_rows()
         if not rows:
-            empty = BodyLabel("还没有计划。点右上角「新增计划」创建第一行；"
+            empty = BodyLabel("当前方案还没有计划。点右上角「新增计划」创建第一行；"
                               "然后记得在「任务」页开启后台触发任务「计划任务引擎」。")
             self._rows_layout.addWidget(empty)
         for row in rows:
@@ -850,6 +876,83 @@ class ScheduleTab(CustomTab):
         }
         return card
 
+    # ---------- 方案操作 ----------
+
+    def _reload_plans(self):
+        """方案下拉框同步磁盘数据（信号阻塞期间刷新，不触发切换）。"""
+        data = sm.load_schedule()
+        self._plan_ids = [p["id"] for p in data["plans"]]
+        combo = self._plan_combo
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems([p["name"] for p in data["plans"]])
+        active = data["active_id"]
+        if active in self._plan_ids:
+            combo.setCurrentIndex(self._plan_ids.index(active))
+        combo.blockSignals(False)
+
+    def _switch_plan(self, index):
+        """切到所选方案：启用行 next_run 从现在重算（set_active_plan 内置）。"""
+        if index < 0 or index >= len(self._plan_ids):
+            return
+        plan_id = self._plan_ids[index]
+        data = sm.load_schedule()
+        if plan_id == data.get("active_id"):
+            return
+        name = next((p["name"] for p in data["plans"] if p["id"] == plan_id), "")
+        sm.set_active_plan(plan_id)
+        self._rebuild()
+        InfoBar.success(f"已切换到「{name}」", "该方案启用行的下次触发已从当前时间重新计算",
+                        duration=2500, position=InfoBarPosition.TOP, parent=self)
+
+    def _add_plan(self):
+        default = f"方案 {len(self._plan_ids) + 1}"
+        name = _prompt_name(self, "新建方案（一套独立的计划行）", default)
+        if not name:
+            return
+        plan = sm.add_plan(name)
+        sm.set_active_plan(plan["id"])
+        self._reload_plans()
+        self._rebuild()
+
+    def _copy_plan(self):
+        source = sm.active_plan()
+        name = _prompt_name(self, f"复制方案「{source['name']}」为", f"{source['name']} 副本")
+        if not name:
+            return
+        plan = sm.copy_plan(source["id"], name)
+        if plan is None:
+            InfoBar.warning("复制失败", "方案数据读取失败，请重试", duration=2500,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
+        sm.set_active_plan(plan["id"])
+        self._reload_plans()
+        self._rebuild()
+        InfoBar.success("已复制", f"新方案「{plan['name']}」已创建并设为生效", duration=2500,
+                        position=InfoBarPosition.TOP, parent=self)
+
+    def _rename_plan(self):
+        plan = sm.active_plan()
+        name = _prompt_name(self, "重命名方案", plan["name"])
+        if not name or name == plan["name"]:
+            return
+        sm.rename_plan(plan["id"], name)
+        self._reload_plans()
+
+    def _delete_plan(self):
+        plan = sm.active_plan()
+        box = MessageBox("删除方案？", f"将删除方案「{plan['name']}」及其 {len(plan['rows'])} 行计划。",
+                         parent=self)
+        box.yesButton.setText("删除")
+        box.cancelButton.setText("取消")
+        if box.exec() != QDialog.Accepted:
+            return
+        sm.delete_plan(plan["id"])
+        self._reload_plans()
+        self._rebuild()
+        InfoBar.success("已删除", "计划与运行状态一并清除", duration=2000,
+                        position=InfoBarPosition.TOP, parent=self)
+
     # ---------- 行操作 ----------
 
     def _toggle_row(self, row_id, on):
@@ -908,7 +1011,7 @@ class ScheduleTab(CustomTab):
     # ---------- 刷新 ----------
 
     def _row_by_id(self, row_id):
-        for row in sm.load_schedule().get("rows", []):
+        for row in sm.plan_rows():
             if row.get("id") == row_id:
                 return row
         return None
@@ -929,10 +1032,9 @@ class ScheduleTab(CustomTab):
         on = self._engine_on()
         self._engine_label.setText(
             "引擎状态：运行中（按计划自动执行）" if on
-            else "引擎状态：已停止——到「任务」页开启后台触发任务「计划任务引擎」后计划才会执行")
+            else "引擎状态：已停止（到「任务」页开启「计划任务引擎」才会执行）")
         # 行状态：结构变化则整表重建，否则只刷新引擎写回的动态字段
-        data = sm.load_schedule()
-        rows = {r.get("id"): r for r in data.get("rows", [])}
+        rows = {r.get("id"): r for r in sm.plan_rows()}
         if list(rows.keys()) != self._row_ids:
             self._rebuild()
             return

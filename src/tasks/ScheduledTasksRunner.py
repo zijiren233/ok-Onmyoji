@@ -25,6 +25,8 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
 计划任务引擎：在「计划任务」面板里添加调度行（任务 + cron 计划 + 优先级 + 可选配置档案），
 本引擎后台轮询，到期的行按优先级依次执行。每次应用启动默认关闭，需手动开启开关。
 ## 调度语义
+- 面板顶部可维护多套「方案」，每套方案各自一组计划行；同一时刻只执行生效方案，
+  切换方案时其启用行的下次触发从当前时间重新计算；
 - cron 计划 5 段（分 时 日 月 周），面板里有可视化构造与中文描述、未来 5 次预览；
 - 到期先推进 next_run（按 cron 算，不随执行时长漂移）再执行；错过的计划补跑一次、不叠加；
 - 同轮多行到期按优先级（数字小者优先）依次执行；
@@ -104,8 +106,7 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
     def run(self):
         self._humanize_reset()
         self.trigger_count += 1
-        cfg = sm.load_schedule()
-        rows = [r for r in cfg.get("rows", [])
+        rows = [r for r in sm.plan_rows()
                 if isinstance(r, dict) and r.get("enabled") and r.get("task")]
         due = [r for r in rows if self._is_due(r)]
         if not due:

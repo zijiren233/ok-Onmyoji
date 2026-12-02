@@ -134,7 +134,7 @@ class ExpandTest(unittest.TestCase):
 
 
 class StoreTest(unittest.TestCase):
-    """schedule.json 存取：临时目录隔离，含同任务多行（备注区分）语义。"""
+    """schedule.json 存取（v2 多方案）：临时目录隔离，含行操作与方案切换语义。"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -145,35 +145,105 @@ class StoreTest(unittest.TestCase):
         ok_config.Config.config_folder = self._old_folder
         self._tmp.cleanup()
 
-    def test_duplicate_task_rows(self):
+    def test_default_plan_and_duplicate_task_rows(self):
         from src import scheduler_model as sm
+        data = sm.load_schedule()
+        self.assertEqual(len(data["plans"]), 1)
+        self.assertEqual(data["plans"][0]["name"], "默认方案")
+        self.assertEqual(data["active_id"], data["plans"][0]["id"])
         sm.add_row({"task": "战斗-八岐大蛇", "remark": "上午 1 小时",
                     "cron": "0 9 * * *", "enabled": True})
         sm.add_row({"task": "战斗-八岐大蛇", "remark": "下午 100 次",
                     "cron": "0 14 * * *", "enabled": True})
-        rows = sm.load_schedule()["rows"]
+        rows = sm.plan_rows()
         self.assertEqual(len(rows), 2)
         self.assertEqual([r["remark"] for r in rows], ["上午 1 小时", "下午 100 次"])
+
+    def test_v1_migration(self):
+        """旧 v1 单 rows 列表 → 自动包成单个「默认方案」并保持生效。"""
+        import json
+        import os
+        from src import scheduler_model as sm
+        row = {"id": "rX", "task": "日常-签到", "enabled": True, "cron": "0 8 * * *",
+               "priority": 20, "profile": "", "last_run": "", "next_run": "",
+               "last_status": "", "last_message": ""}
+        path = sm.schedule_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "rows": [row]}, f)
+        data = sm.load_schedule(use_cache=False)
+        self.assertEqual(len(data["plans"]), 1)
+        self.assertEqual(data["plans"][0]["name"], "默认方案")
+        self.assertEqual([r["id"] for r in data["plans"][0]["rows"]], ["rX"])
 
     def test_update_and_delete(self):
         from src import scheduler_model as sm
         row = sm.add_row({"task": "日常-签到", "enabled": True})
         self.assertTrue(sm.update_row(row["id"], {"priority": 5, "last_status": "ok"}))
-        rows = sm.load_schedule()["rows"]
+        rows = sm.plan_rows()
         self.assertEqual(rows[0]["priority"], 5)
         self.assertEqual(rows[0]["last_status"], "ok")
         self.assertFalse(sm.update_row("missing", {"priority": 1}))
         sm.delete_row(row["id"])
-        self.assertEqual(sm.load_schedule()["rows"], [])
+        self.assertEqual(sm.plan_rows(), [])
 
     def test_run_now(self):
         from src import scheduler_model as sm
         sm.add_row({"task": "日常-签到", "enabled": True})
         sm.add_row({"task": "日常-式神委派", "enabled": False})
         sm.run_now()
-        rows = sm.load_schedule()["rows"]
+        rows = sm.plan_rows()
         self.assertNotEqual(rows[0]["next_run"], "")
         self.assertEqual(rows[1]["next_run"], "")   # 未启用行不被拨快
+
+    def test_plan_isolation_and_switch(self):
+        """行按方案隔离；切换生效方案时启用行 next_run 从现在重算。"""
+        from src import scheduler_model as sm
+        sm.add_row({"task": "日常-签到", "enabled": True, "cron": "0 8 * * *"})
+        first = sm.active_plan()["id"]
+        second = sm.add_plan("周末爆肝")
+        # 新方案不自动生效
+        self.assertEqual(len(sm.load_schedule()["plans"]), 2)
+        self.assertEqual(sm.load_schedule()["active_id"], first)
+        sm.set_active_plan(second["id"])
+        data = sm.load_schedule()
+        self.assertEqual(data["active_id"], second["id"])
+        self.assertEqual(sm.plan_rows(data), [])           # 新方案是空的
+        sm.add_row({"task": "战斗-八岐大蛇", "enabled": True, "cron": "0 9 * * *"})
+        self.assertEqual([r["task"] for r in sm.plan_rows()], ["战斗-八岐大蛇"])
+        # 切回第一套：行隔离 + 陈旧/空白排期被重算为未来时刻
+        sm.set_active_plan(first)
+        rows = sm.plan_rows()
+        self.assertEqual([r["task"] for r in rows], ["日常-签到"])
+        nxt = sm.parse_time(rows[0]["next_run"])
+        self.assertIsNotNone(nxt)
+        self.assertGreater(nxt, datetime.now())
+
+    def test_copy_rename_delete_plan(self):
+        from src import scheduler_model as sm
+        sm.add_row({"task": "日常-签到", "enabled": True, "cron": "0 8 * * *",
+                    "next_run": "2020.1.1 08:00"})
+        dup = sm.copy_plan(sm.active_plan()["id"], "副本")
+        self.assertIsNotNone(dup)
+        data = sm.load_schedule()
+        self.assertEqual(len(data["plans"]), 2)
+        dup_plan = next(p for p in data["plans"] if p["id"] == dup["id"])
+        self.assertEqual(len(dup_plan["rows"]), 1)
+        self.assertEqual(dup_plan["rows"][0]["next_run"], "")   # 运行状态清零
+        self.assertNotEqual(dup_plan["rows"][0]["id"],
+                            sm.plan_rows()[0]["id"])            # 行 id 重新生成
+        sm.rename_plan(dup["id"], "改名")
+        self.assertEqual(next(p for p in sm.load_schedule()["plans"]
+                              if p["id"] == dup["id"])["name"], "改名")
+        sm.delete_plan(dup["id"])
+        self.assertEqual(len(sm.load_schedule()["plans"]), 1)
+        # 删生效方案且没有别的方案 → 自动重建空的「默认方案」
+        sm.delete_plan(sm.load_schedule()["active_id"])
+        data = sm.load_schedule()
+        self.assertEqual(len(data["plans"]), 1)
+        self.assertEqual(data["plans"][0]["name"], "默认方案")
+        self.assertEqual(data["plans"][0]["rows"], [])
+        self.assertEqual(data["active_id"], data["plans"][0]["id"])
 
 
 if __name__ == "__main__":

@@ -745,27 +745,34 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         from src.task_profiles import ConfigProfiles
         from ok.util.config import Config
         bad = []
-        rows = sm.load_schedule(use_cache=False).get("rows", [])
-        enabled = [r for r in rows if r.get("enabled")]
-        self.log_info(f"  计划任务共 {len(rows)} 行，启用 {len(enabled)} 行")
-        for row in enabled:
-            name = row.get("task", "")
-            cron = row.get("cron", "")
-            marks = []
-            if name not in TASK_MAP:
-                marks.append("不在任务表里")
-                bad.append(f"{name}: 不在任务表里")
-            if sm.validate_cron(cron):
-                marks.append("cron 不合法")
-                bad.append(f"{name}: cron 不合法（{cron}）")
-            profile = str(row.get("profile") or "").strip()
-            if profile and profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
-                marks.append("档案不存在")
-                bad.append(f"{name}: 配置档案「{profile}」不存在")
-            nxt = sm.parse_time(row.get("next_run", ""))
-            self.log_info(f"  {'✓' if not marks else '✗'} {name}"
-                          f"{'（' + row.get('remark', '') + '）' if row.get('remark') else ''}:"
-                          f" {sm.cron_describe(cron)} 下次 {row.get('next_run') or '未排期'}{marks}")
+        data = sm.load_schedule(use_cache=False)
+        total = enabled_total = 0
+        for plan in data.get("plans", []):
+            rows = plan.get("rows", [])
+            enabled = [r for r in rows if r.get("enabled")]
+            total += len(rows)
+            enabled_total += len(enabled)
+            alive = "（生效中）" if plan.get("id") == data.get("active_id") else ""
+            self.log_info(f"  方案「{plan.get('name', '')}」{alive}"
+                          f"共 {len(rows)} 行，启用 {len(enabled)} 行")
+            for row in enabled:
+                name = row.get("task", "")
+                cron = row.get("cron", "")
+                marks = []
+                if name not in TASK_MAP:
+                    marks.append("不在任务表里")
+                    bad.append(f"[{plan.get('name', '')}] {name}: 不在任务表里")
+                if sm.validate_cron(cron):
+                    marks.append("cron 不合法")
+                    bad.append(f"[{plan.get('name', '')}] {name}: cron 不合法（{cron}）")
+                profile = str(row.get("profile") or "").strip()
+                if profile and profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
+                    marks.append("档案不存在")
+                    bad.append(f"[{plan.get('name', '')}] {name}: 配置档案「{profile}」不存在")
+                self.log_info(f"  {'✓' if not marks else '✗'} {name}"
+                              f"{'（' + row.get('remark', '') + '）' if row.get('remark') else ''}:"
+                              f" {sm.cron_describe(cron)} 下次 {row.get('next_run') or '未排期'}{marks}")
+        self.log_info(f"  共 {len(data.get('plans', []))} 套方案 {total} 行，启用 {enabled_total} 行")
         self.check("启用的计划行全部有效", not bad, "；".join(bad))
         return self.passed
 
