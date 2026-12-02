@@ -777,6 +777,40 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         return self.passed
 
 
+class VerifyBatchConfig(VerifyMixin, BaseOmjTask):
+    ICON, SECTION, TITLE = "🧩", "诊断", "一键多任务批次自检（只读）"
+    DESC = "读取「一键多任务」页的 batch.json，检查每项的任务是否存在、档案是否有效。不操作游戏。"
+
+    def verify(self):
+        # 延迟导入原因同 VerifyScheduleConfig：避免启动期的循环/过早导入与多开路径错位
+        from src import batch_model as bm
+        from src.globals import TASK_MAP
+        from src.task_profiles import ConfigProfiles
+        from ok.util.config import Config
+        bad = []
+        data = bm.load_batches(use_cache=False)
+        total = 0
+        for batch in data.get("batches", []):
+            items = batch.get("items", [])
+            total += len(items)
+            self.log_info(f"  批次「{batch.get('name', '')}」共 {len(items)} 项")
+            for index, item in enumerate(items, start=1):
+                name = item.get("task", "")
+                marks = []
+                if name not in TASK_MAP:
+                    marks.append("不在任务表里")
+                    bad.append(f"[{batch.get('name', '')}] 第{index}项 {name}: 不在任务表里")
+                profile = str(item.get("profile") or "").strip()
+                if profile and name in TASK_MAP and \
+                        profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
+                    marks.append("档案不存在")
+                    bad.append(f"[{batch.get('name', '')}] {name}: 配置档案「{profile}」不存在")
+                self.log_info(f"  {'✓' if not marks else '✗'} {index}. {name}{marks}")
+        self.log_info(f"  共 {len(data.get('batches', []))} 个批次 {total} 项")
+        self.check("批次任务项全部有效", not bad, "；".join(bad))
+        return self.passed
+
+
 class VerifyCapture(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "📸", "采集", "连续变化采集器（手动操作时自动存图）"
     DESC = ("不点任何东西。运行后你手动把游戏切到想截图的状态（打开聊天、寮突破页、各种弹窗、结算页…），"

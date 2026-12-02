@@ -1,0 +1,166 @@
+"""一键多任务数据层：批次（有序任务序列）的存取与结构归一。
+
+与计划任务（src/scheduler_model.py）职责隔离：批次是**手动一键顺序执行**的
+任务清单——顺序即执行顺序、无优先级、无 cron；列表顺序由面板拖拽决定，
+落盘即生效。引擎（src/tasks/BatchRunnerTask.py）启动时按名直读磁盘。
+
+存储：``configs/batch.json``，结构 ``{"version": 1, "batches": [...]}``，
+每个批次 ``{"id", "name", "items": [{"task", "profile"}, ...]}``。
+所有改动都「重读盘 → 修改 → 写回」，读侧按 (mtime_ns, size) 缓存。
+"""
+
+import os
+import time
+import uuid
+
+from ok import Logger
+from ok.util.config import Config
+
+logger = Logger.get_logger(__name__)
+
+BATCH_VERSION = 1
+
+_read_cache = {"path": None, "sig": None, "data": None}
+
+
+def batch_file():
+    """延迟读取 Config.config_folder，确保多开子目录 configs/instance_N 生效。"""
+    return os.path.join(Config.config_folder or "configs", "batch.json")
+
+
+def default_item():
+    return {"task": "", "profile": ""}
+
+
+def default_batch(name="默认批次"):
+    return {"id": f"b{uuid.uuid4().hex[:10]}", "name": name, "items": []}
+
+
+def _normalize(raw):
+    """任意历史/损坏数据 → 合法结构：batches 非空、字段齐全、任务名迁移旧名。"""
+    from src.globals import migrate_legacy_task_names
+    batches = raw.get("batches") if isinstance(raw, dict) else None
+    clean = []
+    for batch in batches if isinstance(batches, list) else []:
+        if not isinstance(batch, dict):
+            continue
+        items = []
+        for item in batch.get("items", []) if isinstance(batch.get("items"), list) else []:
+            if not isinstance(item, dict):
+                continue
+            items.append({"task": migrate_legacy_task_names(item.get("task", "")) or "",
+                          "profile": str(item.get("profile", ""))})
+        clean.append({"id": str(batch.get("id") or f"b{uuid.uuid4().hex[:10]}"),
+                      "name": str(batch.get("name") or "未命名批次"),
+                      "items": items})
+    if not clean:
+        clean = [default_batch()]
+    return {"version": BATCH_VERSION, "batches": clean}
+
+
+def load_batches(use_cache=True):
+    """读取批次数据并归一；文件缺失/损坏返回含空默认批次的全新表。"""
+    path = batch_file()
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+        if use_cache and _read_cache["path"] == path and _read_cache["sig"] == sig \
+                and _read_cache["data"] is not None:
+            return _read_cache["data"]
+        with open(path, "r", encoding="utf-8") as f:
+            import json
+            data = _normalize(json.load(f))
+        if use_cache:
+            _read_cache.update({"path": path, "sig": sig, "data": data})
+        return data
+    except (OSError, ValueError):
+        # json.JSONDecodeError 是 ValueError 子类，一并兜住
+        if use_cache:
+            _read_cache.update({"path": None, "sig": None, "data": None})
+        return _normalize(None)
+
+
+def save_batches(data):
+    path = batch_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    import json
+    data = _normalize(data)                    # 写前再归一，保证盘上永远是合法结构
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    _read_cache.update({"path": None, "sig": None, "data": None})
+    return data
+
+
+def mutate_batches(mutator):
+    """「重读盘 → 修改整表 → 写回」最外层封装；mutator(data) 就地改结构。"""
+    data = load_batches(use_cache=False)
+    mutator(data)
+    return save_batches(data)
+
+
+def get_batch(batch_id, data=None):
+    """按 id 取批次；不存在返回 None。"""
+    data = data if data is not None else load_batches()
+    return next((b for b in data["batches"] if b.get("id") == batch_id), None)
+
+
+def get_batch_by_name(name, data=None):
+    """按名取批次（同名取第一个）；不存在返回 None。引擎按名启动批次。"""
+    data = data if data is not None else load_batches()
+    return next((b for b in data["batches"] if b.get("name") == name), None)
+
+
+def add_batch(name, items=None):
+    """新建批次（可选带初始项）；返回新批次。"""
+    batch = default_batch(str(name).strip() or "未命名批次")
+    if items:
+        batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
+                          for i in items if isinstance(i, dict)]
+    mutate_batches(lambda data: data["batches"].append(batch))
+    return batch
+
+
+def copy_batch(batch_id, name):
+    """复制批次（项与顺序原样保留），返回新批次（源不存在返回 None）。"""
+    source = get_batch(batch_id, load_batches())
+    if source is None:
+        return None
+    batch = default_batch(str(name).strip() or f"{source['name']} 副本")
+    batch["items"] = [dict(item) for item in source["items"]]
+    mutate_batches(lambda data: data["batches"].append(batch))
+    return batch
+
+
+def rename_batch(batch_id, name):
+    """重命名批次（空白名忽略）。"""
+
+    def _apply(data):
+        for batch in data["batches"]:
+            if batch["id"] == batch_id and str(name).strip():
+                batch["name"] = str(name).strip()
+
+    mutate_batches(_apply)
+
+
+def delete_batch(batch_id):
+    """删除批次；全删光则重建空的「默认批次」。"""
+
+    def _apply(data):
+        data["batches"] = [b for b in data["batches"] if b.get("id") != batch_id]
+        if not data["batches"]:
+            data["batches"] = [default_batch()]
+
+    mutate_batches(_apply)
+
+
+def set_items(batch_id, items):
+    """整体替换批次项（顺序即执行顺序）——面板拖拽/编辑后的统一落盘入口。"""
+    clean = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
+             for i in items if isinstance(i, dict) and str(i.get("task", "")).strip()]
+
+    def _apply(data):
+        batch = get_batch(batch_id, data)
+        if batch is not None:
+            batch["items"] = clean
+
+    mutate_batches(_apply)

@@ -12,6 +12,7 @@
 """
 from src.tasks.verify.items import (
     VerifyBackHome,
+    VerifyBatchConfig,
     VerifyBondlingPage,
     VerifyBuffClose,
     VerifyBuffCloseHere,
@@ -68,7 +69,7 @@ for _cls in GENERATED:
 del _cls
 
 RUNNABLE = (
-    [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig]
+    [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig, VerifyBatchConfig]
     + [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")]
     + [
         VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene,
