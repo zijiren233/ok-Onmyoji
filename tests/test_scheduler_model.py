@@ -3,7 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -84,6 +84,53 @@ class CronTest(unittest.TestCase):
         self.assertEqual(len(times), 3)
         self.assertEqual(times[0], datetime(2026, 12, 4, 8, 0))
         self.assertEqual(times[2], datetime(2026, 12, 6, 8, 0))
+
+
+class ExpandTest(unittest.TestCase):
+    """时间线展开：按天/按周、禁用行排除、高频截断与「每天固定」判定。"""
+
+    def _rows(self):
+        return [
+            {"id": "a", "task": "任务A", "enabled": True, "cron": "0 8 * * *"},
+            {"id": "b", "task": "任务B", "enabled": True, "cron": "0 12 * * 5"},
+            {"id": "c", "task": "任务C", "enabled": False, "cron": "0 6 * * *"},
+            {"id": "d", "task": "任务D", "enabled": True, "cron": "*/30 * * * *"},
+        ]
+
+    def test_expand_day(self):
+        from src import scheduler_model as sm
+        rows = self._rows()
+        monday = datetime(2026, 12, 7).date()                     # 周一
+        fires = sm.expand_day(rows, monday)
+        # d 每天触发 48 次 + a 1 次；b 仅周五、c 禁用
+        self.assertEqual(len(fires), 49)
+        self.assertEqual(fires[0][0].hour, 0)                     # d 的首个触发在 00:00
+        self.assertEqual(sum(1 for _dt, r in fires if r["id"] == "a"), 1)
+        friday = datetime(2026, 12, 11).date()
+        fri = sm.expand_day(rows, friday)
+        self.assertEqual(len(fri), 50)                            # 48 + a + b
+        self.assertTrue(any(dt.hour == 12 for dt, r in fri if r["id"] == "b"))
+
+    def test_expand_day_truncates_high_frequency(self):
+        from src import scheduler_model as sm
+        fires = sm.expand_day(self._rows(), datetime(2026, 12, 7).date(), max_per_row=10)
+        self.assertEqual(len(fires), 11)                          # d 截断为 10 + a
+
+    def test_daily_rows(self):
+        from src import scheduler_model as sm
+        rows = self._rows()
+        monday = datetime(2026, 12, 7).date()
+        week = [monday + timedelta(days=i) for i in range(7)]
+        self.assertEqual([r["id"] for r in sm.daily_rows(rows, week)], ["a", "d"])
+
+    def test_week_expand(self):
+        from src import scheduler_model as sm
+        rows = self._rows()
+        monday = datetime(2026, 12, 7).date()
+        week = sm.expand_week(rows, monday)
+        self.assertEqual(len(week), 7)
+        friday = datetime(2026, 12, 11).date()
+        self.assertEqual(len(week[friday]), 50)
 
 
 class StoreTest(unittest.TestCase):

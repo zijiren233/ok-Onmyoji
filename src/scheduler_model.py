@@ -316,3 +316,66 @@ def compute_next_run(row, after=None):
     """按行的 cron 重算 next_run；cron 非法时退化为 1 分钟后（引擎每轮会重试纠正）。"""
     nxt = cron_next(row.get("cron", ""), after or datetime.now())
     return nxt if nxt else (after or datetime.now()) + timedelta(minutes=1)
+
+
+# ==================== 时间线展开（面板「今日/本周」视图） ====================
+
+def _day_matches(fields, day):
+    """某日期是否命中 cron 的 日/月/周 约束（「日」「周」同限按 POSIX 取并集）。"""
+    _minutes, _hours, doms, months, dows = fields
+    if day.month not in months:
+        return False
+    dom_star, dow_star = _is_star(doms, 2), _is_star(dows, 4)
+    if dom_star and dow_star:
+        return True
+    hit_dom = (not dom_star) and day.day in doms
+    hit_dow = (not dow_star) and day.isoweekday() in dows
+    return hit_dom or hit_dow
+
+
+def expand_day(rows, day, max_per_row=200):
+    """把启用行在某天的全部触发时刻展开为按时间排序的 [(datetime, row)]。
+
+    高频行（如 */1 分钟）用 max_per_row 截断，防止时间线视图被单行刷爆。
+    """
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("enabled") or not row.get("task"):
+            continue
+        fields = parse_cron(row.get("cron", ""))
+        if fields is None or not _day_matches(fields, day):
+            continue
+        minutes, hours = fields[0], fields[1]
+        count = 0
+        for h in hours:
+            for m in minutes:
+                out.append((datetime.combine(day, dtime(h, m)), row))
+                count += 1
+                if count >= max_per_row:
+                    break
+            if count >= max_per_row:
+                break
+    out.sort(key=lambda pair: pair[0])
+    return out
+
+
+def expand_week(rows, monday):
+    """按周展开：返回 {date: [(datetime, row)]}（monday 为该周周一日期）。"""
+    result = {}
+    for offset in range(7):
+        day = monday + timedelta(days=offset)
+        result[day] = expand_day(rows, day)
+    return result
+
+
+def daily_rows(rows, week_dates):
+    """「每天固定」行：在给出的全部日期里每天都有触发的启用行（按行声明序返回）。"""
+    if not week_dates:
+        return []
+    per_day = [expand_day(rows, day) for day in week_dates]
+    if not per_day or any(not day_fires for day_fires in per_day):
+        return []
+    common_ids = {r.get("id") for _dt, r in per_day[0]}
+    for day_fires in per_day[1:]:
+        common_ids &= {r.get("id") for _dt, r in day_fires}
+    return [r for r in rows if isinstance(r, dict) and r.get("id") in common_ids]

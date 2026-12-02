@@ -7,13 +7,15 @@
 行模型见 scheduler_model.default_row：任务 / 启用 / cron 计划 / 优先级 /
 配置档案（可选，运行前写回任务配置）/ 下次与上次运行 / 上次结果。
 """
+from datetime import date, datetime, timedelta
+
 from PySide6.QtCore import QTime, QTimer
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel, CaptionLabel, CardWidget, CheckBox, ComboBox, FluentIcon, InfoBar,
     InfoBarPosition, LineEdit, MessageBox, MessageBoxBase, PrimaryPushButton,
     ScrollArea, SpinBox, SubtitleLabel, SwitchButton, TimeEdit, TitleLabel,
-    TransparentToolButton,
+    TransparentToolButton, isDarkTheme, themeColor,
 )
 
 from ok.gui.widget.CustomTab import CustomTab
@@ -453,6 +455,26 @@ class ScheduleTab(CustomTab):
         self._engine_label = CaptionLabel("引擎状态：读取中…")
         layout.addWidget(self._engine_label)
         layout.addStretch()
+
+        # 视图切换与日期导航（导航按钮仅时间线模式可见）
+        self._view_combo = ComboBox()
+        self._view_combo.addItems(["计划行", "今日时间线", "本周总览"])
+        self._view_combo.setCurrentIndex(0)
+        self._view_combo.currentIndexChanged.connect(self._switch_view)
+        layout.addWidget(self._view_combo)
+        self._nav_prev = TransparentToolButton(FluentIcon.CARE_LEFT_SOLID)
+        self._nav_prev.setToolTip("前一天 / 上一周")
+        self._nav_prev.clicked.connect(lambda: self._shift_timeline(-1))
+        self._nav_today = TransparentToolButton(FluentIcon.DATE_TIME)
+        self._nav_today.setToolTip("回到今天 / 本周")
+        self._nav_today.clicked.connect(self._reset_timeline)
+        self._nav_next = TransparentToolButton(FluentIcon.CARE_RIGHT_SOLID)
+        self._nav_next.setToolTip("后一天 / 下一周")
+        self._nav_next.clicked.connect(lambda: self._shift_timeline(1))
+        for w in (self._nav_prev, self._nav_today, self._nav_next):
+            layout.addWidget(w)
+            w.setVisible(False)
+
         run_all = TransparentToolButton(FluentIcon.PLAY)
         run_all.setText("运行全部启用行")
         run_all.clicked.connect(self._run_all_enabled)
@@ -471,8 +493,206 @@ class ScheduleTab(CustomTab):
         self._rows_layout.setSpacing(6)
         self._scroll.setWidget(self._rows_host)
         self.add_widget(self._scroll)
+
+        # ── 时间线视图容器（今日轴 / 本周列） ──
+        self._timeline_host = QWidget()
+        self._timeline_layout = QVBoxLayout(self._timeline_host)
+        self._timeline_layout.setContentsMargins(0, 4, 0, 4)
+        self.add_widget(self._timeline_host)
+        self._timeline_host.setVisible(False)
+        self._tl_date = date.today()
+        self._tl_week = self._monday_of(date.today())
+        self._tl_sig = None
+
         self._rebuild()
         self._refresh()
+
+    @staticmethod
+    def _monday_of(day):
+        return day - timedelta(days=day.isoweekday() - 1)
+
+    # ==================== 时间线视图 ====================
+
+    _TL_GUTTER = 46          # 左侧小时刻度宽度
+    _TL_CHIP_H = 34          # 任务片高度
+    _TL_BAND_MIN = 6         # 高频色带最小触发次数
+
+    def _render_timeline(self):
+        if self._view_combo.currentIndex() == 0 or not self._timeline_host.isVisible():
+            return
+        while self._timeline_layout.count():
+            item = self._timeline_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        rows = [r for r in sm.load_schedule().get("rows", []) if r.get("enabled")]
+        if self._view_combo.currentIndex() == 1:
+            self._timeline_layout.addWidget(self._build_day_axis(rows, self._tl_date))
+        else:
+            self._timeline_layout.addWidget(self._build_week_columns(rows, self._tl_week))
+
+    def _build_day_axis(self, rows, day):
+        """今日视图：00-24 垂直时间轴，任务片按真实时刻定位；高频行画成色带。"""
+        canvas = QWidget()
+        canvas.setFixedSize(860, 700)
+        canvas.setStyleSheet("background: transparent")
+
+        def _grid():
+            """小时刻度线与标签（每 2 小时一道）。"""
+            grid = QWidget(canvas)
+            grid.setGeometry(self._TL_GUTTER, 10, 800, 680)
+            grid.setStyleSheet("background: transparent")
+            grid.lower()
+            line_color = "rgba(255,255,255,26)" if isDarkTheme() else "rgba(0,0,0,16)"
+            for hour in range(0, 24, 2):
+                y = 10 + hour * 28
+                bar = QLabel(grid)
+                bar.setGeometry(0, y, 800, 1)
+                bar.setStyleSheet(f"background:{line_color};border:none;")
+                tick = CaptionLabel(f"{hour:02d}:00", grid)
+                tick.setGeometry(0, y - 8, 40, 16)
+
+        def _y(dt):
+            return 10 + (dt.hour * 60 + dt.minute) / 1440 * 672
+
+        _grid()
+        fires = sm.expand_day(rows, day)
+        # 高频行 → 色带；普通行 → 任务片
+        counts = {}
+        for _dt, row in fires:
+            counts[row.get("id")] = counts.get(row.get("id"), 0) + 1
+        bands, chips, skipped = {}, [], 0
+        for dt, row in fires:
+            rid = row.get("id")
+            if counts.get(rid, 0) >= self._TL_BAND_MIN:
+                first, last = bands.get(rid, (dt, dt))
+                bands[rid] = (min(first, dt), max(last, dt))
+                continue
+            chips.append((dt, row))
+        for rid, (first, last) in bands.items():
+            row = next(r for _dt, r in fires if r.get("id") == rid)
+            rail = QWidget(canvas)
+            rail.setGeometry(self._TL_GUTTER, int(_y(first)) - 3, 800,
+                             max(6, int(_y(last)) - int(_y(first))))
+            color = themeColor().name()
+            rail.setStyleSheet(f"background:{color};border-radius:3px;")
+            cap = self._chip(canvas, first, row, height=30)
+            cap.move(self._TL_GUTTER + 6, int(_y(first)) - 46)
+            cap.resize(360, 30)
+            note = CaptionLabel(f"{sm.cron_describe(row.get('cron', ''))} · 共 {counts[rid]} 次", canvas)
+            note.setGeometry(self._TL_GUTTER + 374, int(_y(first)) - 42, 380, 20)
+        # 普通任务片：时间贴近时横向错位成两车道
+        last_y = {-1: -999}
+        for dt, row in chips:
+            y = int(_y(dt))
+            lane = 0
+            if abs(y - last_y.get(0, -999)) < self._TL_CHIP_H + 2:
+                lane = 1
+                if abs(y - last_y.get(1, -999)) < self._TL_CHIP_H + 2:
+                    skipped += 1
+                    continue
+            last_y[lane] = y
+            chip = self._chip(canvas, dt, row, height=self._TL_CHIP_H)
+            chip.setGeometry(self._TL_GUTTER + 6 + lane * 396,
+                             max(6, y - self._TL_CHIP_H // 2), 380, self._TL_CHIP_H)
+        if skipped:
+            note = CaptionLabel(f"另有 {skipped} 个时刻因重叠未显示", canvas)
+            note.setGeometry(self._TL_GUTTER + 6, 668, 400, 20)
+        empty = CaptionLabel("这一天没有排中的计划（◀ ▶ 换一天看看）", canvas)
+        if not fires:
+            empty.setGeometry(self._TL_GUTTER + 6, 300, 420, 24)
+        return canvas
+
+    def _chip(self, parent, dt, row, height=34):
+        """时间线任务片：时刻 + 备注/任务名 + 档案徽标；点击进编辑。"""
+        chip = CardWidget(parent)
+        layout = QHBoxLayout(chip)
+        layout.setContentsMargins(10, 2, 10, 2)
+        time_label = CaptionLabel(f"{dt.hour:02d}:{dt.minute:02d}")
+        time_label.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
+        layout.addWidget(time_label)
+        remark = str(row.get("remark") or "").strip()
+        name = remark or row.get("task", "")
+        title = BodyLabel(name if len(name) <= 18 else name[:17] + "…")
+        layout.addWidget(title)
+        if remark:
+            layout.addWidget(CaptionLabel(row.get("task", "")))
+        profile = str(row.get("profile") or "").strip()
+        if profile:
+            layout.addWidget(CaptionLabel(f"档案:{profile}"))
+        layout.addStretch()
+        chip.setFixedHeight(height)
+        rid = row.get("id")
+        chip.clicked.connect(lambda _checked=False, row_id=rid: (
+            self._view_combo.setCurrentIndex(0), self._edit_row(row_id)))
+        return chip
+
+    def _build_week_columns(self, rows, monday):
+        """本周视图：「每天固定」通道 + 周一~周日七列议程。"""
+        container = QWidget()
+        container.setFixedSize(860, 470)
+        container.setStyleSheet("background: transparent")
+        days = [monday + timedelta(days=i) for i in range(7)]
+        week_dates = days
+
+        y = 0
+        daily = sm.daily_rows(rows, week_dates)
+        if daily:
+            daily_card = CardWidget(container)
+            daily_card.setGeometry(0, 0, 860, 44)
+            layout = QHBoxLayout(daily_card)
+            layout.setContentsMargins(12, 4, 12, 4)
+            tag = CaptionLabel("每天固定")
+            tag.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
+            layout.addWidget(tag)
+            for row in daily:
+                remark = str(row.get("remark") or "").strip()
+                layout.addWidget(CaptionLabel(remark or row.get("task", "")))
+                layout.addWidget(CaptionLabel("·"))
+            layout.addStretch()
+            y = 54
+        today = date.today()
+        column_w = 118
+        for i, day in enumerate(days):
+            column = CardWidget(container)
+            column.setGeometry(i * (column_w + 6), y, column_w, 470 - y)
+            layout = QVBoxLayout(column)
+            layout.setContentsMargins(6, 4, 6, 4)
+            layout.setSpacing(2)
+            header = CaptionLabel(f"{'周' + sm.WEEKDAY_NAMES[day.isoweekday()][1]} {day.month}.{day.day}")
+            if day == today:
+                header.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
+            layout.addWidget(header)
+            for dt, row in sm.expand_day(rows, day):
+                remark = str(row.get("remark") or "").strip()
+                name = remark or row.get("task", "")
+                if len(name) > 9:
+                    name = name[:8] + "…"
+                item = CaptionLabel(f"{dt.hour:02d}:{dt.minute:02d} {name}")
+                item.setWordWrap(False)
+                layout.addWidget(item)
+            layout.addStretch()
+        return container
+
+    def _switch_view(self, index):
+        timeline = index != 0
+        self._scroll.setVisible(not timeline)
+        self._timeline_host.setVisible(timeline)
+        for w in (self._nav_prev, self._nav_today, self._nav_next):
+            w.setVisible(timeline)
+        if timeline:
+            self._render_timeline()
+
+    def _shift_timeline(self, direction):
+        if self._view_combo.currentIndex() == 1:
+            self._tl_date += timedelta(days=direction)
+        else:
+            self._tl_week += timedelta(days=7 * direction)
+        self._render_timeline()
+
+    def _reset_timeline(self):
+        self._tl_date = date.today()
+        self._tl_week = self._monday_of(date.today())
+        self._render_timeline()
 
     # ---------- 行渲染 ----------
 
@@ -492,9 +712,13 @@ class ScheduleTab(CustomTab):
         for row in rows:
             self._row_ids.append(row.get("id"))
             self._rows_layout.addWidget(self._row_card(row))
-        self._rows_layout.addStretch()
+            self._rows_layout.addStretch()
         min_height = max(160, min(560, 96 * len(rows) + 40))
         self._scroll.setFixedHeight(min_height)
+        # 行结构变化（增删改）后，时间线视图下次显示/刷新时重绘
+        self._tl_sig = None
+        if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
+            self._render_timeline()
 
     def _row_card(self, row):
         """构建一张行卡片；动态字段状态登记到 self._row_cards 供 _refresh 刷新。"""
@@ -644,6 +868,13 @@ class ScheduleTab(CustomTab):
             status = _STATUS_TEXT.get(row.get("last_status", ""), "—")
             message = row.get("last_message") or ""
             card["result"].setText(f"上次结果：{status}" + (f"（{message}）" if message else ""))
+        # 时间线视图跟随引擎写回的数据变化重绘
+        if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
+            sig = tuple((rid, r.get("last_run"), r.get("next_run"), r.get("last_status"))
+                        for rid, r in rows.items())
+            if sig != self._tl_sig:
+                self._tl_sig = sig
+                self._render_timeline()
 
     @property
     def name(self):
