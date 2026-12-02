@@ -1,0 +1,565 @@
+"""主页导航、登录重启与弹窗门禁 Mixin：提供场景识别、返回主页、断线恢复及通用弹窗拦截。"""
+import re
+import time
+
+from ok import TaskDisabledException
+
+
+def _get_kicked_offline(cls):
+    """读取进程级被挤下线标记，兼容从子类或 BaseOmjTask 显式覆写该类属性的场景。"""
+    for base in cls.__mro__:
+        if '_kicked_offline' in base.__dict__:
+            return bool(base.__dict__['_kicked_offline'])
+    return bool(HomeNavMixin._kicked_offline)
+
+
+def _set_kicked_offline(cls, value: bool):
+    """写入进程级被挤下线标记，并同步更新 MRO 中已显式持有该属性的类，防止状态裂开。"""
+    HomeNavMixin._kicked_offline = value
+    for base in cls.__mro__:
+        if '_kicked_offline' in base.__dict__:
+            setattr(base, '_kicked_offline', value)
+
+
+class HomeNavMixin:
+    """主页/庭院/探索/商店导航、登录重连重启与通用弹窗门禁能力。"""
+
+    HOME_DOCK_FEATURES = ["Home_Store", "Home_Shikigami_Chronicles", "YinYang_Lodge"]
+
+    # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；经典庭院使用 Home_Town / Home_Explore
+    _HOME_STATIC_FEATURE = 'Fox_Home_Feature'
+    _HOME_STATIC_THRESHOLD = 0.85
+    _HOME_PROBE_FEATURES = ['Fox_Home_Feature', 'Fox_Home_Explore', 'Home_Town', 'Home_Explore']
+
+    # 被挤下线标记：进程级跨任务实例与调度重试共享去重状态（BaseOmjTask 继承此属性，勿在子类单独覆写）
+    _kicked_offline = False
+
+    def into_explore(self):
+        """进入探索页：按当前庭院皮肤选择入口，失败时回退另一皮肤特征。"""
+        return self.click_explore_entrance(time_out=6)
+
+    def into_town(self):
+        """从庭院进入町中，返回是否成功触发进入操作。"""
+        if self.home_ui == 1:
+            if not self.wait_click_feature('Home_Town', threshold=0.8,
+                                           time_out=6, box=self.B('Home_Town'),
+                                           raise_if_not_found=False):
+                self.log_warning("找不到町中")
+                return False
+            return True
+        elif self.home_ui == 2:
+            self.sleep(1)
+            self.click_rect_random((0.79, 0.45, 0.81, 0.53))
+            self.log_info("进入町中")
+            return True
+        return False
+
+    def click_explore_entrance(self, time_out=4):
+        """点击庭院探索入口：按当前皮肤（home_ui）优先匹配对应特征，失败时交叉回退另一特征，返回是否点击成功。"""
+        fox_box = self.box_of_screen(0.55, 0.27, 0.63, 0.44)
+        if getattr(self, 'home_ui', 1) == 2:
+            pairs = [('Fox_Home_Explore', fox_box), ('Home_Explore', self.B('Home_Explore'))]
+        else:
+            pairs = [('Home_Explore', self.B('Home_Explore')), ('Fox_Home_Explore', fox_box)]
+        for name, box in pairs:
+            if self.wait_click_feature(name, threshold=0.7, box=box,
+                                       raise_if_not_found=False, time_out=time_out, after_sleep=1):
+                return True
+        return False
+
+    def log_page(self):
+        if self.base_scene():
+            self.logged_in = True
+            return True
+        if self.ocr_and_click(['进入', '游戏'], 3, box=self.box_of_screen(0.41, 0.78, 0.58, 0.88)):
+            self.log_info("进入游戏")
+            if self.base_scene():
+                self.logged_in = True
+                return True
+        if text := self.ocr(match='公告', box=self.box_of_screen(0, 0, 0.24, 0.81)):
+            self.log_info("检测到公告弹窗")
+            if btns := self.find_feature('Daily_New_Cancel', box=self.B('Cancel_Box'), threshold=0.7):
+                self.click(btns[0], after_sleep=0.2)
+                self.log_info('关闭公告弹窗')
+        if self.ocr(match=re.compile('下载'),
+                    box=self.box_of_screen(0.37, 0.87, 0.63, 0.96)):
+            self.log_info("检测到正在下载")
+            self.sleep(5)
+        if self.ocr(match='切换', box=self.box_of_screen(0.38, 0.69, 0.62, 0.77)):
+            self.click_relative(0.5, 0.83)
+            self.sleep(3)
+            if self.base_scene():
+                self.logged_in = True
+        if self.ocr(match=re.compile('公告|扫码|下载|修复|账号'),
+                    box=self.box_of_screen(0.92, 0.08, 0.99, 0.91), ):
+            self.click_relative(0.5, 0.83)
+            self.sleep(3)
+            if self.base_scene():
+                self.logged_in = True
+        if btns := self.find_feature('Daily_New_Cancel',
+                                     box=self.B('Cancel_Box'), threshold=0.8):
+            self.click(btns[0], after_sleep=0.2)
+            self.log_info('关闭新版弹窗')
+        if btns := self.find_feature('Cancel_Old',
+                                     box=self.B('Cancel_Box'), threshold=0.8):
+            self.click(btns[0], after_sleep=0.2)
+            self.log_info('关闭旧版弹窗')
+        if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
+            self.click(btns[0], after_sleep=0.5)
+            self.log_info('点击返回按钮')
+        if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
+            self.click(btns[0], after_sleep=0.3)
+            self.log_info('点击主页按钮')
+        if res := self.ocr(match=re.compile("确认|确定"),
+                           box=self.box_of_screen(0.2, 0.2, 0.8, 0.8)):
+            self.log_info("点击确定")
+            self.click(res[0], after_sleep=0.2)
+        self.unexpected_error()
+
+    def start_game(self):
+        pkg = self.executor.config.get('adb', {}).get('packages', [''])[0]
+        self.log_info("→ 启动游戏...")
+        try:
+            self.adb_shell(
+                f'monkey -p {pkg} -c android.intent.category.LAUNCHER 1',
+                timeout=10,
+            )
+        except Exception as e:
+            self.log_error(f"启动游戏失败: {e}")
+            return False
+        self.log_info("→ 等待游戏加载...")
+        if self.wait_until(
+            condition=lambda: self.base_scene(),
+            time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False
+        ):
+            self.logged_in = True
+            self.log_info("游戏启动成功")
+            return True
+        self.log_info("游戏启动失败")
+        return False
+
+    def restart_game(self):
+        """通过 ADB 强制停止并重新启动游戏。返回 True 表示重启成功。"""
+        pkg = self.executor.config.get('adb', {}).get('packages', [''])[0]
+        if not pkg:
+            self.log_error("未配置 ADB packages，无法重启游戏")
+            return False
+
+        self.log_info(f"正在重启游戏 ({pkg})...")
+
+        # 强制停止
+        self.log_info("→ 停止游戏...")
+        try:
+            self.adb_shell(f'am force-stop {pkg}', timeout=10)
+        except Exception as e:
+            self.log_warning(f"force-stop 异常（可能已停止）: {e}")
+
+        self.sleep(2)
+        self.logged_in = False
+        # 重新启动
+        self.log_info("→ 启动游戏...")
+        try:
+            self.adb_shell(
+                f'monkey -p {pkg} -c android.intent.category.LAUNCHER 1',
+                timeout=10,
+            )
+            self.sleep(10)
+        except Exception as e:
+            self.log_error(f"启动游戏失败: {e}")
+            return False
+        return True
+
+    def unexpected_error(self):
+        """检测意外弹窗并处理。返回 True 表示已处理，False 表示无需处理。"""
+        if text := self.ocr(
+            match=re.compile('正在连接|断开|重新连接|其他设备'),
+            box=self.box_of_screen(0.34, 0.36, 0.66, 0.65),
+        ):
+            msg = ' '.join(t.name for t in text)
+            self.log_info(f"检测到意外弹窗: {msg}")
+
+            if re.search('正在连接', msg):
+                self.log_info("网络问题，等待10秒后重试...")
+                self.sleep(10)
+                return self.unexpected_error()
+
+            if re.search('断开|重新连接', msg):
+                self.log_info("游戏已断开连接，重启游戏")
+                return self.restart_game()
+
+            if re.search('其他设备', msg):
+                self.log_info("检测到其他设备登录，重启游戏")
+                return self.restart_game()
+
+        return False
+
+    def base_scene(self):
+        if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.8, box=self.B('bottom')):
+            self.log_info("当前场景：主页")
+            return True
+        if town := self.find_feature('Home_Town', threshold=0.8, box=self.B('Home_Town')):
+            self.log_info("当前场景：庭院")
+            return True
+
+        if exploration := self.find_one(["Exploration_Delegation", "Exploration_Hero", "Exploration_Awake"],
+                                        box=self.B('bottom')):
+            self.log_info("当前场景：探索")
+            return True
+        else:
+            return False
+
+    def handle_coop_invite(self):
+        """检测「协助悬赏封印」协作邀请弹窗，按配置自动接受（默认）或拒绝，命中返回 True。"""
+        if not self.wait_ocr(match=re.compile('协助悬赏封印'),
+                             box=self.box_of_screen(0.40, 0.03, 0.65, 0.15),
+                             raise_if_not_found=False, time_out=0.4):
+            return False
+        action = str(self.config.get("Coop Invite") or "接受").strip()
+        if action not in ("接受", "拒绝"):
+            action = "接受"
+        self.log_info(f"检测到协助悬赏封印邀请，自动{action}")
+        if self.wait_click_ocr(match=re.compile(action),
+                               box=self.box_of_screen(0.60, 0.58, 0.88, 0.92),
+                               raise_if_not_found=False, time_out=3, after_sleep=1.2):
+            if action == "接受":
+                # 接受协作邀请可能打断当前任务流程，推送通知提醒
+                self.log_info("已接受协作邀请", notify=True)
+            else:
+                self.log_info("已拒绝协作邀请")
+        else:
+            self.log_warning(f"协作邀请{action}点击失败")
+        return True
+
+    def _kick_check(self):
+        """检测「在其他设备登录」被挤下线弹窗：首次检出时置位类标记、推送截图并抛异常终止当前任务。
+        不自动点击「确定」以免退出游戏客户端，保留弹窗由用户处理；标记在门禁确认弹窗消失后清除。"""
+        if self.ocr(match=re.compile('在其他设备登录'),
+                    box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
+            if not _get_kicked_offline(type(self)):
+                _set_kicked_offline(type(self), True)
+                self.log_warning("检测到账号在其他设备登录（被挤下线），任务终止；游戏留在此弹窗，"
+                                 "回来后请自行处理", notify=True, screenshot=True)
+            raise RuntimeError("检测到账号在其他设备登录，任务终止")
+
+    def _dismiss_stamp_popup(self):
+        """检测并关闭「印记获得」弹窗（点击左上空白处，避免点到屏幕中心），命中返回 True。"""
+        if not self.ocr(match=re.compile('印记获得'),
+                        box=self.box_of_screen(0.35, 0.24, 0.65, 0.42)):
+            return False
+        self.log_info("检测到「印记获得」弹窗，自动关闭")
+        self.click_rect_random((0.12, 0.15, 0.24, 0.25), after_sleep=0.6)
+        return True
+
+    def _coop_gate(self):
+        """通用弹窗拦截门禁（协作邀请、被挤下线、印记获得），挂载于点击、滑动及 OCR/找图原语。
+        采用 2.0 秒节流控制检测开销，通过 _coop_busy 防重入，并支持 _coop_gate_suspend 临时挂起。"""
+        if getattr(self, '_coop_gate_suspend', False):
+            return
+        if getattr(self, '_coop_busy', False):
+            return
+        now = time.time()
+        if now - getattr(self, '_coop_last_scan', 0.0) < 2.0:
+            return
+        self._coop_last_scan = now
+        self._coop_busy = True
+        try:
+            # 单次宽框 OCR 覆盖三种弹窗，命中后由各自处理函数在紧凑区域复核再操作
+            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备登录|印记获得'),
+                           box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
+            if hit:
+                texts = ' '.join(t.name for t in hit)
+                if '协助悬赏封印' in texts:
+                    self.handle_coop_invite()
+                elif '在其他设备登录' in texts:
+                    self._kick_check()
+                elif '印记获得' in texts:
+                    self._dismiss_stamp_popup()
+            elif _get_kicked_offline(type(self)):
+                # 仅在截帧有效且未检测到弹窗时清除被挤下线标记，避免截帧失败时误清
+                try:
+                    frame_ok = self.frame is not None
+                except Exception:
+                    frame_ok = False
+                if frame_ok:
+                    _set_kicked_offline(type(self), False)
+        finally:
+            self._coop_busy = False
+
+    def ocr(self, *args, **kwargs):
+        # 挂载弹窗门禁，确保 wait_ocr 等纯等待轮询期间也能持续检测弹窗
+        self._coop_gate()
+        return super().ocr(*args, **kwargs)
+
+    def find_feature(self, *args, **kwargs):
+        # 挂载弹窗门禁，确保 wait_feature 轮询期间也能持续检测弹窗
+        self._coop_gate()
+        return super().find_feature(*args, **kwargs)
+
+    def click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().click(*args, **kwargs)
+
+    def click_relative(self, x, y, *args, **kwargs):
+        self._coop_gate()
+        return super().click_relative(x, y, *args, **kwargs)
+
+    def click_box(self, box=None, relative_x=0.5, relative_y=0.5, raise_if_not_found=False,
+                  move_back=False, move=True, down_time=0.01, after_sleep=1):
+        self._coop_gate()
+        return super().click_box(box=box, relative_x=relative_x, relative_y=relative_y,
+                                 raise_if_not_found=raise_if_not_found, move_back=move_back,
+                                 move=move, down_time=down_time, after_sleep=after_sleep)
+
+    def right_click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().right_click(*args, **kwargs)
+
+    def middle_click(self, *args, **kwargs):
+        self._coop_gate()
+        return super().middle_click(*args, **kwargs)
+
+    def middle_click_relative(self, *args, **kwargs):
+        self._coop_gate()
+        return super().middle_click_relative(*args, **kwargs)
+
+    def swipe_relative(self, *args, **kwargs):
+        self._coop_gate()
+        return super().swipe_relative(*args, **kwargs)
+
+    def _find_home_features(self):
+        """一次全屏多模板扫描找主页特征；静态装饰单独使用更高阈值，返回命中框列表。"""
+        hits = self.find_feature(self._HOME_PROBE_FEATURES,
+                                 box=self.box_of_screen(0.0, 0.0, 1.0, 1.0), threshold=0.8)
+        return [b for b in hits
+                if b.name != self._HOME_STATIC_FEATURE or b.confidence >= self._HOME_STATIC_THRESHOLD]
+
+    def _home_visible(self, time_out=2.0):
+        """轻量主页判定（无副作用）：任一主页特征可见即返回 True。"""
+        return bool(self.wait_until(self._find_home_features, time_out=time_out, settle_time=0,
+                                   raise_if_not_found=False))
+
+    def in_home_and_back(self):
+        if self.In_Home():
+            self.log_info("在主页")
+        else:
+            self.log_info("不在主页")
+            self.Back_Home()
+        return True
+
+    def In_Home(self):
+        want = self.find_one(["Daily_New_Cancel"], threshold=0.8, box=self.box_of_screen(0.57, 0.12, 0.66, 0.24))
+        if want:
+            self.log_info("悬赏封印")
+            if self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
+                                       box=self.box_of_screen(0.57, 0.12, 0.66, 0.24),
+                                       raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_info("关闭悬赏封印")
+                self.sleep(1)
+        idle = self.find_one(["Home_Idle_setting", "Home_Idle_Chat"], threshold=0.75,
+                             box=self.box_of_screen(0.01, 0.02, 0.26, 0.15))
+        if idle:
+            self.log_info("闲庭模式")
+            if self.wait_click_feature('Home_Idle_Back', threshold=0.7,
+                                       box=self.box_of_screen(0.01, 0.02, 0.26, 0.15),
+                                       raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_info("退出闲庭模式")
+                self.sleep(1)
+        self.log_info("寻找町中")
+        # 以狐栖归处静态装饰 Fox_Home_Feature 与经典庭院特征做单次全屏多模板扫描，首帧命中即返回
+        hits = self.wait_until(self._find_home_features, time_out=3, settle_time=0, raise_if_not_found=False)
+        town = town1 = None
+        fox_feature = next((b for b in hits if b.name == self._HOME_STATIC_FEATURE), None) if hits else None
+        fox = next((b for b in hits if b.name == 'Fox_Home_Explore'), None) if hits else None
+        if fox_feature is not None or fox is not None:
+            self.home_ui = 2
+            self.log_info("识别到狐栖归处庭院")
+            if fox_feature is not None:
+                town = fox_feature  # 静态装饰可见即庭院正常显示
+            else:
+                # 仅灯笼命中时按中心位置区分标准位（town）与偏位/遮挡（town1，走 reset 恢复）
+                w, h = self.frame.shape[1], self.frame.shape[0]
+                cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
+                if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
+                    town = fox
+                else:
+                    town1 = fox
+        elif hits:
+            town = hits[0]  # Home_Town 或 Home_Explore 命中即经典庭院
+            self.home_ui = 1
+            self.log_info("识别到经典庭院")
+        if town is None and town1 is None:
+            town1 = self.find_one(["Home_Town", "Home_Explore"], threshold=0.8, box=self.B('Home_Exp'))
+            if town1:
+                self.home_ui = 1
+                self.log_info("识别到经典庭院")
+        home = self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom'))
+
+        if town and home:
+            self.log_info("主页")
+            return True
+        elif town and (not home):
+            self.log_info("卷轴没有打开")
+            self.sleep(0.5)
+            # 点击右下角卷轴手柄展开底栏菜单，供底栏特征判定主页
+            self.click_relative(0.94, 0.89, after_sleep=1)
+            if self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
+                return True
+        elif town1 and home:
+            if self.reset():
+                return True
+        elif town1 and (not home):
+            self.log_info("卷轴没有打开，且视角偏位")
+            self.sleep(0.5)
+            self.click_relative(0.94, 0.89, after_sleep=1)  # 点击右下角卷轴手柄展开底栏
+            if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
+                if self.reset():
+                    return True
+        elif home:
+            if self.reset():
+                return True
+        return False
+
+    def _dismiss_exit_confirm(self, time_out=1):
+        """在弹窗按钮行（y>=0.55，避开正文区域）通过 OCR 点击「确定/确认」关闭退出确认弹窗，命中返回 True。"""
+        if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.55, 0.85, 0.78),
+                               raise_if_not_found=False, time_out=time_out, after_sleep=1):
+            self.log_warning("OCR 兜底点击确定/确认关闭弹窗")
+            return True
+        return False
+
+    def _back_home_after_task(self):
+        """任务收尾回主页：已检出被挤下线时直接跳过；若被手动停止打断则补试一次后原样上抛停止异常。"""
+        if _get_kicked_offline(type(self)):
+            self.log_info("已检测到被挤下线，跳过收尾回主页")
+            return
+        try:
+            self.Back_Home()
+        except TaskDisabledException:
+            self.log_info("收尾回主页被停止打断，补试一次后停止")
+            try:
+                self.Back_Home()
+            except Exception:
+                self.log_warning("收尾回主页补试也被打断，不再重试")
+            raise
+        except Exception as e:
+            # 收尾期首次检出被挤下线时直接上抛，避免在失效窗口上继续重试
+            if _get_kicked_offline(type(self)):
+                raise
+            self.log_info(f"收尾回主页被打断（{type(e).__name__}），补试一次")
+            try:
+                self.Back_Home()
+            except Exception:
+                self.log_warning("收尾回主页补试也被打断，不再重试")
+
+    def Back_Home(self):
+        """返回主页：依次尝试主页按钮、返回按钮与循环消弹窗，失败后等待重连或重启游戏，返回是否成功。"""
+        self.log_info('开始返回主页')
+        # 记录回主页次数并缓存当前帧留证
+        self._bump('home')
+        self.remember_frame()
+        if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
+            self.click_rect_random(btns[0])
+            self.log_info('点击主页按钮')
+            # 先消除退出确认弹窗再探测主页，避免弹窗遮挡导致主页探测超时
+            self._dismiss_exit_confirm()
+            if self.In_Home():
+                return True
+            self._dismiss_exit_confirm()  # 探测失败时再兜底一次确认弹窗
+        self.sleep(0.3)
+        if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
+            self.click_rect_random(btns[0])
+            self.log_info('点击返回按钮')
+            self._dismiss_exit_confirm()
+            if self.In_Home():
+                return True
+            self._dismiss_exit_confirm()
+        self.sleep(0.3)
+        if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
+            self.click_rect_random(btns[0])
+            self.log_info('点击主页按钮')
+            self._dismiss_exit_confirm()
+            if self.In_Home():
+                return True
+            self._dismiss_exit_confirm()
+        if self.Back_Home_loop():
+            return True
+        else:
+            self.log_warning("无法回到主页，可能出现未知错误，尝试重启")
+        if self.wait_until(
+            condition=lambda: self.base_scene(),
+            time_out=60, pre_action=lambda: self.log_page(), raise_if_not_found=False
+        ):
+            self.logged_in = True
+            self.log_info("游戏启动成功")
+            return True
+        else:
+            self.log_warning("出现未知错误，准备重启游戏")
+            self.restart_game()
+            if self.wait_until(
+                condition=lambda: self.base_scene(),
+                time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False
+            ):
+                self.logged_in = True
+                return True
+            else:
+                # 无法自动恢复时推送通知并保存现场帧
+                self.log_warning("无法恢复，请手动查看情况", notify=True, screenshot=True)
+                self.dump_evidence("无法恢复")
+                return False
+
+    def Back_Home_loop(self):
+        """循环关闭弹窗并点击返回或主页按钮，直到回到主页或超时。"""
+        self.log_info('未能返回主页，进入循环重试')
+
+        cancel_box = self.box_of_screen(0.5, 0, 1, 0.5)
+
+        def try_back():
+            # 合并扫描新旧弹窗关闭按钮
+            if btns := self.find_feature(['Daily_New_Cancel', 'Cancel_Old'],
+                                         box=cancel_box, threshold=0.8):
+                self.click_rect_random(btns[0])
+                self.log_info('关闭弹窗')
+                return
+            elif self._dismiss_exit_confirm(time_out=1):
+                return
+            elif btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
+                self.click_rect_random(btns[0])
+                self.log_info('点击返回按钮')
+                return
+            elif btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
+                self.click_rect_random(btns[0])
+                self.log_info('点击主页按钮')
+            else:
+                # 兜底点击左上空白处，处理可能的战斗失败结算界面
+                self.click_relative(0.2, 0.2, after_sleep=0.1)
+                self.click_relative(0.2, 0.2, after_sleep=0.1)
+        return self.wait_until(
+            self.In_Home,
+            time_out=40,
+            post_action=try_back,
+            raise_if_not_found=False,
+        )
+
+    def reset(self):
+        """经阴阳寮再点主页按钮重置庭院视角，返回是否找到阴阳寮入口。"""
+        self.log_info("尝试从阴阳寮返回主页")
+        if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
+                                       box=self.B('YinYang_Lodge'),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到阴阳寮入口")
+            return False
+        self.info_set("步骤", "进入阴阳寮")
+        self.wait_click_feature('Home_Button', threshold=0.8, box=self.B('Home_Button'),
+                                after_sleep=2, time_out=5, raise_if_not_found=False)
+        return True
+
+    def in_store(self):
+        self.log_info('检测是否在商店页面')
+        if self.find_one(
+            ['Gift_Store', 'Grocery_Store'],
+            threshold=0.8, box=self.box_of_screen(0, 0.8, 1, 1)
+        ):
+            self.log_info('当前位于商店页面')
+            self.sleep(1)
+            return True
+        return False

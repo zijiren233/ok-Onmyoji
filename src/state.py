@@ -85,13 +85,17 @@ class StateManager:
         try:
             with open(self._file, "r", encoding="utf-8") as f:
                 raw = json.load(f)
+            if not isinstance(raw, dict):
+                return  # 非对象 JSON 按初始空状态处理
             for key, data in raw.items():
                 self._states[key] = DailyState(data)
-        except (json.JSONDecodeError, TypeError):
-            pass  # 文件损坏就当作全新开始
+        except (json.JSONDecodeError, TypeError, AttributeError, OSError, UnicodeDecodeError):
+            pass  # 文件损坏/不可读就当作全新开始
 
     def _save(self):
-        os.makedirs(os.path.dirname(self._file), exist_ok=True)
+        parent = os.path.dirname(self._file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         data = {k: v.to_dict() for k, v in self._states.items()}
         with open(self._file, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)

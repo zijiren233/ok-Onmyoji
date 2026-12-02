@@ -13,7 +13,7 @@ class BuffBattleTask(BaseBattleTask):
 
         self.config_description.update({
             "Buff Enable": "选择需要打开的加成，不选则不开任何加成。",
-            "FindMode": "邀请好友时优先查看哪个标签页:默认顺序（最近/好友/跨区/寮友）。",
+            "FindMode": "邀请好友时优先搜索的标签页，未找到则依次搜索其余标签页（最近/好友/跨区/寮友）。",
         })
 
         self.config_type.update({
