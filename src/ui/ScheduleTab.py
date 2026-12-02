@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QSizePolicy,
 from qfluentwidgets import (
     BodyLabel, CaptionLabel, CardWidget, CheckBox, ComboBox, FluentIcon, InfoBar,
     InfoBarPosition, LineEdit, MessageBox, MessageBoxBase, PrimaryPushButton,
-    ScrollArea, SpinBox, SubtitleLabel, SwitchButton, TimeEdit, TitleLabel,
+    SpinBox, SubtitleLabel, SwitchButton, TimeEdit, TitleLabel,
     TransparentPushButton, TransparentToolButton, isDarkTheme, themeColor,
 )
 
@@ -504,9 +504,8 @@ class ScheduleTab(CustomTab):
         header_layout.setSpacing(8)
         header_layout.addWidget(TitleLabel("计划任务"))
         intro = BodyLabel(
-            "顶部选择生效方案：每套方案各自一组计划行，同一时刻只执行生效方案，"
-            "切换方案时启用行从当前时间重新排期。每行 = 任务 + cron + 优先级（数字小者先跑）"
-            "+ 可选配置档案；由后台触发任务「计划任务引擎」自动执行，改行即时生效。")
+            "每行一个计划 = 任务 + cron + 优先级（数字小者先跑）+ 可选配置档案；"
+            "顶部下拉可切换多套方案，切换后启用行从当前时间重新排期，后台「计划任务引擎」到点自动执行。")
         intro.setWordWrap(True)                 # 长说明必须换行，否则把整页撑出视口
         header_layout.addWidget(intro)
 
@@ -589,15 +588,13 @@ class ScheduleTab(CustomTab):
         next_layout.addWidget(self._next_more)
         self.add_widget(self._next_card)
 
-        self._scroll = ScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setStyleSheet("QScrollArea{border: none; background: transparent}")
+        # 行列表直接铺在页面上：Tab 基类本身就是滚动区，再套一层定高内嵌滚动
+        # 只会让空状态撑出一个大空框、行数多时出现双滚动条
         self._rows_host = QWidget()
         self._rows_layout = QVBoxLayout(self._rows_host)
         self._rows_layout.setContentsMargins(0, 4, 0, 4)
         self._rows_layout.setSpacing(6)
-        self._scroll.setWidget(self._rows_host)
-        self.add_widget(self._scroll)
+        self.add_widget(self._rows_host)
 
         # ── 时间线视图容器（今日轴 / 本周列） ──
         self._timeline_host = QWidget()
@@ -821,7 +818,7 @@ class ScheduleTab(CustomTab):
 
     def _switch_view(self, index):
         timeline = index != 0
-        self._scroll.setVisible(not timeline)
+        self._rows_host.setVisible(not timeline)
         self._timeline_host.setVisible(timeline)
         for w in (self._nav_prev, self._nav_today, self._nav_next):
             w.setVisible(timeline)
@@ -851,16 +848,14 @@ class ScheduleTab(CustomTab):
                 item.widget().deleteLater()
         rows = sm.plan_rows()
         if not rows:
-            empty = BodyLabel("当前方案还没有计划。点右上角「新增计划」创建第一行；"
-                              "然后记得在「任务」页开启后台触发任务「计划任务引擎」。")
-            self._rows_layout.addWidget(empty)
+            # 空状态只给一行轻提示，不套卡片不撑高度
+            hint = CaptionLabel("这个方案还没有计划——点右上角「新增计划」创建第一行；"
+                                "再到「任务」页开启「计划任务引擎」后才会自动执行。")
+            hint.setWordWrap(True)
+            self._rows_layout.addWidget(hint)
         for row in rows:
             self._row_ids.append(row.get("id"))
             self._rows_layout.addWidget(self._row_card(row))
-        if rows:
-            self._rows_layout.addStretch()      # 弹性留白只加一次；逐行加会把行距均摊拉大
-        min_height = max(160, min(560, 96 * len(rows) + 40))
-        self._scroll.setFixedHeight(min_height)
         # 行结构变化（增删改）后，时间线视图下次显示/刷新时重绘
         self._tl_sig = None
         if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
@@ -1090,7 +1085,7 @@ class ScheduleTab(CustomTab):
         """「接下来」条：下一个任务/时刻/倒计时 + 之后的队列。"""
         fires = self._upcoming_fires(3)
         if not fires:
-            self._next_main.setText("还没有启用的计划——添加并启用后，这里显示下一个要运行的任务")
+            self._next_main.setText("没有启用中的计划")
             self._next_more.setText("")
             return
         nxt, row = fires[0]
