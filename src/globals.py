@@ -9,8 +9,9 @@ from ok import Logger, get_path_relative_to_exe
 logger = Logger.get_logger(__name__)
 
 # ── 可编排任务注册表 ──
-# TASK_MAP 驱动三处编排入口：一键多任务（TaskScheduler）、调度面板（ScheduleTab）、
-# 后台调度（AutoScheduleRunner）。键名必须与任务的 self.name 完全一致，否则按名查表落空。
+# TASK_MAP 驱动两处编排入口：「计划任务」面板（src/ui/ScheduleTab.py 的调度行）与
+# 计划任务引擎（src/tasks/ScheduledTasksRunner.py）。键名必须与任务的 self.name
+# 完全一致，否则按名查表落空。
 # 注意：并非所有 onetime 任务都收录于此——需要手动前置的任务（如斗技需先手动设置
 # 上阵顺序）、工具型任务（重启游戏）有意排除；新增可编排任务在下方同时补 import 与表项。
 from src.tasks.DailyTask import DailyTask
@@ -53,7 +54,7 @@ TASK_MAP = {
 
 ALL_TASK_NAMES = list(TASK_MAP.keys())
 
-# 旧键兼容：用户已存的调度/一键多任务配置里引用过旧任务名（任务更名后旧名仍需可解析）。
+# 旧键兼容：用户已存的计划任务行/配置档案里引用过旧任务名（任务更名后旧名仍需可解析）。
 # 改名映射统一维护；别名保证 TASK_MAP.get(name) 新旧两键都能解析到同一任务；别名不进
 # ALL_TASK_NAMES，调度下拉只显示规范键，落盘由 migrate_legacy_task_names 统一改写。
 _TASK_NAME_RENAMES = {
@@ -69,9 +70,9 @@ for _legacy_name, _new_name in _TASK_NAME_RENAMES.items():
 def migrate_legacy_task_names(value):
     """递归清理配置数据里的任务名：旧任务名改写为规范名、已移除的任务名剔除。
 
-    返回新对象，不改传入值。TASK_MAP 别名只保证运行时可查；调度面板的行列表
-    与保存文件都按 ALL_TASK_NAMES 物化，不迁移的话旧键行会在下一次保存时
-    被静默丢掉，已移除任务的残留行则会因查表落空而无法执行。
+    返回新对象，不改传入值。「计划任务」面板的调度行与保存文件都按 TASK_MAP
+    规范名校验，不迁移的话旧键行会在下一次保存时被静默丢掉，已移除任务的
+    残留行则会因查表落空而无法执行。
     """
     if value in _REMOVED_TASK_NAMES:
         return None

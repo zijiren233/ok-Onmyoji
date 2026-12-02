@@ -113,7 +113,6 @@ config = {
     'my_app': ['src.globals', 'Globals'],  # 全局单例，任务内通过 og.my_app 访问
     'onetime_tasks': [  # 用户手动点击运行的任务，按界面分组排列
         # ── 日常 ──
-        ["src.tasks.TaskScheduler", "TaskScheduler"],
         ["src.tasks.DailyTask", "DailyTask"],
         ["src.tasks.DelegationTask", "DelegationTask"],
         ["src.tasks.UtilizeTask", "UtilizeTask"],
@@ -152,11 +151,11 @@ config = {
 
         # ── 验证 ──
         # 大型任务拆出的最小功能单元，可独立运行与判定；只进任务页「验证」分组，
-        # 不进 globals.TASK_MAP（调度器与一键多任务不收录验证项）
+        # 不进 globals.TASK_MAP（计划任务引擎不收录验证项）
         *[["src.tasks.VerifyTasks", c.__name__] for c in VERIFY_CLASSES],
     ],
-    'trigger_tasks': [  # 后台自动运行的调度任务
-        ["src.tasks.AutoScheduleRunner", "ScheduleRunner"],
+    'trigger_tasks': [  # 后台自动运行的触发任务
+        ["src.tasks.ScheduledTasksRunner", "ScheduledTasksRunner"],
         # 备选后台任务，需要时取消注释启用：
         # ["src.tasks.AutoRecover", "AutoRecover"],
         # ["src.tasks.AutoLoginTask", "AutoLoginTask"],

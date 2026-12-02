@@ -1,186 +1,650 @@
-"""调度面板：配置间隔与上次运行时间，实时显示下次运行时间。"""
-import json
-import os
-from datetime import datetime
+"""「计划任务」面板：cron 可视化编排。
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+只负责编辑与展示，不执行任何任务——执行由后台触发任务「计划任务引擎」
+（src/tasks/ScheduledTasksRunner.py）完成，双方只通过 src/scheduler_model.py
+读写 configs/schedule.json（改行即时生效，面板每 3 秒刷新引擎写回的状态）。
+
+行模型见 scheduler_model.default_row：任务 / 启用 / cron 计划 / 优先级 /
+配置档案（可选，运行前写回任务配置）/ 下次与上次运行 / 上次结果。
+"""
+from PySide6.QtCore import QTime, QTimer
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
-    BodyLabel, CheckBox, FluentIcon, LineEdit,
-    SubtitleLabel, TitleLabel, InfoBar, InfoBarPosition,
+    BodyLabel, CaptionLabel, CardWidget, CheckBox, ComboBox, FluentIcon, InfoBar,
+    InfoBarPosition, LineEdit, MessageBox, MessageBoxBase, PrimaryPushButton,
+    ScrollArea, SpinBox, SubtitleLabel, SwitchButton, TimeEdit, TitleLabel,
+    TransparentToolButton,
 )
 
 from ok.gui.widget.CustomTab import CustomTab
-from src.globals import ALL_TASK_NAMES, migrate_legacy_task_names
-from src.schedule_common import (DEFAULT_INTERVAL, DEFAULT_TIME, calc_next,
-                                 fmt_time, parse_time, schedule_config_file)
+from ok.util.file import read_json_file
+from src import scheduler_model as sm
+from src.globals import ALL_TASK_NAMES, TASK_MAP
+from src.task_profiles import ConfigProfiles, valid_profile_name
+
+# cron 可视化模式 → 生成函数（参数widgets值 → cron 文本）
+_MODE_EVERY_MIN = "每 N 分钟"
+_MODE_EVERY_HOUR = "每 N 小时"
+_MODE_DAILY = "每天"
+_MODE_WEEKLY = "每周"
+_MODE_MONTHLY = "每月"
+_MODE_CUSTOM = "自定义"
+_MODES = (_MODE_EVERY_MIN, _MODE_EVERY_HOUR, _MODE_DAILY, _MODE_WEEKLY, _MODE_MONTHLY, _MODE_CUSTOM)
+
+_STATUS_TEXT = {"": "—", "running": "… 运行中", "ok": "✓ 成功", "failed": "✗ 失败"}
 
 
-def _default_schedule():
-    return {
-        "enabled": False,
-        "last_run": DEFAULT_TIME,
-        "interval": DEFAULT_INTERVAL,
-        "next_run": DEFAULT_TIME,
-    }
+def _profile_names(task_name):
+    """列出任务可用的配置档案名；框架目录未就绪时返回空表。"""
+    if not task_name:
+        return []
+    from ok.util.config import Config
+    return ConfigProfiles(task_name, Config.config_folder or "configs").list()
 
 
-def _default_schedules():
-    return {n: _default_schedule() for n in ALL_TASK_NAMES}
+def _cron_from_mode(mode, widgets):
+    """按可视化模式的参数生成 cron 文本（自定义模式返回 None，交给用户手写）。"""
+    if mode == _MODE_EVERY_MIN:
+        return f"*/{widgets['step_min'].value()} * * * *"
+    if mode == _MODE_EVERY_HOUR:
+        return f"{widgets['hour_minute'].value()} */{widgets['step_hour'].value()} * * *"
+    t = widgets["daily_time"].time()
+    minute, hour = t.minute(), t.hour()
+    if mode == _MODE_DAILY:
+        return f"{minute} {hour} * * *"
+    if mode == _MODE_WEEKLY:
+        days = ",".join(str(i + 1) for i, cb in enumerate(widgets["weekdays"]) if cb.isChecked())
+        return f"{minute} {hour} * * {days or '1'}"
+    if mode == _MODE_MONTHLY:
+        return f"{minute} {hour} {widgets['dom'].value()} * *"
+    return None
 
 
-def _load_cfg():
-    try:
-        with open(schedule_config_file(), "r", encoding="utf-8") as f:
-            return migrate_legacy_task_names(json.load(f))
-    except (OSError, json.JSONDecodeError):
-        return {"schedules": _default_schedules()}
+class _RowEditor(MessageBoxBase):
+    """调度行编辑对话框：任务/档案选择 + cron 可视化构造 + 预览 + 优先级。"""
+
+    def __init__(self, parent=None, row=None):
+        super().__init__(parent)
+        self.setWindowTitle("编辑计划" if row else "新增计划")
+        self.yesButton.setText("保存")
+        self.cancelButton.setText("取消")
+        self._row = row
+        self._widgets = {}
+
+        form = QVBoxLayout()
+        form.setSpacing(8)
+        self._parent_tab = parent
+
+        # ── 任务 ──
+        form.addWidget(CaptionLabel("任务（可重复添加同一任务，用不同档案与计划做多时段方案）"))
+        task_combo = ComboBox()
+        task_combo.addItems(ALL_TASK_NAMES)
+        if row and row.get("task") in ALL_TASK_NAMES:
+            task_combo.setCurrentText(row["task"])
+        form.addWidget(task_combo)
+        self._widgets["task"] = task_combo
+
+        # ── 行备注 ──
+        form.addWidget(CaptionLabel("备注（可选，用于区分同一任务的多行计划）"))
+        remark = LineEdit()
+        remark.setMaxLength(20)
+        remark.setPlaceholderText("如：上午刷 1 小时 / 下午刷 100 次")
+        if row:
+            remark.setText(str(row.get("remark", "")))
+        form.addWidget(remark)
+        self._widgets["remark"] = remark
+
+        # ── 配置档案 ──
+        form.addWidget(CaptionLabel(
+            "配置档案（运行前写回任务配置；留空=用任务当前配置。"
+            "同一任务多行时，给每行配不同档案即可实现不同参数，如 1 小时 / 100 次）"))
+        profile_combo = ComboBox()
+        form.addWidget(profile_combo)
+        self._widgets["profile"] = profile_combo
+        self._reload_profiles()
+        task_combo.currentTextChanged.connect(lambda _: self._reload_profiles())
+
+        profile_btns = QHBoxLayout()
+        save_profile = TransparentToolButton(FluentIcon.SAVE)
+        save_profile.setText("当前配置存为档案")
+        save_profile.clicked.connect(self._save_current_profile)
+        profile_btns.addWidget(save_profile)
+        copy_profile = TransparentToolButton(FluentIcon.COPY)
+        copy_profile.setText("复制所选档案")
+        copy_profile.clicked.connect(self._duplicate_profile)
+        profile_btns.addWidget(copy_profile)
+        profile_btns.addStretch()
+        form.addLayout(profile_btns)
+
+        # ── 计划模式与参数 ──
+        form.addWidget(CaptionLabel("计划模式（选择后自动生成 cron，也可在下方直接手写）"))
+        mode_combo = ComboBox()
+        mode_combo.addItems(list(_MODES))
+        form.addWidget(mode_combo)
+        self._widgets["mode"] = mode_combo
+
+        params = QHBoxLayout()
+        step_min = SpinBox()
+        step_min.setRange(1, 720)
+        step_min.setValue(30)
+        params.addWidget(self._labeled(step_min, "N 分钟"))
+        self._widgets["step_min"] = step_min
+
+        step_hour = SpinBox()
+        step_hour.setRange(1, 48)
+        step_hour.setValue(1)
+        params.addWidget(self._labeled(step_hour, "N 小时"))
+        self._widgets["step_hour"] = step_hour
+
+        minute_of_hour = SpinBox()
+        minute_of_hour.setRange(0, 59)
+        params.addWidget(self._labeled(minute_of_hour, "第几分"))
+        self._widgets["hour_minute"] = minute_of_hour
+
+        daily_time = TimeEdit()
+        daily_time.setDisplayFormat("HH:mm")
+        daily_time.setTime(QTime(8, 0))
+        params.addWidget(self._labeled(daily_time, "时刻"))
+        self._widgets["daily_time"] = daily_time
+
+        dom = SpinBox()
+        dom.setRange(1, 31)
+        dom.setValue(1)
+        params.addWidget(self._labeled(dom, "每月几号"))
+        self._widgets["dom"] = dom
+        form.addLayout(params)
+
+        week_row = QHBoxLayout()
+        weekdays = []
+        for i, name in enumerate(sm.WEEKDAY_NAMES[1:], start=1):
+            cb = CheckBox(name)
+            cb.setChecked(i in (1, 5))
+            weekdays.append(cb)
+            week_row.addWidget(cb)
+        week_row.addStretch()
+        self._widgets["weekdays"] = weekdays
+        form.addLayout(week_row)
+
+        # 参数变化 → 重新生成 cron（自定义模式不生成）
+        mode_combo.currentIndexChanged.connect(lambda _: self._sync_mode_widgets())
+        for w in (step_min, step_hour, minute_of_hour, dom):
+            w.valueChanged.connect(self._sync_cron)
+        daily_time.timeChanged.connect(self._sync_cron)
+        for cb in weekdays:
+            cb.stateChanged.connect(self._sync_cron)
+
+        # ── cron 原文 ──
+        form.addWidget(CaptionLabel("cron（分 时 日 月 周；周 1-7=周一~周日）"))
+        cron_edit = LineEdit()
+        form.addWidget(cron_edit)
+        self._widgets["cron"] = cron_edit
+        cron_edit.textEdited.connect(self._refresh_preview)
+
+        self._desc_label = CaptionLabel("")
+        form.addWidget(self._desc_label)
+        self._preview_label = CaptionLabel("")
+        form.addWidget(self._preview_label)
+
+        # ── 优先级与启用 ──
+        bottom = QHBoxLayout()
+        priority = SpinBox()
+        priority.setRange(1, 99)
+        priority.setValue((row or {}).get("priority", 20))
+        bottom.addWidget(self._labeled(priority, "优先级（数字小者先跑）"))
+        self._widgets["priority"] = priority
+        enabled = CheckBox("保存后立即启用")
+        enabled.setChecked(bool((row or {}).get("enabled", True)))
+        bottom.addWidget(enabled)
+        bottom.addStretch()
+        self._widgets["enabled"] = enabled
+        form.addLayout(bottom)
+
+        self.viewLayout.addLayout(form)
+
+        # 已有行 → 反推最接近的可视化模式
+        self._mode = None
+        if row:
+            cron_edit.setText(row.get("cron", "0 8 * * *"))
+            self._detect_mode(row.get("cron", ""))
+        else:
+            mode_combo.setCurrentIndex(2)       # 默认「每天」，生成 08:00
+        self._refresh_preview()
+
+    @staticmethod
+    def _labeled(widget, text):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(CaptionLabel(text))
+        layout.addWidget(widget)
+        return box
+
+    def _reload_profiles(self, select=None):
+        combo = self._widgets["profile"]
+        current = select or ((self._row or {}).get("profile", "") if self._row else "")
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("不使用档案（当前配置）")
+        names = _profile_names(self._widgets["task"].currentText())
+        combo.addItems(names)
+        if current in names:
+            combo.setCurrentText(current)
+        combo.blockSignals(False)
+
+    def _profiles(self):
+        from ok.util.config import Config
+        return ConfigProfiles(self._widgets["task"].currentText(),
+                              Config.config_folder or "configs")
+
+    def _confirm_profile_name(self, name):
+        """校验档案名；重名时确认覆盖。返回是否可以继续保存。"""
+        if not valid_profile_name(name):
+            InfoBar.warning("名称不合法", "允许中文/字母/数字/空格/_-()，长度 ≤40",
+                            duration=2500, position=InfoBarPosition.TOP, parent=self)
+            return False
+        if name in self._profiles().list():
+            box = MessageBox("覆盖档案？", f"档案「{name}」已存在，用新内容覆盖它？", parent=self)
+            box.yesButton.setText("覆盖保存")
+            box.cancelButton.setText("取消")
+            if box.exec() != QDialog.Accepted:
+                return False
+        return True
+
+    def _save_current_profile(self):
+        """把该任务「当前配置」快照为新档案（与任务页「配置档案」保存同语义）。"""
+        task_name = self._widgets["task"].currentText()
+        config = self._live_task_config(task_name)
+        if not config:
+            InfoBar.warning("读不到任务当前配置", "请先到任务页配置并保存一次该任务，再来存档案",
+                            duration=3000, position=InfoBarPosition.TOP, parent=self)
+            return
+        name = _prompt_name(self, f"把「{task_name}」当前配置存为档案", f"{task_name} 方案 1")
+        if not name:
+            return
+        if not self._confirm_profile_name(name):
+            return
+        user_keys = [k for k in config if not str(k).startswith("_")]
+        self._profiles().save(name, config, user_keys=user_keys or None)
+        self._reload_profiles(select=name)
+
+    def _duplicate_profile(self):
+        """以所选档案为底复制一份新档案（先复制，再回任务页应用后改参数）。"""
+        source = self._widgets["profile"].currentText()
+        if source.startswith("不使用档案"):
+            InfoBar.warning("请先选择一个档案", "复制前需在下拉框里选中要复制的档案",
+                            duration=2500, position=InfoBarPosition.TOP, parent=self)
+            return
+        name = _prompt_name(self, f"复制档案「{source}」为", f"{source} 副本")
+        if not name:
+            return
+        if not self._confirm_profile_name(name):
+            return
+        data = self._profiles().load(source)
+        if not data:
+            InfoBar.warning("复制失败", f"档案「{source}」读取失败", duration=2500,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
+        self._profiles().save(name, data)
+        self._reload_profiles(select=name)
+
+    def _live_task_config(self, task_name):
+        """任务页该任务的实时配置；实例不存在时退回已保存的配置文件快照。"""
+        cls = TASK_MAP.get(task_name)
+        if cls is None:
+            return None
+        parent = self._parent_tab
+        executor = getattr(parent, "executor", None) if parent else None
+        task = executor.get_task_by_class(cls) if executor else None
+        if task is not None and getattr(task, "config", None):
+            return dict(task.config)
+        try:
+            from ok.util.config import Config
+            from ok.util.file import get_path_relative_to_exe
+            data = read_json_file(get_path_relative_to_exe(
+                Config.config_folder + "/" + f"{cls.__name__}.json"))
+            if isinstance(data, dict):
+                return {k: v for k, v in data.items() if not str(k).startswith("_")}
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def _detect_mode(self, cron):
+        """按 cron 形态挑可视化模式；识别不了落在「自定义」。"""
+        fields = sm.parse_cron(cron)
+        if fields is None:
+            self._widgets["mode"].setCurrentText(_MODE_CUSTOM)
+            return
+        minutes, hours, doms, months, dows = fields
+        star = lambda i: sm._is_star(fields[i], i)  # noqa: E731
+        if star(1) and star(2) and star(3) and star(4) and len(minutes) > 1 \
+                and minutes[0] == 0 and _single_step(minutes):
+            # */N 分钟
+            self._widgets["mode"].setCurrentText(_MODE_EVERY_MIN)
+            self._widgets["step_min"].setValue(_single_step(minutes))
+        elif star(2) and star(3) and star(4) and _single_step(hours) and len(minutes) == 1:
+            self._widgets["mode"].setCurrentText(_MODE_EVERY_HOUR)
+            self._widgets["hour_minute"].setValue(minutes[0])
+            self._widgets["step_hour"].setValue(_single_step(hours))
+        elif star(2) and star(3) and star(4) and len(hours) == 1 and len(minutes) == 1:
+            if star(4):
+                self._widgets["mode"].setCurrentText(_MODE_DAILY)
+            else:
+                self._widgets["mode"].setCurrentText(_MODE_WEEKLY)
+                for i, cb in enumerate(self._widgets["weekdays"], start=1):
+                    cb.setChecked(i in dows)
+            self._widgets["daily_time"].setTime(QTime(hours[0], minutes[0]))
+        elif star(3) and star(4) and len(doms) == 1 and len(hours) == 1 and len(minutes) == 1:
+            self._widgets["mode"].setCurrentText(_MODE_MONTHLY)
+            self._widgets["dom"].setValue(doms[0])
+            self._widgets["daily_time"].setTime(QTime(hours[0], minutes[0]))
+        else:
+            self._widgets["mode"].setCurrentText(_MODE_CUSTOM)
+        self._sync_mode_widgets()
+        self._sync_cron()
+
+    def _sync_mode_widgets(self):
+        """只显示当前模式相关的参数控件（其余折叠宽度为 0）。"""
+        mode = self._widgets["mode"].currentText()
+        self._mode = mode
+        visible = {
+            "step_min": mode == _MODE_EVERY_MIN,
+            "step_hour": mode == _MODE_EVERY_HOUR,
+            "hour_minute": mode == _MODE_EVERY_HOUR,
+            "daily_time": mode in (_MODE_DAILY, _MODE_WEEKLY, _MODE_MONTHLY),
+            "dom": mode == _MODE_MONTHLY,
+        }
+        for key, on in visible.items():
+            self._widgets[key].setVisible(on)
+        for cb in self._widgets["weekdays"]:
+            cb.setVisible(mode == _MODE_WEEKLY)
+        self._sync_cron()
+
+    def _sync_cron(self):
+        if self._mode != _MODE_CUSTOM:
+            cron = _cron_from_mode(self._mode, self._widgets)
+            if cron:
+                self._widgets["cron"].setText(cron)
+        self._refresh_preview()
+
+    def _refresh_preview(self):
+        cron = self._widgets["cron"].text()
+        error = sm.validate_cron(cron)
+        if error:
+            self._desc_label.setText(f"✗ {error}")
+            self._preview_label.setText("")
+            return
+        self._desc_label.setText(f"✓ {sm.cron_describe(cron)}")
+        times = sm.cron_preview(cron, 5)
+        self._preview_label.setText(
+            "接下来：" + "；".join(sm.fmt_time(t) for t in times) if times else "")
+
+    def result_row(self):
+        cron = " ".join(self._widgets["cron"].text().split())
+        profile = self._widgets["profile"].currentText()
+        enabled = self._widgets["enabled"].isChecked()
+        row = {
+            "task": self._widgets["task"].currentText(),
+            "remark": self._widgets["remark"].text().strip(),
+            "cron": cron,
+            "priority": self._widgets["priority"].value(),
+            "enabled": enabled,
+            "profile": "" if profile.startswith("不使用档案") else profile,
+            "next_run": sm.fmt_time(sm.compute_next_run({"cron": cron})) if enabled else "",
+        }
+        if self._row:
+            row["id"] = self._row.get("id")
+        return row
 
 
-def _save_cfg(data):
-    path = schedule_config_file()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+class _NamePrompt(MessageBoxBase):
+    """单行名称输入小对话框（档案命名等）。"""
+
+    def __init__(self, parent, title, default=""):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.yesButton.setText("确定")
+        self.cancelButton.setText("取消")
+        self.viewLayout.addWidget(CaptionLabel(title))
+        self.edit = LineEdit()
+        self.edit.setText(default)
+        self.viewLayout.addWidget(self.edit)
+
+
+def _prompt_name(parent, title, default=""):
+    """弹出名称输入；取消或空白返回 None。"""
+    dlg = _NamePrompt(parent, title, default)
+    if dlg.exec() == QDialog.Accepted and dlg.edit.text().strip():
+        return dlg.edit.text().strip()
+    return None
+
+
+def _single_step(values):
+    """[a, a+n, a+2n, ...] 形态返回步长 n，否则 0。"""
+    if len(values) < 2:
+        return 0
+    step = values[1] - values[0]
+    if step <= 0:
+        return 0
+    return step if all(values[i + 1] - values[i] == step for i in range(len(values) - 1)) else 0
 
 
 class ScheduleTab(CustomTab):
 
     def __init__(self):
         super().__init__()
-        self.icon = FluentIcon.SYNC
-        self._rows = {}
+        self.icon = FluentIcon.CALENDAR
+        self._row_cards = {}
+        self._row_ids = []
         self._setup_ui()
-        # 定时刷新：任务运行后 last_run/next_run 实时更新
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
         self._timer.start(3000)
 
     def _setup_ui(self):
-        self.add_widget(TitleLabel("调度面板"))
-        self.add_widget(BodyLabel("格式：上次运行 YYYY.M.D HH:MM  间隔 H:MM  例：2026.7.14 14:00  24:00"))
+        self.add_widget(TitleLabel("计划任务"))
+        self.add_widget(BodyLabel(
+            "每行一个计划：任务 + cron + 优先级（数字小者先跑）+ 可选配置档案；"
+            "由后台触发任务「计划任务引擎」自动执行，改行即时生效。"))
 
-        # 表头
-        hdr = QWidget()
-        hl = QHBoxLayout(hdr)
-        hl.setContentsMargins(0, 4, 0, 4)
-        hl.addSpacing(78)
-        hl.addWidget(SubtitleLabel("启用"))
-        hl.addSpacing(27)
-        hl.addWidget(SubtitleLabel("上次运行时间"), 0)
-        hl.addSpacing(30)
-        hl.addWidget(SubtitleLabel("间 隔"), 0)
-        hl.addSpacing(40)
-        hl.addWidget(SubtitleLabel("下次运行"), 0)
-        hl.addStretch()
-        self.add_widget(hdr)
+        toolbar = QWidget()
+        layout = QHBoxLayout(toolbar)
+        layout.setContentsMargins(0, 4, 0, 4)
+        self._engine_label = CaptionLabel("引擎状态：读取中…")
+        layout.addWidget(self._engine_label)
+        layout.addStretch()
+        run_all = TransparentToolButton(FluentIcon.PLAY)
+        run_all.setText("运行全部启用行")
+        run_all.clicked.connect(self._run_all_enabled)
+        layout.addWidget(run_all)
+        add_btn = PrimaryPushButton("新增计划")
+        add_btn.clicked.connect(self._add_row)
+        layout.addWidget(add_btn)
+        self.add_widget(toolbar)
 
-        # 任务行
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 8, 0, 0)
+        self._scroll = ScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setStyleSheet("QScrollArea{border: none; background: transparent}")
+        self._rows_host = QWidget()
+        self._rows_layout = QVBoxLayout(self._rows_host)
+        self._rows_layout.setContentsMargins(0, 4, 0, 4)
+        self._rows_layout.setSpacing(6)
+        self._scroll.setWidget(self._rows_host)
+        self.add_widget(self._scroll)
+        self._rebuild()
+        self._refresh()
+
+    # ---------- 行渲染 ----------
+
+    def _rebuild(self):
+        self._row_cards = {}
+        self._row_ids = []
+        while self._rows_layout.count():
+            item = self._rows_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        data = sm.load_schedule()
+        rows = data.get("rows", [])
+        if not rows:
+            empty = BodyLabel("还没有计划。点右上角「新增计划」创建第一行；"
+                              "然后记得在「任务」页开启后台触发任务「计划任务引擎」。")
+            self._rows_layout.addWidget(empty)
+        for row in rows:
+            self._row_ids.append(row.get("id"))
+            self._rows_layout.addWidget(self._row_card(row))
+        self._rows_layout.addStretch()
+        min_height = max(160, min(560, 96 * len(rows) + 40))
+        self._scroll.setFixedHeight(min_height)
+
+    def _row_card(self, row):
+        """构建一张行卡片；动态字段状态登记到 self._row_cards 供 _refresh 刷新。"""
+        card = CardWidget()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 8, 14, 8)
         layout.setSpacing(2)
 
-        cfg = _load_cfg()
-        schedules = cfg.get("schedules", _default_schedules())
-        for name in ALL_TASK_NAMES:
-            s = schedules.get(name) or _default_schedule()
-            layout.addWidget(self._row(name, s))
-        layout.addStretch()
-        self.add_widget(content)
+        top = QHBoxLayout()
+        switch = SwitchButton()
+        switch.setOnText("启")
+        switch.setOffText("停")
+        switch.setChecked(bool(row.get("enabled")))
+        switch.checkedChanged.connect(lambda on, rid=row.get("id"): self._toggle_row(rid, bool(on)))
+        top.addWidget(switch)
+        remark = str(row.get("remark") or "").strip()
+        title = SubtitleLabel(remark or row.get("task", ""))
+        top.addWidget(title)
+        if remark:
+            top.addWidget(CaptionLabel(f"任务：{row.get('task', '')}"))
+        profile = str(row.get("profile") or "").strip()
+        if profile:
+            top.addWidget(CaptionLabel(f"档案：{profile}"))
+        top.addWidget(CaptionLabel(f"优先级 {row.get('priority', 20)}"))
+        top.addStretch()
+        run_btn = TransparentToolButton(FluentIcon.PLAY)
+        run_btn.setToolTip("立即运行这一行")
+        run_btn.clicked.connect(lambda _, rid=row.get("id"): self._run_row(rid))
+        top.addWidget(run_btn)
+        edit_btn = TransparentToolButton(FluentIcon.EDIT)
+        edit_btn.setToolTip("编辑")
+        edit_btn.clicked.connect(lambda _, rid=row.get("id"): self._edit_row(rid))
+        top.addWidget(edit_btn)
+        del_btn = TransparentToolButton(FluentIcon.DELETE)
+        del_btn.setToolTip("删除")
+        del_btn.clicked.connect(lambda _, rid=row.get("id"): self._delete_row(rid))
+        top.addWidget(del_btn)
+        layout.addLayout(top)
 
-    def _row(self, name, cfg):
-        w = QWidget()
-        l = QHBoxLayout(w)
-        l.setContentsMargins(0, 3, 0, 3)
-        l.setSpacing(0)
+        bottom = QHBoxLayout()
+        desc = CaptionLabel(sm.cron_describe(row.get("cron", "")))
+        bottom.addWidget(desc)
+        bottom.addStretch()
+        schedule_info = CaptionLabel("")
+        bottom.addWidget(schedule_info)
+        result_info = CaptionLabel("")
+        bottom.addWidget(result_info)
+        layout.addLayout(bottom)
 
-        nl = BodyLabel(name)
-        nl.setFixedWidth(140)
-        l.addWidget(nl)
-        l.addSpacing(6)
+        self._row_cards[row.get("id")] = {
+            "switch": switch, "desc": desc, "schedule": schedule_info,
+            "result": result_info, "row": row,
+        }
+        return card
 
-        cb = CheckBox()
-        cb.setChecked(cfg.get("enabled", False))
-        l.addWidget(cb)
-        l.addSpacing(20)
+    # ---------- 行操作 ----------
 
-        lr = LineEdit()
-        lr.setText(str(cfg.get("last_run", DEFAULT_TIME)))
-        lr.setPlaceholderText("YYYY.M.D HH:MM")
-        lr.setFixedWidth(155)
-        l.addWidget(lr)
-        l.addSpacing(8)
+    def _toggle_row(self, row_id, on):
+        patch = {"enabled": bool(on),
+                 "next_run": sm.fmt_time(sm.compute_next_run(self._row_by_id(row_id))) if on else ""}
+        sm.update_row(row_id, patch)
 
-        iv = LineEdit()
-        iv.setText(str(cfg.get("interval", DEFAULT_INTERVAL)))
-        iv.setPlaceholderText("H:MM")
-        iv.setFixedWidth(60)
-        l.addWidget(iv)
-        l.addSpacing(12)
-
-        nx = BodyLabel(cfg.get("next_run", DEFAULT_TIME) if cfg.get("enabled") else "—")
-        nx.setFixedWidth(170)
-        l.addWidget(nx)
-        l.addStretch()
-
-        self._rows[name] = {"enabled": cb, "last_run": lr, "interval": iv, "next": nx}
-
-        # 用户编辑时实时刷新下次运行时间并自动保存
-        def update_next():
-            if cb.isChecked():
-                nr = calc_next(lr.text().strip(), iv.text().strip())
-                nx.setText(fmt_time(nr) if nr else "—")
-            else:
-                nx.setText("—")
-            self._save(show_toast=False)
-
-        cb.stateChanged.connect(lambda _: update_next())
-        lr.editingFinished.connect(update_next)
-        iv.editingFinished.connect(update_next)
-
-        return w
-
-    def _save(self, show_toast=True):
-        schedules = {}
-        for name, r in self._rows.items():
-            lr_text = r["last_run"].text().strip()
-            iv_text = r["interval"].text().strip()
-            enabled = r["enabled"].isChecked()
-
-            nr = calc_next(lr_text, iv_text) if enabled else None
-            schedules[name] = {
-                "enabled": enabled,
-                "last_run": lr_text,
-                "interval": iv_text,
-                "next_run": fmt_time(nr) if nr else DEFAULT_TIME,
-            }
-
-        _save_cfg({"schedules": schedules})
-        if show_toast:
-            InfoBar.success("已保存", "调度配置已更新", duration=1500,
+    def _run_row(self, row_id):
+        row = self._row_by_id(row_id)
+        if row and not row.get("enabled"):
+            InfoBar.warning("该行未启用", "先打开行开关再立即运行", duration=2000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
+        sm.run_now(row_id)
+        if not self._engine_on():
+            InfoBar.warning("计划任务引擎未开启", "请到「任务」页开启后台触发任务「计划任务引擎」",
+                            duration=3000, position=InfoBarPosition.TOP, parent=self)
+        else:
+            InfoBar.success("已触发", "引擎将在一秒内运行该行", duration=1500,
                             position=InfoBarPosition.TOP, parent=self)
 
+    def _run_all_enabled(self):
+        sm.run_now()
+        if not self._engine_on():
+            InfoBar.warning("计划任务引擎未开启", "请到「任务」页开启后台触发任务「计划任务引擎」",
+                            duration=3000, position=InfoBarPosition.TOP, parent=self)
+        else:
+            InfoBar.success("已触发", "全部启用行将按优先级依次运行", duration=1500,
+                            position=InfoBarPosition.TOP, parent=self)
+
+    def _add_row(self):
+        dlg = _RowEditor(parent=self)
+        if dlg.exec() == QDialog.Accepted:
+            sm.add_row(dlg.result_row())
+            self._rebuild()
+
+    def _edit_row(self, row_id):
+        row = self._row_by_id(row_id)
+        if not row:
+            return
+        dlg = _RowEditor(parent=self, row=row)
+        if dlg.exec() == QDialog.Accepted:
+            sm.update_row(row_id, dlg.result_row())
+            self._rebuild()
+
+    def _delete_row(self, row_id):
+        row = self._row_by_id(row_id)
+        task = (row or {}).get("task", "")
+        box = MessageBox("删除计划？", f"将删除「{task}」这一行调度计划。", parent=self)
+        box.yesButton.setText("删除")
+        box.cancelButton.setText("取消")
+        if box.exec() == QDialog.Accepted:
+            sm.delete_row(row_id)
+            self._rebuild()
+
+    # ---------- 刷新 ----------
+
+    def _row_by_id(self, row_id):
+        for row in sm.load_schedule().get("rows", []):
+            if row.get("id") == row_id:
+                return row
+        return None
+
+    def _engine_on(self):
+        task = self.executor.get_task_by_class(self._engine_cls()) if self.executor else None
+        return bool(task is not None and getattr(task, "_enabled", False))
+
+    @staticmethod
+    def _engine_cls():
+        from src.tasks.ScheduledTasksRunner import ScheduledTasksRunner
+        return ScheduledTasksRunner
+
     def _refresh(self):
-        """定时重新加载配置文件，刷新 last_run/next_run 显示（不触发编辑回调）。"""
         if not self.isVisible():
             return
-        cfg = _load_cfg()
-        schedules = cfg.get("schedules", _default_schedules())
-        for name, r in self._rows.items():
-            s = schedules.get(name) or _default_schedule()
-            enabled = s.get("enabled", False)
-            for w in (r["enabled"], r["last_run"], r["interval"]):
-                w.blockSignals(True)
-            r["enabled"].setChecked(enabled)
-            if not r["last_run"].hasFocus():
-                r["last_run"].setText(str(s.get("last_run", DEFAULT_TIME)))
-            if not r["interval"].hasFocus():
-                r["interval"].setText(str(s.get("interval", DEFAULT_INTERVAL)))
-            r["next"].setText(s.get("next_run", DEFAULT_TIME) if enabled else "—")
-            for w in (r["enabled"], r["last_run"], r["interval"]):
-                w.blockSignals(False)
+        # 引擎状态
+        on = self._engine_on()
+        self._engine_label.setText(
+            "引擎状态：运行中（按计划自动执行）" if on
+            else "引擎状态：已停止——到「任务」页开启后台触发任务「计划任务引擎」后计划才会执行")
+        # 行状态：结构变化则整表重建，否则只刷新引擎写回的动态字段
+        data = sm.load_schedule()
+        rows = {r.get("id"): r for r in data.get("rows", [])}
+        if list(rows.keys()) != self._row_ids:
+            self._rebuild()
+            return
+        for row_id, card in self._row_cards.items():
+            row = rows.get(row_id) or {}
+            schedule = row.get("next_run") or "—"
+            last = row.get("last_run") or "—"
+            card["schedule"].setText(f"下次 {schedule} · 上次 {last}")
+            status = _STATUS_TEXT.get(row.get("last_status", ""), "—")
+            message = row.get("last_message") or ""
+            card["result"].setText(f"上次结果：{status}" + (f"（{message}）" if message else ""))
 
     @property
     def name(self):
-        return "调度面板"
+        return "计划任务"

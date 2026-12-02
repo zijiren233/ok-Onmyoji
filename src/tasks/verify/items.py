@@ -733,48 +733,40 @@ class VerifyStop(VerifyMixin, BaseOmjTask):
 
 
 class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
-    ICON, SECTION, TITLE = "🗓", "诊断", "调度与编排配置自检（只读）"
-    DESC = "读取调度面板与「一键多任务」的已保存配置，检查启用的任务是否存在、时间能否解析。不操作游戏。"
+    ICON, SECTION, TITLE = "🗓", "诊断", "计划任务配置自检（只读）"
+    DESC = "读取「计划任务」面板的 schedule.json，检查每行的任务是否存在、cron 与档案是否有效。不操作游戏。"
 
     def verify(self):
-        # 延迟导入：src.config 启动阶段即导入验证模块，src.globals 依赖 Qt 与完整任务表，
-        # 调度配置路径按 Config.config_folder 计算（多开路径需在框架初始化后才确定），
-        # 留到运行期导入可避免循环/过早导入与多开路径错位
-        from src.globals import TASK_MAP, migrate_legacy_task_names
-        from src.schedule_common import parse_interval, parse_time, schedule_config_file
+        # 延迟导入：src.config 启动阶段即导入验证模块，src.globals/scheduler_model 依赖
+        # 完整任务表与框架路径（多开路径需框架初始化后才确定），留到运行期导入避免
+        # 循环/过早导入与多开路径错位
+        from src import scheduler_model as sm
+        from src.globals import TASK_MAP
+        from src.task_profiles import ConfigProfiles
+        from ok.util.config import Config
         bad = []
-        config_file = schedule_config_file()
-        try:
-            with open(config_file, encoding="utf-8") as f:
-                cfg = json.load(f)
-        except FileNotFoundError:
-            cfg = {"schedules": {}}
-        except (OSError, ValueError) as e:
-            self.log_warning(f"读取调度配置文件失败（{config_file}）: {type(e).__name__}: {e}，按空配置继续检查")
-            cfg = {"schedules": {}}
-        try:
-            cfg = migrate_legacy_task_names(cfg)  # 旧配置未重新保存前也按新任务名校验
-        except Exception as e:
-            self.log_warning(f"调度配置旧任务名迁移失败: {type(e).__name__}: {e}")
-        schedules = cfg.get("schedules", {})
-        enabled = {n: s for n, s in schedules.items() if s.get("enabled")}
-        self.log_info(f"  调度配置共 {len(schedules)} 行，启用 {len(enabled)} 行")
-        for n, s in enabled.items():
-            nr, iv = parse_time(s.get("next_run", "")), parse_interval(s.get("interval", "6:0"))
-            self.log_info(f"  {'✓' if n in TASK_MAP and nr else '✗'} {n}: 下次 {s.get('next_run')}  间隔 {s.get('interval')}（{iv} 分钟）")
-            if n not in TASK_MAP:
-                bad.append(f"{n}: 不在任务表里")
-            if nr is None:
-                bad.append(f"{n}: 下次运行时间无法解析")
-        multi = (read_json_file(get_path_relative_to_exe(os.path.join(Config.config_folder, "TaskScheduler.json"))) or {})
-        try:
-            multi = migrate_legacy_task_names(multi)
-        except Exception as e:
-            self.log_warning(f"一键多任务配置旧任务名迁移失败: {type(e).__name__}: {e}")
-        chosen = [t for t in (multi.get("任务列表") or []) if t not in TASK_MAP]
-        for t in chosen:
-            bad.append(f"一键多任务勾选了不存在的任务: {t}")
-        self.check("启用的调度行/编排项全部有效", not bad, "；".join(bad))
+        rows = sm.load_schedule(use_cache=False).get("rows", [])
+        enabled = [r for r in rows if r.get("enabled")]
+        self.log_info(f"  计划任务共 {len(rows)} 行，启用 {len(enabled)} 行")
+        for row in enabled:
+            name = row.get("task", "")
+            cron = row.get("cron", "")
+            marks = []
+            if name not in TASK_MAP:
+                marks.append("不在任务表里")
+                bad.append(f"{name}: 不在任务表里")
+            if sm.validate_cron(cron):
+                marks.append("cron 不合法")
+                bad.append(f"{name}: cron 不合法（{cron}）")
+            profile = str(row.get("profile") or "").strip()
+            if profile and profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
+                marks.append("档案不存在")
+                bad.append(f"{name}: 配置档案「{profile}」不存在")
+            nxt = sm.parse_time(row.get("next_run", ""))
+            self.log_info(f"  {'✓' if not marks else '✗'} {name}"
+                          f"{'（' + row.get('remark', '') + '）' if row.get('remark') else ''}:"
+                          f" {sm.cron_describe(cron)} 下次 {row.get('next_run') or '未排期'}{marks}")
+        self.check("启用的计划行全部有效", not bad, "；".join(bad))
         return self.passed
 
 

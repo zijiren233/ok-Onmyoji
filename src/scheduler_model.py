@@ -1,0 +1,318 @@
+"""计划任务数据层：cron 解析/计算/中文描述 + schedule.json 存取。
+
+需求隔离的唯一数据源：执行引擎（src/tasks/ScheduledTasksRunner.py）、编辑面板
+（src/ui/ScheduleTab.py）与验证项共用本层，时间语义只在这里定义一次。
+
+cron 口径（标准 5 段：分 时 日 月 周）：
+- 支持 ``*``、单一值、逗号列表、区间 ``a-b``、步进 ``*/n`` 与 ``a-b/n``；
+- 周字段 1-7 = 周一~周日，0/7 = 周日（对用户统一展示 1-7 口径，内部把 0 归一为 7）；
+- 「日」「周」同时受限时按 POSIX/Vixie cron 语义取并集（任一命中即触发）；
+- 到期语义：next_run 已过 → 补跑一次，随后推进到下一个未来时刻（不叠加补跑）。
+
+存储：``configs/schedule.json``，结构 ``{"version": 1, "rows": [...]}``。
+引擎与面板跨进程共写：所有改动都「重新读盘 → 修改 → 写回」，读侧按
+(mtime_ns, size) 缓存，写侧写后立即失效缓存。
+"""
+
+import os
+import re
+import time
+from datetime import date, datetime, time as dtime, timedelta
+
+from ok import Logger
+from ok.util.config import Config
+
+logger = Logger.get_logger(__name__)
+
+SCHEDULE_VERSION = 1
+
+# 周字段数字 → 中文名（下标 1-7 对应周一~周日）
+WEEKDAY_NAMES = ("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+_FIELD_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (1, 7))
+_FIELD_PART_RE = re.compile(r"^(\*|\d+)(?:-(\d+))?(?:/(\d+))?$")
+
+
+# ==================== cron 解析与校验 ====================
+
+def _parse_field(expr, index):
+    """解析单个 cron 字段为排序去重后的合法值集合；非法返回 None。"""
+    lo, hi = _FIELD_RANGES[index]
+    values = set()
+    for part in str(expr).strip().split(","):
+        m = _FIELD_PART_RE.match(part.strip())
+        if not m:
+            return None
+        start_s, end_s, step_s = m.groups()
+        if start_s == "*":
+            start, end = lo, hi
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else start
+            if index == 4:                     # 周字段 0 与 7 都视为周日
+                start = 7 if start == 0 else start
+                end = 7 if end == 0 else end
+        if not (lo <= start <= hi and lo <= end <= hi and start <= end):
+            return None
+        step = int(step_s) if step_s else 1
+        if step < 1:
+            return None
+        values.update(range(start, end + 1, step))
+    return sorted(values) or None
+
+
+def parse_cron(expr):
+    """解析 5 段 cron → (分, 时, 日, 月, 周) 各自的合法值集合；非法返回 None。"""
+    parts = str(expr).strip().split()
+    if len(parts) != 5:
+        return None
+    fields = []
+    for i, part in enumerate(parts):
+        values = _parse_field(part, i)
+        if values is None:
+            return None
+        fields.append(values)
+    return tuple(fields)
+
+
+def validate_cron(expr):
+    """校验 cron 表达式；合法返回 None，非法返回中文错误信息。"""
+    if not str(expr).strip():
+        return "计划不能为空"
+    parts = str(expr).strip().split()
+    if len(parts) != 5:
+        return "需要 5 段：分 时 日 月 周（例如 30 8 * * 1,5）"
+    names = ("分钟", "小时", "日", "月", "周")
+    for i, part in enumerate(parts):
+        if _parse_field(part, i) is None:
+            lo, hi = _FIELD_RANGES[i]
+            return f"第 {i + 1} 段（{names[i]}，允许 {lo}-{hi}）不合法：{part}"
+    return None
+
+
+def _is_star(values, index):
+    lo, hi = _FIELD_RANGES[index]
+    return len(values) == hi - lo + 1
+
+
+def cron_next(expr, after=None):
+    """返回严格晚于 after 的下一个触发时刻；表达式非法或 5 年内无触发返回 None。"""
+    fields = parse_cron(expr)
+    if fields is None:
+        return None
+    minutes, hours, doms, months, dows = fields
+    dom_star, dow_star = _is_star(doms, 2), _is_star(dows, 4)
+    base = (after or datetime.now()).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    day = base.date()
+    limit = date(day.year + 5, 1, 1)
+    while day < limit:
+        month_ok = day.month in months
+        day_ok = dom_star and dow_star
+        if not day_ok:
+            hit_dom = (not dom_star) and day.day in doms
+            hit_dow = (not dow_star) and day.isoweekday() in dows
+            day_ok = hit_dom or hit_dow          # POSIX：日/周同时受限取并集
+        if month_ok and day_ok:
+            for h in hours:
+                if h < base.hour:
+                    continue
+                for m in minutes:
+                    if h == base.hour and m < base.minute:
+                        continue
+                    return datetime.combine(day, dtime(h, m))
+        day += timedelta(days=1)
+        base = datetime.combine(day, dtime(0, 0))  # 换天后从 00:00 起找
+    return None
+
+
+def cron_preview(expr, count=5, after=None):
+    """从 after 之后连续 count 个触发时刻；非法表达式返回空表。"""
+    out = []
+    cur = after or datetime.now()
+    for _ in range(count):
+        nxt = cron_next(expr, cur)
+        if nxt is None:
+            break
+        out.append(nxt)
+        cur = nxt
+    return out
+
+
+def cron_describe(expr):
+    """cron → 中文可读描述（构造器生成的常见形态都有自然语言；复杂形态给摘要）。"""
+    fields = parse_cron(expr)
+    if fields is None:
+        return "无效计划"
+    minutes, hours, doms, months, dows = fields
+    dom_star, dow_star = _is_star(doms, 2), _is_star(dows, 4)
+    month_star = _is_star(months, 3)
+
+    def hm(hs, ms):
+        if len(hs) == 1 and len(ms) == 1:
+            return f"{hs[0]:02d}:{ms[0]:02d}"
+        return None
+
+    # 每 N 分钟（*/n 且其余全 *）
+    if _is_star(hours, 1) and dom_star and dow_star and month_star and len(minutes) > 1:
+        steps = {minutes[i + 1] - minutes[i] for i in range(len(minutes) - 1)}
+        if minutes[0] == 0 and len(steps) == 1:
+            return f"每 {steps.pop()} 分钟"
+    # 每小时第 m 分
+    if _is_star(hours, 1) and len(minutes) == 1 and dom_star and dow_star and month_star:
+        return f"每小时第 {minutes[0]} 分"
+    # 每天 / 每周 X / 每月 D 日 / 指定月份
+    hm_s = hm(hours, minutes)
+    prefix = "" if month_star else "、".join(f"{m}月" for m in months)
+    if hm_s:
+        if dom_star and dow_star:
+            return f"{prefix}每天 {hm_s}"
+        if dom_star and not dow_star:
+            return f"{prefix}每周{'、'.join(WEEKDAY_NAMES[d] for d in dows)} {hm_s}"
+        if dow_star and not dom_star:
+            return f"{prefix}每月 {','.join(str(d) for d in doms)} 日 {hm_s}"
+    return f"自定义计划（{' '.join(str(expr).split())}）"
+
+
+# ==================== 时间显示 ====================
+
+def fmt_time(dt):
+    """格式化为 "YYYY.M.D H:MM"（与既有日志/界面口径一致）。"""
+    return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}"
+
+
+def parse_time(s):
+    """ "YYYY.M.D HH:MM" → datetime；失败返回 None。"""
+    try:
+        date_part, time_part = str(s).strip().split()
+        y, m, d = [int(x) for x in date_part.split(".")]
+        h, mi = [int(x) for x in time_part.split(":")]
+        return datetime(y, m, d, h, mi)
+    except (ValueError, IndexError):
+        return None
+
+
+# ==================== schedule.json 存取 ====================
+
+_read_cache = {"path": None, "sig": None, "data": None}
+
+
+def schedule_file():
+    """延迟读取 Config.config_folder，确保多开子目录 configs/instance_N 生效。"""
+    return os.path.join(Config.config_folder or "configs", "schedule.json")
+
+
+def default_row():
+    return {
+        "id": f"r{int(time.time() * 1000)}",
+        "task": "",
+        "remark": "",           # 行备注：区分同一任务的多行计划（如 上午 1 小时 / 下午 100 次）
+        "enabled": False,
+        "cron": "0 8 * * *",
+        "priority": 20,
+        "profile": "",
+        "last_run": "",
+        "next_run": "",
+        "last_status": "",      # "" | "ok" | "failed"
+        "last_message": "",
+    }
+
+
+def load_schedule(use_cache=True):
+    """读取调度数据；文件缺失/损坏返回全新空表。行任务名迁移旧名（防改名残留）。"""
+    path = schedule_file()
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+        if use_cache and _read_cache["path"] == path and _read_cache["sig"] == sig \
+                and _read_cache["data"] is not None:
+            return _read_cache["data"]
+        with open(path, "r", encoding="utf-8") as f:
+            import json
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("schedule.json 顶层不是对象")
+        rows = data.get("rows")
+        if not isinstance(rows, list):
+            rows = []
+        from src.globals import migrate_legacy_task_names
+        for row in rows:
+            if isinstance(row, dict):
+                row["task"] = migrate_legacy_task_names(row.get("task", "")) or ""
+        data = {"version": SCHEDULE_VERSION, "rows": rows}
+        if use_cache:
+            _read_cache.update({"path": path, "sig": sig, "data": data})
+        return data
+    except (OSError, ValueError):
+        # json.JSONDecodeError 是 ValueError 子类，一并兜住
+        if use_cache:
+            _read_cache.update({"path": None, "sig": None, "data": None})
+        return {"version": SCHEDULE_VERSION, "rows": []}
+
+
+def save_schedule(data):
+    path = schedule_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    import json
+    data["version"] = SCHEDULE_VERSION
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    _read_cache.update({"path": None, "sig": None, "data": None})
+
+
+def mutate_rows(mutator):
+    """「重读盘 → 修改行 → 写回」的最外层封装，返回新数据；mutator(rows) 就地改行。"""
+    data = load_schedule(use_cache=False)
+    mutator(data.setdefault("rows", []))
+    save_schedule(data)
+    return data
+
+
+def add_row(row):
+    """追加一行（自动补默认字段与 id）。"""
+    merged = default_row()
+    merged.update({k: v for k, v in row.items() if k in merged})
+    mutate_rows(lambda rows: rows.append(merged))
+    return merged
+
+
+def update_row(row_id, patch):
+    """按 id 更新一行字段；返回是否命中。"""
+
+    def _apply(rows):
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") == row_id:
+                for k, v in patch.items():
+                    if k in default_row():
+                        row[k] = v
+                return True
+        return False
+
+    data = mutate_rows(_apply)
+    return any(r.get("id") == row_id for r in data["rows"])
+
+
+def delete_row(row_id):
+    mutate_rows(lambda rows: rows.__delitem__(
+        next((i for i, r in enumerate(rows)
+              if isinstance(r, dict) and r.get("id") == row_id))))
+
+
+def run_now(row_id=None):
+    """把一行（或全部启用行）拨到立刻到期：next_run 置为上一分钟。"""
+    now = datetime.now() - timedelta(minutes=1)
+    stamp = fmt_time(now)
+
+    def _apply(rows):
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("enabled"):
+                continue
+            if row_id is None or row.get("id") == row_id:
+                row["next_run"] = stamp
+
+    mutate_rows(_apply)
+
+
+def compute_next_run(row, after=None):
+    """按行的 cron 重算 next_run；cron 非法时退化为 1 分钟后（引擎每轮会重试纠正）。"""
+    nxt = cron_next(row.get("cron", ""), after or datetime.now())
+    return nxt if nxt else (after or datetime.now()) + timedelta(minutes=1)
