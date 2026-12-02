@@ -4,7 +4,7 @@
 （src/tasks/ScheduledTasksRunner.py）完成，双方只通过 src/scheduler_model.py
 读写 configs/schedule.json（改行即时生效，面板每 3 秒刷新引擎写回的状态）。
 
-行模型见 scheduler_model.default_row：任务 / 启用 / cron 计划 / 优先级 /
+行模型见 scheduler_model.default_row：任务 / 启用 / 行备注 / cron 计划 / 优先级 /
 配置档案（可选，运行前写回任务配置）/ 下次与上次运行 / 上次结果。
 """
 from datetime import date, datetime, timedelta
@@ -20,7 +20,7 @@ from qfluentwidgets import (
 )
 
 from ok.gui.widget.CustomTab import CustomTab
-from ok.util.file import read_json_file
+from src import config_backup
 from src import scheduler_model as sm
 from src.globals import ALL_TASK_NAMES, TASK_MAP
 from src.task_profiles import ConfigProfiles, valid_profile_name
@@ -132,7 +132,7 @@ class _RowEditor(MessageBoxBase):
         params.setSpacing(14)
         self._param_pairs = {}
         step_min = SpinBox()
-        step_min.setRange(1, 720)
+        step_min.setRange(1, 59)                # 5 段 cron 分钟域 0-59：≥60 会被解析成每小时
         step_min.setValue(30)
         step_min.setFixedWidth(84)
         self._param_pairs["step_min"] = self._pair("N 分钟", step_min)
@@ -140,7 +140,7 @@ class _RowEditor(MessageBoxBase):
         self._widgets["step_min"] = step_min
 
         step_hour = SpinBox()
-        step_hour.setRange(1, 48)
+        step_hour.setRange(1, 23)               # 5 段 cron 小时域 0-23：≥24 会被解析成每天 0 点
         step_hour.setValue(1)
         step_hour.setFixedWidth(84)
         self._param_pairs["step_hour"] = self._pair("N 小时", step_hour)
@@ -251,7 +251,11 @@ class _RowEditor(MessageBoxBase):
         combo.addItem("不使用档案（当前配置）")
         names = _profile_names(self._widgets["task"].currentText())
         combo.addItems(names)
-        if current in names:
+        if current and current not in names:
+            # 引用的档案已被删除：保留带标记的占位项并保持选中——绝不静默洗白成「当前配置」
+            combo.addItem(f"{current}（已删除）")
+            combo.setCurrentIndex(combo.count() - 1)
+        elif current in names:
             combo.setCurrentText(current)
         combo.blockSignals(False)
 
@@ -321,31 +325,29 @@ class _RowEditor(MessageBoxBase):
         task = executor.get_task_by_class(cls) if executor else None
         if task is not None and getattr(task, "config", None):
             return dict(task.config)
-        try:
-            from ok.util.config import Config
-            from ok.util.file import get_path_relative_to_exe
-            data = read_json_file(get_path_relative_to_exe(
-                Config.config_folder + "/" + f"{cls.__name__}.json"))
-            if isinstance(data, dict):
-                return {k: v for k, v in data.items() if not str(k).startswith("_")}
-        except (OSError, ValueError):
-            pass
-        return None
+        # 实例不存在 → 读盘快照（复用配置备份数据层的同一套读取口径）
+        return config_backup.read_task_user_config(cls.__name__)
 
     def _detect_mode(self, cron):
-        """按 cron 形态挑可视化模式；识别不了落在「自定义」。"""
+        """按 cron 形态挑可视化模式；识别不了落在「自定义」。
+
+        步进模式必须严格等于完整步进序列（如 */30 → [0,30]），区间/局部步进
+        （如 0 8-12 * * *）一律落「自定义」，否则点开编辑会被 _sync_cron 静默改写。
+        """
         fields = sm.parse_cron(cron)
         if fields is None:
             self._widgets["mode"].setCurrentText(_MODE_CUSTOM)
             return
         minutes, hours, doms, months, dows = fields
         star = lambda i: sm._is_star(fields[i], i)  # noqa: E731
-        if star(1) and star(2) and star(3) and star(4) and len(minutes) > 1 \
-                and minutes[0] == 0 and _single_step(minutes):
+        step_min = _single_step(minutes)
+        if star(1) and star(2) and star(3) and star(4) and step_min \
+                and minutes == list(range(0, 60, step_min)):
             # */N 分钟
             self._widgets["mode"].setCurrentText(_MODE_EVERY_MIN)
-            self._widgets["step_min"].setValue(_single_step(minutes))
-        elif star(2) and star(3) and star(4) and _single_step(hours) and len(minutes) == 1:
+            self._widgets["step_min"].setValue(step_min)
+        elif star(2) and star(3) and star(4) and len(minutes) == 1 and hours == \
+                list(range(0, 24, _single_step(hours) or 1)) and _single_step(hours):
             self._widgets["mode"].setCurrentText(_MODE_EVERY_HOUR)
             self._widgets["hour_minute"].setValue(minutes[0])
             self._widgets["step_hour"].setValue(_single_step(hours))
@@ -402,18 +404,38 @@ class _RowEditor(MessageBoxBase):
         self._preview_label.setText(
             "接下来：" + "；".join(sm.fmt_time(t) for t in times) if times else "")
 
+    def validate(self):
+        """保存前拦截：cron 必须合法且未来确实会触发（否则引擎会把它停摆）。"""
+        cron = " ".join(self._widgets["cron"].text().split())
+        error = sm.validate_cron(cron)
+        if error:
+            InfoBar.warning("计划不合法", error, duration=3000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return False
+        if sm.cron_next(cron) is None:
+            InfoBar.warning("计划永不触发", "该 cron 在未来 5 年内没有任何触发时刻（如 2 月 31 日），请修改",
+                            duration=3500, position=InfoBarPosition.TOP, parent=self)
+            return False
+        return True
+
     def result_row(self):
         cron = " ".join(self._widgets["cron"].text().split())
         profile = self._widgets["profile"].currentText()
+        if profile.startswith("不使用档案"):
+            profile = ""
+        elif profile.endswith("（已删除）"):
+            profile = profile[:-len("（已删除）")]      # 保留原引用：行卡片/引擎会继续标缺失
         enabled = self._widgets["enabled"].isChecked()
+        nxt = sm.compute_next_run({"cron": cron})
         row = {
             "task": self._widgets["task"].currentText(),
             "remark": self._widgets["remark"].text().strip(),
             "cron": cron,
             "priority": self._widgets["priority"].value(),
             "enabled": enabled,
-            "profile": "" if profile.startswith("不使用档案") else profile,
-            "next_run": sm.fmt_time(sm.compute_next_run({"cron": cron})) if enabled else "",
+            "profile": profile,
+            # 永不触发的 cron 不预写排期（引擎触发时会停摆并提示）
+            "next_run": sm.fmt_time(nxt) if enabled and nxt else "",
         }
         if self._row:
             row["id"] = self._row.get("id")
@@ -489,6 +511,8 @@ class ScheduleTab(CustomTab):
         self._row_cards = {}
         self._row_ids = []
         self._plan_ids = []
+        self._plan_sig = None
+        self._rebuilding = False
         self._setup_ui()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
@@ -794,7 +818,7 @@ class ScheduleTab(CustomTab):
                     name = str(row.get("remark") or "").strip() or row.get("task", "")
                     if len(name) > 8:
                         name = name[:7] + "…"
-                    item = CaptionLabel(f"{sm.cron_describe(row.get('cron', ''))} ×{counts[rid]}")
+                    item = CaptionLabel(f"{name} {sm.cron_describe(row.get('cron', ''))} ×{counts[rid]}")
                     item.setWordWrap(False)
                     layout.addWidget(item)
                     items += 1
@@ -840,24 +864,28 @@ class ScheduleTab(CustomTab):
     # ---------- 行渲染 ----------
 
     def _rebuild(self):
-        self._row_cards = {}
-        self._row_ids = []
-        while self._rows_layout.count():
-            item = self._rows_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        rows = sm.plan_rows()
-        if not rows:
-            # 空状态只给一行轻提示，不套卡片不撑高度
-            hint = CaptionLabel("这个方案还没有计划——点右上角「新增计划」创建第一行；"
-                                "再到「任务」页开启「计划任务引擎」后才会自动执行。")
-            hint.setWordWrap(True)
-            self._rows_layout.addWidget(hint)
-        for row in rows:
-            self._row_ids.append(row.get("id"))
-            self._rows_layout.addWidget(self._row_card(row))
-        # 行结构变化（增删改）后，时间线视图下次显示/刷新时重绘
-        self._tl_sig = None
+        self._rebuilding = True
+        try:
+            self._row_cards = {}
+            self._row_ids = []
+            while self._rows_layout.count():
+                item = self._rows_layout.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            rows = sm.plan_rows()
+            if not rows:
+                # 空状态只给一行轻提示，不套卡片不撑高度
+                hint = CaptionLabel("这个方案还没有计划——点右上角「新增计划」创建第一行；"
+                                    "再到「任务」页开启「计划任务引擎」后才会自动执行。")
+                hint.setWordWrap(True)
+                self._rows_layout.addWidget(hint)
+            for row in rows:
+                self._row_ids.append(row.get("id"))
+                self._rows_layout.addWidget(self._row_card(row))
+            # 行结构变化（增删改）后，时间线视图下次显示/刷新时重绘
+            self._tl_sig = None
+        finally:
+            self._rebuilding = False
         if self._view_combo.currentIndex() != 0 and self._timeline_host.isVisible():
             self._render_timeline()
         # 立即同步「接下来」条与行状态，不等 3 秒定时器
@@ -918,7 +946,7 @@ class ScheduleTab(CustomTab):
         bottom.addWidget(desc)
         bottom.addStretch()
         schedule_info = CaptionLabel("")
-        schedule_info.setMaximumWidth(300)
+        schedule_info.setMaximumWidth(360)
         bottom.addWidget(schedule_info)
         result_info = CaptionLabel("")
         bottom.addWidget(result_info)
@@ -1010,8 +1038,14 @@ class ScheduleTab(CustomTab):
     # ---------- 行操作 ----------
 
     def _toggle_row(self, row_id, on):
-        patch = {"enabled": bool(on),
-                 "next_run": sm.fmt_time(sm.compute_next_run(self._row_by_id(row_id))) if on else ""}
+        row = self._row_by_id(row_id)
+        if row is None:
+            # 行已被外部改变（备份导入/切方案）：放弃本次开关，等 3 秒刷新重建
+            return
+        patch = {"enabled": bool(on)}
+        if on:
+            nxt = sm.compute_next_run(row)
+            patch["next_run"] = sm.fmt_time(nxt) if nxt else ""   # 永不触发的 cron 保持停摆
         sm.update_row(row_id, patch)
 
     def _run_row(self, row_id):
@@ -1065,21 +1099,34 @@ class ScheduleTab(CustomTab):
     # ---------- 刷新 ----------
 
     def _upcoming_fires(self, count=3):
-        """生效方案启用行接下来的运行，按引擎将执行的顺序（过期的排最前）。
+        """生效方案启用行接下来的运行，排序对齐引擎真实执行顺序。
 
-        next_run 缺失的启用行按 cron 现算（引擎推进前的初始状态）。
+        已到期（引擎开启即跑）排最前，内部按 (优先级, 行序)；未到期按
+        (时刻, 优先级, 行序)。停摆行（next_run 为空 = cron 永不触发）不展示，
+        以免伪造倒计时误导。
         """
         now = datetime.now()
-        items = []
-        for row in sm.plan_rows():
+        expired, upcoming = [], []
+        for index, row in enumerate(sm.plan_rows()):
             if not row.get("enabled") or not row.get("task"):
                 continue
             nxt = sm.parse_time(row.get("next_run", ""))
             if nxt is None:
-                nxt = sm.compute_next_run(row, now)
-            items.append((nxt, row))
-        items.sort(key=lambda pair: pair[0])
-        return items[:count]
+                continue                        # 未排期/停摆：不伪造「接下来」
+            priority = self._as_priority(row)
+            entry = (priority, index)
+            (expired if nxt <= now else upcoming).append((nxt, entry, row))
+        expired.sort(key=lambda pair: pair[1])                # (优先级, 行序)
+        upcoming.sort(key=lambda pair: (pair[0], pair[1]))    # (时刻, (优先级, 行序))
+        ordered = [(nxt, row) for nxt, _entry, row in expired + upcoming]
+        return ordered[:count]
+
+    @staticmethod
+    def _as_priority(row):
+        try:
+            return int(row.get("priority", 20))
+        except (TypeError, ValueError):
+            return 20
 
     def _update_next_strip(self, now):
         """「接下来」条：下一个任务/时刻/倒计时 + 之后的队列。"""
@@ -1127,10 +1174,17 @@ class ScheduleTab(CustomTab):
             "引擎状态：运行中（按计划自动执行）" if on
             else "引擎状态：已停止（到「任务」页开启「计划任务引擎」才会执行）")
         self._update_next_strip(now)
+        # 方案列表/生效方案变化（备份导入等）→ 同步顶部下拉框
+        data = sm.load_schedule()
+        plan_sig = (tuple(p["id"] for p in data["plans"]), data["active_id"])
+        if plan_sig != self._plan_sig:
+            self._plan_sig = plan_sig
+            self._reload_plans()
         # 行状态：结构变化则整表重建，否则只刷新引擎写回的动态字段
         rows = {r.get("id"): r for r in sm.plan_rows()}
         if list(rows.keys()) != self._row_ids:
-            self._rebuild()
+            if not self._rebuilding:            # _rebuild 尾部的 _refresh 不许反向再重建
+                self._rebuild()
             return
         for row_id, card in self._row_cards.items():
             row = rows.get(row_id) or {}

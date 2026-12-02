@@ -245,6 +245,70 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(data["plans"][0]["rows"], [])
         self.assertEqual(data["active_id"], data["plans"][0]["id"])
 
+    def test_delete_plan_recomputes_fallback_active(self):
+        """删掉生效方案顺延激活旧方案时，启用行 next_run 必须从现在重算。"""
+        from src import scheduler_model as sm
+        sm.add_row({"task": "日常-签到", "enabled": True, "cron": "0 8 * * *"})
+        first = sm.active_plan()["id"]     # 首次落盘后快照（空文件态的临时 id 不稳定）
+        second = sm.add_plan("另一套")
+        sm.set_active_plan(second["id"])
+        sm.add_row({"task": "战斗-八岐大蛇", "enabled": True, "cron": "0 9 * * *"})
+        # first 里那行的 next_run 随时间过期；删掉 second 顺延回 first 不得补跑风暴
+        sm.delete_plan(second["id"])
+        data = sm.load_schedule()
+        self.assertEqual(data["active_id"], first)
+        for row in sm.plan_rows(data):
+            if row.get("enabled"):
+                nxt = sm.parse_time(row.get("next_run", ""))
+                self.assertIsNotNone(nxt)
+                self.assertGreater(nxt, datetime.now() - timedelta(seconds=5))
+
+    def test_normalize_repairs_duplicate_and_missing_row_ids(self):
+        """重复/缺失的行 id 会被归一修复（否则面板 _rebuild↔_refresh 互调死循环）。"""
+        import json
+        import os
+        from src import scheduler_model as sm
+        path = sm.schedule_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        row = {"task": "日常-签到", "enabled": False, "cron": "0 8 * * *"}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"plans": [{"id": "p1", "name": "X", "rows": [dict(row), dict(row)]},
+                                 {"id": "p2", "name": "Y", "rows": [dict(row)]}],
+                       "active_id": "p1"}, f)
+        data = sm.load_schedule(use_cache=False)
+        ids = [r["id"] for p in data["plans"] for r in p["rows"]]
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(len(set(ids)), 3)                # 全库唯一
+
+    def test_mutate_refuses_to_overwrite_corrupt_file(self):
+        """schedule.json 损坏时 mutate 必须抛错拒绝写回，绝不能用空表覆盖用户数据。"""
+        import json
+        import os
+        from src import scheduler_model as sm
+        path = sm.schedule_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        sm.add_row({"task": "日常-签到", "enabled": False})
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{broken json")                       # 模拟并发半写/损坏
+        with self.assertRaises(RuntimeError):
+            sm.add_row({"task": "战斗-八岐大蛇", "enabled": False})
+        with open(path, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{broken json")    # 原文件原样保留
+
+    def test_update_row_in_plan_targets_specific_plan(self):
+        """按 (方案 id, 行 id) 更新：切走生效方案后引擎仍能把结果写回原方案。"""
+        from src import scheduler_model as sm
+        row = sm.add_row({"task": "日常-签到", "enabled": True, "cron": "0 8 * * *"})
+        first = sm.active_plan()["id"]
+        second = sm.add_plan("另一套")
+        sm.set_active_plan(second["id"])
+        sm.update_row_in_plan(first, row["id"],
+                              {"last_status": "ok", "last_message": "done"})
+        target = next(p for p in sm.load_schedule()["plans"] if p["id"] == first)
+        updated = next(r for r in target["rows"] if r["id"] == row["id"])
+        self.assertEqual(updated["last_status"], "ok")
+        self.assertEqual(updated["last_message"], "done")
+
 
 if __name__ == "__main__":
     unittest.main()

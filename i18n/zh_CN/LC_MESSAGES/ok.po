@@ -179,7 +179,7 @@ msgid "Relic Team"
 msgstr "古迹演武队伍"
 
 msgid "Rest Window"
-msgstr "夜间休息时段"
+msgstr "夜间休息窗"
 
 msgid "RyouToppa"
 msgstr "寮突破"
@@ -231,9 +231,6 @@ msgstr "寄养规则"
 
 msgid "UtilizeTarget"
 msgstr "结界卡类型"
-
-msgid "一键日常"
-msgstr ""
 
 msgid "从要推的图的最左边开始"
 msgstr ""

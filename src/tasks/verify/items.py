@@ -734,7 +734,8 @@ class VerifyStop(VerifyMixin, BaseOmjTask):
 
 class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🗓", "诊断", "计划任务配置自检（只读）"
-    DESC = "读取「计划任务」面板的 schedule.json，检查每行的任务是否存在、cron 与档案是否有效。不操作游戏。"
+    DESC = ("读取「计划任务」面板的全部调度方案，检查每行（含未启用）的任务、cron 与档案引用"
+            "是否有效。不操作游戏。")
 
     def verify(self):
         # 延迟导入：src.config 启动阶段即导入验证模块，src.globals/scheduler_model 依赖
@@ -746,68 +747,62 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         from ok.util.config import Config
         bad = []
         data = sm.load_schedule(use_cache=False)
-        total = enabled_total = 0
+        total = 0
+        folder = Config.config_folder or "configs"
         for plan in data.get("plans", []):
             rows = plan.get("rows", [])
-            enabled = [r for r in rows if r.get("enabled")]
             total += len(rows)
-            enabled_total += len(enabled)
+            plan_name = plan.get("name", "")
             alive = "（生效中）" if plan.get("id") == data.get("active_id") else ""
-            self.log_info(f"  方案「{plan.get('name', '')}」{alive}"
-                          f"共 {len(rows)} 行，启用 {len(enabled)} 行")
-            for row in enabled:
+            self.log_info(f"  方案「{plan_name}」{alive}共 {len(rows)} 行")
+            for row in rows:
                 name = row.get("task", "")
                 cron = row.get("cron", "")
                 marks = []
                 if name not in TASK_MAP:
                     marks.append("不在任务表里")
-                    bad.append(f"[{plan.get('name', '')}] {name}: 不在任务表里")
+                    bad.append(f"[{plan_name}] {name}: 不在任务表里")
                 if sm.validate_cron(cron):
                     marks.append("cron 不合法")
-                    bad.append(f"[{plan.get('name', '')}] {name}: cron 不合法（{cron}）")
+                    bad.append(f"[{plan_name}] {name}: cron 不合法（{cron}）")
+                elif sm.cron_next(cron) is None:
+                    marks.append("cron 永不触发")
+                    bad.append(f"[{plan_name}] {name}: cron 永不触发（{cron}）")
                 profile = str(row.get("profile") or "").strip()
-                if profile and profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
+                if profile and name in TASK_MAP and \
+                        profile not in ConfigProfiles(name, folder).list():
                     marks.append("档案不存在")
-                    bad.append(f"[{plan.get('name', '')}] {name}: 配置档案「{profile}」不存在")
+                    bad.append(f"[{plan_name}] {name}: 配置档案「{profile}」不存在")
+                mark_text = f"（{'；'.join(marks)}）" if marks else ""
                 self.log_info(f"  {'✓' if not marks else '✗'} {name}"
                               f"{'（' + row.get('remark', '') + '）' if row.get('remark') else ''}:"
-                              f" {sm.cron_describe(cron)} 下次 {row.get('next_run') or '未排期'}{marks}")
-        self.log_info(f"  共 {len(data.get('plans', []))} 套方案 {total} 行，启用 {enabled_total} 行")
-        self.check("启用的计划行全部有效", not bad, "；".join(bad))
+                              f" {sm.cron_describe(cron)} 下次 {row.get('next_run') or '未排期'}{mark_text}")
+        self.log_info(f"  共 {len(data.get('plans', []))} 套方案 {total} 行")
+        self.check("计划行全部有效", not bad, "；".join(bad))
         return self.passed
 
 
 class VerifyBatchConfig(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🧩", "诊断", "一键多任务批次自检（只读）"
-    DESC = "读取「一键多任务」页的 batch.json，检查每项的任务是否存在、档案是否有效。不操作游戏。"
+    DESC = "读取「一键多任务」页的全部批次，检查每项的任务与档案引用是否有效。不操作游戏。"
 
     def verify(self):
-        # 延迟导入原因同 VerifyScheduleConfig：避免启动期的循环/过早导入与多开路径错位
+        # 延迟导入原因同 VerifyScheduleConfig；校验口径与面板/引擎共用 find_batch_problems
         from src import batch_model as bm
-        from src.globals import TASK_MAP
-        from src.task_profiles import ConfigProfiles
-        from ok.util.config import Config
-        bad = []
         data = bm.load_batches(use_cache=False)
+        batches = data.get("batches", [])
         total = 0
-        for batch in data.get("batches", []):
+        for batch in batches:
             items = batch.get("items", [])
             total += len(items)
-            self.log_info(f"  批次「{batch.get('name', '')}」共 {len(items)} 项")
-            for index, item in enumerate(items, start=1):
-                name = item.get("task", "")
-                marks = []
-                if name not in TASK_MAP:
-                    marks.append("不在任务表里")
-                    bad.append(f"[{batch.get('name', '')}] 第{index}项 {name}: 不在任务表里")
-                profile = str(item.get("profile") or "").strip()
-                if profile and name in TASK_MAP and \
-                        profile not in ConfigProfiles(name, Config.config_folder or "configs").list():
-                    marks.append("档案不存在")
-                    bad.append(f"[{batch.get('name', '')}] {name}: 配置档案「{profile}」不存在")
-                self.log_info(f"  {'✓' if not marks else '✗'} {index}. {name}{marks}")
-        self.log_info(f"  共 {len(data.get('batches', []))} 个批次 {total} 项")
-        self.check("批次任务项全部有效", not bad, "；".join(bad))
+            self.log_info(f"  批次「{batch.get('name', '')}」共 {len(items)} 项："
+                          + " → ".join(str(i.get("task", "")) for i in items))
+        # 与「运行此批次」前校验同一函数：任务在表 + 档案存在，一次定义两处生效
+        problems = bm.find_batch_problems(
+            [item for batch in batches for item in batch.get("items", [])])
+        for problem in problems:
+            self.log_info(f"  ✗ {problem}")
+        self.check("批次任务项全部有效", not problems, "；".join(problems))
         return self.passed
 
 

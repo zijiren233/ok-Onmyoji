@@ -5,7 +5,7 @@ src/batch_model.py 存 configs/batch.json，执行引擎为一次性任务
 src/tasks/BatchRunnerTask.py（点「运行此批次」后由 start_controller 启动，
 停止按钮/运行状态与普通任务一致）。项的参数差异一律走「配置档案」。
 """
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QListWidgetItem, QSizePolicy,
     QVBoxLayout, QWidget,
@@ -19,8 +19,7 @@ from qfluentwidgets import (
 from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
 from src import batch_model as bm
-from src.globals import ALL_TASK_NAMES, TASK_MAP
-from src.task_profiles import ConfigProfiles
+from src.globals import ALL_TASK_NAMES
 from src.ui.ScheduleTab import _profile_names, _prompt_name
 
 
@@ -53,7 +52,11 @@ class _ItemEditor(MessageBoxBase):
             profile_combo.addItem("不使用档案（当前配置）")
             names = _profile_names(task_combo.currentText())
             profile_combo.addItems(names)
-            if current in names:
+            if current and current not in names:
+                # 引用的档案已被删除：保留带标记的占位项并保持选中——绝不静默洗白成「当前配置」
+                profile_combo.addItem(f"{current}（已删除）")
+                profile_combo.setCurrentIndex(profile_combo.count() - 1)
+            elif current in names:
                 profile_combo.setCurrentText(current)
             profile_combo.blockSignals(False)
 
@@ -64,8 +67,12 @@ class _ItemEditor(MessageBoxBase):
 
     def result_item(self):
         profile = self._profile_combo.currentText()
+        if profile.startswith("不使用档案"):
+            profile = ""
+        elif profile.endswith("（已删除）"):
+            profile = profile[:-len("（已删除）")]      # 保留原引用，运行前校验会拦截
         return {"task": self._task_combo.currentText(),
-                "profile": "" if profile.startswith("不使用档案") else profile}
+                "profile": profile}
 
 
 class BatchTab(CustomTab):
@@ -148,6 +155,12 @@ class BatchTab(CustomTab):
         item_layout.addStretch()
         self.add_widget(item_btns)
 
+        self._reload_batches()
+        self._reload_items()
+
+    def showEvent(self, event):
+        """切回页面时按磁盘重新同步——配置备份导入可能整体替换了批次与 id。"""
+        super().showEvent(event)
         self._reload_batches()
         self._reload_items()
 
@@ -271,7 +284,9 @@ class BatchTab(CustomTab):
             return
         items = [self._item_data(self._list.item(i)) for i in range(self._list.count())]
         bm.set_items(batch["id"], items)
-        self._reload_items()          # 重编序号文案
+        # 不能在 rowsMoved 同步栈帧里 clear() 重建列表（Qt 视图尚未结束拖拽处理），
+        # 延迟到下一轮事件循环重编序号文案
+        QTimer.singleShot(0, self._reload_items)
 
     def _add_item(self):
         batch = self._current_batch()
@@ -341,6 +356,13 @@ class BatchTab(CustomTab):
             InfoBar.error("找不到执行引擎", "任务「一键多任务」未加载，请重启应用", duration=3000,
                           position=InfoBarPosition.TOP, parent=self)
             return
+        if getattr(task, "running", False) or getattr(task, "enabled", False) \
+                or og.app.start_controller.is_task_pending(task):
+            InfoBar.warning("一键多任务正在执行", "等当前批次跑完（或停止它）再运行新批次",
+                            duration=3000, position=InfoBarPosition.TOP, parent=self)
+            return
+        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；name 仅作任务页可读展示
+        task.config["_batch_id"] = batch["id"]
         task.config["_batch"] = batch["name"]
         self._append_log_start(batch)
         og.app.start_controller.start(task)

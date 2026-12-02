@@ -16,7 +16,8 @@ bundle 结构：
   下次运行即用新配置）；
 - 配置档案：合并导入——同名覆盖、其余保留；
 - schedule/batches：整体替换（备份恢复语义）；源机器没有对应文件时 bundle 不带该键，
-  导入不动本地数据；
+  导入不动本地数据。导入的调度数据会把残留的「运行中」标记清掉，并把生效方案
+  启用行的 next_run 从当前时间重算（与切方案同语义，防陈旧排期补跑风暴）；
 - 导入完成后用 :func:`validate_schedule_dependencies` 扫描调度行/批次项的任务与档案
   引用，问题列表返回给调用方告知用户（不阻断恢复——引用缺失的行触发时会跳过并记失败）。
 """
@@ -38,6 +39,9 @@ def _folder(config_folder=None):
 
 
 def _task_config_path(cls_name, folder):
+    # 类名必须是合法 Python 标识符（框架按 [模块, 类名] 加载），顺带杜绝路径穿越
+    if not str(cls_name).isidentifier():
+        raise ValueError(f"备份里的任务类名不合法：{cls_name!r}")
     return os.path.join(folder, f"{cls_name}.json")
 
 
@@ -47,6 +51,12 @@ def _read_user_config(path):
     if not isinstance(data, dict):
         return {}
     return {k: v for k, v in data.items() if not str(k).startswith("_")}
+
+
+def read_task_user_config(cls_name, config_folder=None):
+    """读某任务配置文件的用户键快照（剥离 "_" 运行时键）；缺失/损坏返回 None。"""
+    data = _read_user_config(_task_config_path(str(cls_name), _folder(config_folder)))
+    return data or None
 
 
 def _read_task_profiles(task_name, folder):
@@ -61,11 +71,19 @@ def _read_task_profiles(task_name, folder):
     return out
 
 
-def build_task_bundle(task_name, config_folder=None):
-    """任务级导出：该任务配置 + 全部档案；任务不在表里返回 None。"""
-    from src.globals import TASK_MAP
+def _default_task_index():
+    """可备份任务索引 {显示名: 类}——默认取规范任务表（别名不参与，防止旧名覆盖新名）。"""
+    from src.globals import ALL_TASK_NAMES, TASK_MAP
+    return {name: TASK_MAP[name] for name in ALL_TASK_NAMES if name in TASK_MAP}
+
+
+def build_task_bundle(task_name, config_folder=None, task_cls=None):
+    """任务级导出：该任务配置 + 全部档案。
+
+    task_name 不在默认任务索引时可显式传 task_cls（如任务页运行实例的类）。
+    """
     folder = _folder(config_folder)
-    cls = TASK_MAP.get(task_name)
+    cls = task_cls or _default_task_index().get(task_name)
     if cls is None:
         return None
     return {
@@ -82,15 +100,19 @@ def build_task_bundle(task_name, config_folder=None):
     }
 
 
-def build_global_bundle(config_folder=None):
-    """全局导出：全部任务配置 + 全部档案 + 调度方案 + 批次（对应文件不存在则不带该键）。"""
+def build_global_bundle(config_folder=None, task_index=None):
+    """全局导出：全部任务配置 + 全部档案 + 调度方案 + 批次（对应文件不存在则不带该键）。
+
+    task_index: {显示名: 任务类}，缺省用规范任务表；任务页可传运行实例的完整索引，
+    让不在调度表里的可配置任务（如周常-斗技）也进备份。
+    """
     from src import batch_model as bm
     from src import scheduler_model as sm
-    from src.globals import TASK_MAP
     from src.task_profiles import profiles_root
     folder = _folder(config_folder)
+    index = task_index if task_index is not None else _default_task_index()
     tasks, task_names = {}, {}
-    for name, cls in TASK_MAP.items():
+    for name, cls in index.items():
         cfg = _read_user_config(_task_config_path(cls.__name__, folder))
         if cfg:
             tasks[cls.__name__] = cfg
@@ -112,15 +134,24 @@ def build_global_bundle(config_folder=None):
         "task_names": task_names,
         "tasks": tasks,
         "profiles": profiles,
-        "schedule": sm.load_schedule(use_cache=False) if os.path.exists(sm.schedule_file()) else None,
-        "batches": bm.load_batches(use_cache=False) if os.path.exists(bm.batch_file()) else None,
+        "schedule": sm.load_schedule(use_cache=False, config_folder=folder)
+        if os.path.exists(sm.schedule_file(folder)) else None,
+        "batches": bm.load_batches(use_cache=False, config_folder=folder)
+        if os.path.exists(bm.batch_file(folder)) else None,
     }
 
 
 def read_bundle_file(path):
-    """读备份文件；缺失/损坏/不是对象返回 None。"""
+    """读备份文件；缺失/损坏/应用不符/版本不支持/kind 未知一律返回 None。"""
     data = read_json_file(path)
-    return data if isinstance(data, dict) and data.get("app") == "ok-Onmyoji" else None
+    if not isinstance(data, dict) or data.get("app") != "ok-Onmyoji":
+        return None
+    version = data.get("version")
+    if not isinstance(version, int) or not 1 <= version <= BUNDLE_VERSION:
+        return None
+    if data.get("kind") not in ("task", "global"):
+        return None
+    return data
 
 
 def write_bundle_file(path, bundle):
@@ -131,12 +162,14 @@ def write_bundle_file(path, bundle):
 
 
 def _apply_live(task, cfg):
-    """把用户配置就地写进运行中任务实例（镜像 ConfigProfiles.apply 的键过滤口径）。"""
+    """把用户配置就地写进运行中任务实例（键过滤/旧名迁移/回读验证与档案应用同口径）。"""
+    from src.globals import migrate_legacy_task_names
     default_config = getattr(task, "default_config", None) or {}
     applied = 0
-    for key, value in cfg.items():
+    for key, value in (cfg or {}).items():
         if str(key).startswith("_") or key not in default_config:
             continue
+        value = migrate_legacy_task_names(value)
         dv = default_config.get(key)
         if value is None and dv is not None:
             continue
@@ -144,9 +177,13 @@ def _apply_live(task, cfg):
             continue
         try:
             task.config[key] = value
-            applied += 1
+            # 框架 __setitem__ 对 validator 拒绝的键静默不写：回读比对，真生效才计数
+            if task.config.get(key) == value:
+                applied += 1
+            else:
+                logger.warning(f"就地应用配置键被 validator 拒绝：{getattr(task, 'name', task)} 的一个配置项")
         except Exception as e:
-            logger.warning(f"就地应用配置键失败：{getattr(task, 'name', task)}/{key}: {e}")
+            logger.warning(f"就地应用配置键失败：{getattr(task, 'name', task)} 的一个配置项：{e}")
     return applied
 
 
@@ -160,10 +197,26 @@ def _write_profiles(profiles, folder):
         dir_path = task_profiles_dir(str(task_name), folder)
         os.makedirs(dir_path, exist_ok=True)
         for pname, data in profs.items():
-            if valid_profile_name(str(pname)) and isinstance(data, dict):
+            pname = str(pname).strip()
+            if valid_profile_name(pname) and isinstance(data, dict):
                 write_json_file(os.path.join(dir_path, f"{pname}.json"), data)
                 count += 1
     return count
+
+
+def _restore_schedule(bundle_schedule, config_folder=None):
+    """整体替换调度数据；清残留「运行中」标记 + 生效方案启用行排期从现在重算。"""
+    from src import scheduler_model as sm
+    now = datetime.datetime.now()
+    for plan in (bundle_schedule or {}).get("plans", []) or []:
+        for row in plan.get("rows", []) or []:
+            if isinstance(row, dict) and row.get("last_status") == "running":
+                row["last_status"] = ""
+                row["last_message"] = "导入备份：中断标记已清除"
+    data = sm.save_schedule(bundle_schedule, config_folder)
+    # 生效方案启用行 next_run 从现在重算（与切方案同语义）；非生效方案留待切换时重算
+    sm.set_active_plan(data["active_id"], config_folder)
+    return len(data.get("plans", []))
 
 
 def import_bundle(bundle, config_folder=None, live_tasks=None):
@@ -177,31 +230,34 @@ def import_bundle(bundle, config_folder=None, live_tasks=None):
     folder = _folder(config_folder)
     summary = []
     restored_tasks = 0
-    for cls_name, cfg in (bundle.get("tasks") or {}).items():
+    bundle_tasks = bundle.get("tasks") if isinstance(bundle.get("tasks"), dict) else {}
+    for cls_name, cfg in bundle_tasks.items():
         if isinstance(cfg, dict) and cfg and str(cls_name).strip():
-            write_json_file(_task_config_path(str(cls_name), folder), cfg)
-            restored_tasks += 1
+            try:
+                write_json_file(_task_config_path(str(cls_name), folder), cfg)
+                restored_tasks += 1
+            except ValueError as e:      # 类名不合法（防穿越白名单拦截）
+                logger.warning(f"跳过备份中的非法任务配置项：{e}")
     if restored_tasks:
         summary.append(f"恢复 {restored_tasks} 个任务配置")
-    restored_profiles = _write_profiles(bundle.get("profiles"), folder)
+    restored_profiles = _write_profiles(bundle.get("profiles") or {}, folder)
     if restored_profiles:
         summary.append(f"恢复 {restored_profiles} 份配置档案")
     # 任务级就地应用（全局导入只写盘，实例配置等下次触发/重启生效）
     task_name = bundle.get("task")
     if task_name and isinstance(live_tasks, dict):
         inst = live_tasks.get(task_name)
-        cfg = (bundle.get("tasks") or {}).get(
-            next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), ""), {})
+        cls_name = next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), "")
+        cfg = bundle_tasks.get(cls_name, {})
         if inst is not None and isinstance(cfg, dict) and cfg:
             applied = _apply_live(inst, cfg)
             summary.append(f"已就地应用 {applied} 项到运行中的任务")
     if isinstance(bundle.get("schedule"), dict):
-        sm.save_schedule(bundle["schedule"])
-        plans = len(bundle["schedule"].get("plans", []))
+        plans = _restore_schedule(bundle["schedule"], folder)
         summary.append(f"恢复调度方案（{plans} 套）")
     if isinstance(bundle.get("batches"), dict):
-        bm.save_batches(bundle["batches"])
-        summary.append(f"恢复一键多任务批次（{len(bundle['batches'].get('batches', []))} 个）")
+        data = bm.save_batches(bundle["batches"], folder)
+        summary.append(f"恢复一键多任务批次（{len(data.get('batches', []))} 个）")
     problems = validate_schedule_dependencies(folder)
     return summary, problems
 
@@ -212,7 +268,7 @@ def import_task_bundle(bundle, task_name, task=None, config_folder=None):
     if bundle.get("kind") != "task" or bundle.get("task") != task_name:
         return None, [f"备份文件不属于任务「{task_name}」"]
     summary = []
-    cls_name = next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), None)
+    cls_name = next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), "")
     cfg = (bundle.get("tasks") or {}).get(cls_name or "", {})
     if isinstance(cfg, dict) and cfg:
         if task is not None:
@@ -221,7 +277,7 @@ def import_task_bundle(bundle, task_name, task=None, config_folder=None):
         else:
             write_json_file(_task_config_path(cls_name, folder), cfg)
             summary.append("已写入任务配置文件")
-    restored = _write_profiles({task_name: bundle.get("profiles", {}).get(task_name, {})}, folder)
+    restored = _write_profiles({task_name: (bundle.get("profiles") or {}).get(task_name, {})}, folder)
     if restored:
         summary.append(f"导入 {restored} 份配置档案（同名覆盖）")
     problems = validate_schedule_dependencies(folder)
@@ -247,7 +303,7 @@ def validate_schedule_dependencies(config_folder=None):
             names = profiles_cache[task] = ConfigProfiles(task, folder).list()
         return profile in names
 
-    data = sm.load_schedule(use_cache=False)
+    data = sm.load_schedule(use_cache=False, config_folder=folder)
     for plan in data.get("plans", []):
         for index, row in enumerate(plan.get("rows", []), start=1):
             task = str(row.get("task", "") or "").strip()
@@ -257,7 +313,7 @@ def validate_schedule_dependencies(config_folder=None):
                 problems.append(f"{label}：任务不在任务表里（可能已改名或移除）")
             elif profile and not _has_profile(task, profile):
                 problems.append(f"{label}：档案「{profile}」不存在（包内与本机都没有）")
-    bdata = bm.load_batches(use_cache=False)
+    bdata = bm.load_batches(use_cache=False, config_folder=folder)
     for batch in bdata.get("batches", []):
         for index, item in enumerate(batch.get("items", []), start=1):
             task = str(item.get("task", "") or "").strip()

@@ -26,49 +26,59 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
 本引擎后台轮询，到期的行按优先级依次执行。每次应用启动默认关闭，需手动开启开关。
 ## 调度语义
 - 面板顶部可维护多套「方案」，每套方案各自一组计划行；同一时刻只执行生效方案，
-  切换方案时其启用行的下次触发从当前时间重新计算；
+  切换方案时其启用行的下次触发从当前时间重新计算，执行中切换则本轮剩余行作罢；
 - cron 计划 5 段（分 时 日 月 周），面板里有可视化构造与中文描述、未来 5 次预览；
-- 到期先推进 next_run（按 cron 算，不随执行时长漂移）再执行；错过的计划补跑一次、不叠加；
+- 到期先推进下次触发时间（按 cron 从触发时刻算，不随执行时长漂移）再执行；
+  错过的计划补跑一次、不叠加；
+- cron 非法或永不触发（如 2 月 31 日）的行会「停摆」（空排期）并推送提醒，绝不兜底执行；
 - 同轮多行到期按优先级（数字小者优先）依次执行；
 - 行指定「配置档案」时，启动前把该档案写回任务配置（运行后保留，与手动应用档案一致）；
   档案已被删除时跳过该次触发、记失败并推送提醒（绝不拿任务当前配置执行）；
-- 行修改即时生效（引擎每轮直读磁盘）。「立即运行」= 面板把该行 next_run 拨到现在。
+- 行修改即时生效（引擎每轮直读磁盘）。「立即运行」= 面板把该行的下次触发拨到现在。
 ## 宏观作息（默认关闭）
-- 夜间休息窗（如 2:00-8:00）与每日活跃上限内不启动到期任务、不推进 next_run；
-- 同一任务连续失败 3 次推送一次、之后每 10 次再提醒；引擎被停止立即中断，不推进任何行。"""
+- 夜间休息窗（如 2:00-8:00）与每日活跃上限内不启动到期任务、不推进下次触发时间
+  （休息期间也不会反复点击登录界面）；
+- 同一行连续失败 3 次推送一次、之后每 10 次再提醒；引擎被停止立即中断，不推进任何行。"""
     FLOW_CHART = [
-        ("start", "启动：计划任务引擎（每 N 秒轮询 schedule.json）"),
-        ("step", "未登录 → 等登录（120s，超时报失败）"),
-        ("loop", "每轮：取启用的到期行（now ≥ next_run），按 (优先级, 行序) 排序", [
-            ("dec", "已登录 / 作息放行?", [
-                ("否", [
-                    ("step", "等待登录或作息结束，不推进 next_run"),
-                ]),
-                ("是", [
-                    ("step", "写回 last_run，next_run = cron 的下一个时刻", "按触发时刻计算，不随执行时长漂移"),
-                    ("dec", "行指定配置档案?", [
-                        ("是", [
-                            ("step", "把档案逐键写回任务配置（运行后保留）"),
-                        ]),
-                        ("否", []),
-                    ]),
-                    ("step", "启动子任务执行"),
-                    ("dec", "执行失败?", [
-                        ("是", [
-                            ("step", "连续失败计数 +1，记录 last_status=failed", "第 3 次推送、之后每 10 次再提醒"),
-                        ]),
+        ("start", "启动：计划任务引擎（每 N 秒轮询调度数据）"),
+        ("step", "取生效方案；启用行排期缺失且 cron 合法 → 补算下次触发"),
+        ("dec", "作息窗内?", [
+            ("是", [("step", "暂不启动任何到期任务，等待作息结束（不推进排期）")]),
+            ("否", [
+                ("step", "未登录 → 等登录（120s，超时报失败）"),
+                ("loop", "每轮：取启用的到期行，按 (优先级, 行序) 排序", [
+                    ("dec", "引擎已被停止 / 用户切换了生效方案?", [
+                        ("是", [("note", "本轮剩余行作罢，不推进任何行")]),
                         ("否", [
-                            ("step", "计数清零，记录 last_status=ok"),
+                            ("dec", "任务存在 / cron 可触发 / 档案存在?", [
+                                ("否", [
+                                    ("step", "跳过本次触发：记失败并推进排期（防每轮重试）", "首次推送提醒，之后每 10 次再提醒"),
+                                ]),
+                                ("是", [
+                                    ("step", "写回上次运行时间，下次触发 = cron 的下一个时刻", "按触发时刻计算，不随执行时长漂移"),
+                                    ("dec", "行指定配置档案?", [
+                                        ("是", [
+                                            ("step", "把档案逐键写回任务配置（运行后保留）"),
+                                        ]),
+                                        ("否", []),
+                                    ]),
+                                    ("step", "启动子任务执行"),
+                                    ("dec", "执行失败?", [
+                                        ("是", [
+                                            ("step", "该行连续失败计数 +1，结果记为失败", "第 3 次推送、之后每 10 次再提醒"),
+                                        ]),
+                                        ("否", [
+                                            ("step", "计数清零，结果记为成功"),
+                                        ]),
+                                    ]),
+                                ]),
+                            ]),
                         ]),
                     ]),
                 ]),
-            ]),
-            ("dec", "引擎已被停止?", [
-                ("是", [("note", "立即中断，不推进任何行")]),
-                ("否", []),
+                ("end", "本轮轮询结束"),
             ]),
         ]),
-        ("end", "本轮轮询结束"),
     ]
 
     def __init__(self, *args, **kwargs):
@@ -81,6 +91,8 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         self.default_config.update({"轮询间隔(秒)": 1,
                                     "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120})
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
+        # 本引擎不直接滑动游戏画面（滑动发生在它启动的子任务里），裁掉继承的滑动配置
+        self._drop_config_keys('Swipe Mode')
         self.config_description.update({
             "轮询间隔(秒)": "检查间隔，默认 1 秒",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不启动到期任务，留到时段结束后再跑",
@@ -107,10 +119,27 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
     def run(self):
         self._humanize_reset()
         self.trigger_count += 1
-        rows = [r for r in sm.plan_rows()
+        plan = sm.active_plan()
+        plan_id = plan["id"]
+        rows = [r for r in plan.get("rows", [])
                 if isinstance(r, dict) and r.get("enabled") and r.get("task")]
+        # 排期自愈：启用行 next_run 为空但 cron 合法 → 补算写回（旧数据/导入残留）；
+        # cron 非法的停摆行 compute 返回 None，保持空排期不误触发
+        for row in rows:
+            if not sm.parse_time(row.get("next_run", "")):
+                nxt = sm.compute_next_run(row)
+                if nxt:
+                    sm.update_row_in_plan(plan_id, row.get("id"), {"next_run": sm.fmt_time(nxt)})
+                    row["next_run"] = sm.fmt_time(nxt)
         due = [r for r in rows if self._is_due(r)]
         if not due:
+            return False
+        # 作息窗先于登录等待：休息期间不要反复点击登录界面（行不推进，窗结束后自然执行）
+        blocked, why = self.humanize_schedule_blocked()
+        if blocked:
+            if self._sched_rest_log != why:
+                self._sched_rest_log = why
+                self.log_info(f"作息：{why}，暂不启动任何到期任务", notify=True)
             return False
         if self.logged_in is False:
             self.log_info("未登录，等待进入游戏主页")
@@ -124,7 +153,11 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         for row in sorted(due, key=lambda r: (self._as_int(r.get("priority")), rows.index(r))):
             if not self.enabled:
                 break
-            self._run_due_row(row)
+            # 执行中用户切换了生效方案：本轮剩余行作罢（下轮轮询按新方案来）
+            if sm.load_schedule().get("active_id") != plan_id:
+                self.log_info("生效方案已切换，本轮剩余到期行不再执行")
+                break
+            self._run_due_row(row, plan_id)
         return True
 
     @staticmethod
@@ -138,12 +171,17 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         next_run = sm.parse_time(row.get("next_run", ""))
         return next_run is not None and datetime.now() >= next_run
 
-    def _run_due_row(self, row):
+    def _run_due_row(self, row, plan_id):
         from ok import og
         name = row["task"]
         if name not in TASK_MAP:
-            self.log_warning(f"[{name}] 不是可调度的任务，跳过该行（请在面板里改选任务）")
-            self._write_result(row, "failed", "任务不存在")
+            now = datetime.now()
+            # 推进 next_run：否则该行每轮轮询都到期，刷盘刷日志停不下来
+            self._advance_row(plan_id, row, now, sm.compute_next_run(row, now))
+            self._write_result(plan_id, row, "failed", "任务不存在")
+            streak = self._sched_streak(f"{row.get('id')}:unknown", ok=False)
+            self.log_warning(f"[{name}] 不是可调度的任务，跳过该行（请在面板里改选任务）",
+                             notify=streak == 1 or streak % 10 == 0)
             return
         if not og.my_app.logged_in:
             self.log_info(f"  {name}: 未登录，跳过（等待登录完成后下轮重试）")
@@ -163,9 +201,9 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         profile = str(row.get("profile") or "").strip()
         if profile and profile not in ConfigProfiles(name, self._config_folder()).list():
             now = datetime.now()
-            self._advance_row(row, now, sm.compute_next_run(row, now))
-            streak = self._sched_streak(name, ok=False)
-            self._write_result(row, "failed", f"配置档案「{profile}」不存在，已跳过本次触发")
+            self._advance_row(plan_id, row, now, sm.compute_next_run(row, now))
+            self._write_result(plan_id, row, "failed", f"配置档案「{profile}」不存在，已跳过本次触发")
+            streak = self._sched_streak(f"{row.get('id')}:profile", ok=False)
             self.log_warning(f"[{name}] 配置档案「{profile}」不存在，跳过本次计划触发——"
                              "请重建档案或在面板修改该行的档案选择",
                              notify=streak == 1 or streak % 10 == 0)
@@ -173,56 +211,58 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
 
         now = datetime.now()
         nxt = sm.compute_next_run(row, now)
-        self._advance_row(row, now, nxt)
+        if nxt is None:
+            # cron 非法或永不触发（如 2 月 31 日）：行停摆（空排期），绝不退化成每分钟执行
+            self._write_result(plan_id, row, "failed", "cron 计划永不触发，该行已停摆")
+            streak = self._sched_streak(f"{row.get('id')}:cron", ok=False)
+            self.log_warning(f"[{name}] cron 计划永不触发，该行已停摆——请在面板修改计划",
+                             notify=streak == 1 or streak % 10 == 0)
+            return
+        self._advance_row(plan_id, row, now, nxt)
 
-        task = self._start_task(name, row)
+        try:
+            task = self._start_task(name, row)
+        except TaskDisabledException:
+            # 用户停止：先把行从「运行中」解放出来，再透传给框架的停止处理
+            self._write_result(plan_id, row, "failed", "已被手动停止")
+            raise
         if task is None:
-            streak = self._sched_streak(name, ok=False)
-            self._write_result(row, "failed", "执行失败/异常，详见日志")
+            streak = self._sched_streak(f"{row.get('id')}:exec", ok=False)
+            self._write_result(plan_id, row, "failed", "执行失败/异常，详见日志")
             self.log_warning(f"[{name}] 计划执行失败（连续 {streak} 次）",
                              notify=streak == 3 or streak % 10 == 0)
         else:
-            self._sched_streak(name, ok=True)
-            self._write_result(row, "ok", "")
+            self._sched_streak(f"{row.get('id')}:exec", ok=True)
+            self._write_result(plan_id, row, "ok", "")
             self.log_info(f"[{name}] 计划执行完成")
 
     # ==================== 行状态写回 ====================
 
     @staticmethod
-    def _advance_row(row, now, nxt):
-        """直读磁盘的最新数据后推进该行，避免覆盖面板期间的修改。"""
-        def _apply(rows):
-            for r in rows:
-                if isinstance(r, dict) and r.get("id") == row.get("id"):
-                    r["last_run"] = sm.fmt_time(now)
-                    r["next_run"] = sm.fmt_time(nxt)
-                    r["last_status"] = "running"
-                    return True
-            return False
-
-        sm.mutate_rows(_apply)
+    def _advance_row(plan_id, row, now, nxt):
+        """按 (方案 id, 行 id) 精确推进——执行中用户切方案也不会写丢/写错方案。"""
+        patch = {"last_run": sm.fmt_time(now), "last_status": "running",
+                 "next_run": sm.fmt_time(nxt) if nxt else ""}
+        sm.update_row_in_plan(plan_id, row.get("id"), patch)
 
     @staticmethod
-    def _write_result(row, status, message):
-        def _apply(rows):
-            for r in rows:
-                if isinstance(r, dict) and r.get("id") == row.get("id"):
-                    r["last_status"] = status
-                    r["last_message"] = str(message or "")[:200]
-                    return True
-            return False
-
-        sm.mutate_rows(_apply)
+    def _write_result(plan_id, row, status, message):
+        sm.update_row_in_plan(plan_id, row.get("id"), {
+            "last_status": status, "last_message": str(message or "")[:200]})
 
     # ==================== 执行子任务 ====================
 
-    def _sched_streak(self, name, ok):
-        """记录并返回指定任务当前的连续失败次数（成功清零，仅保存在内存中）。"""
+    def _sched_streak(self, key, ok):
+        """按 (行 id, 失败类别) 记录连续失败次数（成功清零，仅保存在内存中）。
+
+        键必须带行 id 与类别（exec/profile/unknown/cron），否则同一任务的多行会互相
+        清零/累加，污染「首次即推送、之后每 10 次」的提醒节奏。
+        """
         streaks = getattr(self, '_fail_streak', None)
         if streaks is None:
             streaks = self._fail_streak = {}
-        streaks[name] = 0 if ok else streaks.get(name, 0) + 1
-        return streaks[name]
+        streaks[key] = 0 if ok else streaks.get(key, 0) + 1
+        return streaks[key]
 
     def _start_task(self, name: str, row):
         task_cls = TASK_MAP.get(name)

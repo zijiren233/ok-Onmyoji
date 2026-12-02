@@ -2,9 +2,6 @@
 msgid ""
 msgstr "Project-Id-Version: 1.0\nReport-Msgid-Bugs-To: you@example.com\nLast-Translator: you@example.com\nLanguage-Team: English\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-msgid "一键日常"
-msgstr "One-click Dailies"
-
 msgid "从要推的图的最左边开始"
 msgstr "Start from the leftmost stage to clear"
 

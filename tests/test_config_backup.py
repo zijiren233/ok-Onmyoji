@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -94,12 +95,26 @@ class BackupTest(unittest.TestCase):
         self.assertIn("被删的档案", problems[0])
         self.assertIn("批", problems[1])
 
-        # 导入到全新目录后同样能扫出缺失（跨机迁移场景）
+        # 导入到全新目录后同样能扫出缺失（跨机迁移场景）；schedule/batch 必须落盘到目标目录
         folder2 = tempfile.mkdtemp()
         try:
             summary, problems2 = cb.import_bundle(bundle, folder2)
             self.assertEqual(len(problems2), 2)
             self.assertTrue(any("调度方案" in s for s in summary))
+            self.assertTrue(os.path.exists(os.path.join(folder2, "schedule.json")),
+                            "schedule.json 必须写入传入的 config_folder，而不是全局实例目录")
+            self.assertTrue(os.path.exists(os.path.join(folder2, "batch.json")))
+            # 导入把生效方案启用行排期从现在重算、清掉「运行中」残留
+            fresh = sm.load_schedule(use_cache=False, config_folder=folder2)
+            for plan in fresh["plans"]:
+                for row in plan["rows"]:
+                    self.assertNotEqual(row.get("last_status"), "running")
+            active_rows = sm.plan_rows(fresh)
+            for row in active_rows:
+                if row.get("enabled"):
+                    nxt = sm.parse_time(row.get("next_run", ""))
+                    self.assertIsNotNone(nxt)
+                    self.assertGreater(nxt, datetime.now() - timedelta(seconds=5))
             # 包内带上的档案已恢复，不再报缺
             restored = cb.validate_schedule_dependencies(folder2)
             self.assertEqual(len(restored), 2)

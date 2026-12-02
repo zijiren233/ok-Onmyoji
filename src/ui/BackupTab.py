@@ -83,13 +83,24 @@ class BackupTab(CustomTab):
         import_lay.addWidget(self.report)
         self.add_widget(import_card)
 
+    def _task_index(self):
+        """全部运行任务的 {显示名: 类}——比调度任务表更全（含周常-斗技等不可调度但可配置的任务）。"""
+        index = {}
+        if self.executor is not None:
+            for t in self.executor.get_all_tasks():
+                name = getattr(t, "name", None)
+                if name and name not in index:
+                    index[name] = type(t)
+        return index or None
+
     def _on_export(self):
-        default = f"ok-Onmyoji-全局配置备份-{cb.datetime.datetime.now():%Y%m%d}.json"
+        import datetime
+        default = f"ok-Onmyoji-全局配置备份-{datetime.datetime.now():%Y%m%d}.json"
         path, _ = QFileDialog.getSaveFileName(self, "导出全部配置", default, "JSON (*.json)")
         if not path:
             return
         try:
-            bundle = cb.build_global_bundle()
+            bundle = cb.build_global_bundle(task_index=self._task_index())
             cb.write_bundle_file(path, bundle)
         except Exception as e:
             InfoBar.error("导出失败", str(e), duration=5000, position=InfoBarPosition.TOP, parent=self)
@@ -124,14 +135,16 @@ class BackupTab(CustomTab):
             return
         try:
             if bundle.get("kind") == "task":
-                from src.globals import TASK_MAP
                 task_name = bundle.get("task", "")
-                cls = TASK_MAP.get(task_name)
-                if cls is None:
-                    raise ValueError(f"任务「{task_name}」不在当前版本的任务表里，无法导入")
-                summary, problems = cb.import_task_bundle(
-                    bundle, task_name,
-                    task=self.executor.get_task_by_class(cls) if self.executor else None)
+                inst = None
+                if self.executor is not None:
+                    for t in self.executor.get_all_tasks():
+                        if getattr(t, "name", None) == task_name:
+                            inst = t
+                            break
+                if inst is not None and getattr(inst, "running", False):
+                    raise ValueError(f"任务「{task_name}」正在运行，请先停止再导入其配置")
+                summary, problems = cb.import_task_bundle(bundle, task_name, task=inst)
             else:
                 summary, problems = cb.import_bundle(bundle)
         except Exception as e:

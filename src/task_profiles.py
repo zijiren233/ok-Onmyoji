@@ -29,7 +29,13 @@ def profiles_root(config_folder='configs'):
 
 
 def task_profiles_dir(task_name, config_folder='configs'):
-    return os.path.join(profiles_root(config_folder), task_name)
+    """档案目录名 = 清洗后的任务显示名（统一在此清洗，调用方一律传原始显示名）。
+
+    名字里可能有路径非法字符（个别验证项名带 `/`），清洗防止拼出多级目录；
+    所有读写都经过这里，GUI/引擎/备份不会因各自清洗口径不同而互看不到。
+    """
+    safe = re.sub(r'[\\/:*?"<>|]', '_', str(task_name))
+    return os.path.join(profiles_root(config_folder), safe)
 
 
 class ConfigProfiles:

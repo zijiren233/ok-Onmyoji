@@ -5,6 +5,8 @@
 GUI 把所选批次名写进本任务配置后交给 start_controller，运行状态/停止按钮
 与普通任务一致。批次项的参数差异一律走「配置档案」（与计划行同语义）。
 """
+from ok import TaskDisabledException
+
 from src import batch_model as bm
 from src.globals import TASK_MAP
 from src.task_profiles import ConfigProfiles
@@ -59,11 +61,18 @@ class BatchRunnerTask(BaseOmjTask):
         super().__init__(*args, **kwargs)
         self.name = "一键多任务"
         self.description = "按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）"
-        self.default_config = {"_batch": ""}    # 运行的批次名；由「一键多任务」页写入
+        # 运行的批次：id 精确匹配（面板写入），name 仅兼容旧入口；由「一键多任务」页写入
+        self.default_config = {"_batch_id": "", "_batch": ""}
+        # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），裁掉继承的滑动配置
+        self._drop_config_keys('Swipe Mode')
 
     def run(self):
+        batch_id = str(self.config.get("_batch_id", "") or "").strip()
         batch_name = str(self.config.get("_batch", "") or "").strip()
-        batch = bm.get_batch_by_name(batch_name) if batch_name else None
+        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作旧入口兼容
+        batch = bm.get_batch(batch_id) if batch_id else None
+        if batch is None and batch_name:
+            batch = bm.get_batch_by_name(batch_name)
         if batch is None or not batch.get("items"):
             self.log_warning(f"批次「{batch_name or '（未指定）'}」不存在或为空——"
                              "请到「一键多任务」页选择批次后点「运行此批次」")
@@ -122,6 +131,9 @@ class BatchRunnerTask(BaseOmjTask):
             # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
             t._enabled = True
             return bool(t.run_safe()), ""
+        except TaskDisabledException:
+            # 用户停止 / 应用退出：透传给框架处理，绝不记成「执行异常」污染失败汇总
+            raise
         except Exception as e:
             self.log_error(f"[{name}] 执行异常", e)
             return False, "执行异常"

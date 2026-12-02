@@ -7,8 +7,6 @@
 - 「删除」需确认弹窗；未选档案时对应按钮自动禁用。
 """
 
-import re
-
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMenu, QVBoxLayout
 
@@ -112,14 +110,13 @@ class ProfileBar(QFrame):
             folder = Config.config_folder
         except Exception:
             folder = None
-        # 档案按任务显示名分目录（与 configs/<任务名>.json 对齐；类名可能同名不同实例）。
-        # 名字里可能有路径非法字符（个别任务名带特殊符号），清洗掉防止建出多级目录
+        # 档案按任务显示名分目录（task_profiles_dir 内部统一清洗非法字符，
+        # 这里必须传原始显示名——调度行/批次/备份全都用原始名查档案与任务表）
         key = (getattr(task, 'name', None) or task.__class__.__name__) if task else None
-        task_key = re.sub(r'[\\/:*?"<>|]', '_', str(key)) if key else None
-        self._task_key = task_key
+        self._task_key = str(key) if key else None
         if task:
-            self._profiles = (ConfigProfiles(task_key, config_folder=folder) if folder
-                              else ConfigProfiles(task_key))
+            self._profiles = (ConfigProfiles(self._task_key, config_folder=folder) if folder
+                              else ConfigProfiles(self._task_key))
         else:
             self._profiles = None
         # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务不显示档案条
@@ -288,9 +285,10 @@ class ProfileBar(QFrame):
 
     def _on_export_task(self):
         try:
-            bundle = cb.build_task_bundle(self._task_key)
+            # 传运行实例的类：不在调度表里的可配置任务（如周常-斗技）也能备份
+            bundle = cb.build_task_bundle(self._task_key, task_cls=type(self._task))
             if bundle is None:
-                self._flash('任务不在任务表里，无法导出', 'danger')
+                self._flash('无法识别该任务的配置，无法导出', 'danger')
                 return
             default = f"{self._task_key}-配置备份.json"
             path, _ = QFileDialog.getSaveFileName(self, '导出任务配置', default, 'JSON (*.json)')
@@ -304,6 +302,10 @@ class ProfileBar(QFrame):
 
     def _on_import_task(self):
         if self._task is None or self._task_key is None:
+            return
+        # 与「应用」同一不变量：任务运行中禁止改写 task.config（会边跑边改参数）
+        if getattr(self._task, 'running', False):
+            self._flash('任务运行中，不能导入配置', 'danger')
             return
         path, _ = QFileDialog.getOpenFileName(self, '导入任务配置', '', 'JSON (*.json)')
         if not path:

@@ -10,7 +10,7 @@
 """
 
 import os
-import time
+import threading
 import uuid
 
 from ok import Logger
@@ -20,12 +20,14 @@ logger = Logger.get_logger(__name__)
 
 BATCH_VERSION = 1
 
+# 与 scheduler_model 同一套并发纪律：进程内锁 + 临时文件原子替换（说明见彼处）。
+_lock = threading.RLock()
 _read_cache = {"path": None, "sig": None, "data": None}
 
 
-def batch_file():
+def batch_file(config_folder=None):
     """延迟读取 Config.config_folder，确保多开子目录 configs/instance_N 生效。"""
-    return os.path.join(Config.config_folder or "configs", "batch.json")
+    return os.path.join(config_folder or Config.config_folder or "configs", "batch.json")
 
 
 def default_item():
@@ -58,44 +60,71 @@ def _normalize(raw):
     return {"version": BATCH_VERSION, "batches": clean}
 
 
-def load_batches(use_cache=True):
+def load_batches(use_cache=True, config_folder=None):
     """读取批次数据并归一；文件缺失/损坏返回含空默认批次的全新表。"""
-    path = batch_file()
-    try:
-        st = os.stat(path)
-        sig = (st.st_mtime_ns, st.st_size)
-        if use_cache and _read_cache["path"] == path and _read_cache["sig"] == sig \
-                and _read_cache["data"] is not None:
-            return _read_cache["data"]
-        with open(path, "r", encoding="utf-8") as f:
-            import json
-            data = _normalize(json.load(f))
-        if use_cache:
-            _read_cache.update({"path": path, "sig": sig, "data": data})
-        return data
-    except (OSError, ValueError):
-        # json.JSONDecodeError 是 ValueError 子类，一并兜住
-        if use_cache:
-            _read_cache.update({"path": None, "sig": None, "data": None})
-        return _normalize(None)
+    path = batch_file(config_folder)
+    with _lock:
+        try:
+            st = os.stat(path)
+            sig = (st.st_ino, st.st_mtime_ns, st.st_size)   # inode 防原子替换后旧缓存命中
+            if use_cache and _read_cache["path"] == path and _read_cache["sig"] == sig \
+                    and _read_cache["data"] is not None:
+                return _read_cache["data"]
+            with open(path, "r", encoding="utf-8") as f:
+                import json
+                data = _normalize(json.load(f))
+            if use_cache:
+                _read_cache.update({"path": path, "sig": sig, "data": data})
+            return data
+        except (OSError, ValueError):
+            # json.JSONDecodeError 是 ValueError 子类，一并兜住；写侧 mutate 另有解析校验
+            if use_cache:
+                _read_cache.update({"path": None, "sig": None, "data": None})
+            return _normalize(None)
 
 
-def save_batches(data):
-    path = batch_file()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    import json
-    data = _normalize(data)                    # 写前再归一，保证盘上永远是合法结构
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    _read_cache.update({"path": None, "sig": None, "data": None})
+def save_batches(data, config_folder=None):
+    path = batch_file(config_folder)
+    with _lock:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        import json
+        import tempfile
+        data = _normalize(data)                # 写前再归一，保证盘上永远是合法结构
+        fd, tmp = tempfile.mkstemp(prefix="batch.", suffix=".tmp",
+                                   dir=os.path.dirname(path) or ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            os.replace(tmp, path)              # 原子替换：读方只见旧文件或新文件
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+        _read_cache.update({"path": None, "sig": None, "data": None})
     return data
 
 
-def mutate_batches(mutator):
+def _load_for_mutate(config_folder=None):
+    """mutate 专用读取：已存在文件解析失败时抛错，阻止「空表写回」销毁用户数据。"""
+    path = batch_file(config_folder)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            import json
+            return _normalize(json.load(f))
+    except FileNotFoundError:
+        return _normalize(None)
+    except ValueError as e:
+        raise RuntimeError(f"batch.json 解析失败，已阻止覆盖写入（请检查文件或手工备份）：{e}") from e
+
+
+def mutate_batches(mutator, config_folder=None):
     """「重读盘 → 修改整表 → 写回」最外层封装；mutator(data) 就地改结构。"""
-    data = load_batches(use_cache=False)
-    mutator(data)
-    return save_batches(data)
+    with _lock:
+        data = _load_for_mutate(config_folder)
+        mutator(data)
+        return save_batches(data, config_folder)
 
 
 def get_batch(batch_id, data=None):
@@ -174,7 +203,6 @@ def find_batch_problems(items, config_folder=None):
     """
     from src.globals import TASK_MAP
     from src.task_profiles import ConfigProfiles
-    from ok.util.config import Config
     folder = config_folder or Config.config_folder or "configs"
     problems = []
     for index, item in enumerate(items, start=1):
