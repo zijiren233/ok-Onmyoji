@@ -28,6 +28,7 @@ class GoryouRealmTask(BuffBattleTask):
             "GoryouRealm": "神龙",
         })
         self.config_description.update({
+            "GoryouRealm": "选择要挑战的御灵：神龙/白藏主/黑豹/孔雀",
         })
         self.config_type.update({
             "GoryouRealm": {
@@ -60,9 +61,9 @@ class GoryouRealmTask(BuffBattleTask):
         self.into_explore()
         if self.config["Buff Enable"] and self.count == 1:
             if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
+                self.log_info("加成开启成功")
             else:
-                self.log_info("not open buff")
+                self.log_info("加成未开启")
         if self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
                                    box=self.B('bottom'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -89,6 +90,10 @@ class GoryouRealmTask(BuffBattleTask):
             # 不换
             self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self.count >= 2 and self.config["Lock Team Enable"]:
+                # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
+                self.log_info("第二场起重新锁定阵容")
+                self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")

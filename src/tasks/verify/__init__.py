@@ -71,7 +71,8 @@ RUNNABLE = (
     [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig]
     + [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")]
     + [
-        VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene, VerifySceneProbe,
+        VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene,
+        VerifyHomeProbe, VerifySceneProbe,
         VerifyRaidPage, VerifyRaidLevel, VerifyRyouPage, VerifySwitchPreset, VerifyRaidPreset,
         VerifyBondlingPage,
         VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
@@ -115,7 +116,6 @@ __all__ = [
     "VerifyMixin",
     "VerifyTask",
     "VerifyRunner",
-    "VerifyHomeProbe",
     "RUNNABLE",
     "BY_TITLE",
     "VERIFY_CLASSES",

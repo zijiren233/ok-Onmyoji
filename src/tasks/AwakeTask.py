@@ -81,7 +81,7 @@ class AwakeTask(BaseTeamDungeonTask):
 
     def awake_page(self):
         if not self.click_explore_entrance(time_out=6):  # 部分皮肤下 Home_Explore 模板匹配不到，统一走探索入口点击
-            self.log_warning("找不到探索 Home_Sign")
+            self.log_warning("找不到探索入口（Home_Explore/Fox_Home_Explore）")
         self.info_set("步骤", "进入探索页面")
 
         if self.open_buff(self.config.get("Buff Enable", [])):
@@ -92,8 +92,8 @@ class AwakeTask(BaseTeamDungeonTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("Exploration_Awake")
-        elif text:=self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.11, 0.99)):
-            self.log_info(f"OCR: {text}")
+        elif self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.11, 0.99)):
+            self.log_info("已点击「觉醒/材料」入口")
         else:
             self.log_info('找不到觉醒 ')
             return False

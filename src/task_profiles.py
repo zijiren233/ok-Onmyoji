@@ -116,12 +116,18 @@ class ConfigProfiles:
         data = self.load(name)
         if data is None:
             return [], []
+        # 迁移旧档案中的任务名键、列表项与字符串值，防止旧名或已移除任务名写回配置
+        from src.globals import migrate_legacy_task_names
+        data = migrate_legacy_task_names(data)
         applied, skipped = [], []
         for key, value in data.items():
             if default_config is not None and key not in default_config:
                 skipped.append(key)
                 continue
             dv = (default_config or {}).get(key)
+            if value is None and dv is not None:
+                skipped.append(key)
+                continue
             # bool 是 int 的子类：开关字段（True/False）不能被旧档案里的 0/1/字符串绕过类型
             if isinstance(dv, bool) != isinstance(value, bool):
                 skipped.append(key)

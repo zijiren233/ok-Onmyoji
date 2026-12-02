@@ -52,20 +52,6 @@ def install_window_flicker_fix():
     hwnd_mod.HwndWindow.do_update_window_size = stable_do_update
 
 
-def install_flow_layout_fix():
-    """配置项较多的页面一行最多放 3 个选项，避免 multi_selection 排版挤压。"""
-    from ok.ui.qt.tasks.LabelAndMultiSelection import LabelAndMultiSelection
-    original_init = LabelAndMultiSelection.__init__
-
-    def init_with_columns(self, config_desc, options, config, key):
-        original_init(self, config_desc, options, config, key)
-        if hasattr(self, 'content_layout'):
-            self.content_layout.max_columns = 3
-            self.content_layout._rebuild()
-
-    LabelAndMultiSelection.__init__ = init_with_columns
-
-
 def install_ui_patches():
     """按固定顺序安装 src/ui 下的界面补丁，单个失败不影响启动。"""
     installers = [
@@ -90,7 +76,8 @@ def install_per_instance_log():
 
     def config_logger_for_instance(cfg=None, name='ok-script'):
         instance_id = cfg.get('instance_id', 1) if cfg else 1
-        return original_config_logger(cfg, os.path.join(str(instance_id), 'ok-script'))
+        # 日志文件名沿用调用方传入的 name，统一落到实例子目录 logs/{instance_id}/ 下
+        return original_config_logger(cfg, os.path.join(str(instance_id), name))
 
     ok.config_logger = config_logger_for_instance
 
@@ -154,13 +141,15 @@ def install_multi_window_devices():
 def main(debug=False):
     """装配全部补丁并启动应用。debug=True 时开启框架调试模式。"""
     install_log_filter()
-    install_window_flicker_fix()
     try:
-        install_flow_layout_fix()
+        install_window_flicker_fix()
     except Exception as e:
-        logger.warning(f"FlowLayout 补丁安装失败: {e}")
+        logger.warning(f"窗口闪烁容差补丁安装失败: {e}")
     install_ui_patches()
-    install_per_instance_log()
+    try:
+        install_per_instance_log()
+    except Exception as e:
+        logger.warning(f"多开日志分目录补丁安装失败: {e}")
     try:
         install_multi_window_devices()
     except Exception as e:

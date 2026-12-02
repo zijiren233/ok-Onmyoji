@@ -44,7 +44,8 @@ class BaseYoukaiTask(BuffBattleTask):
         self,
         settle_rect: tuple[float, float, float, float] | None = None,
     ) -> bool:
-        """等待独立的 Youkai_Success 结算画面并点击关闭，未生效时补点一次。"""
+        """等待独立的 Youkai_Success 结算画面并点击关闭，未生效时补点一次。
+        settle_rect 仅由子类覆写实现使用，本实现不读取该参数。"""
         success_box = self.box_of_screen(*self.SUCCESS_BOX)
         if not self.wait_click_feature(
             'Youkai_Success',
@@ -181,7 +182,7 @@ class BaseYoukaiTask(BuffBattleTask):
                 self.log_warning("邀请好友失败")
                 return False
 
-            # 先确认全部已配置好友均已入队，再点击开战
+            # OCR 命中并点击队友栏位以确认到位，全部命中后才点击开战
             targets = self._invite_targets()
             all_ready = True
             for i, friend in enumerate(targets):

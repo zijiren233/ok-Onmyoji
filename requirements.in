@@ -1,7 +1,8 @@
+# 输入清单，锁定版本以 requirements.txt 为准
 ok-script
 OpenCC
 adbutils
-onnxocr-ppocrv5
+onnxocr-ppocrv6
 openvino
 opencv-python
 pynput

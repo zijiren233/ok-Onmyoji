@@ -92,7 +92,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
         else:  # 队员
             if not self.click_explore_entrance(time_out=6):  # 部分皮肤下 Home_Explore 模板匹配不到，统一走探索入口点击
-                self.log_warning("找不到探索 Home_Sign")
+                self.log_warning("找不到探索入口（Home_Explore/Fox_Home_Explore）")
             self.info_set("步骤", "进入探索页面")
 
             if self.open_buff(self.config.get("Buff Enable", [])):
@@ -221,10 +221,11 @@ class BaseTeamDungeonTask(BuffBattleTask):
         self.sleep(0.5)
         self._enter_team_room()
 
-        if text := self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(0.61, 0.67, 0.78, 0.74)):
-            self.log_info(f"OCR: {text}")
+        if self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(0.61, 0.67, 0.78, 0.74)):
+            self.log_info("已点击「不公开/仅邀请」")
             self.click_relative(0.68, 0.80, after_sleep=1)
             return True
+        self.log_warning("未找到「不公开/仅邀请」选项")
         return False
 
     def invitation(self):
@@ -280,7 +281,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
                     if not self.ocr_and_click('确定', time_out=6, box=self.box_of_screen(0.31, 0.5, 0.69, 0.79)):
                         self.log_warning("找不到确定")
                 else:
-                    self.log_warning("找不到Leader_Invitation")
+                    self.log_info("无默认队伍确认弹窗")
 
             # 多人玩法循环期间不休息，避免队友干等
             self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")

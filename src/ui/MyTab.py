@@ -61,9 +61,9 @@ class MyTab(CustomTab):
         self.add_widget(tips)
 
         tips_text = BodyLabel(
-            "1. 选择一个编号（如 2），点击「打开新窗口」，最大窗口数为10\n"
+            "1. 选择编号 2~10（连同主窗口最多 10 个），点击「打开新窗口」\n"
             "2. 新窗口标题会显示为「ok-Onmyoji #2」\n"
-            "3. 每个编号的设置独立保存，下次打开自动恢复,推荐一个窗口指定控制一个角色\n"
+            "3. 每个编号的设置独立保存，下次打开自动恢复；建议一个窗口只控制一个角色\n"
         )
         tips_text.setWordWrap(True)
         self.add_widget(tips_text)

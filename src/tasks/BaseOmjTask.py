@@ -10,8 +10,6 @@ from src.tasks.mixins import (
     HomeNavMixin,
     HumanizeMixin,
     SwipeBackendMixin,
-    _ease_in_out_quad,
-    _ease_out_quad,
 )
 
 

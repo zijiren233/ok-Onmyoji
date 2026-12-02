@@ -1,13 +1,6 @@
 #
 msgid ""
-msgstr ""
-"Project-Id-Version: 1.0\n"
-"Report-Msgid-Bugs-To: you@example.com\n"
-"Last-Translator: you@example.com\n"
-"Language-Team: English\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
+msgstr "Project-Id-Version: 1.0\nReport-Msgid-Bugs-To: you@example.com\nLast-Translator: you@example.com\nLanguage-Team: English\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgid "一键日常"
 msgstr "One-click Dailies"
@@ -21,14 +14,8 @@ msgstr "Stamina Stage"
 msgid "公共区"
 msgstr "Public Area"
 
-msgid "兵棋推演"
-msgstr "War Chess Simulation"
-
 msgid "军备解析"
 msgstr "Armament Analysis"
-
-msgid "冲锋"
-msgstr "SMG & MG"
 
 msgid "决策构象"
 msgstr "Decision Configuration"
@@ -38,12 +25,6 @@ msgstr "Gold Farming Stage"
 
 msgid "大月卡"
 msgstr "Premium Monthly Card"
-
-msgid "尘烟"
-msgstr "Dust Smoke"
-
-msgid "手枪"
-msgstr "HG"
 
 msgid "推图"
 msgstr "Clear Stages"
@@ -59,12 +40,6 @@ msgstr "Event Auto-Battle"
 
 msgid "深度搜索"
 msgstr "Deep Search"
-
-msgid "狙击"
-msgstr "RF & BLD"
-
-msgid "班组"
-msgstr "Squad"
 
 msgid "突击"
 msgstr "AR & SG"
@@ -83,9 +58,6 @@ msgstr "Mail"
 
 msgid "领任务"
 msgstr "Claim Missions"
-
-msgid "Configuration Demo Task"
-msgstr ""
 
 msgid "Demonstrates every configuration widget for English to Chinese translation."
 msgstr ""
@@ -310,7 +282,3 @@ msgstr "Native text rendering"
 #. Qt context: O_Settings
 msgid "Locale"
 msgstr "Locale"
-
-# ==============================================================================
-# ===== END: merged from i18n_omj.zip =====
-# ==============================================================================

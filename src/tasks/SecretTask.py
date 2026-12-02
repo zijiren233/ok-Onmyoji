@@ -99,8 +99,9 @@ class SecretTask(BaseBattleTask):
             else:
                 self.log_info("挑战完成")
                 break
-            if self.count >= 2:
-                self.log_info("进入第二次战斗锁住阵容")
+            if self.count == 2 and self.config.get("Lock Team Enable"):
+                # 仅第二场补锁一次：解锁换队后重新上锁，后续场次保持锁定
+                self.log_info("第二场重新锁定阵容")
                 self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
 
             self.click_rect_random((0.87, 0.77, 0.94, 0.89))
@@ -160,18 +161,16 @@ class SecretTask(BaseBattleTask):
                                        box=self.box_of_screen(0, 0, 0.49, 0.43),
                                        raise_if_not_found=False, time_out=1,
                                        after_sleep=0.5):
-                if res1 := self.find_one('Battle_Success', threshold=0.9,
-                                         box=self.box_of_screen(0,0,0.49,0.43)):
-                    self.click(res1)
-                    self.sleep(0.5)
-                    self.log_info("第一次没点到")
-                    return True
-                else:
-                    self.log_info("第一次点到")
-                    return True
+                self.log_info("已点击胜利横幅，等待结算按钮")
+                # 胜利横幅后仍需点击 Battle_Finish 结算按钮，继续轮询等待
+                return False
             if self.ocr(match=re.compile("提升|再次|阴阳师"),
                                 box=self.box_of_screen(0.22, 0.53, 0.79, 0.8)):
                 result = 2
+                if res := self.find_one('Battle_Failure', threshold=0.9,
+                                        box=self.B('Battle_Failure')):
+                    self.click_rect_random(res)
+                    self.log_info("已点击战斗失败画面")
                 return True
             else:
                 return False

@@ -72,10 +72,11 @@ class AreaBossTask(BaseBattleTask):
             self.info_set("步骤", "进入探索页面")
             return True
         else:
-            if text:=self.ocr_and_click(['地域','鬼王'],1,box=self.box_of_screen(0.48,0.94,0.55,0.98)):
-                self.log_info(f"OCR: {text}")
+            if self.ocr_and_click(['地域','鬼王'],1,box=self.box_of_screen(0.48,0.94,0.55,0.98)):
+                self.log_info("已点击「地域鬼王」入口")
                 return True
             else:
+                self.log_warning("未找到「地域鬼王」入口")
                 return False
         
 
@@ -90,16 +91,16 @@ class AreaBossTask(BaseBattleTask):
         }
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             # 筛选页已开时直点配置的页签
-            if text := self.ocr_and_click(self.config["Area Boss"], 0.5, time_out=2, box=self.B('Areaboss_Filter_Page')):
-                self.log_info(f"OCR: {text}")
+            if self.ocr_and_click(self.config["Area Boss"], 0.5, time_out=2, box=self.B('Areaboss_Filter_Page')):
+                self.log_info(f"已点击「{self.config['Area Boss']}」页签")
             else:
                 if self.wait_click_feature('Areaboss_Filter', threshold=0.7,
                                             box=self.B('Areaboss_Filter'),
                                             raise_if_not_found=False, time_out=5, after_sleep=1):
-                    self.log_info("探索 AreaBoss")
-                    self.info_set("步骤", "进入探索页面")
-                elif text:=self.ocr_and_click(['筛','选'],time_out=5,box=self.B('Areaboss_Filter')):
-                    self.log_info(f"OCR: {text}")
+                    self.log_info("打开地域鬼王筛选")
+                    self.info_set("步骤", "选择鬼王")
+                elif self.ocr_and_click(['筛','选'],time_out=5,box=self.B('Areaboss_Filter')):
+                    self.log_info("已点击「筛选」按钮")
                 self.wait_click_ocr(match=re.compile(self.config["Area Boss"]),
                                     box=self.B('Areaboss_Filter_Page'),
                                     time_out=3)
@@ -113,14 +114,19 @@ class AreaBossTask(BaseBattleTask):
                 self.Lock_team((0.86,0.88,1,1), lock=True)
              
 
-            if text:=self.ocr_and_click(['挑战'],0.5,box=self.box_of_screen(0.86,0.73,0.93,0.79)):
-                self.log_info(f"OCR: {text}")
-            if self.config["Lock Team Enable"]:
-                self.Change_team(self.group, self.team)
-            self.log_info("检测是否为自动")
-            self.change_auto(self.green,self.GreenNum)
-
-            self.click_green(self.green,self.GreenNum)
+            if self.ocr_and_click(['挑战'],0.5,box=self.box_of_screen(0.86,0.73,0.93,0.79)):
+                self.log_info("已点击「挑战」")
+            else:
+                # 未识别到「挑战」（如当日已打完），打日志并中止，不再干等换队与结算超时
+                self.log_warning("未找到「挑战」按钮，结束本轮地域鬼王")
+                return False
+            if self.count == 1:
+                if self.config["Lock Team Enable"]:
+                    self.Change_team(self.group, self.team)
+                self.log_info("检测是否为自动")
+                self.change_auto(self.green,self.GreenNum)
+            else:
+                self.click_green(self.green,self.GreenNum)
             res = self.Find_finish(self.BattleTime)
             if res == 2:
                 self.log_warning("战斗失败！！")

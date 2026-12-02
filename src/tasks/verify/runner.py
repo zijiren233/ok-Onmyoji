@@ -55,14 +55,16 @@ class VerifyRunner(VerifyTask):
             t._quiet = True      # 子项不单独弹桌面通知
             t._enabled = True
             ok = False
-            # 子项运行期间把执行器当前任务指向子项并通知 UI，使子项日志与状态归属其自身任务卡片
-            prev_task = self.executor.current_task
-            self.executor.current_task = t
-            self._active_task = t   # 供 disable() 转发停止信号
-            communicate.task.emit(t)
-            if not self.enabled:    # 竞态复查：enabled 检查点与赋值之间触发停止时补转发
-                t.disable()
+            prev_task = None
             try:
+                # 子项运行期间把执行器当前任务指向子项并通知 UI，使子项日志与状态归属其自身任务卡片；
+                # 设置阶段纳入 try，任一步抛异常时 finally 仍恢复执行器状态
+                prev_task = self.executor.current_task
+                self.executor.current_task = t
+                self._active_task = t   # 供 disable() 转发停止信号
+                communicate.task.emit(t)
+                if not self.enabled:    # 竞态复查：enabled 检查点与赋值之间触发停止时补转发
+                    t.disable()
                 ok = bool(t.run())
             except TaskDisabledException:
                 self.log_info("收到停止指令，中止后续验证")
@@ -70,7 +72,8 @@ class VerifyRunner(VerifyTask):
             except Exception as e:
                 self.log_error(f"{cls.TITLE} 异常: {type(e).__name__}: {e}")
             finally:
-                self.executor.current_task = prev_task
+                if prev_task is not None:
+                    self.executor.current_task = prev_task
                 self._active_task = None
                 communicate.task.emit(self)
             results.append((cls.TITLE, ok, [item for item, passed in getattr(t, "_results", []) if not passed]))

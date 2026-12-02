@@ -1,6 +1,7 @@
 """冒烟测试：验证注册表、基类拆分、验证包、流程图 DSL 与旧配置迁移的一致性。
 
-不启动窗口、不截图、不连接游戏，可在任意环境运行：
+不启动窗口、不截图、不连接游戏；需在 Windows 且已安装 ok-script 框架的环境运行
+（框架缺失时自动跳过全部用例，不报收集错误）：
 
     python -m unittest discover tests
 
@@ -13,22 +14,36 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
+# 探测 ok 框架是否可用：不可用时整模块跳过，而不是抛未捕获 ImportError
+# 导致 unittest 收集阶段直接失败
+OK_AVAILABLE = False
 try:
     import ok  # noqa: F401
+    OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
                             "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
     if os.path.isdir(os.path.join(fallback, "ok")):
         sys.path.append(fallback)
-    import ok  # noqa: F401
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
 
-from src.config import config  # noqa: E402
+if OK_AVAILABLE:
+    from src.config import config  # noqa: E402
+else:
+    config = None  # 框架缺失时 src.config（依赖 ok）也无法导入，占位避免收集期报错
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 
 def _stub_executor():
     return type("StubExecutor", (), {"scene": None})()
 
 
+@_requires_ok
 class RegistrationTest(unittest.TestCase):
     """注册表中的每个条目都必须指向真实存在的模块与类，且均可构造。"""
 
@@ -67,6 +82,7 @@ class RegistrationTest(unittest.TestCase):
                 self.assertEqual(inst.name, name)
 
 
+@_requires_ok
 class ArchitectureTest(unittest.TestCase):
     """核心拆分后的继承结构与公共基类契约检查。"""
 
@@ -91,6 +107,7 @@ class ArchitectureTest(unittest.TestCase):
         self.assertTrue(issubclass(ExperienceYoukaiTask, BaseYoukaiTask))
 
 
+@_requires_ok
 class FlowchartTest(unittest.TestCase):
     """所有声明了 FLOW_CHART 的任务都必须能通过 DSL 归一化与 Mermaid 翻译。"""
 
@@ -115,6 +132,7 @@ class FlowchartTest(unittest.TestCase):
         self.assertGreater(checked, 0)
 
 
+@_requires_ok
 class MigrationAndBootstrapTest(unittest.TestCase):
     """旧配置迁移与启动装配入口验证。"""
 
@@ -150,6 +168,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             self.assertTrue(callable(fn))
 
 
+@_requires_ok
 class VerifyTasksTest(unittest.TestCase):
     """验证任务包与兼容层的一致性。"""
 

@@ -75,15 +75,32 @@ def migrate_legacy_task_names(value):
     if isinstance(value, dict):
         cleaned = {}
         for k, v in value.items():
-            nk = _NEW_TASK_NAME if k == _LEGACY_TASK_NAME else k
-            if nk in _REMOVED_TASK_NAMES:
+            if k in _REMOVED_TASK_NAMES:
                 continue
+            # 新旧键共存时以新键为准，直接丢弃旧键避免覆盖新键值
+            if k == _LEGACY_TASK_NAME and _NEW_TASK_NAME in value:
+                continue
+            nk = _NEW_TASK_NAME if k == _LEGACY_TASK_NAME else k
             cleaned[nk] = migrate_legacy_task_names(v)
         return cleaned
     if isinstance(value, list):
-        return [migrated for migrated in
-                (migrate_legacy_task_names(v) for v in value)
-                if migrated is not None]
+        # 迁移结果保序去重（兼顾不可哈希元素，并区分 bool 与 int）
+        result = []
+        seen = set()
+        for v in value:
+            migrated = migrate_legacy_task_names(v)
+            if migrated is None:
+                continue
+            try:
+                key = (type(migrated), migrated)
+                if key in seen:
+                    continue
+                seen.add(key)
+            except TypeError:
+                if migrated in result:
+                    continue
+            result.append(migrated)
+        return result
     return value
 
 

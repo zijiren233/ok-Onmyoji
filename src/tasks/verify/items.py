@@ -753,7 +753,7 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         # 延迟导入：src.config 启动阶段即导入验证模块，src.globals 依赖 Qt 与完整任务表，
         # AutoScheduleRunner 会在导入时按 Config.config_folder 计算 CONFIG_FILE（多开路径需在框架初始化后才确定），
         # 留到运行期导入可避免循环/过早导入与多开路径错位
-        from src.globals import TASK_MAP
+        from src.globals import TASK_MAP, migrate_legacy_task_names
         from src.tasks.AutoScheduleRunner import CONFIG_FILE, parse_interval, parse_time
         bad = []
         try:
@@ -764,6 +764,10 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         except (OSError, ValueError) as e:
             self.log_warning(f"读取调度配置文件失败（{CONFIG_FILE}）: {type(e).__name__}: {e}，按空配置继续检查")
             cfg = {"schedules": {}}
+        try:
+            cfg = migrate_legacy_task_names(cfg)  # 旧配置未重新保存前也按新任务名校验
+        except Exception as e:
+            self.log_warning(f"调度配置旧任务名迁移失败: {type(e).__name__}: {e}")
         schedules = cfg.get("schedules", {})
         enabled = {n: s for n, s in schedules.items() if s.get("enabled")}
         self.log_info(f"  调度配置共 {len(schedules)} 行，启用 {len(enabled)} 行")
@@ -775,6 +779,10 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
             if nr is None:
                 bad.append(f"{n}: 下次运行时间无法解析")
         multi = (read_json_file(get_path_relative_to_exe(os.path.join(Config.config_folder, "TaskScheduler.json"))) or {})
+        try:
+            multi = migrate_legacy_task_names(multi)
+        except Exception as e:
+            self.log_warning(f"一键多任务配置旧任务名迁移失败: {type(e).__name__}: {e}")
         chosen = [t for t in (multi.get("任务列表") or []) if t not in TASK_MAP]
         for t in chosen:
             bad.append(f"一键多任务勾选了不存在的任务: {t}")

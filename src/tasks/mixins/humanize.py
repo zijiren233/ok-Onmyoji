@@ -92,7 +92,8 @@ class HumanizeMixin:
         return result
 
     def wait_click_ocr(self, *args, after_sleep=0, recheck_time=0, **kwargs):
-        """重写框架方法：OCR 识别后随机点击匹配框内位置，而非中心。"""
+        """重写框架方法：OCR 识别后随机点击匹配框内位置，而非中心。
+        recheck_time 仅为兼容框架签名保留，本实现不使用。"""
         result = super().wait_ocr(*args, **kwargs)
         if result is not None:
             rx = random.uniform(0.15, 0.85)
@@ -238,6 +239,10 @@ class HumanizeMixin:
                     wake += timedelta(days=1)
                 why = '夜间休息窗'
         rest_until = state.get('rest_until')
+        if rest_until is not None and rest_until <= now:
+            # 长休已结束：清掉过期截止时间，否则下方防抖条件 rest_until is None 永久失效
+            state['rest_until'] = None
+            rest_until = None
         if rest_until is not None and rest_until > now and (wake is None or rest_until > wake):
             wake, why = rest_until, state.get('rest_why') or '当日活跃已满，长休息'
         limit = self._num_config("Daily Active Hours", 0)

@@ -92,13 +92,19 @@ class WantedQuestsTask(BaseBattleTask):
                                      box=self.box_of_screen(0.37, 0.0, 0.42, 0.09),
                                      raise_if_not_found=False, time_out=3):
                 self.log_warning("挑战页面未出现，跳过该悬赏")
+                # 先点顶部空白关闭悬赏详情弹窗，避免遮挡后续卡片
+                self.click_rect_random((0.09, 0.09, 0.87, 0.17))
+                self.sleep(1)
                 self.count += 1
                 continue
             self.sleep(2)
             if self.config["Lock Team Enable"]:
-                # 解锁状态 准备换队伍
-
-                self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=False)
+                if self.trigger_count == 1:
+                    # 首轮解锁准备换队伍
+                    self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=False)
+                else:
+                    # 后续轮次重新上锁，避免停在准备界面等人工开战
+                    self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=True)
             else:
                 # 不换
                 self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=True)
@@ -150,6 +156,7 @@ class WantedQuestsTask(BaseBattleTask):
                 self.log_info("进入悬赏")
                 self.sleep(0.5)
                 self.click_rect_random((0.09, 0.09, 0.87, 0.17))
+        self.Back_Home()
         return True
 
 

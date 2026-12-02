@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 
 logger = logging.getLogger('ok')
 
@@ -319,6 +320,28 @@ def build_page_html(readme, chart):
     return doc
 
 
+def _prune_page_cache(d, max_age_days=7, threshold=20):
+    """目录文件数超过阈值时清理过期缓存页（轻量保护，异常只告警不上抛——渲染热路径）。"""
+    try:
+        names = os.listdir(d)
+        if len(names) <= threshold:
+            return
+        cutoff = time.time() - max_age_days * 86400
+        removed = 0
+        for name in names:
+            p = os.path.join(d, name)
+            try:
+                if os.path.isfile(p) and os.path.getmtime(p) < cutoff:
+                    os.remove(p)
+                    removed += 1
+            except OSError:
+                continue
+        if removed:
+            logger.info(f'流程图缓存清理：移除 {removed} 个过期文件')
+    except Exception as e:
+        logger.warning(f'流程图缓存清理失败（忽略）：{e}')
+
+
 def cache_page_html(readme, chart):
     """把整页（含 mermaid.min.js）写到临时缓存文件并返回本地路径。
     QWebEngine 的 setHtml 走 data: URL 有 2MB 上限，mermaid.min.js 超了——落盘加载没有限制。"""
@@ -326,6 +349,7 @@ def cache_page_html(readme, chart):
     key = hashlib.md5(doc.encode('utf-8')).hexdigest()[:16]
     d = os.path.join(tempfile.gettempdir(), 'ok_onmyoji_flow')
     os.makedirs(d, exist_ok=True)
+    _prune_page_cache(d)
     path = os.path.join(d, f'flow_{key}.html')
     if not os.path.exists(path):
         with open(path, 'w', encoding='utf-8') as f:

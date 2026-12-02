@@ -232,6 +232,15 @@ def install_favorite_patch():
             elif saved in (None, '') and self.filter_tabs.current_key() == KIND_ALL:
                 # 会话内首次构建（用户从未点过任何 tab）→ 默认展示收藏
                 self.set_filter(FAVORITE_KEY)
+        elif not n_fav and FAVORITE_KEY in self.filter_tabs.keys():
+            # 收藏清空后隐藏 tab 并清角标（TabStrip 无移除 API，用隐藏实现）；
+            # 正停在收藏页则切回 All，避免停留在一个空列表页
+            self.filter_tabs.set_count(FAVORITE_KEY, 0)
+            item = self.filter_tabs.item(FAVORITE_KEY)
+            if item is not None:
+                item.setVisible(False)
+            if self.filter_tabs.current_key() == FAVORITE_KEY:
+                self.set_filter(KIND_ALL)
 
     def matches_filter_with_fav(task, key, is_trigger):
         if key == FAVORITE_KEY:
@@ -252,6 +261,10 @@ def install_favorite_patch():
             _move_tab_after_all(self.filter_tabs)
         elif n_fav:
             self.filter_tabs.set_count(FAVORITE_KEY, n_fav)
+            # 收藏重新出现时恢复可见（清空后曾被隐藏）
+            item = self.filter_tabs.item(FAVORITE_KEY)
+            if item is not None:
+                item.setVisible(True)
         # 修正 tab 计数：验证任务只进「验证」分组，不进 All/按需/触发
         for key in (KIND_ALL, KIND_ONETIME, KIND_TRIGGER):
             if key not in self.filter_tabs.keys():

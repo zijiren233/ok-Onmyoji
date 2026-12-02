@@ -74,6 +74,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # 加成可能处于开启状态的标记：用于突破入口按需防御性关闭加成，避免重复往返加成面板。
     # 运行入口与探索开加成前置 True，close_buff_after_task 成功关闭后置 False。
     _buffs_may_be_on = False
+    # 突破「盘面打空且刷新冷却中」待消磨标记：_raid_phase 返回 'cooldown' 时置位，
+    # 下一探索阶段的首个圈边界由 _explore_stop_check 消费——先打满一圈困28消磨冷却，暂不读票收圈
+    _raid_cooldown_pending = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -82,7 +85,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Loop Minutes": 60,
             "Tickets": 27,  # 覆盖默认门槛：接近满票再转突破
             "RyouToppa": True,  # 突破阶段默认包含寮突破
-            "UserStatus": "单人",
             # 宏观作息配置（默认关闭：夜间休息窗与每日活跃上限）
             "Rest Window": "",
             "Daily Active Hours": 0,
@@ -92,13 +94,18 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
         # 探索困28队伍由游戏内「自动轮换」管理，移除式神录换队配置；保留 Preset Enable 供突破页换队使用
         self.default_config.pop("Preset Team", None)
+        # 循环任务固定单人连打：隐藏继承自探索任务的多人配置项（humanize_allowed 读不到 UserStatus
+        # 时按「单人」缺省，与固定单人语义一致；Friend 1 / FindMode 仅队长邀请流程读取，循环内不触达）
+        for _inherited_key in ("UserStatus", "Friend 1", "FindMode"):
+            self.default_config.pop(_inherited_key, None)
+            self.config_description.pop(_inherited_key, None)
+            self.config_type.pop(_inherited_key, None)
         self.config_description.update({
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
             "Preset Enable": "突破页换队总开关：开启后进突破页按 Group Name / Team Name 在右下角「队伍预设」面板选队"
                              "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
-            "UserStatus": "（循环任务固定单人刷困28，忽略此项）",
             "AttackNumber": "（循环任务忽略此项，实际场数由突破券存量与循环时长决定）",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
@@ -127,6 +134,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.in_home_and_back()
         self._raid_page_teams = None  # 记录本次运行各突破页已应用的预设，None 表示首次进页需换队
         self._buffs_may_be_on = True  # 运行起点加成状态未知，首个突破入口据此防御性关闭
+        self._raid_cooldown_pending = False  # 实例跨轮复用，清掉上次运行可能残留的冷却消磨标记
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         # 探索与突破的连续失败分开计数，各自连续 3 次中止任务，仅由对应阶段成功清零
         explore_fails = raid_fails = 0
@@ -242,7 +250,13 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     def _explore_stop_check(self, deadline):
         """Alone_battle 圈边界停止条件（此刻应在困28详情页/落地页，右上角票数 HUD 可见）：
         时间将尽或票≥Tickets → True 停止连打（同时在 _explore_stop_reason 记录停止原因，
-        供主循环门控是否进突破段）；票数读不到 → False 继续打（EXPLORE_MAX_LAPS 圈数兜底）。"""
+        供主循环门控是否进突破段）；票数读不到 → False 继续打（EXPLORE_MAX_LAPS 圈数兜底）。
+        突破段以「盘面打空+刷新冷却」收尾后（_raid_cooldown_pending 置位），首个圈边界
+        先打满一圈困28消磨冷却，暂不读票，避免票满时在 5 分钟冷却内反复开关加成空转。"""
+        if self._raid_cooldown_pending:
+            self._raid_cooldown_pending = False
+            self.log_info("个人突破刷新冷却中，先打满一圈困28消磨冷却")
+            return False
         if time.time() >= deadline - self.MIN_PHASE_MARGIN:
             self.log_info("探索连打时间将尽，本阶段收圈")
             self._explore_stop_reason = 'time'
@@ -262,7 +276,8 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     def _raid_phase(self, remain_s):
         """突破阶段：按 _buffs_may_be_on 按需关闭加成 → 复用 _raid_alternation 执行个人与寮突破交替。
 
-        返回 'done'（正常结束）、'cooldown'（盘面打空且刷新冷却中）或 'error'（进入结界失败）。
+        返回 'done'（正常结束）、'cooldown'（盘面打空且刷新冷却中）、'capped'（突破今日上限）或
+        'error'（进入结界失败）。
         """
         if self._buffs_may_be_on:
             # 仅在加成可能开启时执行防御性关闭，状态记账由 close_buff_after_task 内部维护
@@ -280,9 +295,17 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         ok = self._raid_alternation(max_attacks=cap)
         paused = self.personal_wait_refresh
         self.personal_wait_refresh = False
+        if self._daily_capped('突破'):
+            # 段内命中突破每日上限：让 _raid_checked/_run_impl 的 'capped' 分支生效干净收尾，
+            # 不再继续空转刷困28攒票
+            return 'capped'
         if not ok:
             return 'error'
-        return 'cooldown' if paused else 'done'
+        if paused:
+            # 盘面打空且刷新冷却中：置位待消磨标记，下一探索阶段先打满一圈困28消磨冷却再读票
+            self._raid_cooldown_pending = True
+            return 'cooldown'
+        return 'done'
 
     # ---------- 决策/公共 ----------
 

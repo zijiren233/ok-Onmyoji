@@ -279,7 +279,9 @@ class UpdateTab(CustomTab):
         if self._worker and self._worker.isRunning():
             self._append_log("已有操作正在进行，请稍候。")
             return False
-        w = _Worker(fn, *args, parent=self, **kwargs)
+        # 不设 parent：退出时运行中的 QThread 若挂在部件树上会随部件树析构，
+        # 可能触发 qFatal；靠 finished→deleteLater 自清理，关窗时也不等待线程
+        w = _Worker(fn, *args, **kwargs)
         self._worker = w
         w.finished_msg.connect(callback)
         w.finished.connect(w.deleteLater)
@@ -300,7 +302,7 @@ class UpdateTab(CustomTab):
                 self.ref_edit.setText(r)
 
     def _startup_check(self):
-        if not self._deploy or (self._worker and self._worker.isRunning()):
+        if not self._deploy:
             return
         state = self._deploy.load_state(self._root)
         repo = state.get("repo", "")
@@ -309,9 +311,15 @@ class UpdateTab(CustomTab):
         if not repo or not ref or not local_sha:
             return
         proxy = self.proxy_edit.text().strip() or None
-        self._start_worker(self._deploy.get_remote_commit, self._after_startup_check, repo, ref, proxy=proxy)
+        mirror = self.mirror_edit.text().strip() or None
+        # 与手动入口同一机制：先占住 worker 名额，成功后才禁用控件，
+        # 防止启动检查期间用户并发触发其他操作
+        if self._start_worker(self._deploy.get_remote_commit, self._after_startup_check,
+                              repo, ref, proxy=proxy, mirror=mirror):
+            self._set_busy(True, "正在检查更新...")
 
     def _after_startup_check(self, ok, _msg, remote_sha):
+        self._set_busy(False)
         if not ok or not remote_sha or not self._deploy:
             return
         state = self._deploy.load_state(self._root)
@@ -337,8 +345,9 @@ class UpdateTab(CustomTab):
             self._append_log("请先填写 GitHub 仓库（如 zijiren233/ok-Onmyoji）。")
             return
         proxy = self.proxy_edit.text().strip() or None
-        self._set_busy(True, f"正在拉取 {repo} 的分支与 Tag 列表...")
-        self._start_worker(self._deploy.list_remote_refs, self._after_fetch_refs, repo, proxy=proxy)
+        # 先占住 worker 名额再进入忙碌态：被拒绝时绝不能把页面永久锁在忙碌
+        if self._start_worker(self._deploy.list_remote_refs, self._after_fetch_refs, repo, proxy=proxy):
+            self._set_busy(True, f"正在拉取 {repo} 的分支与 Tag 列表...")
 
     def _after_fetch_refs(self, ok, msg, res):
         self._set_busy(False)
@@ -391,8 +400,9 @@ class UpdateTab(CustomTab):
             return updated
 
         action = "强制部署" if force else "检查并更新"
-        self._set_busy(True, f"正在{action} {repo} @ {ref_type}:{ref} ...")
-        self._start_worker(_task, self._after_update)
+        # 先占住 worker 名额再进入忙碌态：被拒绝时保持页面可操作
+        if self._start_worker(_task, self._after_update):
+            self._set_busy(True, f"正在{action} {repo} @ {ref_type}:{ref} ...")
 
     def _after_update(self, ok, msg, updated):
         self._set_busy(False)
@@ -415,8 +425,9 @@ class UpdateTab(CustomTab):
             return
         self._save_prefs()
         china = self.china_sw.isChecked()
-        self._set_busy(True, f"正在安装/更新依赖（{'阿里云镜像' if china else '官方 PyPI'}）...")
-        self._start_worker(self._deploy.install_deps, self._after_deps, self._root, china=china)
+        # 先占住 worker 名额再进入忙碌态：被拒绝时保持页面可操作
+        if self._start_worker(self._deploy.install_deps, self._after_deps, self._root, china=china):
+            self._set_busy(True, f"正在安装/更新依赖（{'阿里云镜像' if china else '官方 PyPI'}）...")
 
     def _after_deps(self, ok, msg, _res):
         self._set_busy(False)

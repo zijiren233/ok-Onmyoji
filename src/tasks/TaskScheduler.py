@@ -1,6 +1,12 @@
 """任务编排器：勾选任务并设优先级后一键启动。"""
 from ok import TaskDisabledException, communicate
-from src.globals import ALL_TASK_NAMES, TASK_MAP as TM, migrate_legacy_task_names
+from src.globals import (
+    ALL_TASK_NAMES,
+    TASK_MAP as TM,
+    _LEGACY_TASK_NAME,
+    _NEW_TASK_NAME,
+    migrate_legacy_task_names,
+)
 from src.tasks.BaseOmjTask import BaseOmjTask
 
 
@@ -25,7 +31,7 @@ class TaskScheduler(BaseOmjTask):
             self.default_config.update({f"{name}": 20})
 
         self.config_description.update({
-            "任务列表": "勾选要执行的任务，数字越小，越快执行。",
+            "任务列表": "勾选要执行的任务，数字越小，越快执行（支持 0，默认 20）。",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内每个任务开工前先原地等到时段结束（可随时停止）",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
             "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",
@@ -38,13 +44,38 @@ class TaskScheduler(BaseOmjTask):
             },
         })
 
+    def load_config(self):
+        # Config.verify_config 会剔除不在 default_config 中的旧键，
+        # 加载前先读取磁盘原值，待 load_config 完成后回填新键以保留旧优先级
+        from ok.util.config import Config
+        from ok.util.file import get_relative_path, read_json_file
+        raw_path = get_relative_path(Config.config_folder, f"{self.__class__.__name__}.json")
+        raw = read_json_file(raw_path)
+        legacy_pri = None
+        if isinstance(raw, dict) and _LEGACY_TASK_NAME in raw:
+            cur = raw.get(_NEW_TASK_NAME)
+            if cur is None or (isinstance(cur, str) and not cur.strip()):
+                legacy_pri = raw.get(_LEGACY_TASK_NAME)
+        super().load_config()
+        if legacy_pri is not None and self.config is not None:
+            self.config[_NEW_TASK_NAME] = legacy_pri
+
     def after_init(self, executor=None, scene=None):
         super().after_init(executor=executor, scene=scene)
-        # 在 after_init 中迁移旧任务名配置：此时框架已完成 load_config，
-        # 避免旧名键在保存时丢失或在多选列表中无法显示与取消
-        lst = self.config.get("任务列表") if self.config else None
-        if isinstance(lst, list) and "日常-战斗-个人突破" in lst:
-            self.config["任务列表"] = migrate_legacy_task_names(lst)
+        if not self.config:
+            return
+        # 在 after_init（load_config 之后）无条件迁移任务列表与旧任务名优先级键，
+        # 避免残留旧名或已移除任务名导致配置丢失或列表异常
+        lst = self.config.get("任务列表")
+        if isinstance(lst, list):
+            migrated = migrate_legacy_task_names(lst)
+            if migrated != lst:
+                self.config["任务列表"] = migrated
+        if _LEGACY_TASK_NAME in self.config:
+            old_pri = self.config.pop(_LEGACY_TASK_NAME)
+            cur_pri = self.config.get(_NEW_TASK_NAME)
+            if cur_pri is None or (isinstance(cur_pri, str) and not cur_pri.strip()):
+                self.config[_NEW_TASK_NAME] = old_pri
 
     def disable(self):
         super().disable()
@@ -59,7 +90,15 @@ class TaskScheduler(BaseOmjTask):
 
         tasks = []
         for name in enabled:
-            pri = int(self.config.get(name, "20") or 20)
+            raw = self.config.get(name)
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                pri = 20
+            else:
+                try:
+                    pri = int(raw)
+                except (ValueError, TypeError):
+                    self.log_warning(f"任务 {name} 优先级配置无效（{raw!r}），按默认 20 处理")
+                    pri = 20
             idx = ALL_TASK_NAMES.index(name) if name in ALL_TASK_NAMES else 99
             tasks.append((pri, idx, name))
         tasks.sort(key=lambda x: (x[0], x[1]))

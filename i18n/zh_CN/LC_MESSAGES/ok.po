@@ -1,13 +1,7 @@
 #
 msgid ""
-msgstr ""
-"Project-Id-Version: 1.0\n"
-"Report-Msgid-Bugs-To: you@example.com\n"
-"Last-Translator: you@example.com\n"
-"Language-Team: English\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
+msgstr "Project-Id-Version: 1.0\nReport-Msgid-Bugs-To: you@example.com\nLast-Translator: you@example.com\nLanguage-Team: English\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
 # ==============================================================================
 # ===== BEGIN: merged from i18n_omj.zip (Qt TS/XML -> gettext PO) =====
 # ===== 下面内容为本次追加，便于后续查找和修改 =====
@@ -57,16 +51,9 @@ msgstr "御魂虚无"
 msgid "UtilizeTarget"
 msgstr "结界卡类型"
 
-msgid ""
-msgstr ""
-
-
-
-
 # ==============================================================================
 # ===== END: merged from i18n_omj.zip =====
 # ==============================================================================
-
 msgid "Tickets"
 msgstr "结界挑战票"
 
@@ -85,13 +72,7 @@ msgstr ""
 msgid "公共区"
 msgstr ""
 
-msgid "兵棋推演"
-msgstr ""
-
 msgid "军备解析"
-msgstr ""
-
-msgid "冲锋"
 msgstr ""
 
 msgid "决策构象"
@@ -101,12 +82,6 @@ msgid "刷钱本"
 msgstr ""
 
 msgid "大月卡"
-msgstr ""
-
-msgid "尘烟"
-msgstr ""
-
-msgid "手枪"
 msgstr ""
 
 msgid "推图"
@@ -122,12 +97,6 @@ msgid "活动自律"
 msgstr ""
 
 msgid "深度搜索"
-msgstr ""
-
-msgid "狙击"
-msgstr ""
-
-msgid "班组"
 msgstr ""
 
 msgid "突击"
@@ -147,9 +116,6 @@ msgstr ""
 
 msgid "领任务"
 msgstr ""
-
-msgid "Configuration Demo Task"
-msgstr "配置演示任务"
 
 msgid "Demonstrates every configuration widget for English to Chinese translation."
 msgstr "演示英译中任务的全部配置控件。"
@@ -503,7 +469,6 @@ msgstr "日轮之城"
 msgid "EternitySea"
 msgstr "永生之海"
 
-
 #. Qt context: FluTreeView, TaskList
 msgid "GlobalGame"
 msgstr "全局游戏设置"
@@ -515,10 +480,6 @@ msgstr "个人突破"
 #. Qt context: FluTreeView, TaskList
 msgid "RyouToppa"
 msgstr "寮突破"
-
-#. Qt context: FluTreeView, TaskList
-msgid "Dokan"
-msgstr "道馆"
 
 #. Qt context: FluTreeView, TaskList
 msgid "Exploration"
@@ -549,20 +510,12 @@ msgid "Weekly Task"
 msgstr "每周任务"
 
 #. Qt context: FluTreeView, TaskList
-msgid "TrueOrochi"
-msgstr "真·八岐大蛇"
-
-#. Qt context: FluTreeView, TaskList
 msgid "KekkaiUtilize"
 msgstr "结界蹭卡"
 
 #. Qt context: FluTreeView, TaskList
 msgid "KekkaiActivation"
 msgstr "结界挂卡"
-
-#. Qt context: FluTreeView, TaskList
-msgid "DemonEncounter"
-msgstr "封魔之时"
 
 #. Qt context: FluTreeView, TaskList
 msgid "DailyTrifles"
@@ -1021,14 +974,6 @@ msgid "activity_toggle_help"
 msgstr "该设置只有是设定为活动次数时有效"
 
 #. Qt context: Args
-msgid "dokan_attack_priority_help"
-msgstr "道馆攻击优先顺序"
-
-#. Qt context: Args
-msgid "dokan_auto_cheering_while_cd_help"
-msgstr "失败CD后自动加油"
-
-#. Qt context: Args
 msgid "anti_detect_click_fixed_random_area_help"
 msgstr "防封：使用固定的随机区域进行随机点击，若为False将自动识别当前画面中的最大纯色区域作为随机点击区域"
 
@@ -1335,14 +1280,6 @@ msgstr "必选项"
 #. Qt context: Args
 msgid "exchange_max_help"
 msgstr "必选项"
-
-#. Qt context: Args
-msgid "TrueOrochiScheduler"
-msgstr "任务调度"
-
-#. Qt context: Args
-msgid "TrueOrochiConfig"
-msgstr "任务"
 
 #. Qt context: Args
 msgid "Find True Orochi"
@@ -1971,14 +1908,6 @@ msgstr "限定[00:00:01-23:30:00],这将使你无视掉调度器的Interval。�
 #. Qt context: Args
 msgid "TakoConfig"
 msgstr "石距加成"
-
-
-# ==============================================================================
-# ===== END: merged from i18n_omj.zip =====
-# ==============================================================================
-
-msgid "Another_DemonEncounter"
-msgstr "额外逢魔"
 
 msgid "ApTickets"
 msgstr "体力门票"

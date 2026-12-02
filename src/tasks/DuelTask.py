@@ -5,6 +5,9 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 DUEL_RANKS = ["一段", "二段", "三段", "四段", "五段", "六段", "七段", "八段", "九段", "名仕"]
 
+# 段位匹配正则模块级预编译，避免循环内重复 compile
+_DUEL_RANKS_RE = re.compile("|".join(DUEL_RANKS))
+
 
 class DuelTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
@@ -47,11 +50,22 @@ class DuelTask(BaseBattleTask):
         }
 
     def _current_rank_idx(self):
-        """OCR 检测当前段位，返回段位索引，识别不到返回 -1。"""
-        res = self.wait_ocr(match=re.compile("|".join(DUEL_RANKS)),
+        """清弹窗后 OCR 检测当前段位，返回段位索引，识别不到返回 -1。"""
+        res = self.wait_ocr(match=_DUEL_RANKS_RE,
                             time_out=3,
                             box=self.box_of_screen(0.42, 0.58, 0.58, 0.74),
                             raise_if_not_found=False)
+        for _ in range(5):
+            if res:
+                break
+            # 段位文字被弹窗遮挡：点击顶部空白关闭弹窗后重读
+            self.click_rect_random((0.24, 0.16, 0.77, 0.32))
+            self.sleep(1)
+            self.log_info("可能有弹窗，关闭后重读段位")
+            res = self.wait_ocr(match=_DUEL_RANKS_RE,
+                                time_out=3,
+                                box=self.box_of_screen(0.42, 0.58, 0.58, 0.74),
+                                raise_if_not_found=False)
         if res:
             text = "".join(r.name for r in res)
             for i, rank in enumerate(DUEL_RANKS):
@@ -74,7 +88,7 @@ class DuelTask(BaseBattleTask):
         if self.wait_click_feature('Duel', threshold=0.8,
                                           time_out=6, box=self.box_of_screen(0.57, 0.16, 0.65, 0.34),
                                           raise_if_not_found=False):
-            self.log_warning("进入斗技")
+            self.log_info("进入斗技")
             self.sleep(1)
         else:
             self.log_warning("没找到斗技")
@@ -87,15 +101,11 @@ class DuelTask(BaseBattleTask):
         self.log_info(f"目标段位:{target}, 模式:{'按次数' if target_idx == 0 else '按段数'}")
         self.count = 1
         while True:
-            if target_idx == 0:
-                if (self.AttackNumber > 0 and self.count > self.AttackNumber) or self._time_up():
-                    break
-            else:
-                cur_idx = self._current_rank_idx()
-                if cur_idx >= target_idx:
-                    self.log_info(f"已达到目标段位 {target}，停止斗技")
-                    break
-            res = None  # 段位 OCR 结果，识别不到时日志判空
+            # 挑战时限对两种模式统一生效；按次数模式另有次数上限
+            if self._time_up():
+                break
+            if target_idx == 0 and self.AttackNumber > 0 and self.count > self.AttackNumber:
+                break
             for i in range(3):
                 if self.wait_ocr(match=re.compile("斗技"),
                                         time_out=3,
@@ -105,18 +115,14 @@ class DuelTask(BaseBattleTask):
                     break
                 else:
                     self.click_rect_random((0.44, 0.17, 0.55, 0.27))
-                for j in range(5):   # 段位文字被弹窗挡住时最多清 5 次弹窗重读
-                    res = self.wait_ocr(match=re.compile("|".join(DUEL_RANKS)),
-                                        time_out=3,
-                                        box=self.box_of_screen(0.42, 0.58, 0.58, 0.74),
-                                        raise_if_not_found=False)
-                    if res:
-                        break
-                    self.click_rect_random((0.24, 0.16, 0.77, 0.32))
-                    self.sleep(1)
-                    self.log_info("可能有弹窗")
-                if res:
-                    self.log_info(f"当前的段位为{''.join(r.name for r in res)}")
+            if target_idx != 0:
+                # 目标段位模式：完成清弹窗和段位读取后再判断是否达标
+                cur_idx = self._current_rank_idx()
+                if cur_idx >= target_idx:
+                    self.log_info(f"已达到目标段位 {target}，停止斗技")
+                    break
+                if cur_idx >= 0:
+                    self.log_info(f"当前段位:{DUEL_RANKS[cur_idx]}")
                 else:
                     self.log_info("未识别到段位")
             self.sleep(1)
@@ -133,7 +139,13 @@ class DuelTask(BaseBattleTask):
             self.sleep(0.3)
             if self.GreenNum != 0:
                 self.click_rect_random(self.green_rects[self.GreenNum])
-            if self.Find_finish(self.BattleTime) != 1:
+            res = self.Find_finish(self.BattleTime)
+            if res == 2:
+                # 正常战败：记录后继续下一场
+                self.log_warning("斗技战败，继续下一场")
+            elif res != 1:
+                # 超时等异常情况：中止任务
+                self.log_warning(f"战斗未正常结束（返回码 {res}），中止斗技")
                 self.Back_Home()
                 return False
             self.log_info(f"{self.count}次斗技战斗结束")

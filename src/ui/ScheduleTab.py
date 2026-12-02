@@ -42,13 +42,14 @@ def fmt_time(dt):
 
 
 def parse_interval(s):
+    """ "H:MM" 或小时数（支持全角冒号与小数小时） → 分钟数 """
     try:
-        s = str(s).strip()
+        s = str(s).strip().replace("：", ":")
         if ":" in s:
             h, m = s.split(":")
             return max(1, int(h.strip() or 0) * 60 + int(m.strip() or 0))
-        return max(1, int(float(s)) * 60)
-    except (ValueError, IndexError):
+        return max(1, round(float(s) * 60))
+    except (ValueError, IndexError, OverflowError):
         return 60
 
 
@@ -211,6 +212,8 @@ class ScheduleTab(CustomTab):
 
     def _refresh(self):
         """定时重新加载配置文件，刷新 last_run/next_run 显示（不触发编辑回调）。"""
+        if not self.isVisible():
+            return
         cfg = _load_cfg()
         schedules = cfg.get("schedules", _default_schedules())
         for name, r in self._rows.items():

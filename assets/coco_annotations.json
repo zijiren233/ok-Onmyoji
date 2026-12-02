@@ -163,18 +163,6 @@
             "height": 900
         },
         {
-            "id": 33,
-            "file_name": "images/5.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
-            "id": 36,
-            "file_name": "images/5.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
             "id": 41,
             "file_name": "images/5.png",
             "width": 1600,
@@ -337,12 +325,6 @@
             "height": 900
         },
         {
-            "id": 71,
-            "file_name": "images/6.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
             "id": 72,
             "file_name": "images/5.png",
             "width": 1600,
@@ -397,18 +379,6 @@
             "height": 900
         },
         {
-            "id": 82,
-            "file_name": "images/5.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
-            "id": 83,
-            "file_name": "images/5.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
             "id": 84,
             "file_name": "images/5.png",
             "width": 1600,
@@ -429,12 +399,6 @@
         {
             "id": 87,
             "file_name": "images/7.png",
-            "width": 1600,
-            "height": 900
-        },
-        {
-            "id": 88,
-            "file_name": "images/5.png",
             "width": 1600,
             "height": 900
         },
@@ -471,6 +435,108 @@
         {
             "id": 95,
             "file_name": "images/9.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 195,
+            "file_name": "images/manual_Bondling_ManualPlate.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 196,
+            "file_name": "images/manual_Bondling_Plate_Plus.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 197,
+            "file_name": "images/manual_Bondling_SpellLink_Close.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 198,
+            "file_name": "images/manual_Boss_Five.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 199,
+            "file_name": "images/manual_Boss_Four.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 200,
+            "file_name": "images/manual_Boss_One.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 201,
+            "file_name": "images/manual_Boss_Six.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 202,
+            "file_name": "images/manual_Boss_Three.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 203,
+            "file_name": "images/manual_Boss_Two.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 204,
+            "file_name": "images/manual_Exploration_Bondling.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 205,
+            "file_name": "images/manual_Exploration_Expand.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 206,
+            "file_name": "images/manual_Fox_Home_Feature.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 207,
+            "file_name": "images/manual_Fox_Home_Town.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 208,
+            "file_name": "images/manual_Open_Buff.png",
+            "width": 2560,
+            "height": 1440
+        },
+        {
+            "id": 209,
+            "file_name": "images/manual_RealmRaid_Ryou_Fail.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 210,
+            "file_name": "images/manual_RealmRaid_Ryou_Lock.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 211,
+            "file_name": "images/manual_RealmRaid_Ryou_Not_Lock.png",
             "width": 1920,
             "height": 1080
         }
@@ -1049,19 +1115,6 @@
             "iscrowd": 0
         },
         {
-            "id": 45,
-            "image_id": 33,
-            "category_id": 45,
-            "bbox": [
-                424,
-                456,
-                111,
-                73
-            ],
-            "area": 8103,
-            "iscrowd": 0
-        },
-        {
             "id": 46,
             "image_id": 41,
             "category_id": 46,
@@ -1072,19 +1125,6 @@
                 41
             ],
             "area": 1763,
-            "iscrowd": 0
-        },
-        {
-            "id": 47,
-            "image_id": 36,
-            "category_id": 47,
-            "bbox": [
-                1257,
-                822,
-                46,
-                49
-            ],
-            "area": 2254,
             "iscrowd": 0
         },
         {
@@ -1608,19 +1648,6 @@
             "iscrowd": 0
         },
         {
-            "id": 88,
-            "image_id": 36,
-            "category_id": 88,
-            "bbox": [
-                1123,
-                813,
-                52,
-                44
-            ],
-            "area": 2288,
-            "iscrowd": 0
-        },
-        {
             "id": 89,
             "image_id": 52,
             "category_id": 89,
@@ -1683,32 +1710,6 @@
                 84
             ],
             "area": 7560,
-            "iscrowd": 0
-        },
-        {
-            "id": 94,
-            "image_id": 70,
-            "category_id": 94,
-            "bbox": [
-                576,
-                308,
-                131,
-                76
-            ],
-            "area": 9956,
-            "iscrowd": 0
-        },
-        {
-            "id": 95,
-            "image_id": 71,
-            "category_id": 95,
-            "bbox": [
-                270,
-                589,
-                112,
-                96
-            ],
-            "area": 10752,
             "iscrowd": 0
         },
         {
@@ -1894,32 +1895,6 @@
             "iscrowd": 0
         },
         {
-            "id": 110,
-            "image_id": 82,
-            "category_id": 111,
-            "bbox": [
-                30,
-                169,
-                78,
-                43
-            ],
-            "area": 3354,
-            "iscrowd": 0
-        },
-        {
-            "id": 111,
-            "image_id": 83,
-            "category_id": 115,
-            "bbox": [
-                1215,
-                630,
-                90,
-                43
-            ],
-            "area": 3870,
-            "iscrowd": 0
-        },
-        {
             "id": 112,
             "image_id": 84,
             "category_id": 113,
@@ -1982,19 +1957,6 @@
                 76
             ],
             "area": 9500,
-            "iscrowd": 0
-        },
-        {
-            "id": 117,
-            "image_id": 88,
-            "category_id": 117,
-            "bbox": [
-                1429,
-                569,
-                106,
-                33
-            ],
-            "area": 3498,
             "iscrowd": 0
         },
         {
@@ -2151,6 +2113,227 @@
                 17
             ],
             "area": 1768,
+            "iscrowd": 0
+        },
+        {
+            "id": 229,
+            "image_id": 195,
+            "category_id": 229,
+            "bbox": [
+                925,
+                640,
+                100,
+                100
+            ],
+            "area": 10000,
+            "iscrowd": 0
+        },
+        {
+            "id": 230,
+            "image_id": 196,
+            "category_id": 230,
+            "bbox": [
+                1269,
+                32,
+                28,
+                28
+            ],
+            "area": 784,
+            "iscrowd": 0
+        },
+        {
+            "id": 231,
+            "image_id": 197,
+            "category_id": 231,
+            "bbox": [
+                1729,
+                72,
+                60,
+                60
+            ],
+            "area": 3600,
+            "iscrowd": 0
+        },
+        {
+            "id": 232,
+            "image_id": 198,
+            "category_id": 232,
+            "bbox": [
+                1521,
+                734,
+                124,
+                38
+            ],
+            "area": 4712,
+            "iscrowd": 0
+        },
+        {
+            "id": 233,
+            "image_id": 199,
+            "category_id": 233,
+            "bbox": [
+                1320,
+                736,
+                122,
+                34
+            ],
+            "area": 4148,
+            "iscrowd": 0
+        },
+        {
+            "id": 234,
+            "image_id": 200,
+            "category_id": 234,
+            "bbox": [
+                729,
+                728,
+                122,
+                47
+            ],
+            "area": 5734,
+            "iscrowd": 0
+        },
+        {
+            "id": 235,
+            "image_id": 201,
+            "category_id": 235,
+            "bbox": [
+                1713,
+                732,
+                128,
+                42
+            ],
+            "area": 5376,
+            "iscrowd": 0
+        },
+        {
+            "id": 236,
+            "image_id": 202,
+            "category_id": 236,
+            "bbox": [
+                1120,
+                736,
+                122,
+                34
+            ],
+            "area": 4148,
+            "iscrowd": 0
+        },
+        {
+            "id": 237,
+            "image_id": 203,
+            "category_id": 237,
+            "bbox": [
+                924,
+                732,
+                124,
+                38
+            ],
+            "area": 4712,
+            "iscrowd": 0
+        },
+        {
+            "id": 238,
+            "image_id": 204,
+            "category_id": 238,
+            "bbox": [
+                1534,
+                944,
+                72,
+                72
+            ],
+            "area": 5184,
+            "iscrowd": 0
+        },
+        {
+            "id": 239,
+            "image_id": 205,
+            "category_id": 239,
+            "bbox": [
+                1075,
+                1009,
+                43,
+                43
+            ],
+            "area": 1849,
+            "iscrowd": 0
+        },
+        {
+            "id": 240,
+            "image_id": 206,
+            "category_id": 240,
+            "bbox": [
+                603,
+                398,
+                198,
+                382
+            ],
+            "area": 75636,
+            "iscrowd": 0
+        },
+        {
+            "id": 241,
+            "image_id": 207,
+            "category_id": 241,
+            "bbox": [
+                2025,
+                717,
+                43,
+                40
+            ],
+            "area": 1720,
+            "iscrowd": 0
+        },
+        {
+            "id": 242,
+            "image_id": 208,
+            "category_id": 242,
+            "bbox": [
+                821,
+                53,
+                59,
+                92
+            ],
+            "area": 5428,
+            "iscrowd": 0
+        },
+        {
+            "id": 243,
+            "image_id": 209,
+            "category_id": 243,
+            "bbox": [
+                1004,
+                196,
+                130,
+                100
+            ],
+            "area": 13000,
+            "iscrowd": 0
+        },
+        {
+            "id": 244,
+            "image_id": 210,
+            "category_id": 244,
+            "bbox": [
+                282,
+                890,
+                80,
+                72
+            ],
+            "area": 5760,
+            "iscrowd": 0
+        },
+        {
+            "id": 245,
+            "image_id": 211,
+            "category_id": 245,
+            "bbox": [
+                282,
+                890,
+                80,
+                72
+            ],
+            "area": 5760,
             "iscrowd": 0
         }
     ],
@@ -2376,18 +2559,8 @@
             "supercategory": ""
         },
         {
-            "id": 45,
-            "name": "Home_DemonEncounter",
-            "supercategory": ""
-        },
-        {
             "id": 46,
             "name": "Orchids",
-            "supercategory": ""
-        },
-        {
-            "id": 47,
-            "name": "DemonEncounter",
             "supercategory": ""
         },
         {
@@ -2591,11 +2764,6 @@
             "supercategory": ""
         },
         {
-            "id": 88,
-            "name": "DemonEncounter_Super",
-            "supercategory": ""
-        },
-        {
             "id": 89,
             "name": "Exploration_Secret",
             "supercategory": ""
@@ -2618,16 +2786,6 @@
         {
             "id": 93,
             "name": "YinYang_Hunt",
-            "supercategory": ""
-        },
-        {
-            "id": 94,
-            "name": "YinYang_Dokan",
-            "supercategory": ""
-        },
-        {
-            "id": 95,
-            "name": "Gate",
             "supercategory": ""
         },
         {
@@ -2706,11 +2864,6 @@
             "supercategory": ""
         },
         {
-            "id": 111,
-            "name": "Trueorochi",
-            "supercategory": ""
-        },
-        {
             "id": 112,
             "name": "Private_Ocr",
             "supercategory": ""
@@ -2726,18 +2879,8 @@
             "supercategory": ""
         },
         {
-            "id": 115,
-            "name": "Trueorochi_Attack_Ocr",
-            "supercategory": ""
-        },
-        {
             "id": 116,
             "name": "Ready_Ocr",
-            "supercategory": ""
-        },
-        {
-            "id": 117,
-            "name": "Trueorochi_Auto_Ready",
             "supercategory": ""
         },
         {
@@ -2798,6 +2941,91 @@
         {
             "id": 129,
             "name": "Is_Friend",
+            "supercategory": ""
+        },
+        {
+            "id": 229,
+            "name": "Bondling_ManualPlate",
+            "supercategory": ""
+        },
+        {
+            "id": 230,
+            "name": "Bondling_Plate_Plus",
+            "supercategory": ""
+        },
+        {
+            "id": 231,
+            "name": "Bondling_SpellLink_Close",
+            "supercategory": ""
+        },
+        {
+            "id": 232,
+            "name": "Boss_Five",
+            "supercategory": ""
+        },
+        {
+            "id": 233,
+            "name": "Boss_Four",
+            "supercategory": ""
+        },
+        {
+            "id": 234,
+            "name": "Boss_One",
+            "supercategory": ""
+        },
+        {
+            "id": 235,
+            "name": "Boss_Six",
+            "supercategory": ""
+        },
+        {
+            "id": 236,
+            "name": "Boss_Three",
+            "supercategory": ""
+        },
+        {
+            "id": 237,
+            "name": "Boss_Two",
+            "supercategory": ""
+        },
+        {
+            "id": 238,
+            "name": "Exploration_Bondling",
+            "supercategory": ""
+        },
+        {
+            "id": 239,
+            "name": "Exploration_Expand",
+            "supercategory": ""
+        },
+        {
+            "id": 240,
+            "name": "Fox_Home_Feature",
+            "supercategory": ""
+        },
+        {
+            "id": 241,
+            "name": "Fox_Home_Town",
+            "supercategory": ""
+        },
+        {
+            "id": 242,
+            "name": "Open_Buff",
+            "supercategory": ""
+        },
+        {
+            "id": 243,
+            "name": "RealmRaid_Ryou_Fail",
+            "supercategory": ""
+        },
+        {
+            "id": 244,
+            "name": "RealmRaid_Ryou_Lock",
+            "supercategory": ""
+        },
+        {
+            "id": 245,
+            "name": "RealmRaid_Ryou_Not_Lock",
             "supercategory": ""
         }
     ]

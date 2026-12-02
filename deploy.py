@@ -72,8 +72,18 @@ _load_state = load_state  # 保留旧内部名兼容外部调用
 
 def _save_state(root, state):
     p = os.path.join(root, STATE_FILE)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+    # 临时文件 + os.replace 原子写：进程中途被杀也不会留下半截状态文件
+    fd, tmp = tempfile.mkstemp(prefix=STATE_FILE + ".", suffix=".tmp", dir=root)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _normalize_repo(repo):
@@ -134,10 +144,19 @@ def _archive_url(repo, ref_type, ref, mirror=None):
     return raw
 
 
-def get_remote_commit(repo, ref, proxy=None):
-    """查询指定分支/Tag/Commit 对应的远程最新 commit SHA（失败返回空串，不阻断下载）。"""
+def get_remote_commit(repo, ref, proxy=None, mirror=None):
+    """查询指定分支/Tag/Commit 对应的远程最新 commit SHA（失败返回空串，不阻断下载）。
+
+    镜像前缀（gh-proxy 等）同样可以代理 api.github.com，拼在 API 地址前即可走镜像查询。"""
+    url = f"https://api.github.com/repos/{repo}/commits/{ref}"
+    if mirror:
+        m = mirror.strip()
+        if m:
+            if not m.endswith("/"):
+                m += "/"
+            url = m + url
     try:
-        data = _fetch_json(f"https://api.github.com/repos/{repo}/commits/{ref}", proxy=proxy)
+        data = _fetch_json(url, proxy=proxy)
         return (data.get("sha") or "") if isinstance(data, dict) else ""
     except Exception:
         return ""
@@ -152,7 +171,9 @@ def _overlay_directory(src_dir, dst_dir):
         s = os.path.join(src_dir, entry)
         d = os.path.join(dst_dir, entry)
         if os.path.isdir(s):
-            for dirpath, _, filenames in os.walk(s):
+            for dirpath, dirnames, filenames in os.walk(s):
+                # 部署目录不需要字节码缓存，拷过去只会占空间且可能与旧 pyc 混杂
+                dirnames[:] = [n for n in dirnames if n != "__pycache__"]
                 rel = os.path.relpath(dirpath, s)
                 target_dir = d if rel == "." else os.path.join(d, rel)
                 os.makedirs(target_dir, exist_ok=True)
@@ -196,6 +217,10 @@ def _stamp_version(root, ref_type, ref):
     cfg_path = os.path.join(root, "src", "config.py")
     if not os.path.exists(cfg_path):
         return
+    if os.path.isdir(os.path.join(root, ".git")):
+        # git 工作树里改写 config.py 会弄脏工作区、干扰版本管理，跳过
+        print("[INFO] 检测到 .git 工作树，跳过改写 src/config.py 的版本标记")
+        return
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             txt = f.read()
@@ -218,13 +243,18 @@ def _stamp_version(root, ref_type, ref):
 def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
     repo = _normalize_repo(repo)
     state = _load_state(root)
-    remote_sha = get_remote_commit(repo, ref, proxy=proxy)
+    remote_sha = get_remote_commit(repo, ref, proxy=proxy, mirror=mirror)
     if (not force and remote_sha
             and state.get("repo") == repo
             and state.get("ref_type") == ref_type
             and state.get("ref") == ref
             and state.get("commit") == remote_sha):
         print(f"已是最新版本（{repo} @ {ref_type}:{ref} [{remote_sha[:12]}]），无需下载")
+        return False
+    if not force and not remote_sha:
+        # 无法判断远端版本（墙内直连失败/匿名限流）时视为「无法判断」而非需要更新：
+        # --auto 直接跳过本次下载，避免每次启动都强制全量重下
+        print(f"[WARN] 无法获取远端 commit（网络受限或接口限流），跳过本次检查：{repo} @ {ref_type}:{ref}")
         return False
 
     url = _archive_url(repo, ref_type, ref, mirror=mirror)
@@ -275,12 +305,39 @@ def install_deps(root, china=False):
     if not os.path.exists(req):
         print("[WARN] 未找到 requirements.txt，跳过依赖安装")
         return
-    cmd = [sys.executable, "-m", "pip", "install", "-r", req]
+    cmd = [sys.executable, "-m", "pip", "install"]
+    bundled_ok = os.path.isdir(os.path.join(root, "ok"))
+    tmp_req = None
+    if bundled_ok:
+        # 已内联 ok/ 框架目录的环境（pyappify 打包部署）：过滤掉仓库版框架依赖
+        # ok-script / pyappify，避免把 GitHub 版框架装进 bundled 解释器造成版本错乱
+        with open(req, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        kept = []
+        for ln in lines:
+            s = ln.strip()
+            if s and not s.startswith("#") and (s.startswith("ok-script") or s.startswith("pyappify")):
+                print(f"[INFO] 检测到内置 ok/ 框架目录，跳过框架依赖：{s}")
+                continue
+            kept.append(ln)
+        fd, tmp_req = tempfile.mkstemp(prefix="ok_req_", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.writelines(kept)
+        cmd += ["-r", tmp_req]
+    else:
+        cmd += ["-r", req]
     if china:
         cmd += ["-i", CHINA_PIP_INDEX]
     print("正在安装/更新 Python 依赖：", " ".join(cmd))
-    subprocess.check_call(cmd)
-    print("依赖安装完成")
+    try:
+        subprocess.check_call(cmd)
+        print("依赖安装完成")
+    finally:
+        if tmp_req:
+            try:
+                os.remove(tmp_req)
+            except OSError:
+                pass
 
 
 def _interactive_menu(root, proxy=None, mirror=None):
@@ -356,7 +413,16 @@ def main():
 
     if args.status:
         print(json.dumps(state, ensure_ascii=False, indent=2))
+        others = [n for n in ("repo", "branch", "tag", "commit", "auto", "launch",
+                              "list_refs", "install_deps") if getattr(args, n, None)]
+        if others:
+            print("[INFO] --status 只查看状态，其余参数已忽略：" + ", ".join(others))
         return
+
+    # --repo 单独给出而没有 ref 时，旧 state 的 ref 会被拿到新仓库上查询（必然 404），
+    # 直接报错要求补齐，而不是沿用旧 ref；--list-refs 只查列表，不需要 ref
+    if args.repo and not (args.branch or args.tag or args.commit) and not args.list_refs:
+        parser.error("--repo 需要配合 --branch / --tag / --commit 一起指定目标版本")
 
     if args.list_refs:
         branches, tags = list_remote_refs(repo, proxy=args.proxy)

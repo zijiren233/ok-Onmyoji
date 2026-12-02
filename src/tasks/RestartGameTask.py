@@ -13,5 +13,6 @@ class RestartGameTask(BaseOmjTask):
         self._humanize_reset()
         if self.restart_game():
             self.log_info("游戏重启成功", notify=True)
-        else:
-            self.log_error("游戏重启失败")
+            return True
+        self.log_error("游戏重启失败")
+        return False

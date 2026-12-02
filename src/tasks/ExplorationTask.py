@@ -4,6 +4,11 @@ import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 
+# 高频 OCR 目标词预编译：循环/轮询内复用，避免每圈重复 compile（行为不变）
+_RE_EXPLORE_LANDING = re.compile('探索|二十八')  # 章节落地页（详情页右下角「探索」/大地图「第二十八章」）
+_RE_REWARD_SCROLL = re.compile('获得奖励')       # 掉落/清扫奖励卷轴
+_RE_ROTATION = re.compile('轮换')                # 章节场景左下角「自动轮换」
+
 
 class ExplorationTask(BuffBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
@@ -158,12 +163,12 @@ class ExplorationTask(BuffBattleTask):
 
         else:  # 队员
             if not self.click_explore_entrance(time_out=6):  # 使用跨皮肤探索入口定位
-                self.log_warning("找不到探索 Home_Sign")
+                self.log_warning("找不到探索入口")
 
             if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
+                self.log_info("加成已开启")
             else:
-                self.log_info("not open buff")
+                self.log_info("加成未开启/开启失败")
 
             self.log_info("进入战斗")
             if self.Member_battle():
@@ -182,9 +187,9 @@ class ExplorationTask(BuffBattleTask):
         # 循环任务决策导航传 open_buff=False：仅进详情页读突破券，加成开关由外层控制
         if open_buff:
             if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
+                self.log_info("加成已开启")
             else:
-                self.log_info("not open buff")
+                self.log_info("加成未开启/开启失败")
         if not self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.82, 0.62, 0.92, 0.68)):
             self.log_info('探索大地图未识别到「二十八」章节入口')
         if not hard:
@@ -215,20 +220,23 @@ class ExplorationTask(BuffBattleTask):
             self.log_info('章节详情页未识别到「组队」按钮')
 
         if text:=self.ocr_and_click(['不公开','仅邀请',],box=self.box_of_screen(0.3457, 0.5653, 0.5074, 0.6243)):
-            self.log_info(f"OCR: {text}")
+            self.log_info("已设置队伍为不公开/仅邀请")
             self.click_relative(0.68,0.80,after_sleep=1)
         if text:=self.ocr_and_click('创建',box=self.box_of_screen(0.45, 0.68, 0.55, 0.74)):  # 创建困28队伍
-            self.log_info(f"OCR: {text}")
+            self.log_info("已点击创建队伍")
             self.click_relative(0.68,0.80,after_sleep=1)
             return True
         else:
             return False
 
     def Invitation(self):
+        # 好友留空 = 不邀请：空正则会匹配任意好友文本导致误点，直接按无需邀请成功返回
+        if not self.config.get("Friend 1"):
+            return True
         if text := self.wait_ocr(match=re.compile('协战|队伍'),
                                  box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
             self.log_info(f"OCR: {text}")
-        if self._invite_one(self.config["Friend 1"], (0.83, 0.34), (0.73, 0.09, 0.94, 0.24),
+        if self._invite_one(re.escape(self.config["Friend 1"]), (0.83, 0.34), (0.73, 0.09, 0.94, 0.24),
                             findmode=self.config.get("FindMode"),base_tabs=["好友", "跨区", "寮友"]):
             return True
         return False
@@ -257,11 +265,11 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
                 self.click(chest, after_sleep=random.uniform(0.8, 1.4))
                 continue
-            if self.ocr(match=re.compile('探索|二十八'),
+            if self.ocr(match=_RE_EXPLORE_LANDING,
                         box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
                 break
             # 掉落或清扫奖励弹出的「获得奖励」卷轴会遮挡后续流程，点击左上空白区关闭（避免点中心触发物品详情）
-            if self.ocr(match=re.compile('获得奖励'),
+            if self.ocr(match=_RE_REWARD_SCROLL,
                         box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
                 self.log_info("关闭获得奖励卷轴")
                 self.click_relative(0.2, 0.2, after_sleep=0.5)
@@ -378,12 +386,12 @@ class ExplorationTask(BuffBattleTask):
             self.log_info("清扫残留小纸人奖励")
             self.click(chest, after_sleep=random.uniform(0.8, 1.4))
             # 点击宝箱可能弹出「获得奖励」卷轴，点左上空白区关闭
-            if self.ocr(match=re.compile('获得奖励'),
+            if self.ocr(match=_RE_REWARD_SCROLL,
                         box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
                 self.click_relative(0.2, 0.2, after_sleep=0.5)
                 self.log_info("关闭获得奖励卷轴")
             return None
-        if self.ocr(match=re.compile('探索|二十八'),
+        if self.ocr(match=_RE_EXPLORE_LANDING,
                     box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
             return 'landing'
         self._empty_scans += 1
@@ -469,16 +477,17 @@ class ExplorationTask(BuffBattleTask):
             self._boss_done = False  # 每圈重置 Boss 完成状态
             self._empty_scans = 0    # 每圈重置空扫描计数
             self.handle_coop_invite()
-            # Friend 1 留空时跳过队友检测（避免空正则匹配任意文本）
-            if self.config["Friend 1"] and self.wait_ocr(match=re.compile(self.config["Friend 1"]),
-                             time_out=30,
-                             raise_if_not_found=False,
-                             box=self.box_of_screen(0.73, 0.09, 0.94, 0.24)):
-                self.sleep(1)
-                self.log_info("队友进入战斗")
-                self.click_relative(0.95,0.90,after_sleep=0.5)
-                self.log_info("点击挑战进入battle")
-            if self.wait_ocr(match=re.compile('轮换'),
+            # Friend 1 留空时跳过队友检测（避免空正则匹配任意文本），但「挑战」按钮仍需点击才能进战
+            if self.config["Friend 1"]:
+                if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
+                                 time_out=30,
+                                 raise_if_not_found=False,
+                                 box=self.box_of_screen(0.73, 0.09, 0.94, 0.24)):
+                    self.sleep(1)
+                    self.log_info("队友进入战斗")
+            self.click_relative(0.95,0.90,after_sleep=0.5)
+            self.log_info("点击挑战进入battle")
+            if self.wait_ocr(match=_RE_ROTATION,
                             box=self.box_of_screen(*self.ROTATION_BOX), time_out=10):
                 self.sleep(1)
                 self.log_info("进入战斗页面")
@@ -509,11 +518,11 @@ class ExplorationTask(BuffBattleTask):
                     self.ocr_and_click("确定",box=self.box_of_screen(0.34, 0.39, 0.67, 0.66))
                 else:
                     break
-        if self.ocr_and_click("取消",box=self.box_of_screen(0.33, 0.55, 0.48, 0.66)):
-            self.Back_Home()
-            return True
-        else:
-            return False
+        # 收尾：尽力关闭「取消」章节结算弹窗，随后无条件回主页（参照 Alone_battle 收尾）
+        if self.ocr_and_click("取消", box=self.box_of_screen(0.33, 0.55, 0.48, 0.66), time_out=1):
+            self.log_info("关闭章节结算弹窗")
+        self.Back_Home()
+        return True
 
     def Member_battle(self):
 
@@ -541,7 +550,7 @@ class ExplorationTask(BuffBattleTask):
                                        box=self.B('Invitation_Confirm'),
                                        raise_if_not_found=False, time_out=300, after_sleep=1):
                 self.log_info("进入组队页面")
-                if self.wait_ocr(match=re.compile('轮换'),
+                if self.wait_ocr(match=_RE_ROTATION,
                                  box=self.box_of_screen(*self.ROTATION_BOX), time_out=30):
                     self.log_info("进入战斗页面")
                 if self.count == 1:
@@ -550,12 +559,22 @@ class ExplorationTask(BuffBattleTask):
                 for _ in range(2):
                     if not battle():
                         return False
-                # 队员跟随队长进战不自行导航，采用 pre_action=battle 等战、condition=_explore_final_battle 扫 Boss 的轮询
-                if not self.wait_until(self._explore_final_battle,
+                # 队员跟随队长进战不自行导航，采用 pre_action 等战、condition 扫 Boss 的轮询；
+                # battle() 返回 False（战败/超时）时置标记让 condition 短路，避免干等 600 秒
+                battle_failed = False
+
+                def battle_checked():
+                    nonlocal battle_failed
+                    if not battle():
+                        battle_failed = True
+
+                if not self.wait_until(lambda: battle_failed or bool(self._explore_final_battle()),
                                        time_out=600, settle_time=0,
-                                       pre_action=battle,
+                                       pre_action=battle_checked,
                                        raise_if_not_found=False,
                                        ):
+                    return False
+                if battle_failed:
                     return False
                 if self.wait_click_feature('Back', threshold=0.7,
                                            box=self.B('Back'),
@@ -610,7 +629,7 @@ class ExplorationTask(BuffBattleTask):
             self.handle_coop_invite()
             self.sleep(random.uniform(0.8, 1.4))
             # 场景退出后可能落在章节详情页（「探索」）或探索大地图（「第二十八章」），合并扫描一次定位
-            hit = self.wait_ocr(match=re.compile('探索|二十八'), time_out=6,
+            hit = self.wait_ocr(match=_RE_EXPLORE_LANDING, time_out=6,
                                 box=self.box_of_screen(0.68, 0.62, 0.93, 0.94),
                                 raise_if_not_found=False)
             # 显式优先右下角「探索」；注意 wait_ocr 超时返回 None 而非空列表，迭代前必须判空
@@ -655,14 +674,14 @@ class ExplorationTask(BuffBattleTask):
                     self._mark_daily_capped('探索')
                     self.log_info("探索今日次数已达上限，本阶段结束")
                     return False
-                if self.wait_ocr(match=re.compile('轮换'),
+                if self.wait_ocr(match=_RE_ROTATION,
                                  box=self.box_of_screen(*self.ROTATION_BOX),
                                  raise_if_not_found=False, time_out=0.3):
                     scene_opened = True
                     break
                 self.sleep(0.15)
             if not scene_opened:
-                scene_opened = bool(self.wait_ocr(match=re.compile('轮换'),
+                scene_opened = bool(self.wait_ocr(match=_RE_ROTATION,
                                                   box=self.box_of_screen(*self.ROTATION_BOX),
                                                   time_out=10, raise_if_not_found=False))
             if scene_opened:
@@ -673,6 +692,9 @@ class ExplorationTask(BuffBattleTask):
                 self._ensure_auto_rotation()
             for _ in range(3):
                 battle()
+                if self._entry_give_up():
+                    # 命中每日上限或连续进战失败，不再白点剩余场次
+                    break
             if not self.wait_until(
                     lambda: self._boss_done or self._entry_give_up(),
                     time_out=600, settle_time=0,

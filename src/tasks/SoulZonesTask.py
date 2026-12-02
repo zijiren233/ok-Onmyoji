@@ -195,8 +195,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 Soul")
             self.info_set("步骤", "进入Soul")
-        elif text:=self.ocr_and_click(['御魂','御','魂'],1,box=self.box_of_screen(0.18, 0.86, 0.26, 0.99)):
-            self.log_info(f"OCR: {text}")
+        elif self.ocr_and_click(['御魂','御','魂'],1,box=self.box_of_screen(0.18, 0.86, 0.26, 0.99)):
+            self.log_info("已点击「御魂」入口")
         else:
             self.log_info('找不到Soul')
             return False

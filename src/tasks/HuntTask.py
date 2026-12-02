@@ -17,7 +17,7 @@ class HuntTask(BaseBattleTask):
         ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
         ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
-        ("step", "解锁流程换预设 → 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
+        ("step", "「锁定队伍」开启时在准备页换预设（不解锁锁定）→ 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
         ("step", "等 Battle_Success（BattleTime 上限）", "没等到 → 战斗失败 return False"),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -48,11 +48,15 @@ class HuntTask(BaseBattleTask):
         if self.config["Preset Enable"]:
             self.SwitchSoul_by_num(self.group, self.team)
 
-        self.hunt_page()
+        if not self.hunt_page():
+            self.log_warning("没有进入狩猎战页面")
+            self.Back_Home()
+            return False
         if self.battle():
             self.Back_Home()
             return True
-        else:return False
+        else:
+            return False
     def hunt_page(self):
         if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
                                         box=self.B('YinYang_Lodge'),
@@ -110,5 +114,6 @@ class HuntTask(BaseBattleTask):
             return True
         else:
             self.log_info("战斗失败")
+            self.Back_Home()
             return False
 

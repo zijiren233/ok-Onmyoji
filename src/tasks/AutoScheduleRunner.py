@@ -9,11 +9,18 @@ from ok.util.config import Config
 from src.globals import ALL_TASK_NAMES, TASK_MAP, migrate_legacy_task_names
 
 
-# ---- 文件路径 ----
-def _cfg_path(filename):
-    return os.path.join(Config.config_folder, filename)
+DEFAULT_TIME = "2000.1.1 0:00"
+DEFAULT_INTERVAL = "24:00"
 
-CONFIG_FILE = _cfg_path("schedule_runner.json")       # 唯一数据源：{任务: {enabled, last_run, interval, next_run}}
+
+# ---- 文件路径 ----
+def _config_file():
+    """延迟读取 Config.config_folder，确保多开子目录生效后再拼接路径。"""
+    return os.path.join(Config.config_folder or "configs", "schedule_runner.json")
+
+
+# 保留模块级常量兼容外部引用（如诊断项读取默认路径）
+CONFIG_FILE = _config_file()
 
 
 # ---- 解析工具 ----
@@ -28,14 +35,14 @@ def parse_time(s):
         return None
 
 def parse_interval(s):
-    """ "H:MM" → 分钟数 """
+    """ "H:MM" 或小时数（支持全角冒号与小数小时） → 分钟数 """
     try:
-        s = str(s).strip()
+        s = str(s).strip().replace("：", ":")
         if ":" in s:
             h, m = s.split(":")
             return max(1, int(h.strip() or 0) * 60 + int(m.strip() or 0))
-        return max(1, int(float(s)) * 60)
-    except (ValueError, IndexError):
+        return max(1, round(float(s) * 60))
+    except (ValueError, IndexError, OverflowError):
         return 60
 
 def fmt_time(dt):
@@ -45,22 +52,38 @@ def fmt_time(dt):
 
 # ---- 默认配置 ----
 def _default_schedules():
-    return {n: {"enabled": False, "last_run": "2000.1.1 0:0", "interval": "24:0",
-                "next_run": "2000.1.1 0:0"} for n in ALL_TASK_NAMES}
+    return {n: {"enabled": False, "last_run": DEFAULT_TIME, "interval": DEFAULT_INTERVAL,
+                "next_run": DEFAULT_TIME} for n in ALL_TASK_NAMES}
 
 
-# ---- JSON 读写 ----
-def _load_cfg():
+# ---- JSON 读写（按文件 mtime 缓存，避免每秒轮询重复读盘） ----
+_cfg_cache = {"path": None, "sig": None, "data": None}
+
+
+def _load_cfg(use_cache=True):
+    path = _config_file()
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return migrate_legacy_task_names(json.load(f))
-    except (FileNotFoundError, json.JSONDecodeError):
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+        if use_cache and _cfg_cache["path"] == path and _cfg_cache["sig"] == sig and _cfg_cache["data"] is not None:
+            return _cfg_cache["data"]
+        with open(path, "r", encoding="utf-8") as f:
+            data = migrate_legacy_task_names(json.load(f))
+        if use_cache:
+            _cfg_cache.update({"path": path, "sig": sig, "data": data})
+        return data
+    except (OSError, json.JSONDecodeError):
+        if use_cache:
+            _cfg_cache.update({"path": None, "sig": None, "data": None})
         return {"schedules": _default_schedules()}
 
 def _save_cfg(data):
-    os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+    path = _config_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+    # 写回后立即失效缓存，防止后续读盘命中旧快照
+    _cfg_cache.update({"path": None, "sig": None, "data": None})
 
 
 class ScheduleRunner(TriggerTask,BaseOmjTask):
@@ -73,7 +96,7 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
   长休息 Long Rest Minutes（默认 120 分钟）。**休息截止时间会持久保存**
   （休息期内每秒轮询都维持休息状态，到点自动恢复）。
 - 作息拦截不更新 next_run——休息结束后的下一次触发会再轮到它。
-- 任务触发前即更新 last_run 与 next_run，无论执行成功或失败均按间隔照常排入下一轮；同一任务连续失败 3 次推送一次、之后每 10 次再提醒；调度器自身被停止就不再启动下一个到期任务。"""
+- 确认启动子任务前更新并保存 last_run 与 next_run，无论执行成功或失败均按间隔照常排入下一轮；同一任务连续失败 3 次推送一次、之后每 10 次再提醒；调度器自身被停止后立即中断，不启动也不推进后续到期任务。"""
     FLOW_CHART = [
         ("start", "启动：后台调度器（每 N 秒轮询 schedule_runner.json）"),
         ("step", "未登录 → 等登录（120s，超时报失败）"),
@@ -93,12 +116,12 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                                     ("step", "暂不启动", "状态变化才打一条日志（notify）；不更新 next_run"),
                                 ]),
                                 ("放行", [
-                                    ("step", "更新 last_run / next_run（now + interval）"),
                                     ("dec", "调度器已被停止?", [
                                         ("是", [
-                                            ("note", "当前到期任务也不启动（默认 2000.1.1 会让所有启用行同时到期）"),
+                                            ("note", "立即中断，不更新 next_run 也不启动后续到期任务"),
                                         ]),
                                         ("否", [
+                                            ("step", "更新并保存 last_run / next_run（now + interval）", "绕过缓存直写磁盘，界面即时可见"),
                                             ("step", "启动子任务执行"),
                                             ("dec", "执行失败?", [
                                                 ("是", [
@@ -117,7 +140,6 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 ]),
             ]),
         ]),
-        ("step", "有变更 → 保存调度配置（界面即时可见）"),
         ("end", "本轮轮询结束"),
     ]
 
@@ -159,18 +181,21 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
         self._humanize_reset()
         self.trigger_count += 1
         self.log_debug(f'后台调度器轮询第 {self.trigger_count} 次')
-        now = datetime.now()
         cfg = _load_cfg()
         schedules = cfg.get("schedules", _default_schedules())
         changed = False
-        self.log_debug(f"调度轮询：{fmt_time(now)}，间隔 {self.trigger_interval} 秒")
+        self.log_debug(f"调度轮询：{fmt_time(datetime.now())}，间隔 {self.trigger_interval} 秒")
         if self.logged_in is False:
             self.log_info("未登录，等待进入游戏主页")
             if not self.wait_until(condition=lambda: self.base_scene(),
                                    time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False):
                 self.log_warning("登录失败，请检查环境")
                 return False
+            self.logged_in = True
         for name, s in schedules.items():
+            # 调度器已停止则立即中断，不推进任何未执行任务的调度周期
+            if not self.enabled:
+                break
             if not s.get("enabled") or name not in TASK_MAP:
                 continue
             self.log_debug(f"检查调度行：{name}，下次运行 {s.get('next_run', '未设置')}")
@@ -178,6 +203,7 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
             if next_run is None:
                 continue
 
+            now = datetime.now()
             if now >= next_run:                                    # 时间到了
                 from ok import og
                 if not og.my_app.logged_in:
@@ -191,20 +217,24 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                         self.log_info(f"作息：{why}，暂不启动 {name}", notify=True)
                     continue
                 self._sched_rest_log = ''
-                s["last_run"] = fmt_time(now)
+                # 确认仍处于启用状态且本轮确实执行该任务后，再写回 last_run 与 next_run
+                if not self.enabled:
+                    break
 
                 next_time = now + timedelta(
                     minutes=parse_interval(
-                        s.get("interval", "6:0")
+                        s.get("interval", DEFAULT_INTERVAL)
                     )
                 )
-
-                s["next_run"] = fmt_time(next_time)
-
+                # 写回前绕过缓存直读最新磁盘配置，避免覆盖面板期间的修改
+                latest_cfg = _load_cfg(use_cache=False)
+                latest_schedules = latest_cfg.setdefault("schedules", _default_schedules())
+                row = latest_schedules.setdefault(name, dict(s))
+                row["last_run"] = fmt_time(now)
+                row["next_run"] = fmt_time(next_time)
+                _save_cfg(latest_cfg)
                 changed = True
-                # 调度器已停止则立即中断，避免同时到期的后续任务继续启动
-                if not self.enabled:
-                    break
+
                 ok = self._execute_task(name)
                 if not ok:
                     # 同一任务连续失败第 3 次推送提醒，之后每 10 次再提醒，不自动停用该调度行
@@ -214,11 +244,6 @@ class ScheduleRunner(TriggerTask,BaseOmjTask):
                 else:
                     self._sched_streak(name, ok=True)
 
-                # 立即保存，让界面即时可见
-                _save_cfg(cfg)
-
-        if changed:
-            _save_cfg(cfg)                                         # 持久化
         return changed
 
     # ==================== 执行任务 ====================

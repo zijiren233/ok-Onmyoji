@@ -34,6 +34,9 @@ class HomeNavMixin:
     # 被挤下线标记：进程级跨任务实例与调度重试共享去重状态（BaseOmjTask 继承此属性，勿在子类单独覆写）
     _kicked_offline = False
 
+    # 「正在连接」单次调用内的最大原地重试次数（60 次 × 10 秒 ≈ 10 分钟），超限后交回调用方正常恢复
+    _CONNECTING_MAX_RETRIES = 60
+
     def into_explore(self):
         """进入探索页：按当前庭院皮肤选择入口，失败时回退另一皮肤特征。"""
         return self.click_explore_entrance(time_out=6)
@@ -170,8 +173,12 @@ class HomeNavMixin:
         return True
 
     def unexpected_error(self):
-        """检测意外弹窗并处理。返回 True 表示已处理，False 表示无需处理。"""
-        if text := self.ocr(
+        """检测意外弹窗并处理。返回 True 表示已处理，False 表示无需处理。
+
+        「正在连接」时等待 10 秒后原地复查（while 循环，最多重试 _CONNECTING_MAX_RETRIES 次，
+        超限告警后返回 False 交由调用方继续正常恢复流程），其余弹窗命中即处理。"""
+        retries = 0
+        while text := self.ocr(
             match=re.compile('正在连接|断开|重新连接|其他设备'),
             box=self.box_of_screen(0.34, 0.36, 0.66, 0.65),
         ):
@@ -179,9 +186,13 @@ class HomeNavMixin:
             self.log_info(f"检测到意外弹窗: {msg}")
 
             if re.search('正在连接', msg):
+                retries += 1
+                if retries > self._CONNECTING_MAX_RETRIES:
+                    self.log_warning(f"「正在连接」已等待 {self._CONNECTING_MAX_RETRIES} 次，交由正常恢复流程处理")
+                    return False
                 self.log_info("网络问题，等待10秒后重试...")
                 self.sleep(10)
-                return self.unexpected_error()
+                continue
 
             if re.search('断开|重新连接', msg):
                 self.log_info("游戏已断开连接，重启游戏")
@@ -190,6 +201,8 @@ class HomeNavMixin:
             if re.search('其他设备', msg):
                 self.log_info("检测到其他设备登录，重启游戏")
                 return self.restart_game()
+
+            break  # 命中弹窗但不属于任何已知类型，交回调用方
 
         return False
 

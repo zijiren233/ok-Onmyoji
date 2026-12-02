@@ -69,12 +69,17 @@ class ProfileBar(QFrame):
         self.pill.hide()
         row.addWidget(self.pill)
 
+        # 可复用的提示定时器：连续 flash 时先停旧再启新，避免旧定时器提前藏掉新提示
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setSingleShot(True)
+        self._flash_timer.timeout.connect(self.pill.hide)
+
         lay.addWidget(self.card)
 
     def resizeEvent(self, event):
         """窄宽度自适应：从右往左隐藏按钮（删除→应用→保存），保证下拉框永不重叠。"""
         super().resizeEvent(event)
-        if not hasattr(self, 'save_btn'):
+        if not hasattr(self, 'delete_btn'):  # 最后创建的按钮，存在即代表三个按钮都已建好
             return
         lay = self.card.layout()
         margins = lay.contentsMargins()
@@ -163,7 +168,8 @@ class ProfileBar(QFrame):
         self.pill.set_tone(tone)
         self.pill.setText(text)
         self.pill.show()
-        QTimer.singleShot(2500, self.pill.hide)
+        self._flash_timer.stop()
+        self._flash_timer.start(2500)
 
     def _on_save(self):
         if self._task is None or self._profiles is None:

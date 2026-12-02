@@ -39,6 +39,7 @@ class HeroTask(BuffBattleTask):
             return False
         if not self.battle_page():
             return False
+        self.Back_Home()
         return True
 
 
@@ -46,9 +47,9 @@ class HeroTask(BuffBattleTask):
         self.into_explore()
 
         if self.open_buff(self.config.get("Buff Enable", [])):
-            self.log_info("open buff")
+            self.log_info("加成开启成功")
         else:
-            self.log_info("not open buff")
+            self.log_info("加成未开启")
 
         if self.wait_click_feature('Exploration_Hero', threshold=0.7,
                                         box=self.B('bottom'),
@@ -57,15 +58,19 @@ class HeroTask(BuffBattleTask):
         if self.wait_ocr(match=re.compile("英杰|试炼"), box=self.box_of_screen(0, 0, 0.2, 0.2),
                          time_out=6,raise_if_not_found=False):
             self.log_info("进入英杰试炼")
-        if res := self.wait_ocr(box=self.box_of_screen(0.02, 0.85, 0.11, 0.97),
-                         time_out=6,raise_if_not_found=False):
-            text = str(res)
-            if "藤原" in text:
-                self.israikou = False
-            elif "源氏" in text:
-                self.israikou = True
-            else:
-                return False
+        res = self.wait_ocr(box=self.box_of_screen(0.02, 0.85, 0.11, 0.97),
+                            time_out=6, raise_if_not_found=False)
+        if not res:
+            self.log_warning("未识别到当前英杰页签")
+            return False
+        text = str(res)
+        if "藤原" in text:
+            self.israikou = False
+        elif "源氏" in text:
+            self.israikou = True
+        else:
+            self.log_warning(f"未识别到英杰名称: {text}")
+            return False
 
         if self.config["Hero"] == "源赖光" and not self.israikou:
             self.sleep(1)
@@ -115,6 +120,7 @@ class HeroTask(BuffBattleTask):
             return False
     def battle(self):
         self.count = 1
+        self._no_challenge = 0  # 入口清零连败计数，避免实例复用残留
 
         if self.config["Lock Team Enable"]:
             # 解锁状态 准备换队伍
@@ -123,20 +129,24 @@ class HeroTask(BuffBattleTask):
             # 不换
             self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
-            if self.count == 1:
-                self.log_info("进入检测1")
-                if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
-
-                self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
-            else:
-                self.click_green(self.green, self.GreenNum)
+            if self.count >= 2 and self.config["Lock Team Enable"]:
+                # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
+                self.log_info("第二场起重新锁定阵容")
+                self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
 
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
                                 time_out=6,raise_if_not_found=False):
                 self._no_challenge = 0   # 成功点中即清零：实例跨轮复用，残留计数会让下一轮 OCR 抖动误判连败
                 self.log_info("进入战斗")
+                if self.count == 1:
+                    self.log_info("进入检测1")
+                    if self.config["Lock Team Enable"]:
+                        self.Change_team(self.group, self.team)
+
+                    self.log_info("检测是否为自动")
+                    self.change_auto(self.green, self.GreenNum)
+                else:
+                    self.click_green(self.green, self.GreenNum)
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
                     self.log_warning("战斗失败！！")
@@ -148,7 +158,7 @@ class HeroTask(BuffBattleTask):
                 self.count += 1
             else:
                 # 连续找不到「挑战」（当日次数用尽/入口异常）时按上限退出，避免空转
-                self._no_challenge = getattr(self, '_no_challenge', 0) + 1
+                self._no_challenge += 1
                 if self._no_challenge >= 3:
                     self.log_warning("连续 3 次找不到「挑战」按钮，结束英杰试炼")
                     return False

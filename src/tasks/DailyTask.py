@@ -1,3 +1,5 @@
+import re
+
 from src.tasks.BaseOmjTask import BaseOmjTask
 
 
@@ -42,6 +44,12 @@ class DailyTask(BaseOmjTask):
                                         box=self.B('Home_Sign'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("找不到签到入口 Home_Sign")
+            if self.In_Home():
+                # 已在主页但无签到入口（如已签过），跳过庭院签到继续礼包屋
+                self.log_info("已在主页，跳过庭院签到")
+                return True
+            self.log_warning("不在主页且找不到签到入口")
+            return False
         self.log_info("进入签到页面")
         self.click_relative(0.92, 0.22, after_sleep=1)
 
@@ -82,17 +90,21 @@ class DailyTask(BaseOmjTask):
         if not self.wait_until(check, time_out=5, settle_time=0, raise_if_not_found=False):
             self.log_warning("没有签到或者签到失败")
         # 跳过
-        if not self.wait_click_feature('Sign_Daily_Skip', threshold=0.7,
-                                        box=self.B('Sign_Daily_Skip'),
-                                        raise_if_not_found=False, time_out=6):
+        skipped = self.wait_click_feature('Sign_Daily_Skip', threshold=0.7,
+                                          box=self.B('Sign_Daily_Skip'),
+                                          raise_if_not_found=False, time_out=6)
+        if not skipped:
             if texts := self.ocr(box=self.B('ocr_skip_topright'), match='跳过'):
                 self.click_box(texts[0], after_sleep=2)
-                self.log_info( "跳过")
-                if not self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
-                                                box=self.B('Daily_New_Cancel'),
-                                                raise_if_not_found=False, time_out=6):
-                    self.log_warning("找不到万花关闭")
-                    self.click_relative(0.9, 0.09, after_sleep=1)
+                self.log_info("跳过")
+                skipped = True
+        if skipped:
+            # 两种跳过方式命中后统一关闭万花弹窗
+            if not self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
+                                           box=self.B('Daily_New_Cancel'),
+                                           raise_if_not_found=False, time_out=6):
+                self.log_warning("找不到万花关闭")
+                self.click_relative(0.9, 0.09, after_sleep=1)
 
         # 签到成功
         if not self.wait_click_feature('Daily_Sign_Success', threshold=0.7,
@@ -135,9 +147,9 @@ class DailyTask(BaseOmjTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=2):
             self.log_info("找不到Gift_Daily_Finish")
 
-        if self.ocr_and_click(['获得', '奖励'], box=self.box_of_screen(0.35, 0.24, 0.65, 0.37),
-                              raise_if_not_found=False):
-            self.log_info("找到获得奖励")
+        if self.wait_ocr(match=re.compile('获得|奖励'), box=self.box_of_screen(0.35, 0.24, 0.65, 0.37),
+                         raise_if_not_found=False, time_out=6):
+            self.log_info("找到获得奖励卷轴，点击左上空白关闭")
             self.sleep(0.5)
             self.click_relative(0.2, 0.2, after_sleep=0.5)
         else:

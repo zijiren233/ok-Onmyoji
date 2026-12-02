@@ -146,9 +146,8 @@ def main():
 
     h, w = img.shape[:2]
     BASE_WIDTH, BASE_HEIGHT = w, h
-    scale = min(1.0, 900 / h)
-    display_w, display_h = int(w * scale), int(h * scale)
-    img_resized = cv2.resize(img, (display_w, display_h))
+    # 高、宽双约束缩放：竖图限高 900，宽图限宽 1500，避免窗口超出屏幕
+    scale = min(1.0, 900 / h, 1500 / w)
 
     window_name = f"Coordinate Picker — {os.path.basename(img_path)}  [{w}×{h}]  scale={scale:.2f}"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
@@ -165,6 +164,10 @@ def main():
         cv2.imshow(window_name, display)
         key = cv2.waitKey(50) & 0xFF
 
+        # 窗口被 X 关闭后 HighGUI 句柄失效，继续循环只会刷错误
+        if cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) < 1:
+            break
+
         if key == ord('q') or key == 27:
             break
         elif key == ord('c'):
@@ -174,8 +177,10 @@ def main():
             print("--- 已清除所有标记 ---")
         elif key == ord('s'):
             save_path = os.path.splitext(img_path)[0] + "_marked.png"
-            cv2.imwrite(save_path, draw_overlay(img_resized, scale))
-            print(f"已保存截图: {save_path}")
+            if cv2.imwrite(save_path, draw_overlay(img_resized, scale)):
+                print(f"已保存截图: {save_path}")
+            else:
+                print(f"保存失败: {save_path}")
 
     cv2.destroyAllWindows()
 
