@@ -48,7 +48,6 @@ class WantedQuestsTask(BaseBattleTask):
         }
         self.count = 1 #打到第几个了
         self.trigger_count = 1 #战斗了几次
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
 
         while self.count <= 4:
 
@@ -114,7 +113,7 @@ class WantedQuestsTask(BaseBattleTask):
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
+                    self.Change_team(*self._preset_position)
 
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)

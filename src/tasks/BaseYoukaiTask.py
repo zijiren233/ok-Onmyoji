@@ -79,9 +79,7 @@ class BaseYoukaiTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
 
         status = self.config["UserStatus"]
         if status == "队长":
@@ -203,7 +201,7 @@ class BaseYoukaiTask(BuffBattleTask):
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("点击开战，进入战斗")
             if self.config["Lock Team Enable"]:
-                self.Change_team(self.group, self.team)
+                self.Change_team(*self._preset_position)
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
@@ -236,7 +234,7 @@ class BaseYoukaiTask(BuffBattleTask):
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             if self.config["Lock Team Enable"]:
-                self.Change_team(self.group, self.team)
+                self.Change_team(*self._preset_position)
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:
@@ -292,7 +290,7 @@ class BaseYoukaiTask(BuffBattleTask):
                 return False
 
             if self.config["Lock Team Enable"]:
-                self.Change_team(self.group, self.team)
+                self.Change_team(*self._preset_position)
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
             else:

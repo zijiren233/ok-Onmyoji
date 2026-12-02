@@ -133,19 +133,12 @@ class VerifyRyouPage(VerifyTask):
 
 class VerifySwitchPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "式神录预设换队（从主页）"
-    DESC = "按本任务配置的 Preset Team / Team Name 进式神录换预设队伍，核对换队成功并回到主页。"
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # 循环任务基类已移除 Preset Team，本项验证通用式神录换队流程，需补回该配置项
-        self.default_config.setdefault("Preset Team", "1,1")
-        self.config_description.setdefault(
-            "Preset Team", "预设队伍编号，格式：组,队（如 1,1）；留空则按 Team Name 名字搜索")
+    DESC = "按本任务配置的 Team Name 进式神录换预设队伍，核对换队成功并回到主页。"
 
     def verify(self):
         self.in_home_and_back()
-        preset = self._resolve_preset(self.config["Preset Team"])
-        if not self.check("预设配置可解析（Preset Team 或 Team Name）", preset is not None, str(preset)):
+        preset = self._resolve_preset()
+        if not self.check("已填 Team Name", preset is not None, str(preset)):
             return False
         self.check("式神录换队成功", self.switch_preset_team(preset))
         self.back_home_checked("换队后")
@@ -154,18 +147,14 @@ class VerifySwitchPreset(VerifyTask):
 
 class VerifyRaidPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "突破页队伍预设换队（不打）"
-    DESC = ("主页→探索→结界突破：在个人页与阴阳寮页分别按名字（RealmRaid_Team / RyouToppa_Team，留空取 Team Name）"
-            "通过右下角「队伍预设」选队出战并截图，随后回主页。只换队不打，会改变突破锁定阵容；编号模式请用「式神录预设换队」。")
+    DESC = ("主页→探索→结界突破：在个人页与阴阳寮页按 Team Name（可配 Group Name 定位分组）"
+            "通过右下角「队伍预设」选队出战并截图，随后回主页。只换队不打，会改变突破锁定阵容。")
 
     def verify(self):
         self.in_home_and_back()
-        spec = self._resolve_preset(self.config.get("RealmRaid_Team", ""))
-        ryou = self._resolve_preset(self.config.get("RyouToppa_Team", ""))
-        if not self.check("队伍配置可解析（RealmRaid_Team / RyouToppa_Team 留空时用 Team Name）",
-                          spec is not None and ryou is not None, f"个人={spec} 寮={ryou}"):
-            return False
-        if not self.check("名字模式（本验证项只覆盖按名字选队；编号模式见「式神录预设换队」）",
-                          spec[0] == 'name' and ryou[0] == 'name', f"个人={spec} 寮={ryou}"):
+        spec = self._resolve_preset()
+        if not self.check("已填 Team Name（个人/寮两页共用该队伍）",
+                          spec is not None, f"spec={spec}"):
             return False
         self._raid_page_teams = None
         if not self.check("进入突破页", self.RealmRaid_page()):
@@ -175,7 +164,7 @@ class VerifyRaidPreset(VerifyTask):
         self.click_relative(0.95, 0.6)
         self.sleep(0.8)
         self.snapshot("突破页-阴阳寮")
-        self.check(f"寮页：在「队伍预设」里选中「{ryou[1]}」并出战", self.switch_team_by_page_preset(ryou[1]))
+        self.check(f"寮页：在「队伍预设」里选中「{spec[1]}」并出战", self.switch_team_by_page_preset(spec[1]))
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
                                 box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)
         self.Back_Home()
@@ -470,17 +459,14 @@ class VerifyLoopConfig(VerifyTask):
         if not c.get("Buff Enable"):
             notes.append("未勾选 Buff Enable：探索阶段不开任何加成")
         if self._humanize_gap_minutes() is None:
-            notes.append("Humanize 关闭或格式非法（正确示例 1,10,25）")
+            notes.append("伪装人类（Humanize Enable）未开启：循环期间不休息、不摸鱼")
         if c.get("Preset Enable"):
-            # 困28使用游戏内自动轮换，仅校验突破页的两个队伍预设配置
-            for label, key, required in (("个人突破预设", "RealmRaid_Team", True),
-                                         ("寮突破预设", "RyouToppa_Team", bool(c.get("RyouToppa")))):
-                spec = self._resolve_preset(c.get(key, ""))
-                if spec is None:
-                    msg = f"{label}（{key}='{c.get(key)}'）无法解析：既不是 组,队 数字，也没有填 Team Name"
-                    (problems if required else notes).append(msg)
-                else:
-                    self.log_info(f"  {label}: {'编号 ' + str(spec[1:]) if spec[0] == 'num' else '按名字「' + spec[1] + '」'}")
+            # 困28使用游戏内自动轮换；突破页按 Team Name 换队
+            spec = self._resolve_preset()
+            if spec is None:
+                problems.append("开启了预设换队但未填 Team Name")
+            else:
+                self.log_info(f"  突破预设: 按名字「{spec[1]}」")
         else:
             notes.append("Preset Enable 未开启：突破页不换队，用当前锁定阵容（探索困28用游戏内自动轮换）")
         for n in notes:
@@ -645,8 +631,8 @@ class VerifyRaidOne(VerifyTask):
         if self.config["Preset Enable"]:
             # 进页后通过右下角「队伍预设」面板应用个人突破队伍
             self.check("突破页「队伍预设」应用队伍",
-                       self._apply_raid_team(self._resolve_preset(self.config.get("RealmRaid_Team", "")), 'personal'),
-                       f"spec={self._resolve_preset(self.config.get('RealmRaid_Team', ''))}（None=未配置队伍）")
+                       self._apply_raid_team(self._resolve_preset(), 'personal'),
+                       f"spec={self._resolve_preset()}（None=未填 Team Name）")
         self.personal_wait_refresh = False
         ok = self.realmraid_battle(max_attacks=1)
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
@@ -673,8 +659,8 @@ class VerifyRyouRaid(VerifyTask):
         if self.config["Preset Enable"]:
             # 进页后通过右下角「队伍预设」面板应用寮突破队伍
             self.check("寮页「队伍预设」应用队伍",
-                       self._apply_raid_team(self._resolve_preset(self.config.get("RyouToppa_Team", "")), 'ryou'),
-                       f"spec={self._resolve_preset(self.config.get('RyouToppa_Team', ''))}（None=未配置队伍）")
+                       self._apply_raid_team(self._resolve_preset(), 'ryou'),
+                       f"spec={self._resolve_preset()}（None=未填 Team Name）")
         ok = self.ryoutoppa_battle()
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
                                 box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)

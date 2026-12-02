@@ -44,9 +44,7 @@ class HuntTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
 
         if not self.hunt_page():
             self.log_warning("没有进入狩猎战页面")
@@ -99,7 +97,7 @@ class HuntTask(BaseBattleTask):
                          raise_if_not_found=False):
             self.log_info("进入狩猎战战斗页面")
         if self.config["Lock Team Enable"]:
-            self.Change_team(self.group, self.team)
+            self.Change_team(*self._preset_position)
         self.sleep(1)
         self.log_info("点击准备")
         self.click_rect_random((0.87, 0.73, 0.96, 0.86))

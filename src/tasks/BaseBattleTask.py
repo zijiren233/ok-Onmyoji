@@ -22,34 +22,29 @@ class BaseBattleTask(BaseOmjTask):
             5: (0.79, 0.75),
             6: (0.44, 0.85),
         }
-        self.group = 0
-        self.team = 0
-
         self.trigger_count = 1  # 累计启动次数
         self.count = 1  # 本轮战斗次数
 
         self.default_config.update({
-            "Humanize": "1,10,25",
             "Lock Team Enable": False,
             "Preset Enable": False,
-            "Group Name": "",
             "Team Name": "",
-            "Preset Team": "1,1",
-            "AttackNumber":1,
+            "Preset Group": 1,
+            "Preset Team": 1,
+            "AttackNumber": 1,
             "Time Limit": 0,
             "BattleTime": 180,
             "Green Enable": 0,
         })
 
         self.config_description.update({
-            "Humanize": "伪装人类（时间制）：单人模式下每隔下限~上限分钟在战斗间隙随机休息一次，与战斗快慢无关，格式为 开关,下限,上限（如 1,10,25，1 开启、0 关闭）；队长/队员等多人模式不休息",
             "AttackNumber": "挑战次数：打满即结束；0 或留空表示不限次数",
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
-            "Lock Team Enable": "关闭时默认锁定阵容；开启后首场切换阵容，次场起锁定阵容",
-            "Preset Enable": "开启后战斗前自动切换到指定的预设队伍",
-            "Group Name": "队伍预设分组名，留空则直接在当前分组中查找队伍",
-            "Team Name": "队伍预设名称，开启切换预设队伍时按名称选队，留空不切换",
-            "Preset Team": "预设队伍编号，格式为 组,队，例如 1,5 表示第 1 组第 5 个队伍（突破/契灵不使用编号模式）",
+            "Lock Team Enable": "关闭时默认锁定阵容；开启后首场战斗在「预设」弹窗按下面的分组/队伍序号换队，次场起锁定阵容",
+            "Preset Enable": "预设换队总开关：开启后任务开始时按下方 Team Name 在式神录的预设列表里查找并应用；多人玩法自动跳过",
+            "Team Name": "预设队伍名称（式神录 → 预设列表里的名字）：开启预设换队后按名字查找并应用，留空不换队",
+            "Preset Group": "锁队换队用：战斗准备界面「预设」弹窗左列的分组序号（1 起）",
+            "Preset Team": "锁队换队用：分组内的队伍序号（1-4）",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
         })
@@ -58,10 +53,14 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": {"min": 0, "max": 1440},
             "BattleTime": {"min": 10, "max": 1800},
             "Green Enable": {"min": 0, "max": 6},
+            "Preset Group": {"min": 1, "max": 8},
+            "Preset Team": {"min": 1, "max": 4},
         })
         if not self.COUNT_DRIVEN:
             # 非次数驱动任务不使用挑战时限，移除该配置项避免界面出现无效选项
             self.default_config.pop("Time Limit", None)
+        # 伪装人类（休息/摸鱼间隔）的三个独立配置项，见 HumanizeMixin
+        self._init_humanize_config()
 
     @property
     def AttackNumber(self):
@@ -127,14 +126,32 @@ class BaseBattleTask(BaseOmjTask):
             return True
         return False
 
-    def _parse_preset(self, preset="1,1"):
-        """解析逗号分隔的整数配置：2 段返回 (group, team)，6 段返回 6 元组，其余回退 (1, 1)。"""
-        parts = preset.split(",")
-        if len(parts) == 2:
-            return int(parts[0].strip()), int(parts[1].strip())
-        if len(parts) == 6:
-            return int(parts[0].strip()), int(parts[1].strip()), int(parts[2].strip()),int(parts[3].strip()), int(parts[4].strip()),int(parts[5].strip())
-        return 1, 1
+    @property
+    def _preset_position(self):
+        """锁队换队（Lock Team Enable）使用的预设位置：弹窗左列分组序号 + 组内队伍序号。"""
+        try:
+            return max(1, int(self.config["Preset Group"])), max(1, int(self.config["Preset Team"]))
+        except (TypeError, ValueError):
+            return 1, 1
+
+    def _preset_team_name(self):
+        """本次任务要切换的预设队伍名（式神录 → 预设列表里的名字）；留空返回 None。"""
+        name = str(self.config.get("Team Name") or "").strip()
+        return name or None
+
+    def switch_task_preset(self, team_name=None):
+        """任务开始的式神录换队入口：Preset Enable 开启且确定了队伍名才动作。
+
+        team_name=None 读取 Team Name 配置；显式传入空串表示该阶段未配置队伍名
+        （如活动任务的两个阶段各自配队），直接告警跳过。
+        """
+        if not self.config.get("Preset Enable"):
+            return False
+        name = self._preset_team_name() if team_name is None else str(team_name or "").strip()
+        if not name:
+            self.log_warning("开启了预设换队但未填队伍名，跳过换队")
+            return False
+        return self.SwitchSoul_by_name(name)
 
     def _grind_rest(self, what="连续作战"):
         """战斗间隙的时间制短休：Humanize 到期时原地休息 20~60 秒。
@@ -232,63 +249,6 @@ class BaseBattleTask(BaseOmjTask):
         self.in_home_and_back()
         return found
 
-    def SwitchSoul_by_num(self,group:int,team:int):
-        """按组号与队号在式神录中切换预设队伍，返回是否成功进入预设并完成切换。"""
-
-        if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
-                                        box=self.B('bottom'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info("进入式神录")
-            self.info_set("步骤", "进入式神录")
-        elif text:=self.ocr_and_click(['式神'],1,box=self.B('Home_Shikigami_Chronicles')):
-            self.log_info(f"OCR 识别式神录入口: {text}")
-        else:
-            self.log_warning('找不到式神录入口')
-            return False
-
-        switched = False
-        if self.wait_click_ocr(match='预设',
-                            box=self.B('Home_Shikigami_Presets'),time_out=6,after_sleep=1):
-            switched = True
-            self.sleep(1)
-            self._swipe(0.91, 0.22, 0.91, 0.77, 0.5)
-            self.sleep(0.5)
-
-            group_rows = {
-                1: (0.87, 0.12, 0.96, 0.19),
-                2: (0.86, 0.22, 0.96, 0.28),
-                3: (0.87, 0.32, 0.96, 0.37),
-                4: (0.87, 0.41, 0.95, 0.47),
-                5: (0.87, 0.51, 0.96, 0.57),
-                6: (0.87, 0.6, 0.96, 0.66),
-                7: (0.87, 0.69, 0.96, 0.77),
-                8: (0.89, 0.82, 0.95, 0.84),
-            }
-            self.click_rect_random(group_rows[group])
-            self.sleep(1)
-            team_rows = {
-                1: (0.77, 0.2, 0.78, 0.23),
-                2: (0.77, 0.42, 0.78, 0.44),
-                3: (0.77, 0.63, 0.79, 0.66),
-                4: (0.77, 0.84, 0.78, 0.87),
-            }
-            self.click_rect_random(team_rows[team])
-            self.sleep(1)
-
-            self.sleep(1)
-            if text := self.ocr('确认',box=self.box_of_screen(0.50,0.53,0.66,0.63)):
-                self.click(text[0],after_sleep=0.5)
-            if text := self.ocr('确认',box=self.box_of_screen(0.50,0.53,0.66,0.63)):
-                self.click(text[0],after_sleep=0.5)
-            if self.wait_click_feature('Back', threshold=0.7,
-                                            box=self.B('Back'),
-                                            raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_info('换队完成，返回主页')
-            else:
-                self.log_warning('找不到返回按钮')
-        self.in_home_and_back()
-        return switched
-
     def Lock_team(self, confirm_box: tuple,lock = True):
         LOCK_NAMES = ["Soul_Lock", "Lock", "Areaboss_Lock", "RealmRaid_Lock","Secret_Lock","Challenge_Lock"]
         NOT_LOCK_NAMES = ["Soul_Not_Lock", "Not_Lock", "Areaboss_Not_Lock", "RealmRaid_Not_Lock","Secret_Not_Lock","Challenge_Not_Lock"]
@@ -359,28 +319,16 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning("未识别到预设按钮，直接点击准备")
             return False
 
-    def _resolve_preset(self, preset_str: str):
-        """解析预设配置，返回 ('num', 组, 阵容)、('name', 名字) 或 None。
-        数字格式为 "组,阵容"（如 "3,2"）；数字无效且配置了 Team Name 时走按名字模式。"""
-        parts = (preset_str or "").split(",")
-        if len(parts) in (2, 6):
-            try:
-                vals = [int(p.strip()) for p in parts]
-                return ('num', vals[0], vals[1])
-            except ValueError:
-                pass
-        name = (self.config.get("Team Name") or "").strip()
-        if name:
-            return ('name', name)
-        return None
+    def _resolve_preset(self):
+        """解析当前预设配置，返回 ('name', 队伍名) 或 None（未填 Team Name）。"""
+        name = str(self.config.get("Team Name") or "").strip()
+        return ('name', name) if name else None
 
     def switch_preset_team(self, preset):
         """在式神录中按 _resolve_preset 的解析结果切换预设阵容，返回是否切换成功。"""
         if preset is None:
-            self.log_warning("未配置队伍编号且未配置 Team Name，跳过换队")
+            self.log_warning("未填 Team Name，跳过换队")
             return False
-        if preset[0] == 'num':
-            return self.SwitchSoul_by_num(preset[1], preset[2])
         if self.SwitchSoul_by_name(preset[1]):
             return True
         self.log_warning(f"按名字换队失败: {preset[1]}")

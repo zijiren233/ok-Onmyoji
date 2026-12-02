@@ -19,7 +19,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("start", "启动：活动-战斗-当期爬塔"),
         ("dec", "ApMode（短线·古迹演武）开启?", [
             ("是", [
-                ("step", "回主页 → 解析「古迹演武预设」→ 经式神录切换"),
+                ("step", "回主页 → 按「古迹演武队伍」经式神录切换"),
                 ("step", "进活动页 → 点「战斗|古迹|演武」入口"),
                 ("step", "读体力票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "短线战斗循环（count < 票数）", [
@@ -36,7 +36,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ]),
         ("dec", "GeneralClimb（长线·刹那试炼）开启?", [
             ("是", [
-                ("step", "回主页 → 解析「刹那试炼预设」→ 经式神录切换"),
+                ("step", "回主页 → 按「刹那试炼队伍」经式神录切换"),
                 ("step", "进活动页 → 点「挑战|刹那|试炼」入口"),
                 ("step", "读长线票数（OCR 或手填）→ 锁定阵容"),
                 ("loop", "长线战斗循环（count < 票数）", [
@@ -68,38 +68,34 @@ class GameEventsBattleTask(BaseBattleTask):
         self.default_config.update({
             "ApMode": True,
             "GeneralClimb": True,
-            "IsOcr":True,
+            "IsOcr": True,
             "GeneralTickets": 0,
             "ApTickets": 0,
-            "古迹演武预设": "",
-            "刹那试炼预设": "",
+            "Relic Team": "",
+            "Instant Team": "",
         })
         self.config_description.update({
-            "ApMode":"短线体力战斗是否开启",
-            "GeneralClimb": "长线体力战斗是否开启",
+            "ApMode": "短线体力战斗（古迹演武）是否开启",
+            "GeneralClimb": "长线体力战斗（刹那试炼）是否开启",
             "IsOcr": "是否采用自动识别票数，当识别不出请关闭该参数然后手动填写",
             "GeneralTickets": "长线体力票数量",
             "ApTickets": "短线体力票数量",
             "AttackNumber": "无需填写",
-            "古迹演武预设": "古迹演武的阵容预设",
-            "刹那试炼预设": "刹那试炼的阵容预设",
+            "Relic Team": "古迹演武专用预设队伍名称（式神录 → 预设列表里的名字），开启预设换队时生效，留空不换",
+            "Instant Team": "刹那试炼专用预设队伍名称，开启预设换队时生效，留空不换",
         })
 
     def run(self):
         self._humanize_reset()
         if self.config["ApMode"]:
             self.in_home_and_back()
-            self.group, self.team = self._parse_preset(self.config["古迹演武预设"])
-            if self.config["Preset Enable"]:
-                self.SwitchSoul_by_num(self.group, self.team)
+            self.switch_task_preset(str(self.config.get("Relic Team") or "").strip())
 
             if not self.Battle_page1():
                 return False
         if self.config["GeneralClimb"]:
             self.in_home_and_back()
-            self.group, self.team = self._parse_preset(self.config["刹那试炼预设"])
-            if self.config["Preset Enable"]:
-                self.SwitchSoul_by_num(self.group, self.team)
+            self.switch_task_preset(str(self.config.get("Instant Team") or "").strip())
             if not self.Battle_page2():
                 return False
         return True
@@ -182,7 +178,7 @@ class GameEventsBattleTask(BaseBattleTask):
             if self.count == 0:  # 首场战斗执行换队与自动战斗检测
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
+                    self.Change_team(*self._preset_position)
 
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)
@@ -250,7 +246,7 @@ class GameEventsBattleTask(BaseBattleTask):
             if self.count == 0:  # 首场战斗执行换队与自动战斗检测
                 self.log_info("进入检测1")
                 if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
+                    self.Change_team(*self._preset_position)
 
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green, self.GreenNum)

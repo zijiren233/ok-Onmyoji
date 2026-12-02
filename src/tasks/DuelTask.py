@@ -75,10 +75,8 @@ class DuelTask(BaseBattleTask):
 
     def run(self):
         self._humanize_reset()
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
         self.in_home_and_back()
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
 
         if self.duel_page() is False:
             return False

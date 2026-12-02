@@ -49,9 +49,7 @@ class AreaBossTask(BaseBattleTask):
 
         self._humanize_reset()
         self.in_home_and_back()
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
         if not self.AreaBoss_page():
             self.log_warning("找不到鬼王页面")
             return False
@@ -122,7 +120,7 @@ class AreaBossTask(BaseBattleTask):
                 return False
             if self.count == 1:
                 if self.config["Lock Team Enable"]:
-                    self.Change_team(self.group, self.team)
+                    self.Change_team(*self._preset_position)
                 self.log_info("检测是否为自动")
                 self.change_auto(self.green,self.GreenNum)
             else:

@@ -11,12 +11,12 @@ class UberBossTask(BaseBattleTask):
 三星→二星→一星；体力 ≥90 切恢复模式专打四星回体力（≤50 或四星票尽退出）。
 目前只支持一只四星鬼王的普通战斗、一套阵容打所有 Boss。
 ## 要点
-- ApTickets 配置为 6 段（一星到六星各自票数），格式不对按全 0 处理。
+- 「鬼王票数」填 6 个数字（一星到六星各自的持有票数），缺失位按 0 处理。
 - 体力消耗模型：3星≈5 / 2星≈7 / 1星≈9；体力上限 90 的取舍由 select_boss 决定。
 - 鬼王召唤：点「全部|队列」→ 选对应星级鬼王 → 立即召唤 → 挑战；战斗成功后重新识别体力。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-超鬼王"),
-        ("step", "回主页 → 解析配置", "等级上限 Level；ApTickets 6 段票数（格式不对按全 0）"),
+        ("step", "回主页 → 解析配置", "等级上限 Level；鬼王票数 6 项（缺失按 0）"),
         ("step", "预设队伍切换（Preset Enable 时经式神录）"),
         ("step", "进超鬼王页面 → 读当前体力 ap"),
         ("loop", "选怪挑战循环（select_boss 没有可打对象即停）", [
@@ -47,12 +47,12 @@ class UberBossTask(BaseBattleTask):
         self.name = "活动-战斗-超鬼王"
         self.description = "超鬼王活动爬塔，当前支持单只四星鬼王普通战斗与单套阵容挑战所有 Boss"
         self.default_config.update({
-            "ApTickets":"0,0,0,0,0,0",
-            "Level":4,
+            "Ap Tickets": [0, 0, 0, 0, 0, 0],
+            "Level": 4,
         })
         self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
-            "ApTickets": "当前拥有鬼王票数量,请从一星到六星准确的填写",
+            "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
             "Level": "自动打多少星以下的鬼王",
         })
         self.green = {
@@ -76,15 +76,16 @@ class UberBossTask(BaseBattleTask):
         self._humanize_reset()
         self.in_home_and_back()
         self.level = int(self.config["Level"])
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        _preset = self._parse_preset(self.config["ApTickets"])
-        # 配置段数不为 6 时按全 0 兜底，避免解包异常
-        if len(_preset) != 6:
-            self.log_warning(f"ApTickets 配置段数 {len(_preset)} 不为 6，按默认 0 处理")
-            _preset = (0, 0, 0, 0, 0, 0)
-        self.one, self.two, self.three, self.four, self.five, self.six = _preset
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        # 一~六星各自的票数；个别项非法或缺失按 0 兜底
+        tickets = []
+        for v in (self.config.get("Ap Tickets") or [])[:6]:
+            try:
+                tickets.append(max(0, int(v)))
+            except (TypeError, ValueError):
+                tickets.append(0)
+        tickets += [0] * (6 - len(tickets))
+        self.one, self.two, self.three, self.four, self.five, self.six = tickets
+        self.switch_task_preset()
 
         if not self.page():
             self.log_warning("进入超鬼王页面失败")

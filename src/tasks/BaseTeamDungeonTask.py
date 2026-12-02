@@ -13,7 +13,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
     - ALONE_INITIAL_LOCK：单人模式开始前是否按锁队配置处理阵容锁
     - EXIT_CONFIRM_BOX / LEADER_EXIT_HOME_AND_BACK：队长模式结束确认框与回主页方式
     - MEMBER_FIRST_ROUND_GREEN / MEMBER_FAIL_BACK_HOME / MEMBER_CONFIRM_TIMEOUT：队员模式差异
-    - dungeon_page：进入副本导航；_before_dungeon_enter：进入前预设解析
+    - dungeon_page：进入副本导航；_dungeon_team_name：进入前按副本选择预设队伍名
     - _enter_team_room / _prepare_and_start_battle / _leader_first_settle_extra /
       _member_first_settle_extra / _alone_round / _alone_exit：流程差异钩子
     """
@@ -66,9 +66,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self.group, self.team = self._before_dungeon_enter()
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset(self._dungeon_team_name())
 
         status = self.config["UserStatus"]
         if status == "队长":
@@ -110,9 +108,9 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
     # ---------- 差异钩子 ----------
 
-    def _before_dungeon_enter(self):
-        """进入副本前解析预设队伍，返回 (组, 队)。"""
-        return self._parse_preset(self.config["Preset Team"])
+    def _dungeon_team_name(self):
+        """进入副本前使用的预设队伍名；返回 None 则回退通用的 Team Name。"""
+        return None
 
     def dungeon_page(self):
         """进入副本页面（探索 → 开加成 → 副本导航），失败返回 False。"""
@@ -180,7 +178,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
         """首场战斗准备：解锁换队流程换预设并检测自动战斗。"""
         self.log_info("进入检测1")
         if self.config["Lock Team Enable"]:
-            self.Change_team(self.group, self.team)
+            self.Change_team(*self._preset_position)
         self.log_info("检测是否为自动")
         self.change_auto(self.green, self.GreenNum)
 

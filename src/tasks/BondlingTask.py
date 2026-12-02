@@ -194,10 +194,9 @@ class BondlingTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
 
         self.name = "战斗-契灵之境"
-        self.default_config.pop("Preset Team", None)
-        self.config_description.pop("Preset Team", None)
-        # 契灵之境为单人玩法：无邀请（FindMode）也用不到加成（Buff Enable），一并移除
-        for _inherited_key in ("Buff Enable", "FindMode"):
+        # 契灵换队走结契页「队伍预设」面板（Group Name / Team Name），位置换队的两个序号用不到；
+        # 单人玩法也用不到邀请（FindMode）与加成（Buff Enable）
+        for _inherited_key in ("Preset Team", "Preset Group", "Buff Enable", "FindMode"):
             self.default_config.pop(_inherited_key, None)
             self.config_description.pop(_inherited_key, None)
             self.config_type.pop(_inherited_key, None)

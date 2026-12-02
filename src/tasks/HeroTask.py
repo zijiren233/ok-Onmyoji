@@ -32,9 +32,7 @@ class HeroTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self.group, self.team = self._parse_preset(self.config["Preset Team"])
-        if self.config["Preset Enable"]:
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
         if not self.hero_page():
             return False
         if not self.battle_page():
@@ -141,7 +139,7 @@ class HeroTask(BuffBattleTask):
                 if self.count == 1:
                     self.log_info("进入检测1")
                     if self.config["Lock Team Enable"]:
-                        self.Change_team(self.group, self.team)
+                        self.Change_team(*self._preset_position)
 
                     self.log_info("检测是否为自动")
                     self.change_auto(self.green, self.GreenNum)

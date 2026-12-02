@@ -81,49 +81,44 @@ class SoulZonesTask(BaseTeamDungeonTask):
         self.name = "战斗-魂土"
         self.default_config.update({
             "Soul Zones": "悲鸣",
-            "OrochiMoans": "",
-            "OrochiJudgement": "",
-            "OrochiNothingness": "",
+            "Moans Team": "",
+            "Judgement Team": "",
+            "Nothingness Team": "",
         })
         self.config_description.update({
-            "Soul Zones": "选择要挑战的御魂副本，拾层使用默认预设队伍",
-            "OrochiMoans": "预设队伍编号，格式：组,队（对应悲鸣）请务必填写，不填写会全部用默认队伍",
-            "OrochiJudgement": "预设队伍编号，格式：组,队（对应神罚）请务必填写，不填写会全部用默认队伍",
-            "OrochiNothingness": "预设队伍编号，格式：组,队（对应虚无）请务必填写，不填写会全部用默认队伍",
+            "Soul Zones": "选择要挑战的御魂副本，拾层使用游戏内自动轮换阵容",
+            "Moans Team": "悲鸣专用预设队伍名称（式神录 → 预设列表里的名字），留空则使用下方通用 Team Name",
+            "Judgement Team": "神罚专用预设队伍名称，留空则使用下方通用 Team Name",
+            "Nothingness Team": "虚无专用预设队伍名称，留空则使用下方通用 Team Name",
         })
         self.config_type.update({
             "Soul Zones": {
                 "type": "drop_down",
-                "options": ["拾层","悲鸣", "神罚", "虚无"],
+                "options": ["拾层", "悲鸣", "神罚", "虚无"],
+                # 只显示当前所选副本的专用队伍行（配置值保留，切换副本不丢）
+                "sub_configs": {
+                    "悲鸣": ["Moans Team"],
+                    "神罚": ["Judgement Team"],
+                    "虚无": ["Nothingness Team"],
+                },
             },
         })
 
     # ---------- 差异钩子 ----------
 
-    def _before_dungeon_enter(self):
-        return self._switch_preset_by_soul_zone()
-
-    def _switch_preset_by_soul_zone(self):
-        """根据 Soul Zones 选择，从对应的魂XX配置中解析 组,队 并切换预设。"""
+    def _dungeon_team_name(self):
+        """按所选副本取专用预设队伍名；留空回退通用的 Team Name。"""
         zone_map = {
-            "悲鸣": "OrochiMoans",
-            "神罚": "OrochiJudgement",
-            "虚无": "OrochiNothingness",
+            "悲鸣": "Moans Team",
+            "神罚": "Judgement Team",
+            "虚无": "Nothingness Team",
         }
         key = zone_map.get(self.config["Soul Zones"])
-        if key and self.config.get(key):
-            val = self.config[key].strip()
-            if val:
-                parts = val.split(",")
-                if len(parts) == 2:
-                    group = int(parts[0].strip())
-                    team = int(parts[1].strip())
-                    self.log_info(f"({self.config['Soul Zones']}) → {key}: 组{group} 队{team}")
-                    return group, team
-        # 兜底：使用默认的 Preset Team
-        self.log_info("使用默认预设队伍")
-        group, team = self._parse_preset(self.config["Preset Team"])
-        return group, team
+        name = str(self.config.get(key) or "").strip() if key else ""
+        if name:
+            self.log_info(f"{self.config['Soul Zones']} 使用专用队伍「{name}」")
+            return name
+        return None
 
     def _enter_team_room(self):
         """魂土组队页多一步「创建队伍」确认。"""

@@ -91,7 +91,6 @@ class ExplorationTask(BuffBattleTask):
             "Friend 1": "",
             "FindMode": "好友",
             "Coop Invite": "接受",
-            "Humanize": "1,10,25",
             "Evidence Shots": True,      # 留证截图（说明见 BaseOmjTask.snapshot）
             "Swipe Mode": "后台消息",    # 滑动方式（说明见 BaseOmjTask.swipe）
         })
@@ -101,7 +100,6 @@ class ExplorationTask(BuffBattleTask):
             "FindMode": "邀请好友时的查找页签：好友 / 跨区 / 寮友",
             "Lock Team Enable": "困28使用游戏内「自动轮换」管理阵容，启动前请在游戏里设置好轮换队伍，任务会自动确认开启",
             "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
-            "Humanize": "伪装人类（时间制）：每隔下限~上限分钟随机休息或摸鱼一次，与战斗快慢无关，如 1,10,25（1 开启 0 关闭）",
             "Evidence Shots": "留证截图：在异常或关键节点自动将当前画面保存到 screenshots/evidence/（1 开启 0 关闭）",
             "Swipe Mode": "滑动方式：后台消息（默认）通过窗口消息滑动，不占用鼠标；真实鼠标通过光标拖动，会占用鼠标"
                           "（若后台滑动无效可切换为「真实鼠标」）",
@@ -124,6 +122,9 @@ class ExplorationTask(BuffBattleTask):
                 "options": ["真实鼠标", "后台消息"],
             },
         })
+        # 伪装人类（休息/摸鱼间隔）的三个独立配置项，见 HumanizeMixin
+        self._init_humanize_config()
+
     def run(self):
         self._humanize_reset()  # 界面启动直接走 run()，在入口重置圈间休息时钟
         t0 = time.time()
@@ -135,9 +136,7 @@ class ExplorationTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        if self.config["Preset Enable"]:
-            self.group, self.team = self._parse_preset(self.config["Preset Team"])
-            self.SwitchSoul_by_num(self.group, self.team)
+        self.switch_task_preset()
 
         if self.config["UserStatus"] == "队长":
             if not self.Exploration_page():

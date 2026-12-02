@@ -10,9 +10,11 @@ main.py（正常启动）与 main_debug.py（调试模式）共用这份装配�
   调整顺序前先阅读 src/ui/flow_patch.py 与 src/ui/profile_patch.py 中的说明。
 """
 import logging
+import os
 import time
 
 import ok
+from ok import get_path_relative_to_exe
 from src.config import config
 
 logger = logging.getLogger("ok")
@@ -138,9 +140,21 @@ def install_multi_window_devices():
     DeviceManager.update_pc_device = update_pc_device_per_window
 
 
+def install_config_migration():
+    """启动早期迁移任务配置文件里的旧版打包字符串键（详见 src/globals）。"""
+    from src.globals import migrate_packed_task_configs
+    configs_dir = get_path_relative_to_exe(
+        os.path.join(getattr(ok.Config, "config_folder", "configs")))
+    migrate_packed_task_configs(configs_dir)
+
+
 def main(debug=False):
     """装配全部补丁并启动应用。debug=True 时开启框架调试模式。"""
     install_log_filter()
+    try:
+        install_config_migration()
+    except Exception as e:
+        logger.warning(f"任务配置迁移失败: {e}")
     try:
         install_window_flicker_fix()
     except Exception as e:

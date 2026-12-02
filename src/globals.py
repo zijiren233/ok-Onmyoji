@@ -1,4 +1,6 @@
+import json
 import os
+import re
 
 from PySide6.QtCore import QObject
 
@@ -102,6 +104,96 @@ def migrate_legacy_task_names(value):
             result.append(migrated)
         return result
     return value
+
+
+# ── 任务配置文件迁移（打包字符串 → 独立键） ──
+# 旧版把"开关,下限,上限"这类多个语义塞进一个逗号字符串，现已拆成各自独立、
+# 类型专一的配置项。框架加载 Config 时会把不在 default 里的键静默裁掉并回写，
+# 所以这里只负责"有价值的旧值转换"（能算出对应新值的），纯作废的旧键直接删除。
+
+# 拆分后已被新键取代、无需保留旧值的键
+_REMOVED_CONFIG_KEYS = (
+    "OrochiMoans", "OrochiJudgement", "OrochiNothingness",  # 魂土改为按副本填专用队伍名
+    "古迹演武预设", "刹那试炼预设",     # 活动爬塔改为按阶段填专用队伍名
+    "RealmRaid_Team", "RyouToppa_Team",  # 从未声明过的幽灵键，读取恒为空
+)
+_HUMANIZE_RE = re.compile(r'^\s*([01])\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$')
+_PRESET_RE = re.compile(r'^\s*(\d+)\s*,\s*(\d+)\s*$')
+
+
+def _migrate_task_config(data, filename):
+    """就地迁移单个任务配置 dict；返回是否有改动。"""
+    changed = False
+    humanize = data.get("Humanize")
+    if isinstance(humanize, str):
+        m = _HUMANIZE_RE.match(humanize)
+        del data["Humanize"]
+        changed = True
+        if m:
+            # 新键是整数配置，框架会重置类型不符的旧值，这里直接取整
+            data["Humanize Enable"] = bool(int(m.group(1)))
+            data["Humanize Min"] = int(round(float(m.group(2))))
+            data["Humanize Max"] = int(round(float(m.group(3))))
+    # 旧的 "组,队" 字符串 → 锁队位置换队的两个独立整数（键同名但类型变了，必须转换）
+    preset = data.get("Preset Team")
+    if isinstance(preset, str):
+        del data["Preset Team"]
+        changed = True
+        m = _PRESET_RE.match(preset)
+        if m:
+            data["Preset Group"] = max(1, int(m.group(1)))
+            data["Preset Team"] = max(1, int(m.group(2)))
+    for key in _REMOVED_CONFIG_KEYS:
+        if key in data:
+            del data[key]
+            changed = True
+    tickets = data.get("ApTickets")
+    if isinstance(tickets, str):
+        # 超鬼王的 6 段票数字符串 → 整数列表（列表编辑器）；活动爬塔的同名键是 int，不动
+        del data["ApTickets"]
+        changed = True
+        parsed = []
+        for part in tickets.split(","):
+            try:
+                parsed.append(max(0, int(part.strip())))
+            except ValueError:
+                parsed.append(0)
+        data["Ap Tickets"] = (parsed + [0] * 6)[:6]
+    return changed
+
+
+def migrate_packed_task_configs(configs_dir):
+    """把 configs 目录（含多开实例子目录）下任务配置 JSON 的旧版打包键迁移为独立键。
+
+    幂等：没有旧键的文件原样跳过、不回写；单文件损坏时跳过并记日志，不阻断启动。
+    返回迁移的文件数。
+    """
+    migrated = 0
+    if not os.path.isdir(configs_dir):
+        return 0
+    for root, _dirs, files in os.walk(configs_dir):
+        for name in files:
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(root, name)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            try:
+                if _migrate_task_config(data, name):
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(data, f, indent=2, ensure_ascii=False)
+                    migrated += 1
+                    logger.info(f"任务配置迁移：{path}")
+            except (OSError, TypeError, ValueError) as e:
+                logger.warning(f"任务配置迁移失败（跳过）：{path}: {e}")
+    if migrated:
+        logger.info(f"打包字符串配置迁移完成，共更新 {migrated} 个文件")
+    return migrated
 
 
 class Globals(QObject):

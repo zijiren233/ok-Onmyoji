@@ -18,11 +18,31 @@ class HumanizeMixin:
     _last_click_rel = (0.5, 0.5)   # 最近一次 click_box 实际使用的相对落点
 
     # ---------- 伪装人类（时间制摸鱼与休息） ----------
-    # 单人会话开启 Humanize 后，按独立时钟（_idle_next_at / _rest_next_at）分别触发主页摸鱼与战斗间隙短休；
+    # 单人会话开启后，按独立时钟（_idle_next_at / _rest_next_at）分别触发主页摸鱼与战斗间隙短休；
     # 队长、队员及多人玩法（TEAM_SESSION）通过 humanize_allowed 统一禁用。
     _IDLE_CLOCK = '_idle_next_at'
     _REST_CLOCK = '_rest_next_at'
     TEAM_SESSION = False    # 多人玩法任务类置 True，统一禁用摸鱼、休息与等待抖动
+
+    # 伪装人类的三个独立配置项（取代旧的 "1,10,25" 打包字符串）：
+    # 开关单独一个 bool，间隔下/上限各自一个整数，关闭时通过 sub_configs 隐藏数值行。
+    HUMANIZE_DEFAULTS = {'Humanize Enable': True, 'Humanize Min': 10, 'Humanize Max': 25}
+    HUMANIZE_DESCRIPTION = {
+        'Humanize Enable': '伪装人类总开关：单人模式下按下方间隔随机休息、庭院摸鱼，等待时长加抖动；队长/队员等多人玩法自动禁用',
+        'Humanize Min': '两次休息/摸鱼之间的最小间隔（分钟）',
+        'Humanize Max': '两次休息/摸鱼之间的最大间隔（分钟）',
+    }
+    HUMANIZE_TYPE = {
+        'Humanize Enable': {'sub_configs': {True: ['Humanize Min', 'Humanize Max']}},
+        'Humanize Min': {'min': 1, 'max': 720},
+        'Humanize Max': {'min': 1, 'max': 720},
+    }
+
+    def _init_humanize_config(self):
+        """把伪装人类的独立配置项并入任务配置；战斗/探索/突破类任务在 __init__ 末尾调用。"""
+        self.default_config.update(self.HUMANIZE_DEFAULTS)
+        self.config_description.update(self.HUMANIZE_DESCRIPTION)
+        self.config_type.update(self.HUMANIZE_TYPE)
 
     # ---------- 宏观作息 ----------
     # Rest Window：夜间休息窗（如 "2:00-8:00"，支持跨夜）；Daily Active Hours：每日活跃时长上限（小时，0=不限），
@@ -139,16 +159,14 @@ class HumanizeMixin:
                           down_time=down_time, after_sleep=after_sleep)
 
     def _humanize_gap_minutes(self):
-        """解析 Humanize 配置（如 "1,10,25"），返回 (下限, 上限) 分钟；关闭或非法返回 None。"""
-        parts = str(self.config.get("Humanize") or "").split(",")
-        if len(parts) == 3 and parts[0].strip() == "1":
-            try:
-                lo, hi = float(parts[1]), float(parts[2])
-                if 0 < lo <= hi:
-                    return lo, hi
-            except ValueError:
-                pass
-        return None
+        """读取伪装人类的间隔配置，返回 (下限, 上限) 分钟；未开启或数值非法返回 None。"""
+        if not self.config.get("Humanize Enable"):
+            return None
+        lo = self._num_config("Humanize Min", 10)
+        hi = self._num_config("Humanize Max", 25)
+        if lo <= 0 or hi <= 0:
+            return None
+        return (min(lo, hi), max(lo, hi))
 
     def _humanize_reset(self):
         """每轮运行入口重置人类行为时钟、统计计数、留证配额缓存及挑战时限状态。"""

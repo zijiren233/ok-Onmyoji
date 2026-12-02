@@ -162,6 +162,68 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         for name in ALL_TASK_NAMES:
             self.assertIn(name, TASK_MAP)
 
+    def test_packed_task_config_migration(self):
+        from src.globals import _migrate_task_config
+
+        # 伪装人类打包串 "开关,下限,上限" → 三个独立键
+        data = {"Humanize": "0,15,40", "AttackNumber": 3}
+        self.assertTrue(_migrate_task_config(data, "DuelTask.json"))
+        self.assertEqual(data["Humanize Enable"], False)
+        self.assertEqual(data["Humanize Min"], 15)
+        self.assertEqual(data["Humanize Max"], 40)
+        self.assertNotIn("Humanize", data)
+        self.assertEqual(data["AttackNumber"], 3)
+
+        # 旧的 "组,队" 字符串 → 锁队位置换队的两个独立整数
+        data = {"Preset Team": "2,3", "RealmRaid_Team": ""}
+        self.assertTrue(_migrate_task_config(data, "GoryouRealmTask.json"))
+        self.assertEqual(data["Preset Group"], 2)
+        self.assertEqual(data["Preset Team"], 3)
+        self.assertNotIn("RealmRaid_Team", data)
+        data = {"Preset Team": "bad"}
+        self.assertTrue(_migrate_task_config(data, "WantedQuestsTask.json"))
+        self.assertNotIn("Preset Team", data)
+        self.assertNotIn("Preset Group", data)
+
+        # 超鬼王 6 段票数字符串 → 整数列表；活动爬塔的同名 int 键不动
+        data = {"ApTickets": "1,2,3"}
+        self.assertTrue(_migrate_task_config(data, "UberBossTask.json"))
+        self.assertEqual(data["Ap Tickets"], [1, 2, 3, 0, 0, 0])
+        self.assertNotIn("ApTickets", data)
+        data = {"ApTickets": 7}
+        self.assertFalse(_migrate_task_config(data, "GameEventsBattleTask.json"))
+        self.assertEqual(data["ApTickets"], 7)
+
+        # 幂等：无旧键的文件不动
+        data = {"Humanize Enable": True, "Team Name": "一阵"}
+        self.assertFalse(_migrate_task_config(data, "SoulZonesTask.json"))
+        self.assertEqual(data, {"Humanize Enable": True, "Team Name": "一阵"})
+
+    def test_humanize_gap_reads_typed_config(self):
+        stub = _stub_executor()
+        from src.tasks.BaseBattleTask import BaseBattleTask
+
+        t = BaseBattleTask(stub, None)
+        t.config = {"Humanize Enable": True, "Humanize Min": 10, "Humanize Max": 25}
+        self.assertEqual(t._humanize_gap_minutes(), (10, 25))
+        t.config["Humanize Enable"] = False
+        self.assertIsNone(t._humanize_gap_minutes())
+        t.config["Humanize Enable"] = True
+        t.config["Humanize Min"] = 30
+        t.config["Humanize Max"] = 20          # 上下限颠倒时自动交换
+        self.assertEqual(t._humanize_gap_minutes(), (20, 30))
+
+    def test_preset_resolution_is_name_based(self):
+        stub = _stub_executor()
+        from src.tasks.BaseBattleTask import BaseBattleTask
+
+        t = BaseBattleTask(stub, None)
+        t.config = {"Team Name": "  一阵 ", "Preset Enable": True}
+        self.assertEqual(t._resolve_preset(), ("name", "一阵"))
+        t.config["Team Name"] = ""
+        self.assertIsNone(t._resolve_preset())
+        self.assertFalse(hasattr(t, "_parse_preset"))   # 编号制解析已删除
+
     def test_bootstrap_ui_patch_entrypoints(self):
         import src.bootstrap  # noqa: F401
         from src.ui.favorite_patch import install_favorite_patch
