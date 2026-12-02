@@ -90,18 +90,11 @@ class ExplorationTask(BuffBattleTask):
             "UserStatus": "队长",
             "Friend 1": "",
             "FindMode": "好友",
-            "Coop Invite": "接受",
-            "Evidence Shots": True,      # 留证截图（说明见 BaseOmjTask.snapshot）
-            "Swipe Mode": "后台消息",    # 滑动方式（说明见 BaseOmjTask.swipe）
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建队伍，队员加入队伍，单人独自挑战",
             "Friend 1": "填写要邀请的好友昵称，不邀请请留空",
             "FindMode": "邀请好友时的查找页签：好友 / 跨区 / 寮友",
-            "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
-            "Evidence Shots": "留证截图：在异常或关键节点自动将当前画面保存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：后台消息（默认）通过窗口消息滑动，不占用鼠标；真实鼠标通过光标拖动，会占用鼠标"
-                          "（若后台滑动无效可切换为「真实鼠标」）",
         })
         self.config_type.update({
             "UserStatus": {
@@ -112,17 +105,9 @@ class ExplorationTask(BuffBattleTask):
                 "type": "drop_down",
                 "options": ["好友", "跨区", "寮友"],
             },
-            "Coop Invite": {
-                "type": "drop_down",
-                "options": ["接受", "拒绝"],
-            },
-            "Swipe Mode": {
-                "type": "drop_down",
-                "options": ["真实鼠标", "后台消息"],
-            },
         })
-        # 伪装人类（休息/摸鱼间隔）的三个独立配置项，见 HumanizeMixin
-        self._init_humanize_config()
+        # 探索图里会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
+        self._init_coop_invite_config()
 
     def run(self):
         self._humanize_reset()  # 界面启动直接走 run()，在入口重置圈间休息时钟

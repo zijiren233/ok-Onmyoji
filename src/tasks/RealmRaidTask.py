@@ -147,34 +147,21 @@ class RealmRaidTask(BaseBattleTask):
             "RealmRaid": True,
             "RyouToppa": False,
             "Group Name": "",
-            "Coop Invite": "接受",
-            "Evidence Shots": True,
-            "Swipe Mode": "后台消息",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "Raid Level": "结界等级目标（默认 58，0 或留空表示不检测等级、仅维持保级）。高于目标时自动降级，低于目标时自动打满升级。",
-            "AttackNumber": "对于结界突破无需填写",
             "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "突破队伍预设名字（开启 Preset Enable 时在突破页右下角「队伍预设」面板选队并出战，留空不换）",
-            "Coop Invite": "协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）",
-            "Evidence Shots": "留证截图：在说不清画面长什么样的节点（寮页锁图标没认出、点了进攻没进战斗、次数耗尽、无法回到主页等）自动把当前画面存到 screenshots/evidence/（1 开启 0 关闭）",
-            "Swipe Mode": "滑动方式：后台消息（默认）=用窗口消息滑动，不占鼠标；真实鼠标=用光标拖动，会抢占鼠标"
-                          "（若某天发现该滑动的地方没动，改回「真实鼠标」）",
         })
         self.config_type.update({
             "Raid Level": {"min": 0, "max": 60},
-            "Coop Invite": {
-                "type": "drop_down",
-                "options": ["接受", "拒绝"],
-            },
-            "Swipe Mode": {
-                "type": "drop_down",
-                "options": ["真实鼠标", "后台消息"],
-            },
         })
-        # 伪装人类（休息/摸鱼间隔）的三个独立配置项，见 HumanizeMixin
-        self._init_humanize_config()
+        # 突破由票数与每日次数上限驱动，次数/时限不适用
+        self._drop_config_keys("AttackNumber")
+        # 突破页会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
+        self._init_coop_invite_config()
+
     def run(self):
         self._humanize_reset()  # 每次任务启动在入口重置休息计时
         self.in_home_and_back()
@@ -733,7 +720,7 @@ class RealmRaidTask(BaseBattleTask):
         # 按当前破标数定位下一目标序号，取模防止 9 破时越界（卡片序号仅含 1~9）
         self.count = lens % 9 + 1
         # 队伍已在阶段外通过「队伍预设」面板切换，进场保持锁定阵容直进战斗
-        self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
+        self.Lock_team((0.50, 0.70, 0.70, 0.90))
 
         state = _RaidSessionState(attack_num=attack_num, saw_broken=lens > 0)
         # 结界等级调控：完整新盘（无破标）执行判级与降级，续盘仅判爬升；每个新盘只判一次
@@ -856,7 +843,7 @@ class RealmRaidTask(BaseBattleTask):
                              raise_if_not_found=False, time_out=6):
             if state.relock_once:
                 self.log_info("锁住阵容")
-                self.Lock_team((0.50, 0.70, 0.70, 0.90), lock=True)
+                self.Lock_team((0.50, 0.70, 0.70, 0.90))
                 state.relock_once = False
             self.sleep(0.5)
             self.click_relative(x, y, after_sleep=0.5)

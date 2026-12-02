@@ -26,11 +26,15 @@ class HumanizeMixin:
 
     # 伪装人类的三个独立配置项（取代旧的 "1,10,25" 打包字符串）：
     # 开关单独一个 bool，间隔下/上限各自一个整数，关闭时通过 sub_configs 隐藏数值行。
-    HUMANIZE_DEFAULTS = {'Humanize Enable': True, 'Humanize Min': 10, 'Humanize Max': 25}
+    # 留证截图与拟人行为同属本 mixin 的"留证"能力，一并在这里声明。
+    HUMANIZE_DEFAULTS = {'Humanize Enable': True, 'Humanize Min': 10, 'Humanize Max': 25,
+                         'Evidence Shots': True}
     HUMANIZE_DESCRIPTION = {
         'Humanize Enable': '伪装人类总开关：单人模式下按下方间隔随机休息、庭院摸鱼，等待时长加抖动；队长/队员等多人玩法自动禁用',
         'Humanize Min': '两次休息/摸鱼之间的最小间隔（分钟）',
         'Humanize Max': '两次休息/摸鱼之间的最大间隔（分钟）',
+        'Evidence Shots': '留证截图：在说不清画面长什么样的异常节点（识别失败、点击没反应、被弹窗打断等）'
+                          '自动把当前画面存到 screenshots/evidence/，方便事后排查',
     }
     HUMANIZE_TYPE = {
         'Humanize Enable': {'sub_configs': {True: ['Humanize Min', 'Humanize Max']}},

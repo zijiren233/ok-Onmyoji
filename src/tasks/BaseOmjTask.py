@@ -16,6 +16,22 @@ from src.tasks.mixins import (
 class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
     """阴阳师所有业务任务的统一基类。"""
 
+    def _drop_config_keys(self, *keys):
+        """裁剪本任务用不到的继承配置键（默认值/描述/类型三处同步移除）。
+
+        配置项只应在界面出现于真正使用它的任务；子类对继承来但无意义的键
+        统一用这里裁掉，避免界面残留无效参数。
+        """
+        for key in keys:
+            self.default_config.pop(key, None)
+            self.config_description.pop(key, None)
+            self.config_type.pop(key, None)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 滑动方式是所有任务共用的运行参数（滑动入口在 BaseOmjTask 层）
+        self._init_swipe_config()
+
     # ---------- 全局对象属性代理 ----------
     @property
     def home_ui(self):
@@ -231,16 +247,3 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
         from src.feature_boxes import BOX
         coords = BOX.get(name, BOX["full"])
         return self.box_of_screen(*coords)
-
-    def click_nth(self, axis: str, fixed: float, pos_map: dict, n: int, label: str = ""):
-        """点击列表中第 n 项。
-        axis='x': X 固定，Y 从 pos_map 查（纵向列表）
-        axis='y': Y 固定，X 从 pos_map 查（横向列表）
-        """
-        coord = pos_map.get(n)
-        if coord is None:
-            self.log_warning(f"第 {n} 个{label} 不在坐标表中")
-            return
-        x, y = (fixed, coord) if axis == 'x' else (coord, fixed)
-        self.click_relative(x, y, after_sleep=1)
-        self.log_info(f"选择第 {n} 个{label} ({x}, {y})")

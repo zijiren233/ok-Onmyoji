@@ -9,8 +9,6 @@ from src.globals import ALL_TASK_NAMES, TASK_MAP, migrate_legacy_task_names
 from src.schedule_common import (DEFAULT_INTERVAL, DEFAULT_TIME, fmt_time,
                                  parse_interval, parse_time, schedule_config_file)
 
-CONFIG_FILE = schedule_config_file()
-
 
 # ---- 默认配置 ----
 def _default_schedules():

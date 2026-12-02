@@ -103,7 +103,7 @@ class AreaBossTask(BaseBattleTask):
                                     time_out=3)
             self.sleep(1)
             self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模
-            self.Lock_team((0.86, 0.88, 1, 1), lock=True)
+            self.Lock_team((0.86, 0.88, 1, 1))
 
             if self.ocr_and_click(['挑战'],0.5,box=self.box_of_screen(0.86,0.73,0.93,0.79)):
                 self.log_info("已点击「挑战」")

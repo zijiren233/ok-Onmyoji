@@ -118,6 +118,8 @@ class DailyTask(BaseOmjTask):
                                 raise_if_not_found=False, time_out=6,after_sleep=2):
             self.log_info("签到完成")
             return True
+        self.log_warning("签到完成但找不到主页按钮，无法确认回到主页")
+        return False
 
     def Gift_Shop_Sign(self):
         """礼包屋签到流程"""

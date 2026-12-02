@@ -36,6 +36,8 @@ class GoryouRealmTask(BuffBattleTask):
                 "options": ["神龙", "白藏主", "黑豹","孔雀"],
             },
         })
+        # 御灵单人挑战，没有邀请好友流程
+        self._drop_config_keys("FindMode")
     def run(self):
         self._humanize_reset()
         try:
@@ -54,6 +56,7 @@ class GoryouRealmTask(BuffBattleTask):
             self.log_warning("御灵战斗失败")
             return False
         self.Back_Home()
+        return True
 
     def GoryouRealm_page(self):
         self.into_explore()
@@ -81,12 +84,12 @@ class GoryouRealmTask(BuffBattleTask):
         return False
     def battle(self):
         self.count = 1
-        self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
+        self.Lock_team((0.53, 0.9, 0.63, 1.0))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
                 self.log_info("第二场起重新锁定阵容")
-                self.Lock_team((0.53, 0.9, 0.63, 1.0), lock=True)
+                self.Lock_team((0.53, 0.9, 0.63, 1.0))
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")

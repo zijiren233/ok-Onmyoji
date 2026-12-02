@@ -94,17 +94,13 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
         # 循环任务固定单人连打：隐藏继承自探索任务的多人配置项（humanize_allowed 读不到 UserStatus
         # 时按「单人」缺省，与固定单人语义一致；Friend 1 / FindMode 仅队长邀请流程读取，循环内不触达）
-        for _inherited_key in ("UserStatus", "Friend 1", "FindMode"):
-            self.default_config.pop(_inherited_key, None)
-            self.config_description.pop(_inherited_key, None)
-            self.config_type.pop(_inherited_key, None)
+        self._drop_config_keys("UserStatus", "Friend 1", "FindMode", "AttackNumber")
         self.config_description.update({
             "Loop Minutes": "循环总时长（分钟）：到点后当前阶段打完即收尾",
             "Tickets": "突破券达到该张数才停探索进突破（困28详情页右上角 x/30），否则一直刷困28回票",
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
             "Preset Enable": "突破页换队总开关：开启后进突破页按 Group Name / Team Name 在右下角「队伍预设」面板选队"
                              "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
-            "AttackNumber": "（循环任务忽略此项，实际场数由突破券存量与循环时长决定）",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
             "Daily Active Hours": "每日活跃上限（小时，默认 0=不限）：当天累计运行时长达标后长休息一次，再重新累计",
             "Long Rest Minutes": "达到每日活跃上限后的长休息时长（分钟）",

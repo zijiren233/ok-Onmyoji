@@ -24,6 +24,22 @@ class SwipeBackendMixin:
     _MK_LBUTTON = 0x0001            # win32con.MK_LBUTTON
     _WM_CAPTURECHANGED = 0x0215     # win32con.WM_CAPTURECHANGED
 
+    # 滑动方式配置项：所有会滑动的任务都该能在界面切换后端
+    SWIPE_DEFAULTS = {'Swipe Mode': '后台消息'}
+    SWIPE_DESCRIPTION = {
+        'Swipe Mode': '滑动方式：后台消息（默认）通过窗口消息滑动，不占用鼠标；真实鼠标通过光标拖动，会占用鼠标'
+                      '（若后台滑动无效可切换为「真实鼠标」）',
+    }
+    SWIPE_TYPE = {
+        'Swipe Mode': {'type': 'drop_down', 'options': ['真实鼠标', '后台消息']},
+    }
+
+    def _init_swipe_config(self):
+        """把滑动方式配置并入任务配置；BaseOmjTask 构造时统一调用。"""
+        self.default_config.update(self.SWIPE_DEFAULTS)
+        self.config_description.update(self.SWIPE_DESCRIPTION)
+        self.config_type.update(self.SWIPE_TYPE)
+
     def _swipe(self, x: float, y: float, to_x: float, to_y: float, duration: float):
         h, w = self.frame.shape[:2]
         # 起终点加入随机偏差并钳位到 [0, 1)，避免边界坐标算出负像素或越界

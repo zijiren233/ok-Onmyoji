@@ -57,23 +57,23 @@ class BaseBattleTask(BaseOmjTask):
     @property
     def AttackNumber(self):
         try:
-            return int(self.config["AttackNumber"])
+            return int(self.config.get("AttackNumber") or 0)
         except (TypeError, ValueError):
-            return 0  # 0 或留空表示不限次数
+            return 0  # 0 或未声明（非次数驱动任务）表示不限次数
 
     @property
     def BattleTime(self):
         try:
-            return int(self.config["BattleTime"])
+            return int(self.config.get("BattleTime") or 180)
         except (TypeError, ValueError):
             return 180  # 留空或非法值回退默认 180 秒
 
     @property
     def GreenNum(self):
         try:
-            return int(self.config["Green Enable"])
+            return int(self.config.get("Green Enable") or 0)
         except (TypeError, ValueError):
-            return 0  # 留空或非法值视为不绿标
+            return 0  # 留空或未声明（不做绿标的任务）视为不绿标
 
     @property
     def _attack_total_text(self):
@@ -233,27 +233,19 @@ class BaseBattleTask(BaseOmjTask):
         self.in_home_and_back()
         return found
 
-    def Lock_team(self, confirm_box: tuple,lock = True):
+    def Lock_team(self, confirm_box: tuple):
+        """确保战斗准备界面的阵容处于锁定状态（锁定=跳过阵容确认，直接开打）。"""
         LOCK_NAMES = ["Soul_Lock", "Lock", "Areaboss_Lock", "RealmRaid_Lock","Secret_Lock","Challenge_Lock"]
         NOT_LOCK_NAMES = ["Soul_Not_Lock", "Not_Lock", "Areaboss_Not_Lock", "RealmRaid_Not_Lock","Secret_Not_Lock","Challenge_Not_Lock"]
         if res := self.find_one(LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
             self.log_info("检测到阵容已锁定")
-            if lock:
-                self.log_info("保持锁定阵容")
-                return True
-            else:
-                self.click(res)
-                self.log_info("已解锁阵容")
-                return False
+            return True
         elif res := self.find_one(NOT_LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
-            if lock:
-                self.click(res)
-                self.log_info("已锁定阵容")
-                return True
-            else:
-                self.log_info("保持解锁阵容")
-                return False
+            self.click(res)
+            self.log_info("已锁定阵容")
+            return True
         self.log_warning("无法识别阵容锁定状态")
+        return False
 
     def _resolve_preset(self):
         """解析当前预设配置，返回 ('name', 队伍名) 或 None（未填 Team Name）。"""
@@ -270,7 +262,7 @@ class BaseBattleTask(BaseOmjTask):
         self.log_warning(f"按名字换队失败: {preset[1]}")
         return False
 
-    def Find_finish(self, battle_time, success_box='Battle_Success'):
+    def Find_finish(self, battle_time):
         """等待战斗结束并处理结算画面。
 
         Returns:

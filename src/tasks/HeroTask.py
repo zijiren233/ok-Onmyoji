@@ -22,6 +22,8 @@ class HeroTask(BuffBattleTask):
                 "options": ["源赖光", "藤原道长"],
             },
         })
+        # 英杰试炼单人挑战，没有邀请好友流程
+        self._drop_config_keys("FindMode")
         self.israikou = True
     def run(self):
         self._humanize_reset()
@@ -120,12 +122,12 @@ class HeroTask(BuffBattleTask):
         self.count = 1
         self._no_challenge = 0  # 入口清零连败计数，避免实例复用残留
 
-        self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
+        self.Lock_team((0.56, 0.86, 0.76, 0.99))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
                 self.log_info("第二场起重新锁定阵容")
-                self.Lock_team((0.56, 0.86, 0.76, 0.99), lock=True)
+                self.Lock_team((0.56, 0.86, 0.76, 0.99))
 
             if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
                                 time_out=6,raise_if_not_found=False):

@@ -194,11 +194,6 @@ class BondlingTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
 
         self.name = "战斗-契灵之境"
-        # 契灵之境为单人玩法：无邀请（FindMode）也用不到加成（Buff Enable），一并移除
-        for _inherited_key in ("Buff Enable", "FindMode"):
-            self.default_config.pop(_inherited_key, None)
-            self.config_description.pop(_inherited_key, None)
-            self.config_type.pop(_inherited_key, None)
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
@@ -449,7 +444,7 @@ class BondlingTask(BaseBattleTask):
             if self._cap_hit('契灵', '探查阶段'):
                 return True
             if self.trigger_count == 1:
-                self.Lock_team(self.LOCK_BOX, lock=True)   # 上锁直进最稳
+                self.Lock_team(self.LOCK_BOX)   # 上锁直进最稳
             if self.trigger_count == 1:
                 self.log_info("首战自动检测")
                 self.change_auto(self.green, self.GreenNum)
@@ -817,7 +812,7 @@ class BondlingTask(BaseBattleTask):
             if self._cap_hit('契灵', '结契阶段'):
                 return 'done'
             if self.trigger_count == 1:
-                self.Lock_team(self.LOCK_BOX, lock=True)   # 上锁直进
+                self.Lock_team(self.LOCK_BOX)   # 上锁直进
                 self.log_info("首战自动检测")
                 self.change_auto(self.green, self.GreenNum)
             else:

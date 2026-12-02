@@ -10,14 +10,14 @@ class HuntTask(BaseBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 寮内狩猎战（每周一~周四）：进阴阳寮 → 狩猎战入口 → 点挑战 → 准备 → 一场打完收工。
-多人玩法（TEAM_SESSION）：全程不做休息/摸鱼/输入抖动（队友会干等）。
+多人玩法（TEAM_SESSION）：全程不做休息/摸鱼/输入抖动（队友会干等），因此也没有伪装人类选项。
 不支持更换协战式神。"""
     FLOW_CHART = [
         ("start", "启动：日常-寮内-狩猎战"),
-        ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
+        ("step", "回主页 → 预设换队（Preset Enable 时经式神录按 Team Name 切换）"),
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
         ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
-        ("step", "「锁定队伍」开启时在准备页换预设（不解锁锁定）→ 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
+        ("step", "点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
         ("step", "等 Battle_Success（BattleTime 上限）", "没等到 → 战斗失败 return False"),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -26,13 +26,10 @@ class HuntTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狩猎战"
-        self.description = "寮内狩猎战，每周一~周四开放。暂不支持更换协战式神；「锁定队伍」开启时只在准备页尝试按预设编号换队，不会先解锁锁定（队伍上锁时换队可能不生效），与其它任务不同"
-        self.default_config.update({
-
-        })
-        self.config_description.update({
-
-        })
+        self.description = "寮内狩猎战，每周一~周四开放。暂不支持更换协战式神；多人玩法全程不休息、不摸鱼（队友会干等）"
+        # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
+        self._drop_config_keys("AttackNumber",
+                               "Humanize Enable", "Humanize Min", "Humanize Max")
         self.green = {
             1: (0.04, 0.59),
             2: (0.23, 0.43),

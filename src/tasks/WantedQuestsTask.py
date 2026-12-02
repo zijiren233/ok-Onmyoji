@@ -10,11 +10,8 @@ class WantedQuestsTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "日常-悬赏封印"
         self.description = "自动完成悬赏封印；勾协、需邀请好友的协作任务不自动完成，检测到时仅提示，请手动处理"
-        # 悬赏不打预设阵容，也不做式神录换队；这两个继承键对本任务无效
-        for _inherited_key in ("Preset Enable", "Team Name"):
-            self.default_config.pop(_inherited_key, None)
-            self.config_description.pop(_inherited_key, None)
-            self.config_type.pop(_inherited_key, None)
+        # 悬赏不打预设阵容，也不做式神录换队；按 4 张悬赏卡固定打完，次数不由配置驱动
+        self._drop_config_keys("Preset Enable", "Team Name", "AttackNumber")
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
@@ -103,7 +100,7 @@ class WantedQuestsTask(BaseBattleTask):
                 continue
             self.sleep(2)
             # 后续轮次重新上锁，避免停在准备界面等人工开战
-            self.Lock_team((0.82, 0.66, 0.96, 0.8), lock=True)
+            self.Lock_team((0.82, 0.66, 0.96, 0.8))
             self.sleep(1)
             self.click_rect_random((0.85, 0.84, 0.91, 0.9)) #开始战斗
 

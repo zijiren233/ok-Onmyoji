@@ -80,10 +80,11 @@ class GameEventsBattleTask(BaseBattleTask):
             "IsOcr": "是否采用自动识别票数，当识别不出请关闭该参数然后手动填写",
             "GeneralTickets": "长线体力票数量",
             "ApTickets": "短线体力票数量",
-            "AttackNumber": "无需填写",
             "Relic Team": "古迹演武专用预设队伍名称（式神录 → 预设列表里的名字），开启预设换队时生效，留空不换",
             "Instant Team": "刹那试炼专用预设队伍名称，开启预设换队时生效，留空不换",
         })
+        # 场数由两段的票数存量驱动，挑战次数与时限不适用
+        self._drop_config_keys("AttackNumber")
 
     def run(self):
         self._humanize_reset()
@@ -158,14 +159,14 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.ap_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"体力爬塔票数{self.ap_tickets}")
-        self.Lock_team((0.61, 0.88, 0.66, 0.99), lock=True)
+        self.Lock_team((0.61, 0.88, 0.66, 0.99))
 
         self.count = 0
 
         while self.count < self.ap_tickets:
             if self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
                 self.log_info("进入第二次战斗锁住阵容")
-                self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
+                self.Lock_team((0.66, 0.88, 0.72, 0.99))
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.96, 0.95)):
@@ -218,14 +219,14 @@ class GameEventsBattleTask(BaseBattleTask):
                 nums = re.findall(r'\d+', text[0].name)
                 self.general_tickets = int(nums[0]) if nums else 0
                 self.log_info(f"长线爬塔票数：{self.general_tickets}")
-        self.Lock_team((0.57, 0.89, 0.62, 0.96), lock=True)
+        self.Lock_team((0.57, 0.89, 0.62, 0.96))
 
         self.count = 0
 
         while self.count < self.general_tickets:
             if self.count == 1:  # count 从 0 起，第二场战斗时锁定阵容
                 self.log_info("进入第二次战斗锁住阵容")
-                self.Lock_team((0.66, 0.88, 0.72, 0.99), lock=True)
+                self.Lock_team((0.66, 0.88, 0.72, 0.99))
 
             if text := self.wait_ocr(match=re.compile("挑战"),
                                      box=self.box_of_screen(0.87, 0.8, 0.97, 0.93)):

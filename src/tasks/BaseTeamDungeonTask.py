@@ -180,9 +180,9 @@ class BaseTeamDungeonTask(BuffBattleTask):
         self.log_info("检测是否为自动")
         self.change_auto(self.green, self.GreenNum)
 
-    def _lock_team(self, lock=True):
-        """锁定/解锁阵容；换队已统一走式神录名字方案，战斗准备界面始终直接锁定开打。"""
-        self.Lock_team(self.LOCK_BOX, lock=lock)
+    def _lock_team(self):
+        """锁定阵容；换队已统一走式神录名字方案，战斗准备界面始终直接锁定开打。"""
+        self.Lock_team(self.LOCK_BOX)
 
     def _wait_battle_result(self):
         """等待单场战斗结算，失败或超时返回 False。"""
@@ -335,8 +335,3 @@ class BaseTeamDungeonTask(BuffBattleTask):
             self.trigger_count += 1
 
         return bool(self.Back_Home())
-
-    # 兼容大小写两种方法命名风格
-    Leader_page = leader_page
-    Invitation = invitation
-    Leader_battle = leader_battle

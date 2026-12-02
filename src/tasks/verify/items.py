@@ -742,13 +742,14 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         from src.globals import TASK_MAP, migrate_legacy_task_names
         from src.schedule_common import parse_interval, parse_time, schedule_config_file
         bad = []
+        config_file = schedule_config_file()
         try:
-            with open(CONFIG_FILE, encoding="utf-8") as f:
+            with open(config_file, encoding="utf-8") as f:
                 cfg = json.load(f)
         except FileNotFoundError:
             cfg = {"schedules": {}}
         except (OSError, ValueError) as e:
-            self.log_warning(f"读取调度配置文件失败（{CONFIG_FILE}）: {type(e).__name__}: {e}，按空配置继续检查")
+            self.log_warning(f"读取调度配置文件失败（{config_file}）: {type(e).__name__}: {e}，按空配置继续检查")
             cfg = {"schedules": {}}
         try:
             cfg = migrate_legacy_task_names(cfg)  # 旧配置未重新保存前也按新任务名校验

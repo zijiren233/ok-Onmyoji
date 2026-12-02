@@ -9,8 +9,13 @@ class SecretTask(BaseBattleTask):
 逐个打完（最多 10 层），全部通关后退出回主页。定位是给小号/不打竞速的玩家稳定通关，
 组一套稳定阵容即可。
 ## 要点
-- 解锁换队流程第二场起重新上锁（否则会停在准备界面等人工开战）。
+- 第二场起重新上锁（否则会停在准备界面等人工开战）。
 - 结算是秘闻专用链路（Battle_Finish/Battle_Success 合并识别）。"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 秘闻按「未通关」逐层打，不由次数驱动
+        self._drop_config_keys("AttackNumber")
     FLOW_CHART = [
         ("start", "启动：周常-秘闻竞速"),
         ("step", "回主页 → 解析预设队伍（Preset Enable 时经式神录切换）"),
@@ -48,6 +53,8 @@ class SecretTask(BaseBattleTask):
         if not self.secret_battle():
             self.log_warning("秘闻失败")
             return False
+        return True
+
     def secret_page(self):
         self.into_explore()
         self.info_set("步骤", "进入探索页面")
@@ -82,7 +89,7 @@ class SecretTask(BaseBattleTask):
                                raise_if_not_found=False):
             self.log_info("进入秘闻战斗")
         self.count = 1
-        self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
+        self.Lock_team((0.86, 0.93, 0.9, 1.0))
         while self.count <= 10:
             if self.wait_click_ocr(match=re.compile("未通关"),
                                                      box=self.box_of_screen(0.33, 0.21, 0.43, 0.89),
@@ -95,7 +102,7 @@ class SecretTask(BaseBattleTask):
             if self.count == 2:
                 # 仅第二场补锁一次：确保后续场次保持锁定直进
                 self.log_info("第二场重新锁定阵容")
-                self.Lock_team((0.86, 0.93, 0.9, 1.0), lock=True)
+                self.Lock_team((0.86, 0.93, 0.9, 1.0))
 
             self.click_rect_random((0.87, 0.77, 0.94, 0.89))
             self.log_info("进入战斗")

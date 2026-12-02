@@ -26,6 +26,21 @@ class HomeNavMixin:
 
     HOME_DOCK_FEATURES = ["Home_Store", "Home_Shikigami_Chronicles", "YinYang_Lodge"]
 
+    # 协助悬赏封印邀请弹窗的处理方式：会在探索图/突破页遇到该弹窗的任务声明此配置
+    COOP_INVITE_DEFAULTS = {'Coop Invite': '接受'}
+    COOP_INVITE_DESCRIPTION = {
+        'Coop Invite': '协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）',
+    }
+    COOP_INVITE_TYPE = {
+        'Coop Invite': {'type': 'drop_down', 'options': ['接受', '拒绝']},
+    }
+
+    def _init_coop_invite_config(self):
+        """把协战邀请处理方式配置并入任务配置；遇到该弹窗的任务在 __init__ 调用。"""
+        self.default_config.update(self.COOP_INVITE_DEFAULTS)
+        self.config_description.update(self.COOP_INVITE_DESCRIPTION)
+        self.config_type.update(self.COOP_INVITE_TYPE)
+
     # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；经典庭院使用 Home_Town / Home_Explore
     _HOME_STATIC_FEATURE = 'Fox_Home_Feature'
     _HOME_STATIC_THRESHOLD = 0.85

@@ -51,8 +51,6 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
         ("end", "收尾：关加成（try/finally 保证任一路径都关）"),
     ]
 
-    ExperienceYoukai_page = BaseYoukaiTask.youkai_page
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-经验妖怪"

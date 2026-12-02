@@ -15,8 +15,6 @@ from src.globals import ALL_TASK_NAMES, migrate_legacy_task_names
 from src.schedule_common import (DEFAULT_INTERVAL, DEFAULT_TIME, calc_next,
                                  fmt_time, parse_time, schedule_config_file)
 
-CONFIG_FILE = schedule_config_file()
-
 
 def _default_schedule():
     return {

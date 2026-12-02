@@ -55,14 +55,8 @@ class UberBossTask(BaseBattleTask):
             "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
             "Level": "自动打多少星以下的鬼王",
         })
-        self.green = {
-            1: (0.19, 0.75),
-            2: (0.32, 0.68),
-            3: (0.45, 0.68),
-            4: (0.58, 0.71),
-            5: (0.71, 0.8),
-            6: (0.44, 0.86),
-        }
+        # 超鬼王由票数存量与星级驱动：次数、时限、绿标都不适用
+        self._drop_config_keys("AttackNumber", "Green Enable")
         self.ap = 0
         self.one = 0
         self.two = 0
