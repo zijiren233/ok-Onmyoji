@@ -89,7 +89,7 @@ class BondlingTask(BuffBattleTask):
             ]),
             ("step", "_grind_rest 短休（时间制）"),
         ]),
-        ("end", "收尾：关加成 → 回主页"),
+        ("end", "收尾：回主页"),
     ]
 
     COUNT_DRIVEN = True
@@ -196,6 +196,11 @@ class BondlingTask(BuffBattleTask):
         self.name = "战斗-契灵之境"
         self.default_config.pop("Preset Team", None)
         self.config_description.pop("Preset Team", None)
+        # 契灵之境为单人玩法：无邀请（FindMode）也用不到加成（Buff Enable），一并移除
+        for _inherited_key in ("Buff Enable", "FindMode"):
+            self.default_config.pop(_inherited_key, None)
+            self.config_description.pop(_inherited_key, None)
+            self.config_type.pop(_inherited_key, None)
         self.default_config.update({
             "Bondling Mode": "只刷探查",
             "Bondling Class": "镇墓兽",
@@ -256,7 +261,7 @@ class BondlingTask(BuffBattleTask):
         try:
             return self._run_impl()
         finally:
-            self.close_buff_after_task()
+            # 契灵全程不开加成，无需收尾关加成；回主页由 _run_impl 成功路径自行完成
             self.log_summary(t0, "契灵小结", notify=bool(self.config.get("Summary Notify", True)))
 
     def _run_impl(self):
