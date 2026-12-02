@@ -1,0 +1,208 @@
+"""验证项声明表与动态验证类工厂。
+
+声明表（类名即配置文件名，需保持稳定）：
+  PAGE_ITEMS —— 调用页面导航方法，核对页标题 OCR（或页面特征）后截图并回主页
+  STEP_ITEMS —— 执行步骤方法（可带前置页面），核对返回后回主页
+  ONCE_ITEMS —— 以 AttackNumber=1、单人模式原样运行 OwnerTask.run()
+  HOME_ITEMS —— 从主页点击各底栏入口，确认离开主页后回主页
+"""
+from src.tasks.AreaBossTask import AreaBossTask
+from src.tasks.AwakeTask import AwakeTask
+from src.tasks.BaseOmjTask import BaseOmjTask
+from src.tasks.DailyTask import DailyTask
+from src.tasks.DelegationTask import DelegationTask
+from src.tasks.DuelTask import DuelTask
+from src.tasks.ExperienceYoukaiTask import ExperienceYoukaiTask
+from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+from src.tasks.GoryouRealmTask import GoryouRealmTask
+from src.tasks.HeroTask import HeroTask
+from src.tasks.HuntTask import HuntTask
+from src.tasks.OrchidsTask import OrchidsTask
+from src.tasks.SecretTask import SecretTask
+from src.tasks.SoulZonesTask import SoulZonesTask
+from src.tasks.UtilizeTask import UtilizeTask
+from src.tasks.WantedQuestsTask import WantedQuestsTask
+from src.tasks.verify.mixin import VerifyMixin
+
+# 声明表里用名字引用正式任务类；显式映射，缺了就在导入时报 KeyError（绝不静默少一项）
+OWNERS = {c.__name__: c for c in (
+    AreaBossTask, AwakeTask, BaseOmjTask, DailyTask, DelegationTask, DuelTask, ExperienceYoukaiTask,
+    GoldYoukaiTask, GoryouRealmTask, HeroTask, HuntTask, OrchidsTask, SecretTask, SoulZonesTask,
+    UtilizeTask, WantedQuestsTask)}
+
+# 主页底栏一排入口特征：都不见了 = 已离开主页
+HOME_BOTTOM = ['Home_Shikigami_Chronicles', 'Home_Team', 'Home_Friend', 'Home_Store', 'YinYang_Lodge',
+               'Home_Collection', 'Home_Email']
+
+# ═══════════════════ 声明表：页面导航 ═══════════════════
+# (类名, 正式任务类, 页面方法, 标题, 到达特征列表, 到达 OCR 正则, OCR 框, 说明)
+PAGE_ITEMS = [
+    ("VerifyPageAwake", "AwakeTask", "awake_page", "觉醒材料页", ["Exploration_Awake"], "觉醒|之塔",
+     (0, 0, 1, 0.35), "主页→探索→觉醒材料：核对觉醒入口与页标题。"),
+    ("VerifyPageGoryou", "GoryouRealmTask", "GoryouRealm_page", "御灵页", ["Exploration_GoryouRealm"], "御灵|之境",
+     (0, 0, 1, 0.35), "主页→探索→御灵（按配置 GoryouRealm）：核对入口与页标题。"),
+    ("VerifyPageHero", "HeroTask", "hero_page", "英杰试炼页", ["Exploration_Hero"], "英杰|试炼",
+     (0, 0, 1, 0.35), "主页→探索→英杰试炼：核对入口与页标题。"),
+    ("VerifyPageSecret", "SecretTask", "secret_page", "秘闻副本页", ["Exploration_Secret"], "秘闻|副本",
+     (0, 0, 1, 0.35), "主页→探索→秘闻副本：核对入口与页标题。"),
+    ("VerifyPageSoulZones", "SoulZonesTask", "SoulZones_page", "御魂副本页", ["Exploration_Soul"], "御魂",
+     (0, 0, 1, 0.35), "主页→探索→御魂（按配置 Soul Zones）：核对入口与页标题。"),
+    ("VerifyPageYoukai", "GoldYoukaiTask", "goldyoukai_page", "妖气探索页", [], "妖气|探索",
+     (0.05, 0, 0.25, 0.12), "主页→探索→妖气探索（金币/经验妖怪共用入口）：核对左上角页标题。"),
+    ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", ["Exploration_AreaBoss"], "地域|鬼王",
+     (0, 0, 1, 0.35), "主页→探索→地域鬼王：核对入口与页标题。"),
+    ("VerifyPageWanted", "WantedQuestsTask", "wanted_page", "悬赏封印页", ["WantedQuests_Feature"], None,
+     (0, 0, 1, 0.35), "主页→悬赏封印：核对页面特征。"),
+    ("VerifyPageDuel", "DuelTask", "duel_page", "斗技页", ["Duel"], "斗技",
+     (0, 0, 0.25, 0.25), "主页→町中→斗技：核对左上角「斗技」。"),
+    ("VerifyPageHunt", "HuntTask", "hunt_page", "狩猎战页", [], "狩猎",
+     (0.04, 0, 0.3, 0.14), "主页→阴阳寮→狩猎战：核对左上角「狩猎」。"),
+    ("VerifyPageDelegation", "DelegationTask", "Delegation_page", "式神委派页", ["Exploration_Delegation"], "委派",
+     (0, 0, 1, 0.35), "主页→探索→式神委派：核对入口与页标题。"),
+    ("VerifyPageKekkai", "UtilizeTask", "Utilize_page", "结界卡（寄养）页", ["Utilize_Kekkai"], "结界",
+     (0.4, 0, 0.7, 0.2), "主页→阴阳寮→结界卡：核对入口与「结界」标题。"),
+]
+
+# ═══════════════════ 声明表：步骤 ═══════════════════
+# (类名, 正式任务类, 前置方法列表, 步骤方法, 标题, SAFE, 首次提示, 说明, 进全量自检)
+STEP_ITEMS = [
+    ("VerifyStepDailySign", "DailyTask", [], "Sign", "签到", True, "",
+     "主页→签到入口→一键完成→回主页。每日一次，重复运行无副作用。", True),
+    ("VerifyStepDailyGift", "DailyTask", [], "Gift_Shop_Sign", "礼包屋签到", True, "",
+     "主页→商店→礼包→每日礼包→回主页。每日一次。", True),
+    ("VerifyStepKekkaiCollect", "UtilizeTask", ["Utilize_page"], "KekkaiActivation", "结界卡：收取并重新挂卡", True, "",
+     "进结界卡页→收取奖励→重新挂卡。会改变当前挂着的卡。", False),
+    ("VerifyStepKekkaiPlace", "UtilizeTask", ["Utilize_page"], "KekkaiUtilize", "结界卡：寄养放置", True, "",
+     "进结界卡页→按配置搜索并放置寄养。会改变当前寄养状态。", False),
+    ("VerifyStepDelegationFinish", "DelegationTask", ["Delegation_page"], "Finish_delegation", "式神委派：收取已完成", True, "",
+     "进委派页→收取已完成的委派。", True),
+    ("VerifyStepDelegationPost", "DelegationTask", ["Delegation_page"], "Delegation_select", "式神委派：发布委派", False,
+     "此项会实际发布一条式神委派（消耗对应物品/卡片），确认继续？",
+     "进委派页→按配置发布新委派。消耗物品。", False),
+    ("VerifyStepOrchids", "OrchidsTask", [], "Orchids", "赠送同心之兰", False,
+     "此项会实际赠送同心之兰（消耗 30 勾玉），确认继续？",
+     "主页→好友→最近→配置的 Friend 1→赠兰。需先配置 Friend 1。", False),
+]
+
+# ═══════════════════ 声明表：完整跑一次（战斗类）═══════════════════
+# (类名, 正式任务类, 标题, 说明)
+ONCE_ITEMS = [
+    ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「觉醒材料」任务单人模式打 1 场（AttackNumber=1）。消耗体力。"),
+    ("VerifyOnceGoryou", "GoryouRealmTask", "御灵打一场", "按正式「御灵」任务单人模式打 1 场。消耗体力。"),
+    ("VerifyOnceHero", "HeroTask", "英杰试炼打一场", "按正式「英杰试炼」任务单人模式打 1 场。消耗体力。"),
+    # SecretTask.run 不受 AttackNumber 限制，会逐个打未通关章节直到打完（最多 10 场）
+    ("VerifyOnceSecret", "SecretTask", "秘闻副本：跑一遍未通关章节",
+     "按正式「秘闻副本」任务跑一遍：正式任务不看 AttackNumber，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
+    ("VerifyOnceSoulZones", "SoulZonesTask", "御魂副本打一场", "按正式「御魂」任务单人模式打 1 场。消耗体力。"),
+    ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
+    ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
+    ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「斗技」任务打 1 场（AttackNumber=1）。消耗斗技券。"),
+    ("VerifyOnceHunt", "HuntTask", "狩猎战打一轮", "按正式「狩猎战」任务跑一轮。"),
+    ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「地域鬼王」任务打 1 只（AttackNumber=1）。消耗体力。"),
+]
+
+# ═══════════════════ 声明表：主页各入口 ═══════════════════
+# (类名, 入口特征, 标题)
+HOME_ITEMS = [
+    ("VerifyHomeShikigami", "Home_Shikigami_Chronicles", "式神录"),
+    ("VerifyHomeLodge", "YinYang_Lodge", "阴阳寮"),
+    ("VerifyHomeFriend", "Home_Friend", "好友"),
+    ("VerifyHomeTeam", "Home_Team", "组队"),
+    ("VerifyHomeStore", "Home_Store", "商店"),
+    ("VerifyHomeEmail", "Home_Email", "邮件"),
+    ("VerifyHomeCollection", "Home_Collection", "图鉴"),
+]
+
+
+def _page_verify(item):
+    cls_name, owner, method, title, features, ocr, box, desc = item
+
+    def verify(self):
+        self.in_home_and_back()
+        try:
+            ret = getattr(self, method)()
+            self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
+            self.check("到达页面（页标题文字可见）", self.arrived(features, ocr, box))
+            self.report_ocr()
+            self.snapshot()
+        finally:
+            # 部分页面方法内部走 Exploration_page(open_buff=True) 会开启限时加成，
+            # 收尾统一调用 close_buff_after_task 关闭；非战斗任务无该方法则跳过
+            closer = getattr(self, "close_buff_after_task", None)
+            if closer is not None:
+                closer()
+        self.back_home_checked()
+        return self.passed
+    return cls_name, owner, title, desc, verify, True, "", True
+
+
+def _step_verify(item):
+    cls_name, owner, pre, method, title, safe, alert, desc, in_all = item
+
+    def verify(self):
+        self.in_home_and_back()
+        for m in pre:
+            # 前置页面未进入时直接中止，避免在错误页面执行步骤
+            if getattr(self, m)() is False:
+                return self.check(f"前置页面 {m}() 失败，跳过步骤", False)
+        ret = getattr(self, method)()
+        self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
+        self.snapshot()
+        self.back_home_checked()
+        return self.passed
+    return cls_name, owner, title, desc, verify, safe, alert, in_all
+
+
+def _once_verify(item):
+    cls_name, owner, title, desc = item
+
+    def verify(self):
+        self.in_home_and_back()
+        ret = self._run_owner()
+        self.back_home_checked()
+        return ret is not False and self.passed
+    return cls_name, owner, title, desc, verify, False, f"此项会实际运行「{title}」（消耗资源），确认继续？", False
+
+
+def _home_verify(item):
+    cls_name, feature, title = item
+
+    def verify(self):
+        self.in_home_and_back()
+        self.check(f"点中主页「{title}」入口", self.wait_click_feature(
+            feature, threshold=0.7, box=self.B(feature), raise_if_not_found=False, time_out=6, after_sleep=1))
+        self.sleep(1.5)
+        still_home = self.find_feature(HOME_BOTTOM, threshold=0.75, box=self.B('bottom'))
+        self.check(f"离开主页进入了「{title}」", not still_home, "底栏入口仍全部可见，可能没点中")
+        self.report_ocr()
+        self.snapshot()
+        self.Back_Home()
+        self.back_home_checked()
+        return self.passed
+    return cls_name, "BaseOmjTask", title, f"从主页点「{title}」入口，确认离开主页并记录页面内容，再回主页。", verify, True, "", True
+
+
+def _build(spec, section, icon):
+    cls_name, owner_name, title, desc, verify, safe, alert, in_all = spec
+    owner = OWNERS[owner_name]
+    return type(cls_name, (VerifyMixin, owner), {
+        "ICON": icon, "SECTION": section, "TITLE": title, "DESC": desc, "SAFE": safe, "ALERT": alert,
+        "IN_ALL": safe and in_all, "verify": verify, "__module__": __name__})
+
+
+def build_generated_classes():
+    """按声明表批量生成验证类列表（保持固定分段顺序）。"""
+    return (
+        [_build(_home_verify(i), "主页入口", "🏠") for i in HOME_ITEMS]
+        + [_build(_page_verify(i), "页面导航", "🧭") for i in PAGE_ITEMS]
+        + [_build(_step_verify(i), "日常步骤", "📋") for i in STEP_ITEMS]
+        + [_build(_once_verify(i), "战斗", "⚔️") for i in ONCE_ITEMS]
+    )
+
+
+GENERATED = build_generated_classes()
+
+# 将动态生成的类绑定到当前模块命名空间，确保 __module__ 反查与热重载可定位到每个类
+for _cls in GENERATED:
+    globals()[_cls.__name__] = _cls
+del _cls

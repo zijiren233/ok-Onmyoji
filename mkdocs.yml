@@ -2,9 +2,9 @@ site_name: ok-Onmyoji
 site_description: Documentation for the ok-Onmyoji Onmyoji automation tool
 site_url: https://ok-script.com/ok-onmyoji/
 
-repo_url: https://github.com/YunLiuZ/ok-Onmyoji
-repo_name: YunLiuZ/ok-Onmyoji
-edit_uri: edit/master/docs/
+repo_url: https://github.com/zijiren233/ok-Onmyoji
+repo_name: zijiren233/ok-Onmyoji
+edit_uri: edit/full-fixed/docs/
 
 theme:
   name: material
