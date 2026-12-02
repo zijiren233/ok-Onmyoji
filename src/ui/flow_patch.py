@@ -55,7 +55,22 @@ def install_flow_patch():
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
 
-        mermaid_page = create_flow_page(items, readme) if use_mermaid else None
+        mermaid_page = None
+        if use_mermaid:
+            # QWebEngineView 按 TaskDetail 持久复用：首次创建会触发原生窗口重建
+            # （窗口闪烁、自定义边框样式丢失），之后切任务只刷新页面内容
+            mermaid_page = getattr(self, 'flow_web_page', None)
+            try:
+                doc_key = (task.__class__.__module__, task.__class__.__qualname__)
+                if mermaid_page is None:
+                    mermaid_page = create_flow_page(items, readme)
+                    self.flow_web_page = mermaid_page
+                if mermaid_page is not None and getattr(mermaid_page, '_flow_doc_key', None) != doc_key:
+                    mermaid_page.set_content(items, readme)
+                    mermaid_page._flow_doc_key = doc_key
+            except Exception as e:
+                logger.warning(f'WebEngine 流程页不可用，回退自绘渲染：{e}')
+                mermaid_page = None
         if mermaid_page is not None:
             body = mermaid_page                      # QWebEngineView 自带滚动
         else:
@@ -126,6 +141,26 @@ def install_flow_patch():
         else:
             body.widget().export_png(path, 2.0)
 
+    def _dispose_flow_page(self):
+        """把当前流程页从详情页移除。
+
+        QWebEngineView 是跨任务持久复用的，先从即将销毁的容器里摘出
+        （setParent(None)），只销毁一次性部分（canvas 容器/错误提示页）。
+        """
+        old = getattr(self, 'flow_page', None)
+        if old is None:
+            return
+        self.pages.removeWidget(old)
+        web = getattr(self, 'flow_web_page', None)
+        if web is not None:
+            host = web.parentWidget()
+            if host is not None and host.layout() is not None:
+                host.layout().removeWidget(web)
+            web.setParent(None)
+        if old is not web:
+            old.deleteLater()
+        self.flow_page = None
+
     def show_task_with_flow(self, task, is_trigger):
         original_show_task(self, task, is_trigger)
         items, readme = _doc_of(task)
@@ -135,22 +170,15 @@ def install_flow_patch():
         if not getattr(self, '_flow_tab_added', False):
             self.tabs.add_tab('flow', '流程')
             self._flow_tab_added = True
-        item = self.tabs.item('flow')
-        item.setVisible(has)
+        self.tabs.item('flow').setVisible(has)
         if not has:
             if self.tabs.current_key() == 'flow':
                 self._open_tab('settings')
-            old = getattr(self, 'flow_page', None)
-            if old is not None:  # 避免上一任务的流程页滞留在 pages 中
-                self.pages.removeWidget(old)
-                old.deleteLater()
-                self.flow_page = None
+            self._dispose_flow_page()
             return
         old = getattr(self, 'flow_page', None)
         was_current = old is not None and self.pages.currentWidget() is old
-        if old is not None:
-            self.pages.removeWidget(old)
-            old.deleteLater()
+        self._dispose_flow_page()
         try:
             page, fit = _build_page(self, task, items or [], readme or '')
         except Exception as e:

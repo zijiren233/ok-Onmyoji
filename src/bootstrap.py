@@ -4,11 +4,12 @@ ok-script 是外部框架，本应用对它的少量定制都以运行时补丁�
 main.py（正常启动）与 main_debug.py（调试模式）共用这份装配逻辑。
 
 补丁分两层，安装顺序固定：
-- 框架层：日志过滤、窗口闪烁容差、多开日志分目录、多窗口设备枚举；
+- 框架层：日志过滤、窗口闪烁容差、多开日志分目录、多窗口设备枚举、原生窗口边框守卫；
 - UI 层：src/ui 下各 *_patch 模块（配置档案 → 收藏 → 流程图 → 日志 → 截图保留），
   顺序敏感：flow_patch 会在「流程」页签短路 profile_patch 的页签钩子，
   调整顺序前先阅读 src/ui/flow_patch.py 与 src/ui/profile_patch.py 中的说明。
 """
+import ctypes
 import logging
 import time
 
@@ -138,6 +139,54 @@ def install_multi_window_devices():
     DeviceManager.update_pc_device = update_pc_device_per_window
 
 
+def install_native_frame_guard():
+    """原生窗口边框守卫。
+
+    框架主窗口是自绘无边框窗口：保留原生 WS_THICKFRAME/WS_CAPTION 样式（贴靠、
+    Aero 动画、边缘缩放都依赖它），再通过 WM_NCCALCSIZE/WM_NCHITTEST 隐藏原生
+    标题栏。这些样式只在首次显示时设置一次。首次创建 QWebEngineView（任务详情
+    的「流程」页签）时，Qt 6 WebEngine 切换渲染后端会重建原生窗口（hwnd 变化），
+    样式随之丢失且框架不会重设——表现为边缘无法缩放、窗口观感异常。
+
+    这里挂接 QWindow 的销毁信号：hwnd 重建后自动在新窗口上重新应用原生边框
+    （带短重试，覆盖渲染后端连续重建的情况）。
+    """
+    from PySide6.QtCore import QTimer
+    from ok.ui.qt.kit.window import KitWindow
+
+    GWL_STYLE = -16
+    WS_THICKFRAME = 0x00040000
+
+    original_init_native_frame = KitWindow._init_native_frame
+
+    def init_native_frame_with_guard(self):
+        original_init_native_frame(self)
+        handle = self.windowHandle()
+        if handle is None or handle.property('_frame_guard_attached'):
+            return
+        handle.setProperty('_frame_guard_attached', True)
+        handle.destroyed.connect(lambda *_: self._restore_native_frame())
+
+    def restore_native_frame(self, attempt=0):
+        """hwnd 重建后核对并重设原生边框；短窗口期内多次重建时逐次恢复。"""
+        def check():
+            try:
+                hwnd = int(self.winId())
+            except Exception:
+                return
+            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
+            if not style & WS_THICKFRAME:
+                logger.info("检测到原生窗口重建，重新应用窗口边框样式")
+                self._native_ready = False
+                self._init_native_frame()
+            if attempt < 6:
+                self._restore_native_frame(attempt + 1)
+        QTimer.singleShot(0 if attempt == 0 else 250, check)
+
+    KitWindow._init_native_frame = init_native_frame_with_guard
+    KitWindow._restore_native_frame = restore_native_frame
+
+
 def main(debug=False):
     """装配全部补丁并启动应用。debug=True 时开启框架调试模式。"""
     install_log_filter()
@@ -146,6 +195,10 @@ def main(debug=False):
     except Exception as e:
         logger.warning(f"窗口闪烁容差补丁安装失败: {e}")
     install_ui_patches()
+    try:
+        install_native_frame_guard()
+    except Exception as e:
+        logger.warning(f"原生窗口边框守卫安装失败: {e}")
     try:
         install_per_instance_log()
     except Exception as e:

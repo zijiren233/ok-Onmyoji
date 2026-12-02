@@ -381,6 +381,16 @@ def create_flow_page(items, readme=''):
             path = cache_page_html(readme_, to_mermaid(items_))
             self.view.load(QUrl.fromLocalFile(path))
 
+        def set_content(self, items_, readme_):
+            """切换到新任务的文档：重新生成页面并加载。
+
+            复用同一 QWebEngineView 而不是销毁重建——首次创建 WebEngine 会触发
+            原生窗口重建（窗口闪烁并丢失自定义边框样式），复用后切任务只是页面
+            内重新渲染，不再有这些副作用。
+            """
+            path = cache_page_html(readme_, to_mermaid(items_))
+            self.view.load(QUrl.fromLocalFile(path))
+
         def set_zoom(self, z):
             z = max(0.5, min(2.2, float(z)))
             self._zoom = z
