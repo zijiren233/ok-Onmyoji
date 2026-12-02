@@ -172,7 +172,7 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info("加成已开启")
             else:
                 self.log_info("加成未开启/开启失败")
-        if not self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.82, 0.62, 0.92, 0.68)):
+        if not self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.81, 0.61, 0.95, 0.70)):
             self.log_info('探索大地图未识别到「二十八」章节入口')
         if not hard:
             # 右下角「探索」按钮 = 详情页已落定
@@ -201,12 +201,10 @@ class ExplorationTask(BuffBattleTask):
         if not self.ocr_and_click(['组队'], 1, box=self.box_of_screen(0.68, 0.79, 0.93, 0.94)):
             self.log_info('章节详情页未识别到「组队」按钮')
 
-        if text:=self.ocr_and_click(['不公开','仅邀请',],box=self.box_of_screen(0.3457, 0.5653, 0.5074, 0.6243)):
+        if self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(0.31, 0.55, 0.52, 0.63)):
             self.log_info("已设置队伍为不公开/仅邀请")
-            self.click_relative(0.68,0.80,after_sleep=1)
-        if text:=self.ocr_and_click('创建',box=self.box_of_screen(0.45, 0.68, 0.55, 0.74)):  # 创建困28队伍
+        if self.ocr_and_click('创建', 1, box=self.box_of_screen(0.41, 0.66, 0.59, 0.76)):  # 创建困28队伍
             self.log_info("已点击创建队伍")
-            self.click_relative(0.68,0.80,after_sleep=1)
             return True
         else:
             return False
@@ -216,10 +214,10 @@ class ExplorationTask(BuffBattleTask):
         if not self.config.get("Friend 1"):
             return True
         if text := self.wait_ocr(match=re.compile('协战|队伍'),
-                                 box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
+                                 box=self.box_of_screen(0, 0, 0.20, 0.10), time_out=6):
             self.log_info(f"OCR: {text}")
         if self._invite_one(re.escape(self.config["Friend 1"]), (0.83, 0.34), (0.73, 0.09, 0.94, 0.24),
-                            findmode=self.config.get("FindMode"),base_tabs=["好友", "跨区", "寮友"]):
+                            findmode=self.config.get("FindMode"), base_tabs=["好友", "寮友", "跨区"]):
             return True
         return False
 

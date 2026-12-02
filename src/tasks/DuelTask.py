@@ -88,16 +88,42 @@ class DuelTask(BaseBattleTask):
             return False
         return self.battle()
     def duel_page(self):
-        self.into_town()
-        if self.wait_click_feature('Duel', threshold=0.8,
-                                          time_out=6, box=self.box_of_screen(0.57, 0.16, 0.65, 0.34),
-                                          raise_if_not_found=False):
-            self.log_info("进入斗技")
-            self.sleep(1)
-        else:
-            self.log_warning("没找到斗技")
+        if not self.into_town():
             return False
-        self.click_rect_random((0.3, 0.05, 0.7, 0.18))#长时间不进入消除弹窗
+
+        # 同时探测町中原生模式（补7：灯笼「斗技」）与极致模式（补6→补8：先点「町中武馆」再点「斗技」）
+        def find_town_entry():
+            if hit := self.find_one('Duel', threshold=0.8, box=self.B('Duel')):
+                return ('native', hit)
+            if res := self.ocr(match=re.compile('町中武馆|武馆'), box=self.B('Town_Wuguan')):
+                return ('extreme', res[0])
+            if res := self.ocr(match=re.compile('^斗[技枝]$'), box=self.B('Duel_Ocr')):
+                return ('native', res[0])
+            return None
+
+        entry = self.wait_until(find_town_entry, time_out=6, settle_time=0, raise_if_not_found=False)
+        if not entry:
+            self.log_warning("没找到斗技或町中武馆")
+            return False
+
+        mode, box = entry
+        if mode == 'native':
+            self.click_box(box, after_sleep=1)
+            self.log_info("进入斗技（町中原生模式）")
+        else:
+            self.click_box(box, after_sleep=1.2)
+            self.log_info("进入町中武馆（町中极致模式）")
+            if self.wait_click_ocr(match=re.compile('^斗[技枝]$'),
+                                   box=self.B('Town_Wuguan_Duel'),
+                                   time_out=6, raise_if_not_found=False, after_sleep=1):
+                self.log_info("进入斗技")
+            else:
+                self.log_warning("町中武馆内没找到斗技")
+                return False
+
+        # 长时间不进入消除弹窗：避开 33 顶部赛季横幅「寻龙逐英/前往」(y<=0.13)
+        self.click_rect_random((0.35, 0.16, 0.65, 0.28))
+        return True
 
     def battle(self):
         target = self.config["Duel"]

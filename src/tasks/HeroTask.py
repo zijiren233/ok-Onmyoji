@@ -1,15 +1,63 @@
-import random
 import re
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 
 
-
 class HeroTask(BuffBattleTask):
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼，循环点「挑战」打满次数/时限。
+## 要点
+- 进英杰页自动识别当前英杰并按配置切换（源赖光/藤原道长）。
+- 预设换队：开启后首场进副本详情页时在右下角「队伍预设」面板按「队伍名」选队出战
+  （同时替换御魂和队伍，出战直接开战）；换队失败任务结束，不按当前阵容硬打。
+- 场间 _grind_rest 时间制短休；连续找不到「挑战」按当日次数用尽收尾。"""
+    FLOW_CHART = [
+        ("start", "启动：战斗-英杰试炼"),
+        ("step", "回主页 → 进探索 → 开加成 → 底栏「英杰试炼」"),
+        ("step", "读左下英杰页签，按配置切换英杰", "源赖光 / 藤原道长，识别失败 return False"),
+        ("dec", "配置的英杰已在位?", [
+            ("是", [
+                ("step", "点对应副本进详情页", "源赖光=鬼兵演武，藤原道长=传承试炼"),
+            ]),
+            ("否", [
+                ("step", "左上角切换英杰 → 选择 → 点对应副本进详情页"),
+            ]),
+        ]),
+        ("dec", "Preset Enable 且已填队伍名?", [
+            ("是", [
+                ("step", "「队伍预设」面板换队出战", "按「队伍名」选卡+「出战」（同时替换御魂和队伍，出战直接开战）；失败 → return False"),
+                ("sub", "进入 battle 循环（见下）"),
+            ]),
+            ("否", [
+                ("step", "锁定阵容，点「挑战」开战"),
+            ]),
+        ]),
+        ("title", "battle 战斗循环"),
+        ("loop", "挑战循环（挑战次数 / 挑战时限）", [
+            ("step", "首场：预设开=面板出战替代「挑战」；预设关=点「挑战」", "第二场起点「挑战」前重新上锁"),
+            ("step", "首场检测自动，后续 click_green"),
+            ("step", "Find_finish 等结算", "失败/超时 → return False"),
+            ("step", "_grind_rest 短休（时间制）"),
+            ("step", "连续 3 次找不到「挑战」→ 结束", "当日次数用尽/入口异常，防空转"),
+        ]),
+        ("step", "Back_Home"),
+        ("end", "结束"),
+    ]
+
+    # 英杰副本详情页右下角「队伍预设」面板几何（assets 11/12 号截图量取，1920x1080 相对坐标）
+    # 入口「队伍预设」与「阴阳术/式神录」同排：OCR 整排确认入口可见，点固定坐标防文字框偏移点空
+    _PRESET_ENTRY_BOX = (0.615, 0.82, 0.83, 0.875)
+    _PRESET_ENTRY_POINT = (0.724, 0.855)            # 「队伍预设」文字标签中心
+    _PRESET_GROUP_BOX = (0.435, 0.21, 0.53, 0.35)   # 面板左栏分组列（默认分组/分组2…）
+    _PRESET_NAME_BOX = (0.545, 0.19, 0.66, 0.66)    # 预设卡片名（⑪ 道长技能/⑫ 真蛇/⑬ 麒麟/⑭ 金币）
+    _PRESET_GO_BOX = (0.62, 0.64, 0.75, 0.73)       # 面板底部「出战」按钮
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-英杰试炼"
-        self.description = "英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼"
+        self.description = ("英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼；"
+                            "可开启预设换队，进副本详情页后在右下角「队伍预设」面板按「队伍名」选队出战")
         self.default_config.update({
             "Hero": "源赖光",
             "Preset Enable": False,
@@ -18,10 +66,10 @@ class HeroTask(BuffBattleTask):
         })
         self.config_description.update({
             "Hero": "选择挑战的英杰：源赖光（鬼兵演武）或藤原道长（传承试炼）",
-            "Preset Enable": "预设换队：英杰试炼页面的「队伍预设」选队出战会同时替换御魂和队伍。"
-                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
-            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
+            "Preset Enable": "预设换队：开启后首场进英杰副本详情页时在右下角「队伍预设」面板按「队伍名」"
+                             "选队出战（同时替换御魂和队伍）；换队失败任务结束，不按当前阵容硬打",
+            "Team Name": "英杰副本「队伍预设」名字（开启预设换队后按此名字选队并出战，留空任务结束）",
+            "Group Name": "英杰队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
         })
         self.config_type.update({
             "Hero": {
@@ -39,13 +87,22 @@ class HeroTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._warn_preset_panel_pending("英杰试炼")
         if not self.hero_page():
             return False
         if not self.battle_page():
             return False
         self.Back_Home()
         return True
+
+    def switch_team_by_page_preset(self, team_name, group_name=""):
+        """在英杰副本详情页右下角「队伍预设」面板按名称选队并点「出战」（需停留在详情页）。
+        可选先按 group_name 切分组，再翻页查找 team_name；返回 False 表示未找到目标或面板未响应
+        （调用方按失败收尾，不允许按当前阵容继续开打）。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX)
 
 
     def hero_page(self):
@@ -60,10 +117,10 @@ class HeroTask(BuffBattleTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("点击英杰试炼")
-        if self.wait_ocr(match=re.compile("英杰|试炼"), box=self.box_of_screen(0, 0, 0.2, 0.2),
+        if self.wait_ocr(match=re.compile("英杰|试炼"), box=self.box_of_screen(0, 0, 0.23, 0.2),
                          time_out=6,raise_if_not_found=False):
             self.log_info("进入英杰试炼")
-        res = self.wait_ocr(box=self.box_of_screen(0.02, 0.85, 0.11, 0.97),
+        res = self.wait_ocr(box=self.box_of_screen(0.02, 0.85, 0.11, 0.99),
                             time_out=6, raise_if_not_found=False)
         if not res:
             self.log_warning("未识别到当前英杰页签")
@@ -80,7 +137,7 @@ class HeroTask(BuffBattleTask):
         if self.config["Hero"] == "源赖光" and not self.israikou:
             self.sleep(1)
             self.click_rect_random((0.04, 0.17, 0.08, 0.23))
-            if self.wait_ocr(match=re.compile("选择"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
+            if self.wait_ocr(match=re.compile("选择"), box=self.box_of_screen(0.11, 0, 0.23, 0.1),
                          time_out=6,raise_if_not_found=False):
                 self.log_info("进入英杰选择")
             else:
@@ -92,7 +149,7 @@ class HeroTask(BuffBattleTask):
         if self.config["Hero"] == "藤原道长" and self.israikou:
             self.sleep(1)
             self.click_rect_random((0.04, 0.17, 0.08, 0.23))
-            if self.wait_ocr(match=re.compile("选择"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
+            if self.wait_ocr(match=re.compile("选择"), box=self.box_of_screen(0.11, 0, 0.23, 0.1),
                          time_out=6,raise_if_not_found=False):
                 self.log_info("进入英杰选择")
             else:
@@ -106,7 +163,8 @@ class HeroTask(BuffBattleTask):
         if self.israikou:
             if self.wait_click_ocr(match=re.compile("鬼兵|演武|经验"), box=self.box_of_screen(0.05, 0.39, 0.17, 0.76),
                          time_out=6,raise_if_not_found=False):
-                if self.wait_ocr(match=re.compile("鬼兵|演武"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
+                # 副本页标题行与「选择英杰」同排（「选择英杰」实测 x 至 0.219），右缘放宽避免切字
+                if self.wait_ocr(match=re.compile("鬼兵|演武"), box=self.box_of_screen(0.11, 0, 0.23, 0.1),
                          time_out=6,raise_if_not_found=False):
                     self.log_info("进入鬼兵演武经验副本")
                     return self.battle()
@@ -116,7 +174,7 @@ class HeroTask(BuffBattleTask):
         else:
             if self.wait_click_ocr(match=re.compile("传承|试炼|经验"), box=self.box_of_screen(0.22, 0.23, 0.32, 0.68),
                          time_out=6,raise_if_not_found=False):
-                if self.wait_ocr(match=re.compile("传承|试炼"), box=self.box_of_screen(0.11, 0, 0.17, 0.1),
+                if self.wait_ocr(match=re.compile("传承|试炼"), box=self.box_of_screen(0.11, 0, 0.23, 0.1),
                          time_out=6,raise_if_not_found=False):
                     self.log_info("进入传承试炼经验副本")
                     return self.battle()
@@ -134,36 +192,44 @@ class HeroTask(BuffBattleTask):
                 self.log_info("第二场起重新锁定阵容")
                 self.Lock_team((0.56, 0.86, 0.76, 0.99))
 
-            if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
+            if self.count == 1 and self.config.get("Preset Enable"):
+                # 首场用详情页「队伍预设」面板换队出战（同时替换御魂和队伍，出战直接开战）；
+                # 识别失败按失败收尾，绝不按当前阵容硬打
+                team_name = self._preset_team_name()
+                if not team_name:
+                    self.log_warning("开启了预设换队但未填队伍名，结束英杰试炼")
+                    return False
+                group_name = str(self.config.get("Group Name") or "").strip()
+                if not self.switch_team_by_page_preset(team_name, group_name=group_name):
+                    self.log_warning(f"英杰试炼「队伍预设」面板换队失败（找不到「{team_name}」或面板未响应），结束任务")
+                    return False
+                self._no_challenge = 0
+                self.log_info("进入战斗")
+            elif self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.87, 0.79, 0.97, 0.95),
                                 time_out=6,raise_if_not_found=False):
                 self._no_challenge = 0   # 成功点中即清零：实例跨轮复用，残留计数会让下一轮 OCR 抖动误判连败
                 self.log_info("进入战斗")
-                if self.count == 1:
-                    self.log_info("进入检测1")
-                    self.log_info("检测是否为自动")
-                    self.change_auto(self.green, self.GreenNum)
-                else:
-                    self.click_green(self.green, self.GreenNum)
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("战斗失败！！")
-                    return False
-                elif res == 3:
-                    self.log_warning("战斗超时！！")
-                    return False
-                self._grind_rest("英杰试炼")  # 时间制短休
-                self.count += 1
             else:
                 # 连续找不到「挑战」（当日次数用尽/入口异常）时按上限退出，避免空转
                 self._no_challenge += 1
                 if self._no_challenge >= 3:
                     self.log_warning("连续 3 次找不到「挑战」按钮，结束英杰试炼")
                     return False
+                continue
+
+            if self.count == 1:
+                self.log_info("进入检测1")
+                self.log_info("检测是否为自动")
+                self.change_auto(self.green, self.GreenNum)
+            else:
+                self.click_green(self.green, self.GreenNum)
+            res = self.Find_finish(self.BattleTime)
+            if res == 2:
+                self.log_warning("战斗失败！！")
+                return False
+            elif res == 3:
+                self.log_warning("战斗超时！！")
+                return False
+            self._grind_rest("英杰试炼")  # 时间制短休
+            self.count += 1
         return True
-
-
-
-
-
-
-

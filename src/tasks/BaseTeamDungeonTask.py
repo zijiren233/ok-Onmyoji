@@ -13,9 +13,13 @@ class BaseTeamDungeonTask(BuffBattleTask):
     - ALONE_INITIAL_LOCK：单人模式开始前是否先锁定阵容
     - EXIT_CONFIRM_BOX / LEADER_EXIT_HOME_AND_BACK：队长模式结束确认框与回主页方式
     - MEMBER_FIRST_ROUND_GREEN / MEMBER_FAIL_BACK_HOME / MEMBER_CONFIRM_TIMEOUT：队员模式差异
-    - dungeon_page：进入副本导航；_dungeon_team_name：进入前按副本选择预设队伍名
+    - dungeon_page：进入副本导航；_dungeon_team_name：按副本选择预设队伍名
     - _enter_team_room / _prepare_and_start_battle / _leader_first_settle_extra /
       _member_first_settle_extra / _alone_round / _alone_exit：流程差异钩子
+
+    页面「队伍预设」面板换队：单人模式进副本选层页后自动按预设选队出战
+    （_apply_alone_page_preset，面板几何见 PANEL_* 类属性）；队长/队员模式的
+    面板时机尚未验证，保持 _warn_preset_panel_pending 诚实告警、不做换队动作。
     """
 
     # 子类按副本覆盖的差异参数
@@ -53,10 +57,11 @@ class BaseTeamDungeonTask(BuffBattleTask):
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
-            "Preset Enable": "预设换队：副本页面的「队伍预设」选队出战会同时替换御魂和队伍。"
-                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Preset Enable": "预设换队：副本选层页的「队伍预设」选队出战会同时替换御魂和队伍。"
+                             "单人模式进副本选层页后自动按队伍名换队，换队失败即结束任务；"
+                             "队长/队员模式暂未接入自动换队，开启后按当前锁定阵容继续",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空在当前分组里直接找",
         })
         self.config_type.update({
             "UserStatus": {
@@ -81,9 +86,13 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._warn_preset_panel_pending(self.PRESET_PAGE_NAME)
 
         status = self.config["UserStatus"]
+        if status != "单人":
+            # 单人模式已在副本选层页接入「队伍预设」面板换队；队长/队员在组队房间流程中
+            # 出战是否会破坏组队尚无截图依据，保持诚实告警，不做任何换队动作。
+            self._warn_preset_panel_pending(self.PRESET_PAGE_NAME)
+
         if status == "队长":
             if not self.dungeon_page():
                 self.log_warning("进入副本页面失败")
@@ -100,6 +109,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
         elif status == "单人":
             if not self.dungeon_page():
                 self.log_warning("进入副本页面失败")
+                return False
+            if not self._apply_alone_page_preset():
                 return False
             return bool(self.Alone_battle())
 
@@ -121,10 +132,41 @@ class BaseTeamDungeonTask(BuffBattleTask):
             self.log_warning("等待邀请超时")
             return False
 
+    # ---------- 单人模式：页面「队伍预设」面板换队 ----------
+    # 觉醒与御魂（魂土）的副本选层页共用同一面板布局：入口在页面底部
+    # 「阴阳术/队伍预设/式神录」图标行，面板居中弹出，左栏分组、右侧预设卡片列、
+    # 底部「出战」；面板不遮住入口行（见素材 27/31「面板打开」截图，1920x1080）。
+    PANEL_ENTRY_BOX: tuple[float, float, float, float] = (0.56, 0.84, 0.66, 0.90)   # 底部「队伍预设」文字
+    PANEL_ENTRY_POINT: tuple[float, float] = (0.61, 0.81)    # 入口图标中心（OCR 框偏低，点图标不点文字框）
+    PANEL_GROUP_BOX: tuple[float, float, float, float] = (0.315, 0.21, 0.41, 0.47)  # 面板左栏分组按钮列
+    PANEL_NAME_BOX: tuple[float, float, float, float] = (0.43, 0.215, 0.625, 0.685) # 面板右侧预设卡片名称列
+    PANEL_GO_BOX: tuple[float, float, float, float] = (0.52, 0.66, 0.625, 0.745)    # 面板底部「出战」按钮
+
+    def _apply_alone_page_preset(self):
+        """单人模式：进副本选层页后在页面「队伍预设」面板按预设选队出战（同时替换
+        御魂和队伍），成功后面板收起、仍停留在选层页，由原挑战流程继续开战。
+        未开启预设返回 True 完全走原流程；开启后未填队伍名或面板任一步失败都返回
+        False 结束任务——绝不允许按当前阵容回落开打。"""
+        if not self.config.get("Preset Enable"):
+            return True
+        team_name = self._dungeon_team_name() or self._preset_team_name()
+        if not team_name:
+            self.log_warning("开启了预设换队但未填写队伍名，结束任务")
+            return False
+        group_name = str(self.config.get("Group Name") or "").strip()
+        if self.switch_team_by_page_panel(
+                team_name, group_name,
+                entry_box=self.PANEL_ENTRY_BOX, entry_point=self.PANEL_ENTRY_POINT,
+                group_box=self.PANEL_GROUP_BOX, name_box=self.PANEL_NAME_BOX,
+                go_box=self.PANEL_GO_BOX):
+            return True
+        self.log_warning(f"{self.PRESET_PAGE_NAME}页面「队伍预设」换队失败，结束任务")
+        return False
+
     # ---------- 差异钩子 ----------
 
     def _dungeon_team_name(self):
-        """进入副本前使用的预设队伍名；返回 None 则回退通用的 Team Name。"""
+        """单人模式面板换队时按副本优先使用的预设队伍名；返回 None 则回退通用的 Team Name。"""
         return None
 
     def dungeon_page(self):

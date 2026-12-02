@@ -6,19 +6,30 @@ class GoryouRealmTask(BuffBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 御灵副本（神龙/白藏主/黑豹/孔雀四选一）：进探索开加成 → 底栏「御灵」→ 点选配置的御灵 →
-循环点「挑战」打满次数/时限；场间 _grind_rest 时间制短休。失败/超时直接结束。"""
+开启预设换队时先在页面「队伍预设」面板按队伍名选队并出战（出战同时替换御魂和队伍，确认后
+直接进入战斗，失败即结束任务），随后循环点「挑战」打满次数/时限；场间按伪装休息间隔短休。
+失败/超时直接结束。"""
     FLOW_CHART = [
         ("start", "启动：战斗-御灵"),
         ("step", "回主页"),
         ("step", "进探索 → 开加成 → 底栏「御灵」→ 确认「御灵|之境」页"),
         ("step", "按配置点对应御灵", "神龙/白藏主/黑豹/孔雀 各自固定区域"),
-        ("step", "锁定阵容"),
-        ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-            ("step", "点「挑战」→ 首场检测自动，后续 click_green"),
-            ("step", "Find_finish 等结算", "失败/超时 → return False"),
-            ("step", "_grind_rest 短休（时间制）"),
+        ("dec", "开启预设换队?", [
+            ("是", [
+                ("step", "「队伍预设」面板按队伍名选队 → 点「出战」",
+                 "出战同时替换御魂和队伍；确认弹窗点「确定」，确认后直接进战斗；任一步失败结束任务"),
+            ]),
+            ("否", [
+                ("step", "锁定阵容"),
+            ]),
         ]),
-        ("step", "Back_Home"),
+        ("loop", "战斗循环（挑战次数 / 挑战时限）", [
+            ("step", "进入战斗", "预设首场已由「出战」直接进战斗；其余场次点「挑战」，第二场起先重新锁定阵容"),
+            ("step", "首场检测自动战斗，后续标绿标集火"),
+            ("step", "等待战斗结算", "失败/超时 → 结束任务"),
+            ("step", "场间短休（时间制）"),
+        ]),
+        ("step", "回主页"),
         ("end", "结束"),
     ]
     def __init__(self, *args, **kwargs):
@@ -32,10 +43,11 @@ class GoryouRealmTask(BuffBattleTask):
         })
         self.config_description.update({
             "GoryouRealm": "选择要挑战的御灵：神龙/白藏主/黑豹/孔雀",
-            "Preset Enable": "预设换队：御灵页面的「队伍预设」选队出战会同时替换御魂和队伍。"
-                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Preset Enable": "预设换队：开启后进御灵页面在底部「队伍预设」面板按「队伍名」选队并出战，"
+                             "出战同时替换御魂和队伍，确认后直接进入战斗；换队失败结束任务。"
+                             "未开启预设时锁定当前阵容点「挑战」",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空在当前分组里直接找",
         })
         self.config_type.update({
             "GoryouRealm": {
@@ -50,10 +62,29 @@ class GoryouRealmTask(BuffBattleTask):
         finally:
             self.close_buff_after_task()
 
+    # ---------- 换队：御灵页「队伍预设」面板 ----------
+    # 入口在页面底部「阴阳术/队伍预设/式神录」图标行；面板居中弹出：左栏分组、
+    # 右侧预设卡片列、底部「出战」，与觉醒/御魂选层页同一布局（素材 061/09，1920x1080 量取）
+    PANEL_ENTRY_BOX = (0.56, 0.84, 0.66, 0.90)    # 底部「队伍预设」文字标签
+    PANEL_ENTRY_POINT = (0.606, 0.815)            # 「队伍预设」入口图标中心（OCR 框偏低，点图标不点文字框）
+    PANEL_GROUP_BOX = (0.315, 0.21, 0.41, 0.47)   # 面板左栏分组按钮列
+    PANEL_NAME_BOX = (0.43, 0.215, 0.625, 0.685)  # 面板右侧预设卡片名称列
+    PANEL_GO_BOX = (0.52, 0.66, 0.625, 0.745)     # 面板底部「出战」按钮
+
+    def _switch_preset_team(self):
+        """在御灵页「队伍预设」面板按「队伍名」选队并点「出战」（需停留在对应御灵详情页）。
+        出战同时替换御魂和队伍，确认后直接进入战斗；可选先按「分组名」切分组再找队伍。
+        返回 True 表示选队出战成功，False 表示面板任一步失败（调用方按失败收尾，不回落）。"""
+        group_name = str(self.config.get("Group Name") or "").strip()
+        return self.switch_team_by_page_panel(
+            self._preset_team_name(), group_name,
+            entry_box=self.PANEL_ENTRY_BOX, entry_point=self.PANEL_ENTRY_POINT,
+            group_box=self.PANEL_GROUP_BOX, name_box=self.PANEL_NAME_BOX,
+            go_box=self.PANEL_GO_BOX)
+
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
-        self._warn_preset_panel_pending("御灵")
         if not self.GoryouRealm_page():
             self.log_warning("找不到页面")
             return False
@@ -89,14 +120,29 @@ class GoryouRealmTask(BuffBattleTask):
         return False
     def battle(self):
         self.count = 1
-        self.Lock_team((0.53, 0.9, 0.63, 1.0))
+        # 首场预设换队：开启预设且填了队伍名时，先在「队伍预设」面板选队出战——出战同时
+        # 替换御魂和队伍，确认后直接进战斗（替代点「挑战」）；任一步失败都结束任务，
+        # 不允许按当前阵容回落开打。未开启预设走原锁定 + 「挑战」流程。
+        first_by_panel = False
+        if self.config.get("Preset Enable"):
+            if not self._preset_team_name():
+                self.log_warning("开启了预设换队但未填队伍名，结束任务")
+                return False
+            if not self._switch_preset_team():
+                self.log_warning("御灵页「队伍预设」换队失败，结束任务")
+                return False
+            first_by_panel = True
+        else:
+            self.Lock_team((0.53, 0.9, 0.63, 1.0))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
                 self.log_info("第二场起重新锁定阵容")
                 self.Lock_team((0.53, 0.9, 0.63, 1.0))
-            if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
+            if first_by_panel and self.count == 1:
+                self.log_info("预设出战已直接进入战斗")
+            elif self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.79, 0.75, 0.93, 0.98),
+                                     raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_info("进入战斗")
             if self.count == 1:
                 self.log_info("进入检测1")

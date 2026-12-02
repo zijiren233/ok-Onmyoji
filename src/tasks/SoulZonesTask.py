@@ -18,7 +18,9 @@ class SoulZonesTask(BaseTeamDungeonTask):
 - 队长模式**全员到位才开战**（缺席的队友会被丢下）；
   等不齐 60 秒记缺席收队返回。
 - 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用游戏内自动轮换阵容。
-- 御魂页面有「队伍预设」选队出战（同时替换御魂和队伍）；面板自动选队接入中。
+- 御魂选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
+  队伍名换队（悲鸣/神罚/虚无优先取各自的专用队伍名），失败即结束任务；
+  队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
 - 配置了第一/第二个队友名字才等待队友。"""
     FLOW_CHART = [
@@ -42,6 +44,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
             ("单人", [
                 ("title", "单人流程"),
                 ("step", "进探索 → 开加成 → 御魂 → 点所选层（同队长导航）"),
+                ("step", "开启预设时：选层页「队伍预设」面板按队伍名选队出战",
+                 "悲鸣/神罚/虚无优先专用队伍名；换队失败 → return False；未开启预设直接走原流程"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "点「挑战」→ Treasure() 等战斗结束", "识别「发现宝藏」（OCR）或 Battle_Finish（模板），先到先处理"),
                     ("step", "宝藏弹窗点左上关闭；Battle_Finish 补点一次"),
@@ -192,27 +196,36 @@ class SoulZonesTask(BaseTeamDungeonTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 Soul")
             self.info_set("步骤", "进入Soul")
-        elif self.ocr_and_click(['御魂','御','魂'],1,box=self.box_of_screen(0.18, 0.86, 0.26, 0.99)):
+        elif self.ocr_and_click(['御魂','御','魂'],1,box=self.box_of_screen(0.02, 0.86, 0.14, 0.99)):
+            # 兜底框覆盖底栏「御魂」文字（48 号截图实测 x≈0.055-0.105；旧框 0.18-0.26
+            # 罩在「觉醒材料」上，永远兜不住「御魂」）
             self.log_info("已点击「御魂」入口")
         else:
             self.log_info('找不到Soul')
             return False
 
-        if text:=self.wait_ocr(match=re.compile("御魂"),box=self.box_of_screen(0.11,0,0.17,0.1),time_out=6):
-
-            self.click_relative(0.2,0.5,after_sleep=1)
-            self.log_info('点击八岐大蛇')
-        else:
-            self.log_info('没点击到御魂')
+        if not self.wait_ocr(match=re.compile("御魂"),box=self.box_of_screen(0.11,0,0.17,0.1),time_out=6):
+            # 29 号截图：御魂标题在左上 (0.11-0.17, 0-0.1)；未确认页面前不盲点八岐大蛇坐标
+            self.log_warning("未确认御魂页标题，进入御魂失败")
+            return False
+        self.click_relative(0.2,0.5,after_sleep=1)  # 29：八岐大蛇塔卡 x≈0.03-0.29，(0.2,0.5) 在卡内
+        self.log_info('点击八岐大蛇')
         self._swipe(0.11,0.69,0.11,0.22,0.5)
         self._swipe(0.11,0.69,0.11,0.22,0.5)
         self.sleep(0.5)
-        if text:=self.ocr_and_click(self.config["Soul Zones"],1,box=self.box_of_screen(0.06,0.43,0.16,0.94),time_out=6):
-                self.log_info(f"寻找{self.config['Soul Zones']}")
+        # 29c：列表到底后 拾层 y≈0.445-0.505、悲鸣 y≈0.605-0.655、神罚 y≈0.745-0.805、
+        # 虚无 y≈0.895-0.955（旧框下缘 0.94 裁掉「虚无」下半）；列文字 x≈0.095-0.16。
+        # 八岐大蛇列表共 13 项、可视 6 项，到虚无需滚 7 行，惯性不足时补滑重试。
+        zone = self.config["Soul Zones"]
+        for attempt in range(3):
+            if attempt:
+                self._swipe(0.11, 0.69, 0.11, 0.22, 0.5)
+                self.sleep(0.5)
+            if self.ocr_and_click(zone, 1, box=self.box_of_screen(0.06, 0.10, 0.17, 0.97), time_out=2):
+                self.log_info(f"寻找{zone}")
                 return True
-        else:
-            self.log_info(f"找不到{self.config['Soul Zones']}")
-            return False
+        self.log_warning(f"找不到{zone}")
+        return False
 
     def Treasure(self):
         """等待战斗结束：先到先处理「发现宝藏」（OCR）与 Battle_Finish（模板）。"""

@@ -3,24 +3,22 @@ import re
 from src.tasks.BaseBattleTask import BaseBattleTask
 class SecretTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动：逐个「未通关」章节打完为止，移除无效的「挑战时限」选项
+    # 34e 实测竞速阵容锁 Secret_Lock (0.878,0.954,0.893,0.992)，x2 留余量兼顾 Soul_Lock
+    _LOCK_BOX = (0.86, 0.93, 0.91, 1.0)
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-周常秘闻副本竞速：进秘闻页 → 下滑到最底 → 点第一个副本 → 「进入」竞速 → 循环扫「未通关」
+周常秘闻副本竞速：进秘闻页 → 滑回列表顶部 → 点第一个副本 → 「进入」竞速 → 循环扫「未通关」
 逐个打完（最多 10 层），全部通关后退出回主页。定位是给小号/不打竞速的玩家稳定通关，
 组一套稳定阵容即可。
 ## 要点
 - 第二场起重新上锁（否则会停在准备界面等人工开战）。
 - 结算是秘闻专用链路（Battle_Finish/Battle_Success 合并识别）。"""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # 秘闻按「未通关」逐层打，不由次数驱动
-        self._drop_config_keys("AttackNumber")
     FLOW_CHART = [
         ("start", "启动：周常-秘闻竞速"),
         ("step", "回主页 →（开启预设御魂：式神录按队伍名应用御魂后回主页）"),
         ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
-        ("step", "点顶部 → 下滑到列表底部 → 点第一个副本 → 「进入」竞速"),
+        ("step", "点顶部 → 下滑回到列表顶部 → 点第一个副本 → 「进入」竞速"),
         ("loop", "逐层挑战（count ≤ 10）", [
             ("dec", "扫到「未通关」?", [
                 ("否", [
@@ -36,8 +34,11 @@ class SecretTask(BaseBattleTask):
         ("step", "点左上退出 → Back_Home"),
         ("end", "结束"),
     ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # 秘闻按「未通关」逐层打，不由次数驱动
+        self._drop_config_keys("AttackNumber")
         self.name = "周常-秘闻竞速"
         self.description = "自动通关秘闻副本竞速：逐层挑战「未通关」章节直到全部通关，配置一套稳定通关的阵容即可"
 
@@ -71,9 +72,14 @@ class SecretTask(BaseBattleTask):
                                    box=self.B('bottom'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 Exploration_Secret")
+        elif self.wait_click_ocr(match=re.compile("秘闻"),
+                                 box=self.box_of_screen(0.40, 0.88, 0.49, 0.99),
+                                 raise_if_not_found=False, time_out=2, after_sleep=1):
+            self.log_info("探索 OCR 兜底点击秘闻副本")
+        # 34 实测标题「秘闻副本」(0.123,0.037,0.227,0.094)，原 x2=0.17 会截断「副本」
         if self.wait_ocr(match=re.compile("秘闻|副本"),
                                    time_out=6,
-                                   box=self.box_of_screen(0, 0, 0.17, 0.1)):
+                                   box=self.box_of_screen(0, 0, 0.25, 0.12)):
             self.log_info("进入秘闻页面")
             self.click_relative(0.5,0.1)
             self._swipe(0.36, 0.22, 0.37, 0.86, 0.2)
@@ -81,26 +87,31 @@ class SecretTask(BaseBattleTask):
             self._swipe(0.36, 0.3,0.37, 0.81,0.2)
             self.sleep(1)
             self.click_relative(0.22, 0.24)
+            # 34 实测「进入」(0.900,0.855,0.963,0.923)
             if self.wait_click_ocr(match=re.compile("进入"),
-                                box=self.box_of_screen(0.88, 0.82, 0.97, 0.95),
+                                box=self.box_of_screen(0.87, 0.82, 0.98, 0.95),
                                 raise_if_not_found=False,
-                                time_out=3,):
+                                time_out=3, after_sleep=1):
                 self.log_info("进入竞速")
-            return True
+                return True
+            self.log_warning("秘闻列表页找不到「进入」按钮")
+            return False
         else:
             self.log_info('找不到秘闻')
             return False
     def secret_battle(self):
+        # 34e 实测章节名「捌·烛灭/玖·游荡/拾·永夜」左缘至 x=0.1615，x1 放宽至 0.12 避免裁切首字
         if self.wait_ocr(match=re.compile("未通关|未解锁|壹|贰|叁|肆|伍|陆|柒|捌|玖|拾"),
-                               box=self.box_of_screen(0.16, 0.21, 0.45, 0.9),
+                               box=self.box_of_screen(0.12, 0.16, 0.45, 0.90),
                                time_out=3,
                                raise_if_not_found=False):
             self.log_info("进入秘闻战斗")
         self.count = 1
-        self.Lock_team((0.86, 0.93, 0.9, 1.0))
+        self.Lock_team(self._LOCK_BOX)
         while self.count <= 10:
+            # 34e 实测右列状态栏 x=0.333~0.431，顶部卡片耗时起始 y=0.196，y1 放宽至 0.16
             if self.wait_click_ocr(match=re.compile("未通关"),
-                                                     box=self.box_of_screen(0.33, 0.21, 0.43, 0.89),
+                                                     box=self.box_of_screen(0.32, 0.16, 0.44, 0.89),
                                                      time_out=6,
                                                      raise_if_not_found=False):
                 self.log_info("有未通关")
@@ -110,7 +121,7 @@ class SecretTask(BaseBattleTask):
             if self.count == 2:
                 # 仅第二场补锁一次：确保后续场次保持锁定直进
                 self.log_info("第二场重新锁定阵容")
-                self.Lock_team((0.86, 0.93, 0.9, 1.0))
+                self.Lock_team(self._LOCK_BOX)
 
             self.click_rect_random((0.87, 0.77, 0.94, 0.89))
             self.log_info("进入战斗")
@@ -132,7 +143,8 @@ class SecretTask(BaseBattleTask):
             self.log_info(f"第 {self.count} 个挑战")
             self.count += 1
         self.sleep(1)
-        self.click_relative(0,0.06)
+        # 34e 实测左上蓝底返回箭头 x=0.018~0.071, y=0.025~0.102（中心 0.045, 0.063）；原 x=0 点偏到屏幕最左缘
+        self.click_relative(0.045, 0.063, after_sleep=1)
         if self.Back_Home():
             return True
         else:

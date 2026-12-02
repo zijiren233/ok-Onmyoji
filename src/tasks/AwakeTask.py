@@ -19,7 +19,8 @@ class AwakeTask(BaseTeamDungeonTask):
 ## 要点
 - 队长模式全员到位才开战（AND 语义，等不齐 30s 记缺席收队）。
 - 开战前扫「协战|队伍」确认在准备页；首场后处理默认队伍确认弹窗。
-- 副本页面有「队伍预设」选队出战（同时替换御魂和队伍）；面板自动选队接入中。
+- 觉醒选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
+  队伍名换队，失败即结束任务；队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
 - 配置了第一/第二个队友名字才等待队友；属性/层数由下拉配置决定，页内按 OCR 导航。"""
     FLOW_CHART = [
         ("start", "启动：战斗-觉醒"),
@@ -41,6 +42,8 @@ class AwakeTask(BaseTeamDungeonTask):
             ("单人", [
                 ("title", "单人流程"),
                 ("step", "进探索 → 开加成 → 觉醒之塔 → 选属性/层数"),
+                ("step", "开启预设时：选层页「队伍预设」面板按队伍名选队出战",
+                 "换队失败 → return False；未开启预设直接走原流程"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "第二场起重新上锁 → 点「挑战」→ 首场检测自动"),
                     ("step", "Find_finish 等结算", "失败/超时 → return False"),
@@ -53,7 +56,7 @@ class AwakeTask(BaseTeamDungeonTask):
                 ("step", "进探索开加成 → 等队长邀请（Invitation_Confirm，300s）"),
                 ("dec", "收到邀请?", [
                     ("是", [
-                        ("step", "Member_battle：跟随进战", "首场换预设/自动；Member_Confirm/Leader_Invitation 弹窗处理"),
+                        ("step", "Member_battle：跟随进战", "首场检测自动；Member_Confirm/Leader_Invitation 弹窗处理"),
                     ]),
                     ("否", [
                         ("step", "等待邀请超时 → return False"),
@@ -96,45 +99,58 @@ class AwakeTask(BaseTeamDungeonTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("Exploration_Awake")
-        elif self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.11, 0.99)):
+        elif self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.30, 0.99)):
+            # 兜底框覆盖底栏「觉醒材料」文字（48 号截图实测 x≈0.115-0.19，旧版底栏在 x≈0.05，
+            # 关键词只有「觉醒/材料」能命中，放宽到 0.03-0.30 同时兼容新旧两版底栏）
             self.log_info("已点击「觉醒/材料」入口")
         else:
             self.log_info('找不到觉醒 ')
             return False
 
-        if self.wait_ocr(match=re.compile("觉醒|之塔"), box=self.box_of_screen(0.11, 0, 0.17, 0.1), time_out=6):
-            if self.config["Awake"] == "火":
-                self.click_relative(0.15,0.34)
-                self.sleep(1)
-            if self.config["Awake"] == "风":
-                self.click_relative(0.4,0.34)
-                self.sleep(1)
-            if self.config["Awake"] == "水":
-                self.click_relative(0.63,0.34)
-                self.sleep(1)
-            if self.config["Awake"] == "雷":
-                self.click_relative(0.86,0.34)
-                self.sleep(1)
+        if not self.wait_ocr(match=re.compile("觉醒|之塔"), box=self.box_of_screen(0.11, 0, 0.17, 0.1), time_out=6):
+            # 25 号截图：觉醒之塔标题在左上 (0.11-0.17, 0-0.1)；未确认页面前禁止盲点属性坐标
+            self.log_warning("未确认觉醒之塔页标题，进入觉醒失败")
+            return False
+        if self.config["Awake"] == "火":
+            self.click_relative(0.15,0.34)
+            self.sleep(1)
+        if self.config["Awake"] == "风":
+            self.click_relative(0.4,0.34)
+            self.sleep(1)
+        if self.config["Awake"] == "水":
+            self.click_relative(0.63,0.34)
+            self.sleep(1)
+        if self.config["Awake"] == "雷":
+            self.click_relative(0.86,0.34)
+            self.sleep(1)
         if self.config["Awake Zones"] == "壹层":
+            # 25b：层列表列 x≈0.10-0.16，壹层 y≈0.145-0.195；先回顶再点选
             self._swipe(0.11, 0.22,0.11, 0.69,  0.5)
             self._swipe(0.11, 0.22,0.11, 0.69,  0.5)
             self.sleep(0.5)
-            if text := self.ocr_and_click('壹层', 1, box=self.box_of_screen(0.05, 0.1, 0.21, 0.26), time_out=6, ):
-                self.log_info('壹层')
-                return True
-            else:
-                self.log_info('找不到壹层')
-                return False
+            return self._pick_layer('壹层', (0.11, 0.22, 0.11, 0.69),
+                                    box=self.box_of_screen(0.05, 0.1, 0.21, 0.26))
         elif self.config["Awake Zones"] == "拾层":
+            # 25c：列表到底后拾层 y≈0.885-0.935；需至少滚动 4 行，惯性不足时补滑重试
             self._swipe(0.11, 0.69, 0.11, 0.22, 0.5)
             self._swipe(0.11, 0.69, 0.11, 0.22, 0.5)
             self.sleep(0.5)
-            if text:=self.ocr_and_click('拾层',1,box=self.box_of_screen(0.05, 0.67, 0.21, 0.96),time_out=6,):
-                    self.log_info('拾层')
-                    return True
-            else:
-                self.log_info('找不到拾层')
-                return False
+            return self._pick_layer('拾层', (0.11, 0.69, 0.11, 0.22),
+                                    box=self.box_of_screen(0.05, 0.67, 0.21, 0.96))
+        return False
+
+    def _pick_layer(self, name: str, swipe: tuple[float, float, float, float], box) -> bool:
+        """OCR 点选层项；未命中按原方向补滑重试（列表滚动惯性有波动，
+        靠补滑保证目标层进入可视区，25b/25c 实测列表列 x≈0.10-0.16）。"""
+        for attempt in range(3):
+            if attempt:
+                self._swipe(*swipe, 0.5)
+                self.sleep(0.5)
+            if self.ocr_and_click(name, 1, box=box, time_out=2):
+                self.log_info(name)
+                return True
+        self.log_warning(f'找不到{name}')
+        return False
 
     # 基类 _run_impl 调用的副本导航钩子
     dungeon_page = awake_page

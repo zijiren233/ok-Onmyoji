@@ -120,10 +120,105 @@ class BaseBattleTask(BaseOmjTask):
         return name or None
 
     # ---- 预设应用的两条路径 ----
-    # 1) 页面级「队伍预设」面板（突破/结契等）：出战同时替换御魂和队伍，由各任务自己的
-    #    面板流程实现，识别失败应当失败收尾，不允许回落到战斗内再换。
+    # 1) 页面级「队伍预设」面板（突破/结契/地域鬼王/御灵/英杰/觉醒/御魂等）：出战同时
+    #    替换御魂和队伍，识别失败应当失败收尾，不允许回落到战斗内再换。
     # 2) 式神录预设应用（斗技/妖气组队/秘闻等）：这些场景的战斗准备界面预设不会替换
     #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
+
+    def switch_team_by_page_panel(self, team_name, group_name="", *,
+                                  entry_box, entry_point, group_box, name_box, go_box,
+                                  confirm_box=(0.38, 0.52, 0.72, 0.72),
+                                  entry_text="队伍预设", go_text="出战", max_pages=4):
+        """在页面「队伍预设」面板中按名称选队并点「出战」（同时替换御魂和队伍）。
+
+        需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字），点固定 entry_point
+        而非 OCR 框中心（框偏低会点空）。任一步识别失败都返回 False，由调用方按
+        失败收尾——绝不允许按当前阵容继续开打。
+        """
+        if not team_name:
+            return False
+
+        def panel_open():
+            return bool(self.ocr(match=re.compile(f'^{go_text}$'),
+                                 box=self.box_of_screen(*go_box), raise_if_not_found=False))
+
+        def close_panel():
+            if self.wait_ocr(match=re.compile(entry_text),
+                             box=self.box_of_screen(*entry_box),
+                             raise_if_not_found=False, time_out=2):
+                self.click_relative(*entry_point, after_sleep=0.8)
+            return bool(self.wait_until(lambda: not panel_open(), time_out=2, settle_time=0,
+                                        raise_if_not_found=False))
+
+        if not panel_open():
+            # OCR 确认入口可见后点固定坐标；面板未弹出则重试，最多 3 次
+            for attempt in range(3):
+                if not self.wait_ocr(match=re.compile(entry_text),
+                                     box=self.box_of_screen(*entry_box),
+                                     raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
+                    self.log_warning(f"找不到页面「{entry_text}」入口")
+                    return False
+                self.click_relative(*entry_point, after_sleep=1)
+                if self.wait_until(panel_open, time_out=2, settle_time=0, raise_if_not_found=False):
+                    break
+                if attempt < 2:
+                    self.log_info(f"点了「{entry_text}」但面板没弹出，再点一次")
+            else:
+                self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）")
+                return False
+        if not self.wait_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
+                             raise_if_not_found=False, time_out=4):
+            self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）")
+            return False
+
+        if group_name:
+            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
+                                box=self.box_of_screen(*group_box),
+                                raise_if_not_found=False, time_out=2)
+            if not grp:
+                self.log_warning(f"「{entry_text}」面板里没有找到分组「{group_name}」，换队失败")
+                close_panel()
+                return False
+            self.click_box(grp[0], after_sleep=0.8)
+
+        rx = re.compile(re.escape(team_name))
+        name_region = self.box_of_screen(*name_box)
+        target = None
+        for page in range(max_pages):
+            target = next((b for b in (self.ocr(match=rx, box=name_region) or [])
+                           if re.search(rx, b.name)), None)
+            if target is not None:
+                break
+            if page < max_pages - 1:                 # 卡片列表上翻一页（手指上滑），停稳后再认
+                mid_x = (name_box[0] + name_box[2]) / 2
+                self._swipe(mid_x, name_box[3] - 0.08, mid_x, name_box[1] + 0.06, 0.4)
+                self.sleep(0.9)
+        if target is None:
+            self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败")
+            close_panel()
+            return False
+
+        self.click_box(target, after_sleep=0.6)
+        for attempt in range(2):
+            if not self.wait_click_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
+                                       raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_warning(f"点中预设卡片后找不到「{go_text}」按钮")
+                close_panel()
+                return False
+            # 点「出战」后可能弹出御魂不一致/覆盖预设确认弹窗，限定按钮行区域点「确定」（最多两层）
+            for _dlg in range(2):
+                if not self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*confirm_box),
+                                           raise_if_not_found=False,
+                                           time_out=2 if _dlg == 0 else 1, after_sleep=0.8):
+                    break
+                self.log_info("预设出战确认弹窗：已点「确定」")
+            if self.wait_until(lambda: not panel_open(), time_out=3, settle_time=0,
+                               raise_if_not_found=False):
+                self.log_info(f"已在页面「{entry_text}」里选中「{team_name}」并出战")
+                return True
+            self.log_warning("点了「出战」但面板没有收起，再试一次")
+        close_panel()
+        return False
 
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
@@ -147,7 +242,7 @@ class BaseBattleTask(BaseOmjTask):
 
     def _shikigami_apply_souls(self, team_name: str):
         """式神录→预设：在预设列表中按名字找到队伍并应用其御魂配置，完成后回主页。
-        先搜当前列表，再依次用右栏分组过滤搜索，每组内自动翻页。"""
+        先搜当前列表，再按右栏 OCR 到的各分组依次过滤搜索，每组内自动翻页。"""
         if not team_name:
             return False
         if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
@@ -159,14 +254,19 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         if not self.wait_click_ocr(match='预设',
-                                   box=self.B('Home_Shikigami_Presets'), time_out=6, after_sleep=1):
+                                   box=self.B('Home_Shikigami_Presets'),
+                                   raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning('找不到预设页签')
             self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
                                     raise_if_not_found=False, time_out=3, after_sleep=1)
             return False
         self.sleep(1)
 
-        name_box = self.box_of_screen(0.39, 0.12, 0.68, 0.92)
+        # 38/39 实测卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
+        name_box = self.B('Home_Shikigami_Group_Name')
+        group_box = self.B('Home_Shikigami_Group')
+        # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
+        rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
         def search_current_view():
             # 下滑回到列表顶部，待滚动惯性停止后再 OCR
@@ -175,11 +275,12 @@ class BaseBattleTask(BaseOmjTask):
                 self.sleep(random.uniform(0.9, 1.2))
             last = None
             for _ in range(5):
-                res = self.ocr(match=re.compile(re.escape(team_name)), box=name_box)
-                if res:
-                    return res[0]
-                names = [b.name for b in (self.ocr(box=name_box) or [])]
-                if names and names == last:
+                boxes = self.ocr(box=name_box) or []
+                for b in boxes:
+                    if rx.search(b.name.strip()):
+                        return b
+                names = [b.name for b in boxes]
+                if names == last:
                     return None
                 last = names
                 # 上滑向后翻页，等待列表停稳
@@ -189,26 +290,43 @@ class BaseBattleTask(BaseOmjTask):
 
         target = search_current_view()
         if target is None:
-            # 按右栏分组依次过滤搜索，每轮滚动分组列以露出更多分组
-            for _round in range(3):
-                for gy in (0.14, 0.22):
-                    self.click_relative(0.91, gy, after_sleep=0.8)
+            # 38/39 实测右栏单屏可显示 8 个分组：按 OCR 分组名逐个切换，翻页无新分组即停
+            visited_groups = set()
+            for _round in range(4):
+                gboxes = sorted(self.ocr(box=group_box) or [], key=lambda b: b.y)
+                h = self.frame.shape[0]
+                new_found = False
+                for gb in gboxes:
+                    cy = (gb.y + gb.height / 2) / h
+                    # 过滤滚动边缘被裁切的残缺项（如 39 顶部半截「分组2」）
+                    if cy < 0.115 or cy > 0.895 or gb.height / h < 0.025:
+                        continue
+                    gname = gb.name.strip()
+                    if not gname or gname in visited_groups:
+                        continue
+                    visited_groups.add(gname)
+                    new_found = True
+                    self.click_box(gb, after_sleep=0.8)
                     target = search_current_view()
                     if target is not None:
                         break
-                if target is not None:
+                if target is not None or not new_found:
                     break
-                self._swipe(0.91, 0.68, 0.91, 0.30, 0.4)
+                self._swipe(0.91, 0.80, 0.91, 0.22, 0.45)
                 self.sleep(random.uniform(1.0, 1.3))
 
         found = target is not None
         if found:
             h = self.frame.shape[0]
-            self.click_relative(0.77, (target.y + target.height / 2) / h)
+            # 点击队伍卡片右侧的「应用御魂」图标（38 实测三图标 ⇅/☰/御魂↘ 最右一个 x=0.762~0.788，中心 0.775）
+            self.click_relative(0.775, (target.y + target.height / 2) / h)
             self.sleep(0.5)
-            for _ in range(2):  # 确认弹窗可能连续弹出两次
-                if t := self.ocr(match=re.compile('确认'), box=self.box_of_screen(0.50, 0.53, 0.66, 0.63)):
-                    self.click(t[0], after_sleep=0.5)
+            for i in range(2):  # 确认弹窗可能连续弹出两次（「即将更换…的预设御魂」取消/确定，40 实测确定框在 0.48~0.68, 0.54~0.70）
+                if not self.wait_click_ocr(match=re.compile('^确定$'),
+                                           box=self.box_of_screen(0.48, 0.54, 0.68, 0.70),
+                                           time_out=2 if i == 0 else 1,
+                                           raise_if_not_found=False, after_sleep=0.6):
+                    break
             self.log_info(f"已在式神录应用预设队伍「{team_name}」的御魂")
         else:
             self.log_warning(f"式神录预设列表中未找到名为「{team_name}」的队伍")

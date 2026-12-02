@@ -59,7 +59,7 @@ class UberBossTask(BaseBattleTask):
             "Preset Enable": "预设换队：超鬼王挑战的「队伍预设」选队出战会同时替换御魂和队伍。"
                              "面板自动选队接入中：开启后暂按当前阵容继续（换队未生效）",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
-            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
+            "Group Name": "队伍预设分组名（可选）：填写后先定位到该分组再找队伍，留空在当前分组里直接找",
         })
         # 超鬼王由票数存量与星级驱动：次数、绿标都不适用
         self._drop_config_keys("AttackNumber", "Green Enable")

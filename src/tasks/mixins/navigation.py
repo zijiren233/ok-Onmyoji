@@ -57,17 +57,26 @@ class HomeNavMixin:
         return self.click_explore_entrance(time_out=6)
 
     def into_town(self):
-        """从庭院进入町中，返回是否成功触发进入操作。"""
+        """从庭院进入町中（兼容经典庭院与狐栖归处），返回是否成功触发进入操作。"""
         if self.home_ui == 1:
-            if not self.wait_click_feature('Home_Town', threshold=0.8,
-                                           time_out=6, box=self.B('Home_Town'),
-                                           raise_if_not_found=False):
-                self.log_warning("找不到町中")
-                return False
-            return True
+            if self.wait_click_feature('Home_Town', threshold=0.8,
+                                       time_out=6, box=self.B('Home_Town'),
+                                       raise_if_not_found=False, after_sleep=1):
+                return True
+            if self.wait_click_ocr(match=re.compile('町中'),
+                                   box=self.B('Home_Town'),
+                                   time_out=2, raise_if_not_found=False, after_sleep=1):
+                self.log_info("OCR 兜底进入町中")
+                return True
+            self.log_warning("找不到町中")
+            return False
         elif self.home_ui == 2:
             self.sleep(1)
-            self.click_rect_random((0.79, 0.45, 0.81, 0.53))
+            if hit := self.find_one('Fox_Home_Town', threshold=0.75,
+                                    box=self.box_of_screen(0.75, 0.42, 0.85, 0.56)):
+                self.click_box(hit, after_sleep=1)
+            else:
+                self.click_rect_random((0.79, 0.45, 0.81, 0.53), after_sleep=1)
             self.log_info("进入町中")
             return True
         return False

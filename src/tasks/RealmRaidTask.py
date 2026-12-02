@@ -306,6 +306,7 @@ class RealmRaidTask(BaseBattleTask):
     # ---------- 换队：突破页右下角「队伍预设」面板 ----------
     # 个人页与寮页共用相同布局：入口在右下角，左栏为分组列表，右侧为可滚动预设卡片列，底部为「出战」按钮
     _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
+    _PRESET_ENTRY_POINT = (0.955, 0.805)   # 有效入口固定坐标，避免 OCR 框偏低导致点击失效
     _PRESET_GROUP_BOX = (0.49, 0.25, 0.60, 0.46)
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
@@ -317,79 +318,19 @@ class RealmRaidTask(BaseBattleTask):
         """再点一次入口收起面板，并确认「出战」消失。"""
         if self.wait_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
                          raise_if_not_found=False, time_out=2):
-            self.click_relative(0.955, 0.805, after_sleep=0.8)  # 使用有效入口固定坐标，避免 OCR 框偏低导致点击失效
+            self.click_relative(*self._PRESET_ENTRY_POINT, after_sleep=0.8)
         return bool(self.wait_until(lambda: not self._page_preset_open(), time_out=2, settle_time=0,
                                     raise_if_not_found=False))
 
     def switch_team_by_page_preset(self, team_name, group_name=""):
         """在突破页右下角「队伍预设」面板中按名称选队并点击「出战」（需停留在个人页或寮页）。
         突破阵容独立锁定，需通过该面板切换；可选先按 group_name 切分组，再滚动查找 team_name。
-        返回 True 表示选队出战成功，False 表示未找到目标或面板未响应。"""
-        if not team_name:
-            return False
-        if not self._page_preset_open():
-            # OCR 确认入口可见后点击固定有效坐标，若面板未弹出则重试，最多 3 次
-            for attempt in range(3):
-                if not self.wait_ocr(match=re.compile('队伍预设'), box=self.box_of_screen(*self._PRESET_ENTRY_BOX),
-                                     raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
-                    self.log_warning("找不到突破页右下角的「队伍预设」入口")
-                    return False
-                self.click_relative(0.955, 0.805, after_sleep=1)
-                if self.wait_until(self._page_preset_open, time_out=2, settle_time=0, raise_if_not_found=False):
-                    break
-                if attempt < 2:
-                    self.log_info("点了「队伍预设」但面板没弹出，再点一次")
-            else:
-                self.log_warning("「队伍预设」面板没有打开（没看到「出战」按钮）")
-                return False
-        if not self.wait_ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX),
-                             raise_if_not_found=False, time_out=4):
-            self.log_warning("「队伍预设」面板没有打开（没看到「出战」按钮）")
-            return False
-        self.snapshot("队伍预设面板-打开")
-        if group_name:
-            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
-                                box=self.box_of_screen(*self._PRESET_GROUP_BOX),
-                                raise_if_not_found=False, time_out=2)
-            if not grp:
-                self.log_warning(f"页面「队伍预设」面板里没有找到分组「{group_name}」，换队失败")
-                self._page_preset_close()
-                return False
-            self.click_box(grp[0], after_sleep=0.8)
-        rx = re.compile(re.escape(team_name))
-        name_box = self.box_of_screen(*self._PRESET_NAME_BOX)
-        target = None
-        for page in range(4):
-            target = next((b for b in (self.ocr(match=rx, box=name_box) or []) if re.search(rx, b.name)), None)
-            if target is not None:
-                break
-            if page < 3:                       # 卡片列表上翻一页（手指上滑），停稳后再认
-                self._swipe(0.80, 0.62, 0.80, 0.32, 0.4)
-                self.sleep(0.9)
-        if target is None:
-            self.log_warning(f"页面「队伍预设」面板里没有找到名为「{team_name}」的队伍，换队失败")
-            self._page_preset_close()
-            return False
-        self.click_box(target, after_sleep=0.6)
-        self.snapshot("队伍预设面板-已点卡片")
-        for attempt in range(2):
-            if not self.wait_click_ocr(match=re.compile('^出战$'), box=self.box_of_screen(*self._PRESET_GO_BOX),
-                                       raise_if_not_found=False, time_out=3, after_sleep=1):
-                self.log_warning("点中预设卡片后找不到「出战」按钮")
-                return False
-            # 点「出战」后可能弹出御魂不一致或覆盖预设确认弹窗，限定按钮行区域点击「确定」（最多检测两层）
-            for _dlg in range(2):
-                if not self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(0.38, 0.52, 0.72, 0.72),
-                                           raise_if_not_found=False, time_out=2 if _dlg == 0 else 1,
-                                           after_sleep=0.8):
-                    break   # 这一层没有弹窗（后面也不会再有）
-                self.log_info("预设出战确认弹窗：已点「确定」")
-            if self.wait_until(lambda: not self._page_preset_open(), time_out=3, settle_time=0,
-                               raise_if_not_found=False):
-                self.log_info(f"已在突破页「队伍预设」里选中「{team_name}」并出战")
-                return True
-            self.log_warning("点了「出战」但面板没有收起，再试一次")
-        return False
+        返回 True 表示选队出战成功，False 表示未找到目标或面板未响应（调用方按失败收尾）。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX)
 
     def _apply_raid_team(self, spec, page):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。
