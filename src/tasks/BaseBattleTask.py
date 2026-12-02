@@ -26,9 +26,6 @@ class BaseBattleTask(BaseOmjTask):
         self.count = 1  # 本轮战斗次数
 
         self.default_config.update({
-            "Preset Enable": False,
-            "Team Name": "",
-            "Group Name": "",
             "AttackNumber": 1,
             "Time Limit": 0,
             "BattleTime": 180,
@@ -38,9 +35,6 @@ class BaseBattleTask(BaseOmjTask):
         self.config_description.update({
             "AttackNumber": "挑战次数：打满即结束；0 或留空表示不限次数",
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
-            "Preset Enable": "预设换队总开关：开启后首场战斗解锁阵容，在准备界面的「预设」弹窗里按下方 Team Name 查找并应用队伍（突破/契灵使用各自页面的「队伍预设」面板）；之后场次锁定直打",
-            "Team Name": "队伍预设名称（游戏内「队伍预设」里的名字）：开启预设换队后按名字查找并应用，留空不换队",
-            "Group Name": "队伍预设分组名（可选）：填写后在预设弹窗左列先定位到该分组再找队伍；留空则逐个分组搜索队伍名",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
         })

@@ -42,6 +42,14 @@ class SecretTask(BaseBattleTask):
         self.description = "自动通关秘闻副本竞速：逐层挑战「未通关」章节直到全部通关，配置一套稳定通关的阵容即可"
 
         self.default_config.update({
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
+        })
+        self.config_description.update({
+            "Preset Enable": "预设换队：开启后首层秘闻挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
     def run(self):
         self._humanize_reset()

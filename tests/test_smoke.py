@@ -242,20 +242,65 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertFalse(t._preset_pending())           # 总开关关闭不换队
 
     def test_tasks_without_prep_screen_drop_preset_keys(self):
-        """没有准备界面/不换队的任务不得声明预设配置；循环任务突破段需显式恢复。"""
+        """没有准备界面/不换队的任务不得声明预设配置；换队任务各自声明且描述只讲自己。"""
+        from src.tasks.AreaBossTask import AreaBossTask
+        from src.tasks.AwakeTask import AwakeTask
+        from src.tasks.BondlingTask import BondlingTask
+        from src.tasks.DuelTask import DuelTask
         from src.tasks.ExplorationTask import ExplorationTask
         from src.tasks.ExploreRaidLoopTask import ExploreRaidLoopTask
+        from src.tasks.GameEventsBattleTask import GameEventsBattleTask
+        from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+        from src.tasks.GoryouRealmTask import GoryouRealmTask
+        from src.tasks.HeroTask import HeroTask
+        from src.tasks.HuntTask import HuntTask
+        from src.tasks.RealmRaidTask import RealmRaidTask
+        from src.tasks.SecretTask import SecretTask
+        from src.tasks.SoulZonesTask import SoulZonesTask
         from src.tasks.UberBossTask import UberBossTask
+        from src.tasks.WantedQuestsTask import WantedQuestsTask
 
-        for cls in (ExplorationTask, UberBossTask):
+        # 无准备界面/不换队的任务：不出现任何预设配置
+        for cls in (ExplorationTask, UberBossTask, WantedQuestsTask):
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
                 self.assertNotIn(key, t.default_config,
                                  f"{cls.__name__} 不应声明 {key}")
-        t = ExploreRaidLoopTask(_stub_executor(), None)
-        for key in ("Preset Enable", "Team Name", "Group Name"):
-            self.assertIn(key, t.default_config,
-                          f"ExploreRaidLoopTask 突破段缺少 {key}")
+
+        # 换队任务：各自声明预设配置与描述（基类不再统一声明）
+        with_prep = (AreaBossTask, GoryouRealmTask, HeroTask, SecretTask, DuelTask, HuntTask,
+                     GoldYoukaiTask, AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask,
+                     ExploreRaidLoopTask)
+        for cls in with_prep:
+            t = cls(_stub_executor(), None)
+            for key in ("Preset Enable", "Team Name", "Group Name"):
+                self.assertIn(key, t.default_config, f"{cls.__name__} 缺少 {key}")
+                self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
+
+        # 活动爬塔两段走专用队伍名（Relic/Instant Team），不声明通用 Team Name
+        t = GameEventsBattleTask(_stub_executor(), None)
+        self.assertIn("Preset Enable", t.default_config)
+        self.assertNotIn("Team Name", t.default_config)
+        self.assertNotIn("Group Name", t.default_config)
+        self.assertIn("Relic Team", t.default_config)
+        self.assertIn("Instant Team", t.default_config)
+
+    def test_findmode_declared_only_by_invite_tasks(self):
+        """邀请好友的查找页签只由有邀请流程的任务声明。"""
+        from src.tasks.AwakeTask import AwakeTask
+        from src.tasks.ExplorationTask import ExplorationTask
+        from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+        from src.tasks.GoryouRealmTask import GoryouRealmTask
+        from src.tasks.HeroTask import HeroTask
+        from src.tasks.HuntTask import HuntTask
+
+        for cls in (GoldYoukaiTask, AwakeTask, ExplorationTask):
+            t = cls(_stub_executor(), None)
+            self.assertIn("FindMode", t.default_config, f"{cls.__name__} 缺少 FindMode")
+        for cls in (GoryouRealmTask, HeroTask, HuntTask):
+            t = cls(_stub_executor(), None)
+            self.assertNotIn("FindMode", t.default_config,
+                             f"{cls.__name__} 无邀请流程不应声明 FindMode")
 
     def test_bootstrap_ui_patch_entrypoints(self):
         import src.bootstrap  # noqa: F401

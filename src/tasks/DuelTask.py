@@ -17,7 +17,10 @@ class DuelTask(BaseBattleTask):
         self.rank = 0 #斗技分数
         self.rank_num = 0 #斗技段数
         self.default_config.update({
-            "Duel":"一段"
+            "Duel": "一段",
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_type.update({
             "Duel": {
@@ -28,6 +31,9 @@ class DuelTask(BaseBattleTask):
         self.config_description.update({
             "Duel": "目标段位：选「一段」时按挑战次数挂机，其它段位会一直打到该段位后收尾",
             "AttackNumber": "「Duel」选「一段」时生效：按挑战次数挂机，打满该次数即收尾，适合每周刷斗技积分换蓝票的玩家",
+            "Preset Enable": "预设换队：开启后首场斗技在准备界面点「预设」按「队伍名」应用队伍，之后场次沿用该队伍",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
 
         # 绿标点击点，格式 (x, y)，与基类 change_auto/click_green 一致

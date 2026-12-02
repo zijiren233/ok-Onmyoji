@@ -22,15 +22,27 @@ class BaseYoukaiTask(BuffBattleTask):
             "UserStatus": "队长",
             "Friend 1": "",
             "Friend 2": "",
+            "FindMode": "最近",
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
+            "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
+            "Preset Enable": "预设换队：开启后首场在协战队伍准备界面点「预设」按「队伍名」查找并应用队伍，再点出战开战",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
         self.config_type.update({
             "UserStatus": {
                 "type": "drop_down",
                 "options": ["队长", "队员", "单人"],
+            },
+            "FindMode": {
+                "type": "drop_down",
+                "options": ["最近", "好友", "跨区", "寮友"],
             },
         })
 

@@ -13,7 +13,7 @@ class GoryouRealmTask(BuffBattleTask):
         ("step", "进探索 → 开加成 → 底栏「御灵」→ 确认「御灵|之境」页"),
         ("step", "按配置点对应御灵", "神龙/白藏主/黑豹/孔雀 各自固定区域"),
         ("step", "锁定阵容；首场开启预设换队则先解锁阵容"),
-        ("loop", "战斗循环（AttackNumber / 时限）", [
+        ("loop", "战斗循环（挑战次数 / 挑战时限）", [
             ("step", "点「挑战」→（换队场：准备界面「预设」弹窗按名字应用队伍后出战并重新锁定）→ 首场检测自动，后续 click_green"),
             ("step", "Find_finish 等结算", "失败/超时 → return False"),
             ("step", "_grind_rest 短休（时间制）"),
@@ -26,9 +26,15 @@ class GoryouRealmTask(BuffBattleTask):
         self.name = "战斗-御灵"
         self.default_config.update({
             "GoryouRealm": "神龙",
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "GoryouRealm": "选择要挑战的御灵：神龙/白藏主/黑豹/孔雀",
+            "Preset Enable": "预设换队：开启后首场御灵挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
         self.config_type.update({
             "GoryouRealm": {
@@ -36,8 +42,6 @@ class GoryouRealmTask(BuffBattleTask):
                 "options": ["神龙", "白藏主", "黑豹","孔雀"],
             },
         })
-        # 御灵单人挑战，没有邀请好友流程
-        self._drop_config_keys("FindMode")
     def run(self):
         self._humanize_reset()
         try:

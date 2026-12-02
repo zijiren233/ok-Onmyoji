@@ -81,24 +81,24 @@ STEP_ITEMS = [
      "进委派页→按配置发布新委派。消耗物品。", False),
     ("VerifyStepOrchids", "OrchidsTask", [], "Orchids", "赠送同心之兰", False,
      "此项会实际赠送同心之兰（消耗 30 勾玉），确认继续？",
-     "主页→好友→最近→配置的 Friend 1→赠兰。需先配置 Friend 1。", False),
+     "主页→好友→最近→配置的第一个队友名字→赠兰。需先配置第一个队友名字。", False),
 ]
 
 # ═══════════════════ 声明表：完整跑一次（战斗类）═══════════════════
 # (类名, 正式任务类, 标题, 说明)
 ONCE_ITEMS = [
-    ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「觉醒材料」任务单人模式打 1 场（AttackNumber=1）。消耗体力。"),
+    ("VerifyOnceAwake", "AwakeTask", "觉醒材料打一场", "按正式「觉醒材料」任务单人模式打 1 场（挑战次数为 1）。消耗体力。"),
     ("VerifyOnceGoryou", "GoryouRealmTask", "御灵打一场", "按正式「御灵」任务单人模式打 1 场。消耗体力。"),
     ("VerifyOnceHero", "HeroTask", "英杰试炼打一场", "按正式「英杰试炼」任务单人模式打 1 场。消耗体力。"),
-    # SecretTask.run 不受 AttackNumber 限制，会逐个打未通关章节直到打完（最多 10 场）
+    # SecretTask.run 不受挑战次数限制，会逐个打未通关章节直到打完（最多 10 场）
     ("VerifyOnceSecret", "SecretTask", "秘闻副本：跑一遍未通关章节",
-     "按正式「秘闻副本」任务跑一遍：正式任务不看 AttackNumber，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
+     "按正式「秘闻副本」任务跑一遍：正式任务不看挑战次数，会逐个打未通关章节直到打完（最多 10 场），消耗体力较多。"),
     ("VerifyOnceSoulZones", "SoulZonesTask", "御魂副本打一场", "按正式「御魂」任务单人模式打 1 场。消耗体力。"),
     ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
     ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
-    ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「斗技」任务打 1 场（AttackNumber=1）。消耗斗技券。"),
+    ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「斗技」任务打 1 场（挑战次数为 1）。消耗斗技券。"),
     ("VerifyOnceHunt", "HuntTask", "狩猎战打一轮", "按正式「狩猎战」任务跑一轮。"),
-    ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「地域鬼王」任务打 1 只（AttackNumber=1）。消耗体力。"),
+    ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「地域鬼王」任务打 1 只（挑战次数为 1）。消耗体力。"),
 ]
 
 # ═══════════════════ 声明表：主页各入口 ═══════════════════

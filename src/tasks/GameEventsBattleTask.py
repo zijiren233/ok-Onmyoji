@@ -71,6 +71,7 @@ class GameEventsBattleTask(BaseBattleTask):
             "IsOcr": True,
             "GeneralTickets": 0,
             "ApTickets": 0,
+            "Preset Enable": False,
             "Relic Team": "",
             "Instant Team": "",
         })
@@ -80,6 +81,8 @@ class GameEventsBattleTask(BaseBattleTask):
             "IsOcr": "是否采用自动识别票数，当识别不出请关闭该参数然后手动填写",
             "GeneralTickets": "长线体力票数量",
             "ApTickets": "短线体力票数量",
+            "Preset Enable": "预设换队：开启后古迹演武首场按「古迹演武队伍」、刹那试炼首场按「刹那试炼队伍」，"
+                             "各自在挑战准备界面点「预设」应用队伍后重新锁定；之后场次锁定直打",
             "Relic Team": "古迹演武专用预设队伍名称（游戏内「队伍预设」里的名字），开启预设换队时生效，留空不换",
             "Instant Team": "刹那试炼专用预设队伍名称，开启预设换队时生效，留空不换",
         })

@@ -15,9 +15,9 @@ class OrchidsTask(BaseOmjTask):
 - 福袋弹窗处理后 Cancel_Old 关闭好友面板回主页。"""
     FLOW_CHART = [
         ("start", "启动：日常-同心之兰"),
-        ("dec", "First（谁先邀请）?", [
+        ("dec", "谁先邀请（启用者先开始邀请）?", [
             ("邀请方", [
-                ("step", "好友 → 「最近」页签 → 点配置的好友（Friend 1）"),
+                ("step", "好友 → 「最近」页签 → 点配置的第一个队友名字"),
                 ("step", "点「同心之兰」→ 等福袋（6s）→ 点赠送（右下）→ 点空白关弹窗"),
                 ("step", "等待对方接受邀请（Invitation_Confirm，30s）"),
                 ("dec", "收到完成确认?", [
@@ -89,7 +89,7 @@ class OrchidsTask(BaseOmjTask):
             return False
     def Orchids(self):
         if not self.config["Friend 1"]:
-            self.log_warning("未配置 Friend 1，跳过赠送")  # 空串会匹配到列表里任意好友
+            self.log_warning("未配置第一个队友名字，跳过赠送")  # 空串会匹配到列表里任意好友
             return False
         if not self.wait_click_feature('Home_Friend', threshold=0.7,
                                        box=self.box_of_screen(0.66, 0.82, 0.76, 0.97),

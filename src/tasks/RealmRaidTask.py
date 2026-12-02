@@ -60,7 +60,7 @@ class RealmRaidTask(BaseBattleTask):
   退四预算 = max(0, 4 − 本盘败数)：已败几场就少退几场（退战是省时间+算清历史败数，与票无关）。
 - **爬升**：目标等级（默认 58）高于当前且盘面判级可信（众数得票 ≥3 且过半）→ 自动暂停退四打满 9/9 升级，到目标恢复保级；读数存疑一律维持保级。
 - **降级**：盘面等级高于目标 → 只在完整新盘开始，未破卡逐张进入即退 + 刷新换盘，每页 -1 级。
-- **换队**：突破页右下角「队伍预设」面板按 Team Name 选卡+出战；全程锁定阵容直进战斗。
+- **换队**：突破页右下角「队伍预设」面板按「队伍名」选卡+出战；全程锁定阵容直进战斗。
 - **寮突破**：以「击败次数 x/6」为准（约每 5 分钟恢复 1 次，21 点后~次日 5 点不限）；输了重试一次，再输记入当日失败名单按寮名跳过。
 - 预设出战可能弹确认弹窗（御魂不一致/更换预设），循环探按钮行「确定」最多两层。"""
     FLOW_CHART = [
@@ -146,12 +146,16 @@ class RealmRaidTask(BaseBattleTask):
             "Raid Level": 58,
             "RealmRaid": True,
             "RyouToppa": False,
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "Tickets": "至少有多少张票才去挑战个人突破",
             "Raid Level": "结界等级目标（默认 58，0 或留空表示不检测等级、仅维持保级）。高于目标时自动降级，低于目标时自动打满升级。",
+            "Preset Enable": "预设换队：开启后进个人/寮突破页时在右下角「队伍预设」面板按「队伍名」选队出战",
             "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
-            "Team Name": "突破队伍预设名字（开启 Preset Enable 时在突破页右下角「队伍预设」面板选队并出战，留空不换）",
+            "Team Name": "突破队伍预设名字（开启预设换队后在突破页右下角「队伍预设」面板选队并出战，留空不换）",
         })
         self.config_type.update({
             "Raid Level": {"min": 0, "max": 60},
@@ -385,7 +389,7 @@ class RealmRaidTask(BaseBattleTask):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。
         按队伍名称通过突破页「队伍预设」面板切换；未填 Team Name 时告警并按当前阵容继续。"""
         if spec is None:
-            self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（未填 Team Name），不换队")
+            self.log_warning(f"未配置{'寮' if page == 'ryou' else '个人'}突破队伍（未填队伍名），不换队")
             return False
         group_name = str(self.config.get("Group Name") or "").strip()
         return self.switch_team_by_page_preset(spec[1], group_name=group_name)

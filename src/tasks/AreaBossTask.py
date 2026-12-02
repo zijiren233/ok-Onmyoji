@@ -14,7 +14,7 @@ class AreaBossTask(BaseBattleTask):
     FLOW_CHART = [
         ("start", "启动：日常-战斗-地域鬼王"),
         ("step", "进探索 → 底栏「地域鬼王」入口（模板优先，OCR 兜底）"),
-        ("loop", "挑战循环（AttackNumber / 时限）", [
+        ("loop", "挑战循环（挑战次数 / 挑战时限）", [
             ("step", "筛选页已开 → 直点配置的页签", "没开 → 点「筛选」按钮（模板/OCR）再点页签"),
             ("step", "轮换点鬼王行：第 N 场 = (N-1)%3+1 行", "三只鬼王轮换，越界取模"),
             ("step", "锁定阵容；首场开启预设换队则先解锁阵容", "地域鬼王建议锁定打 1 级自动战斗"),
@@ -32,9 +32,15 @@ class AreaBossTask(BaseBattleTask):
 
         self.default_config.update({
             "Area Boss": "悬赏",
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "Area Boss": "要挑战的鬼王筛选页签：悬赏/热门/最新/征服/收藏；页内三只鬼王按 1→2→3 轮换挑战",
+            "Preset Enable": "预设换队：开启后首场鬼王挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
         self.config_type.update({
             "Area Boss": {

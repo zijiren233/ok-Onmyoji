@@ -133,13 +133,13 @@ class VerifyRyouPage(VerifyTask):
 
 class VerifyRaidPreset(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "突破页队伍预设换队（不打）"
-    DESC = ("主页→探索→结界突破：在个人页与阴阳寮页按 Team Name（可配 Group Name 定位分组）"
+    DESC = ("主页→探索→结界突破：在个人页与阴阳寮页按「队伍名」（可配「队伍分组名」定位分组）"
             "通过右下角「队伍预设」选队出战并截图，随后回主页。只换队不打，会改变突破锁定阵容。")
 
     def verify(self):
         self.in_home_and_back()
         spec = self._resolve_preset()
-        if not self.check("已填 Team Name（个人/寮两页共用该队伍）",
+        if not self.check("已填队伍名（个人/寮两页共用该队伍）",
                           spec is not None, f"spec={spec}"):
             return False
         self._raid_page_teams = None
@@ -364,7 +364,7 @@ class VerifySwipeMode(VerifyTask):
     """
     ICON, SECTION, TITLE = "⌨", "输入", "滑动方式对照（主页空地拖动）"
     DESC = ("在主页空地上各做一次真实鼠标拖动和后台消息拖动，比较画面位移以判断「后台消息」滑动是否有效。"
-            "有效时可将任务配置的「Swipe Mode」设为「后台消息」，避免滑动占用鼠标。")
+            "有效时可将「滑动方式」设为「后台消息」，避免滑动占用鼠标。")
     IN_ALL = False    # 会拖动主页画面且结论需人工查看，不进全量自检
 
     _DRAG = (0.66, 0.60, 0.46, 0.60)   # 主页角色右侧空地（与摸鱼闲逛同一片区域），向左拖 0.2 屏
@@ -410,7 +410,7 @@ class VerifySwipeMode(VerifyTask):
         if baseline:
             ok = abs(msg[0]) >= max(40, abs(real[0]) * 0.3) and msg[0] * real[0] > 0
             self.check("后台消息拖动有效（位移 ≥ 真实鼠标的 30% 且方向一致）", ok,
-                       "→ 可以把「Swipe Mode」改成「后台消息」" if ok else "→ 请保持「真实鼠标」")
+                       "→ 可以把「滑动方式」改成「后台消息」" if ok else "→ 请保持「真实鼠标」")
         return self.passed
 
 
@@ -437,24 +437,24 @@ class VerifyLoopConfig(VerifyTask):
         try:
             tickets = int(c["Tickets"] or 27)
             if not 1 <= tickets <= 30:
-                problems.append(f"Tickets={tickets} 应在 1~30")
+                problems.append(f"票数门槛={tickets} 应在 1~30")
             if int(c["Loop Minutes"] or 60) < 5:
-                problems.append("Loop Minutes < 5：不够跑完一个阶段")
+                problems.append("循环总时长 < 5 分钟：不够跑完一个阶段")
         except (TypeError, ValueError):
-            problems.append("Tickets / Loop Minutes 不是整数")
+            problems.append("票数门槛 / 循环总时长 不是整数")
         if not c.get("Buff Enable"):
-            notes.append("未勾选 Buff Enable：探索阶段不开任何加成")
+            notes.append("未勾选加成：探索阶段不开任何加成")
         if self._humanize_gap_minutes() is None:
-            notes.append("伪装人类（Humanize Enable）未开启：循环期间不休息、不摸鱼")
+            notes.append("伪装人类未开启：循环期间不休息、不摸鱼")
         if c.get("Preset Enable"):
-            # 困28使用游戏内自动轮换；突破页按 Team Name 换队
+            # 困28使用游戏内自动轮换；突破页按「队伍名」换队
             spec = self._resolve_preset()
             if spec is None:
-                problems.append("开启了预设换队但未填 Team Name")
+                problems.append("开启了预设换队但未填队伍名")
             else:
                 self.log_info(f"  突破预设: 按名字「{spec[1]}」")
         else:
-            notes.append("Preset Enable 未开启：突破页不换队，用当前锁定阵容（探索困28用游戏内自动轮换）")
+            notes.append("预设换队未开启：突破页不换队，用当前锁定阵容（探索困28用游戏内自动轮换）")
         for n in notes:
             self.log_info(f"  ℹ {n}")
         self.check("配置无硬性问题", not problems, "；".join(problems))
@@ -465,7 +465,7 @@ class VerifyLoopExplore(VerifyTask):
     ICON, SECTION, TITLE = "🔁", "循环片段", "探索阶段（限时连打）"
     SAFE = False
     ALERT = "此项会实际连续打困28（消耗体力），确认继续？"
-    DESC = "只跑循环任务的探索阶段：开加成→连续打圈→圈边界读票，票满或到时间（Loop Minutes，默认 10 分钟）收尾并关加成。"
+    DESC = "只跑循环任务的探索阶段：开加成→连续打圈→圈边界读票，票满或到时间（循环总时长，验证默认 10 分钟）收尾并关加成。"
 
     def verify(self):
         self.in_home_and_back()
@@ -481,7 +481,7 @@ class VerifyLoopRaid(VerifyTask):
     ICON, SECTION, TITLE = "🔁", "循环片段", "突破阶段（个人+寮）"
     SAFE = False
     ALERT = "此项会实际打个人/寮突破（消耗突破券与寮突破次数），确认继续？"
-    DESC = "只跑循环任务的突破阶段：个人+寮交替打到票尽/盘面冷却。剩余时间按 Loop Minutes（默认 10 分钟）。消耗突破券。"
+    DESC = "只跑循环任务的突破阶段：个人+寮交替打到票尽/盘面冷却。剩余时间按循环总时长（验证默认 10 分钟）。消耗突破券。"
 
     def verify(self):
         self.in_home_and_back()
@@ -618,7 +618,7 @@ class VerifyRaidOne(VerifyTask):
             # 进页后通过右下角「队伍预设」面板应用个人突破队伍
             self.check("突破页「队伍预设」应用队伍",
                        self._apply_raid_team(self._resolve_preset(), 'personal'),
-                       f"spec={self._resolve_preset()}（None=未填 Team Name）")
+                       f"spec={self._resolve_preset()}（None=未填队伍名）")
         self.personal_wait_refresh = False
         ok = self.realmraid_battle(max_attacks=1)
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
@@ -646,7 +646,7 @@ class VerifyRyouRaid(VerifyTask):
             # 进页后通过右下角「队伍预设」面板应用寮突破队伍
             self.check("寮页「队伍预设」应用队伍",
                        self._apply_raid_team(self._resolve_preset(), 'ryou'),
-                       f"spec={self._resolve_preset()}（None=未填 Team Name）")
+                       f"spec={self._resolve_preset()}（None=未填队伍名）")
         ok = self.ryoutoppa_battle()
         self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
                                 box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)

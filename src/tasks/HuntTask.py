@@ -18,7 +18,7 @@ class HuntTask(BaseBattleTask):
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
         ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
         ("step", "（开启预设换队：「预设」弹窗按名字应用队伍）→ 点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
-        ("step", "等 Battle_Success（BattleTime 上限）", "没等到 → 战斗失败 return False"),
+        ("step", "等胜利横幅（战斗耗时上限）", "没等到 → 战斗失败 return False"),
         ("step", "Back_Home"),
         ("end", "结束"),
     ]
@@ -27,6 +27,16 @@ class HuntTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狩猎战"
         self.description = "寮内狩猎战，每周一~周四开放。暂不支持更换协战式神；多人玩法全程不休息、不摸鱼（队友会干等）"
+        self.default_config.update({
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
+        })
+        self.config_description.update({
+            "Preset Enable": "预设换队：开启后在狩猎战准备界面点「预设」按「队伍名」查找并应用队伍，再点准备开战",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
+        })
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber",
                                "Humanize Enable", "Humanize Min", "Humanize Max")

@@ -33,7 +33,7 @@ class UberBossTask(BaseBattleTask):
                 ]),
                 ("是", [
                     ("step", "点「全部|队列」→ 选对应星级鬼王 → 立即召唤"),
-                    ("step", "点「挑战」→ 等 Battle_Success（BattleTime）", "没确认成功 → 结束"),
+                    ("step", "点「挑战」→ 等胜利横幅（战斗耗时上限）", "没确认成功 → 结束"),
                     ("step", "结算点击（两次保险）→ 该星票数 -1"),
                     ("step", "重新识别体力 → 下一轮"),
                 ]),
@@ -54,9 +54,9 @@ class UberBossTask(BaseBattleTask):
             "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
             "Level": "自动打多少星以下的鬼王",
         })
-        # 超鬼王由票数存量与星级驱动：次数、时限、绿标都不适用；
-        # 点「挑战」直接开打、没有准备界面，也没有页面级「队伍预设」面板，预设换队不成立
-        self._drop_config_keys("AttackNumber", "Green Enable", "Preset Enable", "Team Name", "Group Name")
+        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用；
+        # 点「挑战」直接开打、没有准备界面，也没有页面级「队伍预设」面板，预设换队不成立（不声明相关配置）
+        self._drop_config_keys("AttackNumber", "Green Enable")
         self.ap = 0
         self.one = 0
         self.two = 0

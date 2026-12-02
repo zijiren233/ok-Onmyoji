@@ -12,9 +12,15 @@ class HeroTask(BuffBattleTask):
         self.description = "英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼"
         self.default_config.update({
             "Hero": "源赖光",
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "Hero": "选择挑战的英杰：源赖光（鬼兵演武）或藤原道长（传承试炼）",
+            "Preset Enable": "预设换队：开启后首场英杰试炼挑战前解锁阵容，在挑战准备界面点「预设」按「队伍名」应用队伍后重新锁定；之后场次锁定直打",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字），留空不换队",
+            "Group Name": "队伍预设分组名（可选）：填写后先在预设弹窗左列定位到该分组再找队伍，留空则逐个分组搜索",
         })
         self.config_type.update({
             "Hero": {
@@ -22,8 +28,6 @@ class HeroTask(BuffBattleTask):
                 "options": ["源赖光", "藤原道长"],
             },
         })
-        # 英杰试炼单人挑战，没有邀请好友流程
-        self._drop_config_keys("FindMode")
         self.israikou = True
     def run(self):
         self._humanize_reset()

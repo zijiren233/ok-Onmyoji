@@ -182,6 +182,6 @@ class VerifyTask(VerifyMixin, ExploreRaidLoopTask):
 
     def _need_buffs(self):
         selected = self.config.get("Buff Enable", [])
-        self.check("已配置至少一个加成（任务配置里的 Buff Enable）", bool(selected),
+        self.check("已配置至少一个加成", bool(selected),
                    "" if selected else "请先在本任务配置里勾选要验证的加成")
         return bool(selected)

@@ -20,17 +20,17 @@ class SoulZonesTask(BaseTeamDungeonTask):
   等不齐 60 秒记缺席收队返回。
 - 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用默认预设队伍。
 - 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
-- 配置了 Friend 1/2 才等待队友。"""
+- 配置了第一/第二个队友名字才等待队友。"""
     FLOW_CHART = [
         ("start", "启动：战斗-魂土"),
-        ("dec", "UserStatus 角色?", [
+        ("dec", "身份（队长/队员/单人）?", [
             ("队长", [
                 ("title", "队长流程"),
                 ("step", "进探索 → 开加成 → 底栏「御魂」→ 御魂页点八岐大蛇"),
                 ("step", "下滑两屏 → 点所选层（悲鸣/神罚/虚无/拾层）"),
                 ("step", "组队：点「组队」→ 创建队伍 → 不公开/仅邀请"),
-                ("step", "邀请好友（Friend 1/2，FindMode 查找）"),
-                ("loop", "战斗循环（AttackNumber / 时限）", [
+                ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
+                ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
                     ("step", "锁定阵容（首场开启预设换队则先解锁；第二场起重新上锁）", "否则停在准备界面等人工点开战"),
                     ("step", "点开战 →（换队场：准备界面「预设」弹窗按名字应用队伍后重新锁定）→ 首场检测自动，后续 click_green"),
@@ -42,7 +42,7 @@ class SoulZonesTask(BaseTeamDungeonTask):
             ("单人", [
                 ("title", "单人流程"),
                 ("step", "进探索 → 开加成 → 御魂 → 点所选层（同队长导航）"),
-                ("loop", "战斗循环（AttackNumber / 时限）", [
+                ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "点「挑战」→ Treasure() 等战斗结束", "识别「发现宝藏」（OCR）或 Battle_Finish（模板），先到先处理"),
                     ("step", "宝藏弹窗点左上关闭；Battle_Finish 补点一次"),
                 ]),
@@ -87,9 +87,10 @@ class SoulZonesTask(BaseTeamDungeonTask):
         })
         self.config_description.update({
             "Soul Zones": "选择要挑战的御魂副本，拾层使用游戏内自动轮换阵容",
-            "Moans Team": "悲鸣专用预设队伍名称（游戏内「队伍预设」里的名字），留空则使用下方通用 Team Name",
-            "Judgement Team": "神罚专用预设队伍名称，留空则使用下方通用 Team Name",
-            "Nothingness Team": "虚无专用预设队伍名称，留空则使用下方通用 Team Name",
+            "Team Name": "通用队伍预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用，留空不换队",
+            "Moans Team": "悲鸣专用预设队伍名称（游戏内「队伍预设」里的名字），留空则使用上方通用 Team Name",
+            "Judgement Team": "神罚专用预设队伍名称，留空则使用上方通用 Team Name",
+            "Nothingness Team": "虚无专用预设队伍名称，留空则使用上方通用 Team Name",
         })
         self.config_type.update({
             "Soul Zones": {
