@@ -18,7 +18,7 @@ class SoulZonesTask(BaseTeamDungeonTask):
 - 队长模式**全员到位才开战**（缺席的队友会被丢下）；
   等不齐 60 秒记缺席收队返回。
 - 「Soul Zones」可选悲鸣/神罚/虚无/拾层，拾层使用游戏内自动轮换阵容。
-- 开启预设御魂后，进战斗前在式神录按队伍名套用对应御魂配置。
+- 御魂页面有「队伍预设」选队出战（同时替换御魂和队伍）；面板自动选队接入中。
 - 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
 - 配置了第一/第二个队友名字才等待队友。"""
     FLOW_CHART = [
@@ -59,6 +59,7 @@ class SoulZonesTask(BaseTeamDungeonTask):
     ]
 
     # 魂土与基类（觉醒流程）默认参数的差异项
+    PRESET_PAGE_NAME = "御魂（魂土）"
     LOCK_BOX = (0.02, 0.87, 0.27, 0.96)
     INVITE_CONFIRM_BOXES = (
         (0.39, 0.07, 0.62, 0.28),
@@ -87,10 +88,10 @@ class SoulZonesTask(BaseTeamDungeonTask):
         })
         self.config_description.update({
             "Soul Zones": "选择要挑战的御魂副本，拾层使用游戏内自动轮换阵容",
-            "Team Name": "通用式神录预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用，留空不应用",
-            "Moans Team": "悲鸣专用预设队伍名称（式神录预设列表里的名字），留空则使用上方通用队伍名",
-            "Judgement Team": "神罚专用预设队伍名称，留空则使用上方通用队伍名",
-            "Nothingness Team": "虚无专用预设队伍名称，留空则使用上方通用队伍名",
+            "Team Name": "通用队伍预设名称：所选副本（悲鸣/神罚/虚无）未配置专用队伍名时使用",
+            "Moans Team": "悲鸣专用队伍预设名称（游戏内「队伍预设」里的名字），留空则使用上方通用队伍名",
+            "Judgement Team": "神罚专用队伍预设名称，留空则使用上方通用队伍名",
+            "Nothingness Team": "虚无专用队伍预设名称，留空则使用上方通用队伍名",
         })
         self.config_type.update({
             "Soul Zones": {

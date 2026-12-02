@@ -61,6 +61,7 @@ def install_ui_patches():
         ("src.ui.favorite_patch", "install_favorite_patch", "任务收藏"),
         ("src.ui.flow_patch", "install_flow_patch", "任务流程图"),
         ("src.ui.log_patch", "install_log_patches", "日志显示"),
+        ("src.ui.diagnosis_patch", "install_diagnosis_patch", "诊断页复制路径"),
         ("src.ui.screenshot_patch", "install_screenshot_retention_patch", "截图保留策略"),
     ]
     for module_name, func_name, label in installers:

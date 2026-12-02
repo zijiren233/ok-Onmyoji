@@ -272,7 +272,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
 
         # 页面「队伍预设」面板类：开关 + 队伍名 + 分组名
         panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask, UberBossTask,
-                       RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
+                       AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
         for cls in panel_tasks:
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
@@ -280,7 +280,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
 
         # 式神录御魂类：开关 + 队伍名，无分组名（式神录列表搜索不用分组过滤）
-        souls_tasks = (DuelTask, SecretTask, GoldYoukaiTask, AwakeTask, SoulZonesTask)
+        souls_tasks = (DuelTask, SecretTask, GoldYoukaiTask)
         for cls in souls_tasks:
             t = cls(_stub_executor(), None)
             self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")

@@ -35,6 +35,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
     MEMBER_FIRST_ROUND_GREEN: bool = True
     MEMBER_FAIL_BACK_HOME: bool = False
     MEMBER_CONFIRM_TIMEOUT: int = 10
+    # 页面级「队伍预设」面板尚未接入时告警用的页面名（子类按副本覆盖）
+    PRESET_PAGE_NAME = "组队副本"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -45,14 +47,16 @@ class BaseTeamDungeonTask(BuffBattleTask):
             "FindMode": "最近",
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
-            "Preset Enable": "预设御魂：组队副本准备界面的预设不会替换御魂；开启后进战斗前在式神录按「队伍名」"
-                             "应用对应御魂配置（不换出战式神）",
-            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
+            "Preset Enable": "预设换队：副本页面的「队伍预设」选队出战会同时替换御魂和队伍。"
+                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空逐个分组搜索",
         })
         self.config_type.update({
             "UserStatus": {
@@ -77,8 +81,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        # 组队副本准备界面的预设不会替换御魂：进战斗前先在式神录套用对应御魂
-        self._apply_preset_souls(self._dungeon_team_name())
+        self._warn_preset_panel_pending(self.PRESET_PAGE_NAME)
 
         status = self.config["UserStatus"]
         if status == "队长":
@@ -193,7 +196,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
         self.change_auto(self.green, self.GreenNum)
 
     def _lock_team(self, lock: bool = True):
-        """锁定（或解锁）准备页阵容锁；解锁用于首场进准备界面换预设队伍。"""
+        """锁定（或解锁）准备页阵容锁。"""
         self.Lock_team(self.LOCK_BOX, lock=lock)
 
     def _wait_battle_result(self):
