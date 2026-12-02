@@ -2,9 +2,9 @@ import random
 import re
 import time
 
-from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.BaseBattleTask import BaseBattleTask
 
-class BondlingTask(BuffBattleTask):
+class BondlingTask(BaseBattleTask):
     """战斗-契灵之境单人全自动任务（详见 README 与 FLOW_CHART）。
 
     所有 OCR 探测均使用 wait_ocr（框架 self.ocr 为单帧即时扫描，不接受 raise_if_not_found/time_out 参数）。
