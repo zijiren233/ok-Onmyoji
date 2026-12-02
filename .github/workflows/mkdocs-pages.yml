@@ -3,7 +3,7 @@ name: Deploy MkDocs to Pages
 on:
   push:
     branches:
-      - master
+      - full-fixed
 
 permissions:
   contents: read

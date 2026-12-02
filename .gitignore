@@ -30,6 +30,8 @@ thread_dumps.txt
 # C extensions
 *.so
 *.bat
+!deploy.bat
+!start_auto_update.bat
 
 # Distribution / packaging
 .Python
@@ -68,4 +70,7 @@ autohelper
 working_images/
 i18n/i18n/
 tests/img/
+tests/logs/
+.deploy_state.json
+site/
 
