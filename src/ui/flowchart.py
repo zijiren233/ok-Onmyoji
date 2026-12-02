@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
-"""任务流程图回退渲染器（QPainter 自绘）。
-
-主路径使用 Mermaid（src/ui/flow_mermaid.py）；当 QtWebEngine 不可用（如无头
-或缺少 WebEngine 运行时）时由 flow_patch 回退到本模块的 FlowCanvas。
+"""任务流程图渲染器（QPainter 矢量自绘）。
 
 布局采用结构化排版：顺序栈逐行排布、分支用等宽子列或纵向轨道、循环用带
 左侧导轨的围栏；导出 PNG 与屏幕绘制走同一条离屏渲染路径。

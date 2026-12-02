@@ -2,9 +2,8 @@
 """任务流程图 DSL：定义与归一化。
 
 任务类在代码里声明 ``FLOW_CHART``（一组可读、可 diff 的元组），本模块负责
-把元组归一成节点树，供两个渲染器使用：
-- 首选：src/ui/flow_mermaid.py（Mermaid + QtWebEngine）
-- 回退：src/ui/flowchart.py 的 FlowCanvas（QPainter 自绘）
+把元组归一成节点树，供渲染器使用：src/ui/flowchart.py 的 FlowCanvas
+（QPainter 自绘，负责布局、绘制与 PNG 导出）。
 
 DSL 语法：
     ("start", "文本")                                开始胶囊

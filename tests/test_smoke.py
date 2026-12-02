@@ -9,6 +9,7 @@ ok-script 框架不随仓库分发（运行目录才有），测试会尝试从�
 """
 import os
 import sys
+import tempfile
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,26 +110,32 @@ class ArchitectureTest(unittest.TestCase):
 
 @_requires_ok
 class FlowchartTest(unittest.TestCase):
-    """所有声明了 FLOW_CHART 的任务都必须能通过 DSL 归一化与 Mermaid 翻译。"""
+    """所有声明了 FLOW_CHART 的任务都必须能通过 DSL 归一化并完整渲染。"""
 
-    def test_all_task_flowcharts_valid(self):
+    def test_all_task_flowcharts_render(self):
+        # 离屏平台渲染：不弹窗口、不依赖显示器；Qt 需在首次创建应用前设定
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from src.ui.flow_dsl import normalize
-        from src.ui.flow_mermaid import to_mermaid
+        from src.ui.flowchart import render_flow_png
 
         checked = 0
-        for module_name, class_name in config["onetime_tasks"] + config["trigger_tasks"]:
-            module = __import__(module_name, fromlist=[class_name])
-            cls = getattr(module, class_name)
-            chart = vars(cls).get("FLOW_CHART")
-            if chart is None:
-                continue
-            with self.subTest(task=class_name):
-                nodes = normalize(chart)
-                self.assertGreater(len(nodes), 0)
-                mmd = to_mermaid(chart)
-                self.assertTrue(mmd.startswith("flowchart TD"),
-                                f"{class_name} 的 FLOW_CHART 翻译 Mermaid 失败")
-                checked += 1
+        with tempfile.TemporaryDirectory(prefix='omj_flow_test_') as tmp:
+            for module_name, class_name in (config["onetime_tasks"]
+                                            + config["trigger_tasks"]):
+                module = __import__(module_name, fromlist=[class_name])
+                cls = getattr(module, class_name)
+                chart = vars(cls).get("FLOW_CHART")
+                if chart is None:
+                    continue
+                with self.subTest(task=class_name):
+                    nodes = normalize(chart)
+                    self.assertGreater(len(nodes), 0)
+                    ok, height = render_flow_png(
+                        chart, os.path.join(tmp, f'{class_name}.png'),
+                        readme=vars(cls).get("README") or '')
+                    self.assertTrue(ok, f"{class_name} 流程图导出失败")
+                    self.assertGreater(height, 0, f"{class_name} 渲染高度异常")
+                    checked += 1
         self.assertGreater(checked, 0)
 
 
