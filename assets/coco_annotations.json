@@ -581,6 +581,60 @@
             "file_name": "images/manual_WantedPaging.png",
             "width": 1920,
             "height": 1080
+        },
+        {
+            "id": 219,
+            "file_name": "images/manual_Home_Team_Dock.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 220,
+            "file_name": "images/manual_Home_Buff_Dock.png",
+            "width": 1920,
+            "height": 1080
+        },
+        {
+            "id": 221,
+            "file_name": "images/manual_Trueorochi.png",
+            "width": 78,
+            "height": 43
+        },
+        {
+            "id": 222,
+            "file_name": "images/manual_Trueorochi_Attack_Ocr.png",
+            "width": 90,
+            "height": 43
+        },
+        {
+            "id": 223,
+            "file_name": "images/manual_Trueorochi_Auto_Ready.png",
+            "width": 106,
+            "height": 33
+        },
+        {
+            "id": 224,
+            "file_name": "images/manual_Courtyard_Sign_Slip.png",
+            "width": 79,
+            "height": 91
+        },
+        {
+            "id": 225,
+            "file_name": "images/manual_Courtyard_Sign_Slip_Fox.png",
+            "width": 72,
+            "height": 82
+        },
+        {
+            "id": 226,
+            "file_name": "images/manual_Courtyard_Refresh.png",
+            "width": 64,
+            "height": 64
+        },
+        {
+            "id": 227,
+            "file_name": "images/manual_Mail_Close.png",
+            "width": 88,
+            "height": 97
         }
     ],
     "annotations": [
@@ -2427,6 +2481,119 @@
                 82,
                 62
             ]
+        },
+        {
+            "id": 251,
+            "image_id": 219,
+            "category_id": 78,
+            "bbox": [
+                624,
+                898,
+                106,
+                146
+            ]
+        },
+        {
+            "id": 252,
+            "image_id": 220,
+            "category_id": 250,
+            "bbox": [
+                544,
+                34,
+                72,
+                90
+            ]
+        },
+        {
+            "id": 253,
+            "image_id": 221,
+            "category_id": 251,
+            "bbox": [
+                0,
+                0,
+                78,
+                43
+            ],
+            "area": 3354,
+            "iscrowd": 0
+        },
+        {
+            "id": 254,
+            "image_id": 222,
+            "category_id": 252,
+            "bbox": [
+                0,
+                0,
+                90,
+                43
+            ],
+            "area": 3870,
+            "iscrowd": 0
+        },
+        {
+            "id": 255,
+            "image_id": 223,
+            "category_id": 253,
+            "bbox": [
+                0,
+                0,
+                106,
+                33
+            ],
+            "area": 3498,
+            "iscrowd": 0
+        },
+        {
+            "id": 256,
+            "image_id": 224,
+            "category_id": 254,
+            "bbox": [
+                0,
+                0,
+                79,
+                91
+            ],
+            "area": 7189,
+            "iscrowd": 0
+        },
+        {
+            "id": 257,
+            "image_id": 225,
+            "category_id": 255,
+            "bbox": [
+                0,
+                0,
+                72,
+                82
+            ],
+            "area": 5904,
+            "iscrowd": 0
+        },
+        {
+            "id": 258,
+            "image_id": 226,
+            "category_id": 256,
+            "bbox": [
+                0,
+                0,
+                64,
+                64
+            ],
+            "area": 4096,
+            "iscrowd": 0
+        },
+        {
+            "id": 259,
+            "image_id": 227,
+            "category_id": 257,
+            "bbox": [
+                0,
+                0,
+                88,
+                97
+            ],
+            "area": 8536,
+            "iscrowd": 0
         }
     ],
     "categories": [
@@ -3138,6 +3305,45 @@
         {
             "id": 249,
             "name": "Wanted_Page_Next"
+        },
+        {
+            "id": 250,
+            "name": "Home_Buff"
+        },
+        {
+            "id": 251,
+            "name": "Trueorochi",
+            "supercategory": ""
+        },
+        {
+            "id": 252,
+            "name": "Trueorochi_Attack_Ocr",
+            "supercategory": ""
+        },
+        {
+            "id": 253,
+            "name": "Trueorochi_Auto_Ready",
+            "supercategory": ""
+        },
+        {
+            "id": 254,
+            "name": "Courtyard_Sign_Slip",
+            "supercategory": ""
+        },
+        {
+            "id": 255,
+            "name": "Courtyard_Sign_Slip_Fox",
+            "supercategory": ""
+        },
+        {
+            "id": 256,
+            "name": "Courtyard_Refresh",
+            "supercategory": ""
+        },
+        {
+            "id": 257,
+            "name": "Mail_Close",
+            "supercategory": ""
         }
     ]
 }
