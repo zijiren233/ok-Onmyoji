@@ -69,8 +69,8 @@ def install_diagnosis_patch():
         orig_show_selection(self)
         try:
             self.copy_path_button.setEnabled(getattr(self.view, 'path', None) is not None)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug(f'诊断页「复制路径」状态刷新失败: {e}')
 
     page_cls.__init__ = _init_with_copy_button
     page_cls._show_selection = _show_selection_with_copy_state

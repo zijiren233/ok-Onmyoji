@@ -8,7 +8,6 @@
 - 与配置档案一样以猴子补丁接入框架（ok/ 目录会被应用更新整体覆盖）。
 """
 
-import logging
 import os
 
 from PySide6.QtCore import Qt
@@ -18,9 +17,11 @@ from ok.util.file import read_json_file, write_json_file
 
 logger = Logger.get_logger(__name__)
 
-# 收藏 tab key 与验证任务分组名（与 VerifyTasks.VERIFY_GROUP 保持一致）
 FAVORITE_KEY = 'favorite'
-VERIFY_GROUP = '验证'
+try:
+    from src.tasks.VerifyTasks import VERIFY_GROUP   # 验证分组名与后端同源
+except Exception:                                     # 框架环境未就绪时兜底
+    VERIFY_GROUP = '验证'
 KIND_ALL = 'all'
 KIND_ONETIME = 'onetime'
 KIND_TRIGGER = 'trigger'
@@ -55,9 +56,13 @@ def load_favorites():
 
 
 def save_favorites(favorites):
-    write_json_file(_favorites_path(), {'favorites': sorted(favorites)})
-    _fav_cache['mtime'] = None  # 强制下次 load 重读
-    _fav_cache['path'] = _favorites_path()
+    path = _favorites_path()
+    write_json_file(path, {'favorites': sorted(favorites)})
+    try:
+        _fav_cache['mtime'] = os.path.getmtime(path)   # 记录真实 mtime，后续读可命中缓存
+    except OSError:
+        _fav_cache['mtime'] = None
+    _fav_cache['path'] = path
     _fav_cache['set'] = frozenset(favorites)
 
 

@@ -233,7 +233,7 @@ class UpdateTab(CustomTab):
 
         self._append_log(f"就绪（网络：{self._proxy_label()}）。")
         if self.config.get("auto_check_on_startup", True) and self._deploy:
-            QTimer.singleShot(2500, self._startup_check)
+            QTimer.singleShot(2500, self, self._startup_check)
 
     @property
     def name(self):
@@ -292,9 +292,13 @@ class UpdateTab(CustomTab):
         self._worker = w
         w.finished_msg.connect(callback)
         w.finished.connect(w.deleteLater)
-        w.finished.connect(lambda: setattr(self, "_worker", None))
+        w.finished.connect(self._clear_worker)
         w.start()
         return True
+
+    def _clear_worker(self):
+        """worker 结束后清引用（具名槽绑定 self：窗口销毁时 Qt 自动断连，避免野回调）。"""
+        self._worker = None
 
     def _on_repo_changed(self, _text):
         self.ref_combo.blockSignals(True)
@@ -456,7 +460,9 @@ class UpdateTab(CustomTab):
             self._append_log("未找到 main.py，请手动重启程序。")
             return
         args = [sys.executable, main_py, *sys.argv[1:]]
-        subprocess.Popen(args, cwd=self._root)
+        subprocess.Popen(args, cwd=self._root,
+                         creationflags=subprocess.CREATE_NO_WINDOW
+                         if sys.platform == "win32" else 0)
         app = QApplication.instance()
         if app:
             app.quit()

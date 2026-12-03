@@ -20,7 +20,10 @@ from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
 from src import batch_model as bm
 from src.globals import ALL_TASK_NAMES
-from src.ui.ScheduleTab import _profile_names, _prompt_name
+from src.ui.common import (list_profile_names as _profile_names,
+                           parse_profile_combo as _parse_profile, parse_task_combo,
+                           populate_profile_combo, preserve_missing_task,
+                           prompt_name as _prompt_name)
 
 
 class _ItemEditor(MessageBoxBase):
@@ -37,8 +40,9 @@ class _ItemEditor(MessageBoxBase):
         form.addWidget(CaptionLabel("任务（执行顺序由列表位置决定，与添加顺序无关）"))
         task_combo = ComboBox()
         task_combo.addItems(ALL_TASK_NAMES)
-        if item and item.get("task") in ALL_TASK_NAMES:
-            task_combo.setCurrentText(item["task"])
+        if item:
+            # 原任务已不在可选清单（失效/已移除）：占位保留，绝不静默落到第一项
+            preserve_missing_task(task_combo, item.get("task", ""))
         form.addWidget(task_combo)
 
         form.addWidget(CaptionLabel("配置档案（运行前写回任务配置；留空=用任务当前配置）"))
@@ -46,19 +50,13 @@ class _ItemEditor(MessageBoxBase):
         form.addWidget(profile_combo)
 
         def _reload_profiles(select=None):
-            current = select or (item or {}).get("profile", "")
-            profile_combo.blockSignals(True)
-            profile_combo.clear()
-            profile_combo.addItem("不使用档案（当前配置）")
-            names = _profile_names(task_combo.currentText())
-            profile_combo.addItems(names)
-            if current and current not in names:
-                # 引用的档案已被删除：保留带标记的占位项并保持选中——绝不静默洗白成「当前配置」
-                profile_combo.addItem(f"{current}（已删除）")
-                profile_combo.setCurrentIndex(profile_combo.count() - 1)
-            elif current in names:
-                profile_combo.setCurrentText(current)
-            profile_combo.blockSignals(False)
+            if select:
+                carry = select
+            elif (item or {}).get("task") == task_combo.currentText():
+                carry = (item or {}).get("profile", "")   # 仍是原任务：回填原档案
+            else:
+                carry = ""                                # 切换了任务：旧档案对新任务无意义
+            populate_profile_combo(profile_combo, task_combo.currentText(), carry)
 
         _reload_profiles()
         task_combo.currentTextChanged.connect(lambda _: _reload_profiles())
@@ -74,12 +72,10 @@ class _ItemEditor(MessageBoxBase):
         self._interval_spin = interval_spin
 
     def result_item(self):
-        profile = self._profile_combo.currentText()
-        if profile.startswith("不使用档案"):
-            profile = ""
-        elif profile.endswith("（已删除）"):
-            profile = profile[:-len("（已删除）")]      # 保留原引用，运行前校验会拦截
-        return {"task": self._task_combo.currentText(),
+        # 占位还原：「（已删除）」档案保留原引用（运行前校验会拦截）、
+        # 「（已移除）」任务还原原名（依赖校验按缺失任务拦截）
+        profile = _parse_profile(self._profile_combo.currentText())
+        return {"task": parse_task_combo(self._task_combo.currentText()),
                 "profile": profile,
                 "interval": self._interval_spin.value()}
 
@@ -160,7 +156,6 @@ class BatchTab(CustomTab):
         empty_add = PrimaryPushButton(FluentIcon.ADD, "添加第一个任务")
         empty_add.clicked.connect(self._add_item)
         empty_lay.addWidget(empty_add, 0, Qt.AlignCenter)
-        self._empty_add = empty_add
         empty_hint = CaptionLabel("先到各任务页把参数调好并存「配置档案」，这里选任务 + 档案即可")
         empty_hint.setAlignment(Qt.AlignCenter)
         empty_lay.addWidget(empty_hint)
@@ -224,7 +219,13 @@ class BatchTab(CustomTab):
         name = _prompt_name(self, "新建批次（一套顺序执行的任务清单）", default)
         if not name:
             return
-        batch = bm.add_batch(name)
+        try:
+            batch = bm.add_batch(name)
+        except (ValueError, RuntimeError, OSError) as e:
+            # 批次名=档案名须唯一（重名新建/数据损坏在数据层抛错），对话框内提示不外抛
+            InfoBar.warning("新建失败", str(e), duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         self.config["last_batch"] = batch["id"]
         self._reload_batches()
         self._reload_items()
@@ -236,7 +237,12 @@ class BatchTab(CustomTab):
         name = _prompt_name(self, f"复制批次「{source['name']}」为", f"{source['name']} 副本")
         if not name:
             return
-        batch = bm.copy_batch(source["id"], name)
+        try:
+            batch = bm.copy_batch(source["id"], name)
+        except (ValueError, RuntimeError, OSError) as e:
+            InfoBar.warning("复制失败", str(e), duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         if batch is None:
             InfoBar.warning("复制失败", "批次数据读取失败，请重试", duration=2500,
                             position=InfoBarPosition.TOP, parent=self)
@@ -254,7 +260,12 @@ class BatchTab(CustomTab):
         name = _prompt_name(self, "重命名批次", batch["name"])
         if not name or name == batch["name"]:
             return
-        bm.rename_batch(batch["id"], name)
+        try:
+            bm.rename_batch(batch["id"], name)
+        except (ValueError, RuntimeError, OSError) as e:
+            InfoBar.warning("重命名失败", str(e), duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         self._reload_batches()
 
     def _delete_batch(self):
@@ -397,7 +408,8 @@ class BatchTab(CustomTab):
             InfoBar.warning("一键多任务正在执行", "等当前批次跑完（或停止它）再运行新批次",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
-        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；与档案条「应用」同一对选择键
+        # id 精确匹配（兼容历史重名数据并避免改名窗口竞态，按名会错跑同名第一个）；
+        # 与档案条「应用」同一对选择键
         task.config["_batch_id"] = batch["id"]
         task.config["_batch"] = batch["name"]
         self._append_log_start(batch)

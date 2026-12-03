@@ -73,7 +73,7 @@ def _cleanup_one_folder(folder, limit=_SIZE_LIMIT, retention_days=_RETENTION_DAY
                     removed += 1
                 except OSError:
                     continue
-        logger.info(f'截图目录清理完成：{_RETENTION_DAYS} 天前旧文件 {expired} 个'
+        logger.info(f'截图目录清理完成：{retention_days} 天前旧文件 {expired} 个'
                     + (f'，超限最旧优先修剪 {removed} 个' if removed else ''))
     except Exception as e:
         logger.warning(f'截图目录清理失败（不影响截图主流程）：{e}')

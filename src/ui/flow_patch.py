@@ -94,7 +94,10 @@ def install_flow_patch():
         path, _ = QFileDialog.getSaveFileName(parent, '导出流程图',
                                               f'{name}-流程图.png', 'PNG 图片 (*.png)')
         if path:
-            canvas.export_png(path, 2.0)
+            if canvas.export_png(path, 2.0):
+                logger.info(f'流程图已导出：{path}')
+            else:
+                logger.warning(f'流程图导出失败（路径不可写或画布异常）：{path}')
 
     def show_task_with_flow(self, task, is_trigger):
         original_show_task(self, task, is_trigger)
@@ -125,9 +128,7 @@ def install_flow_patch():
             page = QLabel(f'流程文档解析失败：{e}')
             page.setWordWrap(True)
             page.setContentsMargins(12, 12, 12, 12)
-            fit = None
         self.flow_page = page
-        self.flow_fit = fit
         self.pages.addWidget(page)
         if was_current:
             self.pages.setCurrentWidget(page)

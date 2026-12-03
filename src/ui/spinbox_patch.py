@@ -9,8 +9,8 @@ DateTimeEdit / DoubleSpinBox 共用）内部行编辑区（lineEdit）不被任�
 
 修复：类级包装 ``resizeEvent``（先调原实现——框架在此时落位行编辑区，再按
 控件宽重设几何，避免事件过滤器先于框架执行的覆写竞态）；fixer 以 self 为
-Qt 父对象绑定生命周期。一处补丁全局生效（计划行编辑器的时刻/优先级/步进等、
-我的页的实例数）。见 src/bootstrap.py。
+Qt 父对象绑定生命周期。一处补丁全局生效（计划行编辑器的时刻/优先级/步进、
+一键多任务的批间间隔、多开助手的账号编号等）。见 src/bootstrap.py。
 """
 
 import logging

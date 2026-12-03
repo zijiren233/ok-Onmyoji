@@ -4,17 +4,18 @@
 - 「保存」把当前配置写入选中档案或新建档案，同名覆盖前弹确认；
 - 「应用」把选中档案逐键写回当前配置（走框架 __setitem__ 校验与落盘），
   任务运行中禁用，避免运行中读到半截配置；
-- 「删除」需确认弹窗；未选档案时对应按钮自动禁用。
+- 「删除」需确认弹窗；未选档案时对应按钮自动禁用；
+- 「导入/导出」菜单：导出该任务的配置与全部档案到 JSON 文件，或从文件导入
+  （同名档案覆盖，任务运行中禁用导入）。
 
 档案集合经 task_profiles.profile_store 工厂获取：普通任务为文件档案
 （ConfigProfiles），「一键多任务」为批次档案（BatchProfiles，档案名=批次名，
 保存=复制当前批次），标签与提示文案随之切换。
 """
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMenu, QVBoxLayout
 
-from ok import og
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import Pill
@@ -179,8 +180,7 @@ class ProfileBar(QFrame):
             return
         if self.combo.currentText() == self._new_item_text():
             self._on_save()
-        else:
-            self._update_buttons()
+        self._update_buttons()   # 「另存为」取消早退后同样复位按钮态
 
     def _flash(self, text, tone='success'):
         self.pill.set_tone(tone)

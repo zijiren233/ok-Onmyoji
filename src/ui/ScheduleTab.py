@@ -24,6 +24,10 @@ from src import config_backup
 from src import scheduler_model as sm
 from src.globals import ALL_TASK_NAMES, TASK_MAP
 from src.task_profiles import profile_store, valid_profile_name
+from src.ui.common import (DELETED_SUFFIX, list_profile_names as _profile_names,
+                           parse_profile_combo as _parse_profile, parse_task_combo,
+                           populate_profile_combo, preserve_missing_task,
+                           prompt_name as _prompt_name, sanitize_profile_default)
 
 # cron 可视化模式 → 生成函数（参数widgets值 → cron 文本）
 _MODE_EVERY_MIN = "每 N 分钟"
@@ -35,14 +39,6 @@ _MODE_CUSTOM = "自定义"
 _MODES = (_MODE_EVERY_MIN, _MODE_EVERY_HOUR, _MODE_DAILY, _MODE_WEEKLY, _MODE_MONTHLY, _MODE_CUSTOM)
 
 _STATUS_TEXT = {"": "—", "running": "… 运行中", "ok": "✓ 成功", "failed": "✗ 失败"}
-
-
-def _profile_names(task_name):
-    """列出任务可用的配置档案名（批次任务的档案=批次名）；框架目录未就绪时返回空表。"""
-    if not task_name:
-        return []
-    from ok.util.config import Config
-    return profile_store(task_name, Config.config_folder or "configs").list()
 
 
 def _cron_from_mode(mode, widgets):
@@ -82,8 +78,9 @@ class _RowEditor(MessageBoxBase):
         form.addWidget(CaptionLabel("任务（可重复添加同一任务，用不同档案与计划做多时段排班）"))
         task_combo = ComboBox()
         task_combo.addItems(ALL_TASK_NAMES)
-        if row and row.get("task") in ALL_TASK_NAMES:
-            task_combo.setCurrentText(row["task"])
+        if row:
+            # 原任务已不在可选清单（失效/已移除）：占位保留，绝不静默落到第一项
+            preserve_missing_task(task_combo, row.get("task", ""))
         form.addWidget(task_combo)
         self._widgets["task"] = task_combo
 
@@ -245,19 +242,14 @@ class _RowEditor(MessageBoxBase):
 
     def _reload_profiles(self, select=None):
         combo = self._widgets["profile"]
-        current = select or ((self._row or {}).get("profile", "") if self._row else "")
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItem("不使用档案（当前配置）")
-        names = _profile_names(self._widgets["task"].currentText())
-        combo.addItems(names)
-        if current and current not in names:
-            # 引用的档案已被删除：保留带标记的占位项并保持选中——绝不静默洗白成「当前配置」
-            combo.addItem(f"{current}（已删除）")
-            combo.setCurrentIndex(combo.count() - 1)
-        elif current in names:
-            combo.setCurrentText(current)
-        combo.blockSignals(False)
+        row = self._row or {}
+        if select:
+            carry = select
+        elif row.get("task") == self._widgets["task"].currentText():
+            carry = row.get("profile", "")   # 仍是原任务：回填原档案
+        else:
+            carry = ""                        # 切换了任务：旧档案对新任务无意义，不带
+        populate_profile_combo(combo, self._widgets["task"].currentText(), carry)
 
     def _profiles(self):
         from ok.util.config import Config
@@ -286,7 +278,8 @@ class _RowEditor(MessageBoxBase):
             InfoBar.warning("读不到任务当前配置", "请先到任务页配置并保存一次该任务，再来存档案",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
-        name = _prompt_name(self, f"把「{task_name}」当前配置存为档案", f"{task_name} 档案 1")
+        name = _prompt_name(self, f"把「{task_name}」当前配置存为档案",
+                            sanitize_profile_default(f"{task_name} 档案 1"))
         if not name:
             return
         if not self._confirm_profile_name(name):
@@ -306,6 +299,10 @@ class _RowEditor(MessageBoxBase):
         source = self._widgets["profile"].currentText()
         if source.startswith("不使用档案"):
             InfoBar.warning("请先选择一个档案", "复制前需在下拉框里选中要复制的档案",
+                            duration=2500, position=InfoBarPosition.TOP, parent=self)
+            return
+        if source.endswith(DELETED_SUFFIX):
+            InfoBar.warning("所选档案已被删除", "占位项不能作为复制底稿，请重新选择有效档案",
                             duration=2500, position=InfoBarPosition.TOP, parent=self)
             return
         name = _prompt_name(self, f"复制档案「{source}」为", f"{source} 副本")
@@ -362,7 +359,7 @@ class _RowEditor(MessageBoxBase):
             self._widgets["mode"].setCurrentText(_MODE_EVERY_HOUR)
             self._widgets["hour_minute"].setValue(minutes[0])
             self._widgets["step_hour"].setValue(_single_step(hours))
-        elif star(2) and star(3) and star(4) and len(hours) == 1 and len(minutes) == 1:
+        elif star(2) and star(3) and len(hours) == 1 and len(minutes) == 1:
             if star(4):
                 self._widgets["mode"].setCurrentText(_MODE_DAILY)
             else:
@@ -431,15 +428,13 @@ class _RowEditor(MessageBoxBase):
 
     def result_row(self):
         cron = " ".join(self._widgets["cron"].text().split())
-        profile = self._widgets["profile"].currentText()
-        if profile.startswith("不使用档案"):
-            profile = ""
-        elif profile.endswith("（已删除）"):
-            profile = profile[:-len("（已删除）")]      # 保留原引用：行卡片/引擎会继续标缺失
+        # 占位还原：「（已删除）」档案保留原引用（行卡片/引擎会继续标缺失）、
+        # 「（已移除）」任务还原原名（依赖校验/引擎按缺失任务跳过）
+        profile = _parse_profile(self._widgets["profile"].currentText())
         enabled = self._widgets["enabled"].isChecked()
         nxt = sm.compute_next_run({"cron": cron})
         row = {
-            "task": self._widgets["task"].currentText(),
+            "task": parse_task_combo(self._widgets["task"].currentText()),
             "remark": self._widgets["remark"].text().strip(),
             "cron": cron,
             "priority": self._widgets["priority"].value(),
@@ -451,28 +446,6 @@ class _RowEditor(MessageBoxBase):
         if self._row:
             row["id"] = self._row.get("id")
         return row
-
-
-class _NamePrompt(MessageBoxBase):
-    """单行名称输入小对话框（档案命名等）。"""
-
-    def __init__(self, parent, title, default=""):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        self.yesButton.setText("确定")
-        self.cancelButton.setText("取消")
-        self.viewLayout.addWidget(CaptionLabel(title))
-        self.edit = LineEdit()
-        self.edit.setText(default)
-        self.viewLayout.addWidget(self.edit)
-
-
-def _prompt_name(parent, title, default=""):
-    """弹出名称输入；取消或空白返回 None。"""
-    dlg = _NamePrompt(parent, title, default)
-    if dlg.exec() == QDialog.Accepted and dlg.edit.text().strip():
-        return dlg.edit.text().strip()
-    return None
 
 
 def _single_step(values):
@@ -767,7 +740,7 @@ class ScheduleTab(CustomTab):
         """本周视图：「每天固定」通道 + 周一~周日七列议程。
 
         已进「每天固定」通道的行不再在七列重复铺开；列内某行当天触发 ≥6 次
-        时折叠为一条摘要（如「每 15 分钟 · ×48」）。
+        时折叠为一条「任务名 计划描述 ×N」摘要（如「签到 每 15 分钟 ×96」）。
         """
         container = QWidget()
         container.setFixedSize(860, 470)
@@ -809,7 +782,7 @@ class ScheduleTab(CustomTab):
             layout = QVBoxLayout(column)
             layout.setContentsMargins(8, 6, 8, 6)
             layout.setSpacing(3)
-            header = CaptionLabel(f"{'周' + sm.WEEKDAY_NAMES[day.isoweekday()][1]} {day.month}.{day.day}")
+            header = CaptionLabel(f"{sm.WEEKDAY_NAMES[day.isoweekday()][0]} {day.month}.{day.day}")
             if day == today:
                 header.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
             layout.addWidget(header)
@@ -1058,10 +1031,13 @@ class ScheduleTab(CustomTab):
             nxt = sm.compute_next_run(row)
             patch["next_run"] = sm.fmt_time(nxt) if nxt else ""   # 永不触发的 cron 保持停摆
         sm.update_row(row_id, patch)
+        self._refresh()
 
     def _run_row(self, row_id):
         row = self._row_by_id(row_id)
-        if row and not row.get("enabled"):
+        if row is None:
+            return                    # 行已被外部改变（备份导入/切方案）：无事可做
+        if not row.get("enabled"):
             InfoBar.warning("该行未启用", "先打开行开关再立即运行", duration=2000,
                             position=InfoBarPosition.TOP, parent=self)
             return
@@ -1074,6 +1050,10 @@ class ScheduleTab(CustomTab):
                             position=InfoBarPosition.TOP, parent=self)
 
     def _run_all_enabled(self):
+        if not any(r.get("enabled") for r in sm.plan_rows()):
+            InfoBar.warning("没有启用中的计划", "先打开至少一行的开关再立即运行", duration=2500,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         sm.run_now()
         if not self._engine_on():
             InfoBar.warning("计划任务引擎未开启", "请到「任务」页开启后台触发任务「计划任务引擎」",
@@ -1178,6 +1158,7 @@ class ScheduleTab(CustomTab):
     def _refresh(self):
         if not self.isVisible():
             return
+        self._profile_cache = {}   # 本轮档案名缓存（跨轮重读，避免备份导入后陈旧）
         now = datetime.now()
         # 引擎状态
         on = self._engine_on()
@@ -1212,9 +1193,13 @@ class ScheduleTab(CustomTab):
             parts = [schedule_text]
             if row.get("last_run"):
                 parts.append(f"上次 {row['last_run']}")
-            # 档案被删时在行上即时标出，让用户在触发前就能发现
+            # 档案被删时在行上即时标出，让用户在触发前就能发现（档案名列表同轮按任务缓存）
             profile = str(row.get("profile") or "").strip()
-            if profile and profile not in _profile_names(row.get("task", "")):
+            task_name = row.get("task", "")
+            cache = self._profile_cache
+            if task_name not in cache:
+                cache[task_name] = _profile_names(task_name)
+            if profile and profile not in cache[task_name]:
                 parts.append("档案不存在，触发时将跳过")
             card["schedule"].setText(" · ".join(parts))
             if row.get("last_run") or row.get("last_status"):

@@ -152,7 +152,6 @@ class Layout:
             n['_y'] = y
             y += h
             if i < len(nodes) - 1:
-                n['_gap'] = GAP_V
                 y += GAP_V
         return y
 
@@ -163,8 +162,7 @@ class Layout:
             nb = len(n['branches'])
             bmins = [max(self._minw_stack(b['nodes']), MIN_COL_W) for b in n['branches']]
             h_need = sum(bmins) + BRANCH_GAP * (nb - 1) + MARGIN_X * 2 + 30   # 横向分列需要的宽
-            c_need = LABEL_W + MARGIN_X * 2 + 6 + max(bmins)                  # 纵向分支需要的宽
-            n['_h_need'] = h_need
+            c_need = LABEL_W + MARGIN_X * 2 + 6 + COMPACT_GUTTER + max(bmins)  # 纵向分支需要的宽
             return min(h_need, c_need)
         if n['kind'] == 'loop':
             body = max(self._minw_stack(n['nodes']), MIN_COL_W)
@@ -307,11 +305,11 @@ def _paint_stack(p, nodes, ox, oy, L, pal=PAL):
             _arrow(p, prev[0], prev[1], top, pal)
         _paint_node(p, n, ox, oy, L, pal)
         if n['kind'] == 'dec':
-            prev = (ox + n['_w'] / 2, oy + n['_merge_y'])
+            prev = (ox + n['_w'] / 2, top + n['_merge_y'])
         elif n['kind'] == 'loop':
-            prev = (ox + n['_w'] / 2, oy + n['_h'])
+            prev = (ox + n['_w'] / 2, top + n['_h'])
         else:
-            prev = (ox + n['_w'] / 2, oy + n['_y'] + n['_h'])
+            prev = (ox + n['_w'] / 2, top + n['_h'])
 
 
 def _paint_dec_head(p, n, x, y, head_h, L, pal):
@@ -353,14 +351,20 @@ def _paint_dec_compact(p, n, x, y, head_h, L, pal):
         p.drawPath(_capsule(x + MARGIN_X, pill_y, LABEL_W, b['_pill_h']))
         p.setPen(QPen(pal['step_t']))
         p.setFont(L.fb)
-        fm = L.fmb
-        p.drawText(QPointF(x + MARGIN_X + (LABEL_W - fm.horizontalAdvance(b['label'])) / 2,
+        p.drawText(QPointF(x + MARGIN_X + (LABEL_W - L.fmb.horizontalAdvance(b['label'])) / 2,
                            cy + L.fmb.ascent() / 2 - 3), b['label'])
         body_top = y + b['_body_top']
         if b['_body_h']:
-            # 进体：胶囊右缘 → 体中线 → 体顶（带箭头）
-            _hline(p, x + MARGIN_X + LABEL_W, cx, cy, pal)
-            _arrow(p, cx, cy, body_top, pal)
+            # 进体：胶囊右缘水平右向箭头直入分支体左缘（纵向布局体在胶囊右侧）
+            _hline(p, x + MARGIN_X + LABEL_W, body_x - 1, cy, pal)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(pal['arrow']))
+            tri = QPainterPath()
+            tri.moveTo(body_x - 5, cy - 7)
+            tri.lineTo(body_x - 5, cy + 7)
+            tri.lineTo(body_x, cy)
+            tri.closeSubpath()
+            p.drawPath(tri)
             # 分支体底色（视觉分组，极淡）
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(QColor(246, 249, 252)))
@@ -379,7 +383,6 @@ def _paint_dec_compact(p, n, x, y, head_h, L, pal):
             _hline(p, x + MARGIN_X + LABEL_W, drop_x, bottom, pal)
         _vline(p, drop_x, bottom, merge_y, pal)
     _hline(p, drop_x, mid, merge_y, pal)
-    n['_exit_y'] = merge_y
 
 
 def _paint_node(p, n, ox, oy, L, pal):
@@ -387,7 +390,6 @@ def _paint_node(p, n, ox, oy, L, pal):
     x, y, w, h = ox, oy + n['_y'], n['_w'], n['_h']
 
     if k in ('start', 'end'):
-        fm = L.fmb
         cw = n.get('_capsule_w') or CAPSULE_MIN_W
         cx = x + (w - cw) / 2
         f, b, t = ((pal['start_f'], pal['start_b'], pal['start_t']) if k == 'start'
@@ -396,7 +398,6 @@ def _paint_node(p, n, ox, oy, L, pal):
         p.setBrush(QBrush(f))
         p.drawPath(_capsule(cx, y, cw, h))
         _text_at(p, n['_lines'], cx + MARGIN_X, y + L.pad, t, L.fb, L.line_hs, L, center_w=cw - MARGIN_X * 2)
-        n['_exit_x'] = x + w / 2
         return
 
     if k == 'step':
@@ -485,7 +486,6 @@ def _paint_node(p, n, ox, oy, L, pal):
         for b in n['branches']:
             _vline(p, x + b['_x'] + b['_w'] / 2, y + b['_bottom'], merge_y, pal)
         _hline(p, min(xs), max(xs), merge_y, pal)
-        n['_exit_y'] = merge_y
         return
 
     if k == 'loop':
@@ -598,24 +598,23 @@ def _wrap_runs(text, fm, fmb, width):
 
 
 def _readme_layout(text, fm, fmb, width):
-    """→ [(kind, lines, font_or_None, space_after)]，kind∈head/para/item；lines 见 _wrap_runs。"""
+    """→ [(kind, lines, space_after)]，kind∈head/para/item；lines 见 _wrap_runs。"""
     blocks = []
     for raw in str(text).split('\n'):
         line = raw.rstrip()
         if not line.strip():
             continue
         if line.startswith('## '):
-            blocks.append(('head', _wrap(line[3:], fmb, width), None, 10))
+            blocks.append(('head', _wrap(line[3:], fmb, width), 10))
         elif line.lstrip().startswith('- '):
-            blocks.append(('item', _wrap_runs('• ' + line.lstrip()[2:], fm, fmb, width), None, 3))
+            blocks.append(('item', _wrap_runs('• ' + line.lstrip()[2:], fm, fmb, width), 3))
         else:
-            blocks.append(('para', _wrap_runs(line, fm, fmb, width), None, 3))
+            blocks.append(('para', _wrap_runs(line, fm, fmb, width), 3))
     return blocks
 
 
 # ── 画布 ────────────────────────────────────────────────────────────────────
 DOC_W = 900          # 逻辑宽度
-MARGIN_TOP = 16
 CANVAS_PAD = 18
 
 
@@ -643,11 +642,11 @@ class FlowCanvas(QWidget):
 
     def _relayout(self):
         self.L = Layout(self._fonts())
-        fm = self.fm_ = QFontMetricsF(self.L.f)
+        fm = QFontMetricsF(self.L.f)
         self.readme_blocks = _readme_layout(self.readme, fm, self.L.fmb,
                                             DOC_W - CANVAS_PAD * 2 - 8)
         rh = CANVAS_PAD
-        for kind, lines, _f, space in self.readme_blocks:
+        for kind, lines, space in self.readme_blocks:
             lh = self.L.line_hs if kind == 'head' else self.L.line_h + 2
             rh += len(lines) * lh + space
         self.readme_h = rh + (16 if self.readme_blocks else 0)
@@ -664,7 +663,7 @@ class FlowCanvas(QWidget):
 
     def _draw_readme(self, p, y):
         """公共绘制（屏幕与导出同路径）；返回结束 y。"""
-        for kind, lines, _f, space in self.readme_blocks:
+        for kind, lines, space in self.readme_blocks:
             if kind == 'head':
                 lh = self.L.line_hs
                 p.setFont(self.L.fb)
@@ -694,7 +693,7 @@ class FlowCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.scale(self.zoom, self.zoom)
-        p.fillRect(QRectF(0, 0, self.canvas_w, self.doc_h_total), self.palette().window())
+        p.fillRect(QRectF(0, 0, self.canvas_w, self.doc_h_total), QColor('white'))  # 与 export_png 同底
         y = self._draw_readme(p, CANVAS_PAD)
         if self.nodes:
             _paint_stack(p, self.nodes, CANVAS_PAD, y, self.L)
