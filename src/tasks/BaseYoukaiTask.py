@@ -2,18 +2,31 @@ import re
 import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
-class BaseYoukaiTask(BuffBattleTask):
+class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
     """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
 
     open_buff 位置自适应（buff 主页化：庭院走「加成」灯笼、探索大地图透传原路径）
     经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
+
+    队长「组队入口」三路（场景默认 / 大厅 / 智能匹配）骨架在本基类统一表达，
+    子类只声明 HUB_ITEM（组队大厅左列目标项名）：
+    - 场景=妖气探索页点副本位创建队伍（原链最稳）；
+    - 大厅=庭院底栏「组队」进大厅左列选 HUB_ITEM 建队（163 两列弹窗实测：
+      无副本/难度列、无「取消」钮，与御魂三列 156/159 不同版式）；
+    - 智能匹配=大厅选 HUB_ITEM 后点「自动匹配」（188/189 实测），加入别人的
+      队伍以队员身份等房主开打（114 实拍约 5 分钟自动开始），绝不邀请好友。
+    大厅/匹配路任一步失败即结束不回落；仅队长模式生效，单人/队员不受影响。
     """
 
     # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""
     ENTRY_RECT: tuple[float, float, float, float] | None = None
+    # 组队大厅左列目标项名（188/189 实测：金币/经验妖怪均为无二级菜单项，
+    # 选中标题 y 0.214 与御魂/觉醒同位）
+    HUB_ITEM: str = ""
     # 运行小结标题：子类可覆盖
     SUMMARY_TITLE = "妖气小结"
 
@@ -22,6 +35,20 @@ class BaseYoukaiTask(BuffBattleTask):
     LEADER_SETTLE_RECT: tuple[float, float, float, float] | None = None
     ALONE_SETTLE_RECT: tuple[float, float, float, float] | None = None
     ALONE_ENTRY_DELAY: float = 0
+
+    # ── 组队大厅路（163 两列创建弹窗实测，与御魂三列 156/159 不同版式）──
+    # 标题下移 (0.499,0.254) conf 0.993；「✅不公开（仅邀请）」(0.424,0.593) conf 0.992
+    # （勾图标本体 OCR 读不出 ✅ 前缀 → 蓝勾像素主判据：色块选中占比 0.363 / 未选圆点 0.0）；
+    # 「创建」(0.533,0.714) conf 1.0（框内同框的消耗 x12 图标不扰正则）；无「取消」钮
+    # （163 负样本实测），参数不对时没有可取消的退路，直接失败。
+    HUB_DLG_TITLE_BOX = (0.38, 0.21, 0.62, 0.31)
+    HUB_PRIVATE_BOX = (0.28, 0.55, 0.56, 0.65)
+    HUB_PRIVATE_CHECK_PATCH = (0.322, 0.570, 0.350, 0.612)
+    HUB_CREATE_BTN_BOX = (0.40, 0.66, 0.62, 0.78)
+    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房）
+    MATCH_WAIT_SECONDS = 180
+    # 匹配房间约 5 分钟自动开始（114 实拍 04分52秒后自动开始），留 1 分钟余量
+    MATCH_ROOM_AUTO_START_TIMEOUT = 336
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -32,6 +59,7 @@ class BaseYoukaiTask(BuffBattleTask):
             "FindMode": "最近",
             "Preset Enable": False,
             "Team Name": "",
+            "Team Entry": "场景",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
@@ -41,6 +69,11 @@ class BaseYoukaiTask(BuffBattleTask):
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
+            "Team Entry": "队长模式建队入口：场景（默认）=妖气探索页点副本位创建队伍（实测"
+                          "最稳）；大厅=回庭院底栏点「组队」进组队大厅左列选目标建队"
+                          "（弹窗不公开默认已勾）；智能匹配=大厅选目标后点「自动匹配」"
+                          "加入别人的队伍，以队员身份等房主开打（好友配置被忽略）；大厅/匹配路"
+                          "任一步失败即结束不回落；仅队长模式生效，单人/队员模式不受影响",
         })
         self.config_type.update({
             "UserStatus": {
@@ -50,6 +83,10 @@ class BaseYoukaiTask(BuffBattleTask):
             "FindMode": {
                 "type": "drop_down",
                 "options": ["最近", "好友", "跨区", "寮友"],
+            },
+            "Team Entry": {
+                "type": "drop_down",
+                "options": ["场景", "大厅", "智能匹配"],
             },
         })
 
@@ -140,13 +177,17 @@ class BaseYoukaiTask(BuffBattleTask):
         return True
 
     def youkai_page(self):
-        """进入探索页，按需开启加成，再点击底栏进入妖气探索。"""
+        """队长/单人的入口导航：加成改在任务开头于庭院开（HomeBuffMixin 场景自适应，
+        妖气路径不再碰加成）。队长+大厅/智能匹配入口不进妖气页——首轮建队由
+        Leader_battle 循环内的 _create_team_room 分流在庭院/大厅完成；其余身份保持
+        场景导航（进探索 → 底栏「妖气探索」）。"""
+        if self.open_buff(self.config.get("Buff Enable", [])):
+            self.log_info("已开启加成")
+        else:
+            self.log_info("未开启加成")
+        if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") in ("大厅", "智能匹配"):
+            return True
         self.into_explore()
-        if self.config["Buff Enable"] and self.count == 1:
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("已开启加成")
-            else:
-                self.log_info("未开启加成")
         if self.wait_click_feature(
             'Exploration_Youkai',
             threshold=0.7,
@@ -177,7 +218,25 @@ class BaseYoukaiTask(BuffBattleTask):
         return True
 
     def _create_team_room(self, entry_delay: float = 0) -> bool:
-        """从妖气探索页点选副本入口并创建不公开协战队伍。"""
+        """队长首轮建队入口分流（场景/大厅/智能匹配，见类文档）。
+
+        - 大厅路第二轮起游戏已回妖气探索页，建队沿用场景路；
+        - 匹配路第二轮起队伍仍在（别人队伍，绝不可再点创建——会把匹配到的队伍换成
+          自己的新队），直接返回 True 交由战斗循环等房主开打下一场；
+        - 首轮失败即 False，不回落场景路。
+        单人模式不受入口配置影响，恒走场景路。"""
+        entry = self.config.get("Team Entry")
+        if self.count == 1 and self.config["UserStatus"] == "队长":
+            if entry == "大厅":
+                return self._hub_create_room()
+            if entry == "智能匹配":
+                return self._hub_match_room()
+        elif entry == "智能匹配" and self.config["UserStatus"] == "队长":
+            return True
+        return self._create_team_room_scene(entry_delay)
+
+    def _create_team_room_scene(self, entry_delay: float = 0) -> bool:
+        """场景路：从妖气探索页点选副本入口并创建不公开协战队伍。"""
         if self.wait_ocr(match=re.compile("妖气|探索"), box=self.box_of_screen(0.11, 0, 0.17, 0.1), time_out=6):
             self.log_info("进入妖气探索页面")
             if entry_delay > 0:
@@ -200,7 +259,14 @@ class BaseYoukaiTask(BuffBattleTask):
         return False
 
     def Leader_battle(self):
-        """队长模式循环：建队、邀请并确认好友全部到位后开战。"""
+        """队长模式循环分流：智能匹配路=队员语义（等房主开打，绝不邀请/等好友）；
+        场景/大厅建队路=邀请并确认好友全部到位后开战（AND 语义）。"""
+        if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") == "智能匹配":
+            return self._matched_battle_loop()
+        return self._leader_battle_invite_loop()
+
+    def _leader_battle_invite_loop(self):
+        """建队路队长循环：建队、邀请并确认好友全部到位后开战。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not self._create_team_room():
@@ -330,3 +396,82 @@ class BaseYoukaiTask(BuffBattleTask):
                 self.log_warning("队员结算等待超时")
                 return False
         return True
+
+    # ---------- 队长组队入口大厅/匹配路（场景路见 _create_team_room_scene） ----------
+
+    def _hub_create_room(self) -> bool:
+        """大厅路：庭院底栏「组队」进大厅 → 左列选 HUB_ITEM（初始列不可见时
+        select_target 自动收二级+滚动）→ 创建队伍弹窗（163 两列版式）。"""
+        if not self.open_hub():
+            return False
+        if not self.select_target(self.HUB_ITEM):
+            return False
+        return self._hub_create_dialog()
+
+    def _hub_create_dialog(self) -> bool:
+        """两列创建弹窗（163 实测：无副本/难度列、标题 y0.254、创建钮 (0.533,0.714)、
+        无取消钮），TeamHubNavigator.create_team 的三列继承校验覆盖不了 → 本基类
+        自实现：权限「不公开(仅邀请)」默认已勾（勾图标本体读不出 ✅ 前缀，蓝勾像素
+        主判据），未勾补点一次并复核；点创建后等「协战队伍」房间落位（191 房间同位）。
+        任一步失败留证返回 False（无取消钮，参数不可复核，失败即败）。"""
+        if not self.wait_ocr(match=re.compile('创建队伍'),
+                             box=self.box_of_screen(*self.HUB_DLG_TITLE_BOX),
+                             raise_if_not_found=False, time_out=4):
+            self.snapshot(f'{self.HUB_ITEM}-创建队伍弹窗未打开')
+            return False
+        if not self._private_confirmed(box=self.HUB_PRIVATE_BOX, patch=self.HUB_PRIVATE_CHECK_PATCH):
+            self.log_info('权限未勾「不公开」，补点一次')
+            self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(*self.HUB_PRIVATE_BOX),
+                               time_out=2, after_sleep=0.6)
+            if not self._private_confirmed(box=self.HUB_PRIVATE_BOX, patch=self.HUB_PRIVATE_CHECK_PATCH):
+                self.snapshot(f'{self.HUB_ITEM}-权限设不上不公开')
+                return False
+        if not self.ocr_and_click(['创建'], box=self.box_of_screen(*self.HUB_CREATE_BTN_BOX),
+                                  time_out=4, after_sleep=1.5):
+            self.snapshot(f'{self.HUB_ITEM}-找不到创建按钮')
+            return False
+        if not self.wait_ocr(match=re.compile(self.ROOM_TITLE_PATTERN),
+                             box=self.box_of_screen(*self.ROOM_TITLE_BOX),
+                             raise_if_not_found=False, time_out=8):
+            self.snapshot(f'{self.HUB_ITEM}-创建后未进房间')
+            return False
+        self.log_info('已进入协战房间')
+        return True
+
+    def _hub_match_room(self) -> bool:
+        """智能匹配路：点「自动匹配」（188/189 实测按钮 (0.617,0.869)）→ 回主页等匹配
+        成功自动进房（190 匹配横幅），进房即别人队伍的队员。
+        匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
+        此处不得重复导航），返回 True=已进房间。"""
+        return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS))
+
+    def _matched_battle_loop(self) -> bool:
+        """匹配路队长循环（实为队员语义）：首轮经大厅匹配进房，之后每场等房主开打
+        （匹配房间约 5 分钟自动开始，114 实拍 04分52秒后自动开始；准备页「预设|加成」
+        竖签出现=开打）→ 点准备跟随 → 等独立结算。与建队路的「邀请好友+确认到位 AND」
+        语义完全不同。收队 Back_Home 退出别人的房间。"""
+        self.count = 1
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self.count == 1 and not self._create_team_room():
+                return False
+            if not self.wait_ocr(
+                match=re.compile("预设|加成"),
+                box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
+                raise_if_not_found=False,
+                time_out=self.MATCH_ROOM_AUTO_START_TIMEOUT,
+            ):
+                self.log_warning("等待房主开打超时")
+                self.snapshot(f'{self.HUB_ITEM}-匹配房间未开打')
+                return False
+            self.sleep(1)
+            self.click_rect_random((0.93, 0.85, 0.98, 0.94))
+            self.log_info("检测是否为自动")
+            self.change_auto(self.green, self.GreenNum)
+            # 妖气副本结算画面独立，超时后返回 False 结束任务
+            if self._wait_and_click_settle(self.LEADER_SETTLE_RECT):
+                self.log_info(f"第 {self.count} 次战斗结束，总计 {self._attack_total_text} 次战斗")
+                self.count += 1
+            else:
+                self.log_warning(f"{self.DUNGEON_LABEL}结算等待超时")
+                return False
+        return bool(self.Back_Home())

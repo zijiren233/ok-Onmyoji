@@ -1,13 +1,21 @@
 import re
 
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
+from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
-class AwakeTask(BaseTeamDungeonTask):
-    """觉醒之塔：组队/单人/队员骨架复用 BaseTeamDungeonTask，本类只保留副本导航差异。
+class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
+    """觉醒之塔：组队/单人/队员骨架复用 BaseTeamDungeonTask，本类保留副本导航与
+    组队入口差异。
 
     基类默认参数（锁区域、邀请框、队友等待 30s、结束走 in_home_and_back 等）即觉醒流程，
     无需再覆写。
+    队长组队入口双路：场景=觉醒选层页点「组队」（默认，基类 leader_page 原链）；
+    大厅=庭院底栏「组队」进大厅左列选属性塔项+层建队（165 实测：觉醒在左列按属性
+    分项「觉醒业火轮/风转符/水灵鲤/天雷鼓」，各有层列二级；右下创建队伍 165 同位）。
+    大厅路无「智能匹配」：165 实测觉醒页底部只有 刷新/创建队伍，无匹配按钮。
+    加成在任务开头于庭院开（BuffBattleTask 混入的 HomeBuffMixin 场景自适应入口；
+    显式声明 HomeBuffMixin 会与基类 MRO 冲突，故不在此列出），探索路径不再碰加成。
     """
     # 页面「队伍预设」面板尚未接入时告警用的页面名
     PRESET_PAGE_NAME = "觉醒"
@@ -15,12 +23,27 @@ class AwakeTask(BaseTeamDungeonTask):
     # 运行小结标题
     SUMMARY_TITLE = "觉醒小结"
 
+    # 大厅左列属性塔项与「Awake」配置值的映射（165 实测四项，各有层列二级）
+    AWAKE_HUB_ITEMS = {
+        "火": "觉醒业火轮",
+        "风": "觉醒风转符",
+        "水": "觉醒水灵鲤",
+        "雷": "觉醒天雷鼓",
+    }
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 觉醒之塔（火/风/水/雷四属性，壹层/拾层可选）：队长组队、队员跟随、单人三种模式。
 第二场起自动重新上锁（否则会停在准备界面等人工开战）。
 ## 要点
+- 加成在任务开头于**庭院**开启（加成面板主页化），进探索后不再重复开。
 - 队长模式全员到位才开战（AND 语义，等不齐 30s 记缺席收队）。
+- 队长「组队入口」可选：场景（默认）=觉醒选层页点「组队」；大厅=回庭院底栏点
+  「组队」进组队大厅左列选属性塔（火=觉醒业火轮/风=觉醒风转符/水=觉醒水灵鲤/
+  雷=觉醒天雷鼓）+所选层建队（不公开默认已勾，复核一遍）。觉醒大厅项无「智能匹配」
+  （165 实测底部只有 刷新/创建队伍）。大厅路任一步失败即结束不回落，遇到问题请改回
+  场景；仅队长模式生效，单人/队员模式不受影响。注意：大厅路选「壹层」时目标在二级
+  层列的可见范围之外会直接失败（二级列滚动暂不支持，拾层实测可见）。
 - 开战前扫「协战|队伍」确认在准备页；首场后处理默认队伍确认弹窗。
 - 觉醒选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
   队伍名换队，失败即结束任务；队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
@@ -30,9 +53,10 @@ class AwakeTask(BaseTeamDungeonTask):
         ("dec", "身份（队长/队员/单人）?", [
             ("队长", [
                 ("title", "队长流程"),
-                ("step", "进探索 → 开加成 → 底栏「觉醒」→ 觉醒之塔"),
+                ("step", "庭院开加成 → 进探索 → 底栏「觉醒」→ 觉醒之塔"),
                 ("step", "点选属性（火/风/水/雷）→ 选层（壹层/拾层，页内滑动）"),
-                ("step", "组队：不公开/仅邀请 → 邀请好友"),
+                ("step", "组队：不公开/仅邀请 → 邀请好友",
+                 "「组队入口」选大厅则改走：庭院开加成 → 底栏「组队」→ 大厅左列选属性塔+所选层 → 创建队伍（不公开默认已勾，复核一遍）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "等全部队友到位（AND，各等 30s）", "等不齐 → 记缺席 → Back_Home → return False"),
                     ("step", "扫「协战|队伍」确认准备页 → 第二场起重新上锁 → 点开战"),
@@ -44,7 +68,7 @@ class AwakeTask(BaseTeamDungeonTask):
             ]),
             ("单人", [
                 ("title", "单人流程"),
-                ("step", "进探索 → 开加成 → 觉醒之塔 → 选属性/层数"),
+                ("step", "庭院开加成 → 觉醒之塔 → 选属性/层数"),
                 ("step", "开启预设时：选层页「队伍预设」面板按队伍名选队出战",
                  "换队失败 → return False；未开启预设直接走原流程"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
@@ -73,10 +97,19 @@ class AwakeTask(BaseTeamDungeonTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-觉醒"
+        self._hub_room_ready = False
 
         self.default_config.update({
             "Awake": "火",
             "Awake Zones": "拾层",
+            "Team Entry": "场景",
+        })
+        self.config_description.update({
+            "Team Entry": "队长模式组队入口：场景（默认）=觉醒选层页点「组队」；大厅=回庭院"
+                          "底栏点「组队」进组队大厅左列选属性塔（火=觉醒业火轮/风=觉醒风转符/"
+                          "水=觉醒水灵鲤/雷=觉醒天雷鼓）+所选层建队；觉醒大厅项无智能匹配"
+                          "（实测无匹配按钮）；大厅路任一步失败即结束不回落；仅队长模式生效，"
+                          "单人/队员模式不受影响；选「壹层」时二级层列可见范围外会直接失败",
         })
         self.config_type.update({
             "Awake": {
@@ -87,17 +120,24 @@ class AwakeTask(BaseTeamDungeonTask):
                 "type": "drop_down",
                 "options": ["拾层", "壹层"],
             },
+            "Team Entry": {
+                "type": "drop_down",
+                "options": ["场景", "大厅"],
+            },
         })
 
     def awake_page(self):
-        if not self.click_explore_entrance(time_out=6):  # 部分皮肤下 Home_Explore 模板匹配不到，统一走探索入口点击
-            self.log_warning("找不到探索入口（Home_Explore/Fox_Home_Explore）")
-        self.info_set("步骤", "进入探索页面")
-
+        # buff 主页化：任务开头在庭院开加成（此时未进探索，HomeBuffMixin 自适应走
+        # 庭院「加成」灯笼入口），进探索后不再碰加成
         if self.open_buff(self.config.get("Buff Enable", [])):
             self.log_info("open buff")
         else:
             self.log_info("not open buff")
+
+        if not self.click_explore_entrance(time_out=6):  # 部分皮肤下 Home_Explore 模板匹配不到，统一走探索入口点击
+            self.log_warning("找不到探索入口（Home_Explore/Fox_Home_Explore）")
+        self.info_set("步骤", "进入探索页面")
+
         if self.wait_click_feature('Exploration_Awake', threshold=0.7,
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -156,5 +196,37 @@ class AwakeTask(BaseTeamDungeonTask):
         self.log_warning(f'找不到{name}')
         return False
 
-    # 基类 _run_impl 调用的副本导航钩子
-    dungeon_page = awake_page
+    # ---------- 队长组队入口双路（场景默认 / 大厅） ----------
+
+    def dungeon_page(self):
+        """基类 _run_impl 的副本导航钩子：队长+「大厅」入口走组队大厅建队链
+        （庭院开加成 → 底栏「组队」→ 左列选属性塔项+所选层 → 创建队伍），其余
+        （场景入口、单人、队员）保持原觉醒选层页导航。大厅路任一步失败即 False，
+        不回落场景路（失败即败口径；此时仍在庭院/大厅，由基类统一收尾）。建队
+        成功后置 _hub_room_ready，leader_page 据此跳过场景建队链直接交给
+        invitation()。觉醒大厅项无「智能匹配」按钮（165 实测），不提供第三路。"""
+        if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") == "大厅":
+            if self.open_buff(self.config.get("Buff Enable", [])):
+                self.log_info("open buff")
+            else:
+                self.log_info("not open buff")
+            item = self.AWAKE_HUB_ITEMS[self.config["Awake"]]
+            layer = self.config["Awake Zones"]
+            if not self.open_hub():
+                return False
+            if not self.select_target(item, layer):
+                return False
+            if not self.create_team(item, layer):
+                return False
+            self._hub_room_ready = True
+            return True
+        return self.awake_page()
+
+    def leader_page(self):
+        """大厅路已在协战房间（dungeon_page 内建队完成）：跳过场景「组队→创建队伍」
+        链，直接进入邀请阶段；场景路原样走基类逻辑。"""
+        if getattr(self, "_hub_room_ready", False):
+            self._hub_room_ready = False
+            self.log_info("大厅路已在房间，跳过场景建队")
+            return True
+        return super().leader_page()

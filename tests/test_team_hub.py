@@ -567,9 +567,10 @@ class SoulZonesHubPilotTest(unittest.TestCase):
     def test_config_ownership_and_default(self):
         t = self._task()
         self.assertEqual(t.default_config.get('Team Entry'), '场景')  # 默认保守=场景
-        self.assertEqual(t.config_type['Team Entry']['options'], ['场景', '大厅'])
+        self.assertEqual(t.config_type['Team Entry']['options'], ['场景', '大厅', '智能匹配'])
         self.assertIn('Team Entry', t.config_description)
         self.assertFalse(t._hub_room_ready)
+        self.assertFalse(t._hub_matched)
 
     def test_hub_leader_routing(self):
         t = self._task()
