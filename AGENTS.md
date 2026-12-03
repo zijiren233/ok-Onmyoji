@@ -99,3 +99,14 @@
   跳过并记失败）。
 - **同一任务可加多行**，参数差异必须用「配置档案」表达（行 → 档案）；**禁止**在调度行里内嵌
   任务参数输入框（违反 §2 配置所有权）。
+
+## 10. 识别触点审计方法论（2026-12-03 两波全任务审计沉淀）
+
+- **判定口径**：PASS＝真实素材+真实引擎实测成立；FAIL＝实测不成立（含代码级 bug，如搜索框罩不住模板、`match` 用错全等语义）；WARN＝能跑但有实跑风险（框切字/实测中心与代码假设偏差>0.02/阈值余量<0.1/负样本误触面）；NOT TESTABLE＝缺素材无法离线验证；NEEDS LIVE＝动态战斗内/双账号/时序类。禁止把 NOT TESTABLE 或纯静态推断说成 PASS。
+- **两条铁律**：一切结论必须来自「真实素材 + 真实引擎（或同口径复现）」的实测，禁止静态读码下结论（用户原话：「你难道从来没有拿真实素材真实ocr测试吗」）；素材测量一律用 `_orig` 干净图，坐标归一化 0-1，模板几何以裁片文件名内嵌坐标为真值参照。
+- **框架语义速查**（working/ok 实测，改任何识别触点前必读）：`ocr()` 无 `raise_if_not_found`/`time_out` 参数、单帧、默认阈值 0.2；`wait_ocr` 才有这两个参数，且省略 `time_out` 默认等 10s、`threshold=0` 走默认 0.2；`ocr_and_click` 是仓库自有实现（BaseOmjTask）固定阈值 0.7，支持 str 或 list；`match='字符串'` 是**全等匹配**（`name == box.name`），子串搜索必须 `re.compile`；ocr 结果按 y 排序——大框扫确认弹窗时 `res[0]` 可能命中弹窗标题而非按钮（60/61 教训），按钮行用 y≥0.51 窄框（该窄框是承重设计，勿扩）；`find_one`/`find_feature` 未显式阈值默认 0.8，且模板必须**完整落在搜索框内**（模板大于搜索区时 FeatureSet 静默返回空列表——Wanted_Sealed 首次上线即踩坑）；FeatureSet 加载以 coco 为主、`assets/templates` 同名裁片**覆盖**，裁片文件名 `<名>_<iw>x<ih>_<x>_<y>.png` 的 iw/ih 是参考分辨率，运行时把帧 resize 到该分辨率再 TM_CCOEFF_NORMED（1920x1080 帧配 2560x1440 裁片会升采样）；`find_one` 支持 `mask_function`（掩码缓存在 Feature 上；先例：突破阵容锁菱形掩码、悬赏已封印金色掩码——印章内部半透明透出卡面原画，掩码只保留 UI 常量像素即可跨卡面泛化，掩码阈值要检查是否混入会随场景变化的像素）。
+- **离线审计工具**（已收进 `tools/`）：`python tools/ocr_audit.py --spec spec.json [--out report.json] [--site-packages 运行时site-packages]` 按归一化框跑真实引擎验证 OCR 触点（spec 为 `checks[]`：name/image/box/expect/threshold，`mode:"full"` 是发现模式；环境变量 `OK_RUNTIME_SITE_PACKAGES` 可替代该参数）；`python tools/tpl_match.py <模板名> <素材名子串> [x0 y0 x1 y1] [阈值]` 按裁片参考分辨率缩放帧做框内匹配（环境变量 `OK_ASSET_LIB` 指素材库）。引擎口径：`ONNXPaddleOcr(use_openvino=True, use_npu=True, use_angle_cls=False)`，结果 `eng.ocr(rgb)[0] or []`、项为 `[pos, (text, conf)]`。临时验证脚本（掩码对比/几何测量/合成样本等）按需写在工作区，不入仓库。
+- **已知识别失败类型与对策**：相邻标签 OCR 合并成一行（窄框切中段会毁掉匹配；但「窄框恰好隔离出干净标签 + 非锚定正则」是有效组合，勿改锚定）；彩色/竖排字部分可读（竖排小签「预设/加成」conf 0.83+ 可读；竖排金框印章「已封印」OCR 零读出→必须走模板）；繁体字（标题读作「悬賞封印」，全等匹配必失败、正则子串「悬赏」不受影响）；同形字过阈（好友「鸣喔」读成「呜喔」conf 0.864，按名匹配需容忍形近字）；滚动公告横幅遮挡页首（模板+同框 OCR 全灭→建旁证链：页标题 OCR + 不受遮挡的 HUD 元素如票数 N/N）；探索底栏默认收起（入口模板收起态 ~0.3/展开态 ~0.99→先展开再匹配或盲点兜底）。
+- **模板新增/重裁三件套流程**：素材复制入库并重命名（绝不引用原路径）→ 复制为 `assets/images/manual_*.png` → coco `images[]` 加条目（id 顺延）、`annotations[]` 改指新图与新 bbox（category 不动）→ `assets/templates/` 删旧裁片、写新裁片（PNG tEXt 元数据：ok_compressed 1 / Author ok_compress / Description This is a sample image，与框架 `save_image_with_metadata` 同格式）。**禁止对仓库 coco 跑 `generate_templates`**——它会删除 coco 未登记的全部裁片文件。实机调试截图落在 `working/screenshots` 会被轮换清理，要用的及时按序号入库登记索引。
+- **验证样本要求**：正样本过阈且有余量；同页负样本（其余卡位/未封印卡）；跨页负样本（列表页/可领取页）；必要时做合成样本（如异卡面盖同印章验证掩码免疫性）；实测命中中心与代码假设偏差 ≤0.02；框内分与全图分双口径；扩 0.06 框对照验证是否切字；掩码方案报掩码/无掩码双口径分数。
+- **审计流程**：每任务一个 subagent 离线审计（最大并发 4，先起草方案含验收标准，subagent 禁止提交代码）→ 报告回收 → 主会话统一修复 → `compileall`+`unittest` 全绿 → 可离线复测项用 `tools/` 复验 → 提交推送部署 → 缺素材按优先级编号向用户索取（确认弹窗类不再索图，见 §1）。两波审计报告 corpus（14 任务逐触点实测坐标/分数）在会话工作区 `audit_out/`，属本地工作流文件不入仓库。
