@@ -251,15 +251,13 @@ class VerifySceneProbe(VerifyTask):
 # ═══════════════════ ⚡ 加成 ═══════════════════
 class VerifyBuffState(VerifyTask):
     ICON, SECTION, TITLE = "⚡", "加成", "加成面板状态（只看不改）"
-    DESC = "从主页进探索大地图打开加成面板，逐项报告黄牌/红牌比例与开关判定并截图，然后关面板回主页。不点任何开关。"
+    DESC = "在主页（庭院）打开加成面板，逐项报告黄牌/红牌比例与开关判定并截图，然后关面板。不点任何开关。"
     # 强依赖先勾选「Buff Enable」（默认空=必失败），不进全量自检；点名运行前先配置加成
     IN_ALL = False
 
     def verify(self):
         self.in_home_and_back()
         if not self._need_buffs():
-            return False
-        if not self.check("进入探索大地图", self.click_explore_entrance(time_out=6)):
             return False
         rows = self._open_buff_panel(self.config["Buff Enable"])
         if not self.check("打开加成面板并识别到加成行", rows, "" if rows is None else f"{len(rows)} 行"):
@@ -273,25 +271,22 @@ class VerifyBuffState(VerifyTask):
             state, yellow, red, _, _ = self._buff_state(match)
             self.log_info(f"  「{name}」黄牌比例={yellow:.2f} 红牌比例={red:.2f} → "
                           f"{'开启中' if state is True else ('未开启' if state is False else '无法识别')}")
-        self.click_relative(0.32, 0.07)
-        self.sleep(1)
-        self.Back_Home()
+        self._close_buff_panel(self.config["Buff Enable"])
         self.back_home_checked()
         return self.passed
 
 
 class VerifyBuffOpen(VerifyTask):
     ICON, SECTION, TITLE = "⚡", "加成", "开启加成（从主页）"
-    DESC = "进探索大地图打开配置里勾选的加成，再重读面板核对确实全部开启。会实际开启限时加成。"
+    DESC = "在主页（庭院）直接开启配置里勾选的加成，再重读面板核对确实全部开启。会实际开启限时加成。"
     # 会实际开启限时加成（异常中断会残留开启状态），且默认 Buff Enable 为空必失败，不进全量自检
     IN_ALL = False
 
     def verify(self):
         self.in_home_and_back()
-        if not self._need_buffs() or not self.check("进入探索大地图", self.click_explore_entrance(time_out=6)):
+        if not self._need_buffs():
             return False
         self.check("open_buff 执行完成", self.open_buff(self.config["Buff Enable"]))
-        self.Back_Home()
         self._check_buffs("开启后复查", True)
         return self.passed
 
@@ -344,10 +339,7 @@ class VerifyBuffToggle(_VerifyBuffCloseBase):
         rounds = max(1, int(self.config.get("往返次数", "2") or 2))
         for i in range(rounds):
             self.in_home_and_back()
-            if not self.check(f"第{i + 1}轮：进入探索大地图", self.click_explore_entrance(time_out=6)):
-                return False
             self.open_buff(self.config["Buff Enable"])
-            self.Back_Home()
             self._check_buffs(f"第{i + 1}轮开启后", True)
             self.close_buff_after_task()
             self._check_buffs(f"第{i + 1}轮关闭后", False)

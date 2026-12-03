@@ -11,6 +11,10 @@ class BaseBattleTask(BaseOmjTask):
     """战斗任务基类：统一管理阵容锁定、预设队伍切换等战斗配置。"""
     # 是否由「挑战次数/挑战时限」驱动战斗循环；非次数驱动任务置 False，初始化时移除无效的 Time Limit 配置项
     COUNT_DRIVEN = True
+    # 加成可能开启（收尾 close_buff_after_task 需要执行关闭）的记账标记：
+    # 类属性默认 True（配置了加成的任务收尾一律尝试关闭）；确认关闭成功后置 False 去重。
+    # 声明 Buff Enable 的任务族（BuffBattleTask 下游）在任务开头早开加成时也会置位。
+    _buffs_may_be_on = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -519,58 +523,6 @@ class BaseBattleTask(BaseOmjTask):
         self._bump('timeout_fight')
         return 3
 
-    def _open_buff_panel(self, selected):
-        """在探索大地图打开加成面板并 OCR 识别目标加成行。
-        返回 OCR 框列表；不在探索页或找不到加成入口返回 None；未识别到文字时关闭面板并返回 []。"""
-        # 用 find_feature 判定底栏任一页签存在，避免 find_one 多模板同时命中产生警告日志
-        if not self.find_feature(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"], threshold=0.75,
-                                 box=self.B('bottom')):
-            self.log_info("不在探索页面，跳过加成")
-            return None
-
-        if not self.wait_click_feature('Open_Buff', threshold=0.8,
-                                       box=self.box_of_screen(0.15, 0.01, 0.47, 0.14),
-                                       raise_if_not_found=False, time_out=6):
-            self.log_warning("找不到加成入口图标")
-            return None
-
-        # 等待加成面板展开后 OCR；下边界取 0.85 以覆盖底部加成行并避开底栏
-        buff_pattern = '|'.join(selected)
-        results = self.wait_ocr(
-            match=re.compile(buff_pattern),
-            box=self.box_of_screen(0.29, 0.18, 0.72, 0.85),
-            time_out=5,
-        )
-        if not results:
-            self.log_info("OCR 未检测到任何加成文字")
-            self._close_buff_panel(selected)
-            return []
-        return results
-
-    def _close_buff_panel(self, selected):
-        """点击加成灯笼收起加成面板，并通过 OCR 复核目标加成文字已消失；未收起时补点一次。
-        返回 True 表示面板已收起，False 表示仍检测到加成文字。
-        探索地图中央的「御魂」竖牌是常驻元素（48/49 实测 center≈(0.445,0.408) conf 1.0），
-        会与加成名正则撞车造成「面板未收起」假阳性 → 二次点击反而把面板重新点开，
-        故命中排除该竖牌区域。"""
-        buff_pattern = '|'.join(selected)
-
-        def _panel_text_gone():
-            hits = self.ocr(match=re.compile(buff_pattern),
-                            box=self.box_of_screen(0.29, 0.18, 0.72, 0.85)) or []
-            w, h = self.frame.shape[1], self.frame.shape[0]
-            real = [b for b in hits
-                    if not (0.40 <= (b.x + b.width / 2) / w <= 0.50
-                            and 0.28 <= (b.y + b.height / 2) / h <= 0.55)]
-            return not real
-
-        self.click_relative(0.32, 0.07, after_sleep=0.8)
-        if self.wait_until(_panel_text_gone, time_out=1, settle_time=0, raise_if_not_found=False):
-            return True  # 面板文字消失即确认已收起
-        self.log_info("加成面板还没收起，再点一次")
-        self.click_relative(0.32, 0.07, after_sleep=0.8)
-        return self.wait_until(_panel_text_gone, time_out=1, settle_time=0, raise_if_not_found=False)
-
     def _buff_state(self, match):
         """根据加成行内「剩余时间牌」颜色判断开关状态（黄牌=已开启，红牌=未开启）。
         返回 (state, 黄牌比例, 红牌比例, rel_y_top, rel_y_bot)；state 为 True/False，
@@ -592,9 +544,10 @@ class BaseBattleTask(BaseOmjTask):
             state = False
         return state, yellow_ratio, red_ratio, rel_y_top, rel_y_bot
 
-    def open_buff(self, selected,close = False):
+    def open_buff(self, selected, close=False):
         """按 selected 中的加成名称开启或关闭对应加成，操作后收起面板。
-        未配置加成或未识别到文字时返回 True；不在探索页或无法打开面板时返回 False。"""
+        面板入口由 HomeBuffMixin 提供（buff 主页化：庭院「加成」灯笼）。
+        未配置加成或未识别到文字时返回 True；打不开面板时返回 False。"""
         if not selected:
             return True
         results = self._open_buff_panel(selected)
@@ -639,8 +592,7 @@ class BaseBattleTask(BaseOmjTask):
                 if yellow_after >= 0.10 and yellow_after >= red_after:
                     self.log_info(f"{name} 加成已开启")
                     # 确认开启后置位，确保收尾阶段不会跳过关闭加成
-                    if hasattr(self, '_buffs_may_be_on'):
-                        self._buffs_may_be_on = True
+                    self._buffs_may_be_on = True
                     break
                 if attempt == 0:
                     self.log_info(f"{name} 点击后未检测到开启，重试一次")
@@ -665,17 +617,13 @@ class BaseBattleTask(BaseOmjTask):
         return False
 
     def _close_buff_steps(self, selected):
-        """进入探索页并关闭 selected 中已开启的加成，返回是否成功完成关闭。"""
-        if not self.click_explore_entrance():
-            self.log_warning("找不到探索入口")
-            return False
-        self.info_set("步骤", "进入探索页面")
-        # 按实际关闭结果返回，面板未打开时不计为已关闭
+        """在主页（庭院）通过「加成」灯笼关闭 selected 中已开启的加成（buff 主页化：
+        开与关都只在主页操作，不再绕路探索大地图），返回是否成功完成关闭。"""
         ok = bool(self.open_buff(selected, True))
         if ok:
             self.log_info("任务结束，加成已全部关闭")
         else:
-            self.log_warning("关闭加成未完成（不在探索页面）")
+            self.log_warning("关闭加成未完成（庭院找不到「加成」入口）")
         return ok
 
     def _ensure_home_for_buff(self):
@@ -684,7 +632,8 @@ class BaseBattleTask(BaseOmjTask):
             self.Back_Home()
 
     def close_buff_after_task(self):
-        """任务结束统一关闭配置中已开启的加成并返回主页；未配置 Buff Enable 时跳过。
+        """任务结束统一关闭配置中已开启的加成并返回主页（buff 主页化：先确保在主页，
+        直接点庭院「加成」灯笼关闭，不再绕路探索大地图）；未配置 Buff Enable 时跳过。
         通过 _buffs_may_be_on 去重，仅在确认关闭或停止异常穿透时置 False，失败则留待外层兜底重试。
         已检测被挤下线时直接跳过，避免在失效窗口上误操作。"""
         selected = self.config.get("Buff Enable", [])
@@ -694,7 +643,7 @@ class BaseBattleTask(BaseOmjTask):
             # 须在 _buffs_may_be_on 守卫前检查，避免在失效窗口上执行回主页
             self.log_info("已检测到被挤下线，跳过关加成收尾")
             return
-        if not getattr(self, '_buffs_may_be_on', True):
+        if not self._buffs_may_be_on:
             if not self._map_back_home():
                 self._back_home_after_task()
             return
@@ -705,8 +654,7 @@ class BaseBattleTask(BaseOmjTask):
             closed = self._close_buff_steps(selected) is not False
         except TaskDisabledException:
             # 停止异常仅抛一次：先置 False 防外层重跑，补关加成并回主页后原样上抛
-            if hasattr(self, '_buffs_may_be_on'):
-                self._buffs_may_be_on = False
+            self._buffs_may_be_on = False
             self.log_info("关加成收尾被停止打断，补试一遍后停止")
             try:
                 self._ensure_home_for_buff()
@@ -729,13 +677,14 @@ class BaseBattleTask(BaseOmjTask):
                 closed = self._close_buff_steps(selected) is not False
             except Exception:
                 pass
-        if closed and hasattr(self, '_buffs_may_be_on'):
+        if closed:
             self._buffs_may_be_on = False
-        # 优先从探索大地图直接点返回回庭院，失败再走通用回主页
+        # 极少数收尾路径若已在大地图（如异常中断残留），点返回直达庭院；通常已在主页，走通用兜底
         if not self._map_back_home():
             self._back_home_after_task()
 
-    def change_auto(self,green,GreenNum=0,):
+    def change_auto(self):
+        """切自动战斗（绿标配置 self.GreenNum 非 0 时顺带标记集火目标）。"""
         def check():
             if self.wait_ocr(
                     match=re.compile('妖术|普攻|自动'),
@@ -744,8 +693,8 @@ class BaseBattleTask(BaseOmjTask):
             ):
                 self.log_info("当前已为自动战斗")
                 self.sleep(0.3)
-                if GreenNum != 0:
-                    x, y = green[GreenNum]
+                if self.GreenNum != 0:
+                    x, y = self.green[self.GreenNum]
                     self.click_relative(x, y, after_sleep=1)
                     return True
                 return True
@@ -754,16 +703,17 @@ class BaseBattleTask(BaseOmjTask):
                 self.click(res[0])
                 self.sleep(0.3)
                 self.log_info("切换为自动战斗")
-                if GreenNum != 0:
-                    x, y = green[GreenNum]
+                if self.GreenNum != 0:
+                    x, y = self.green[self.GreenNum]
                     self.click_relative(x, y, after_sleep=1)
                 return False
             return False
         if self.wait_until(check, time_out=5, settle_time=0, raise_if_not_found=False):
             return True
 
-    def click_green(self,green,GreenNum=0):
-        if GreenNum == 0:
+    def click_green(self):
+        """标记绿标（协战集火目标）；未配置（self.GreenNum=0）静默跳过。"""
+        if self.GreenNum == 0:
             return False  # 未配置绿标（0=不绿标），静默跳过，不打「准备标记绿标」日志
         self.log_info("准备标记绿标")
         if self.wait_ocr(
@@ -772,7 +722,7 @@ class BaseBattleTask(BaseOmjTask):
                 time_out=8
         ):
             self.sleep(0.3)
-            x, y = green[GreenNum]
+            x, y = self.green[self.GreenNum]
             self.log_info(f"点击绿标 ({x}, {y})")
             self.click_relative(x, y, after_sleep=1)
             return True

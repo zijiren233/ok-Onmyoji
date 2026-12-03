@@ -107,8 +107,7 @@ class GoryouRealmTask(BuffBattleTask):
     def GoryouRealm_page(self):
         self.into_explore()
         # buff 主页化：加成已在任务开头于主页（庭院）提前开启（_open_buff_early），探索途中
-        # 不再开；HomeBuffMixin 已混入，open_buff 位置自适应（庭院走「加成」灯笼、探索大地图
-        # 透传原路径），即使调用点时序变化行为也不退化
+        # 不再开；加成只在主页操作（buff 主页化最终形态），调用点时序变化也不做探索途中补开
         # 探索底栏默认收起，「御灵」排底栏第 8 位不在画面内（48 号收起态实测模板分 0.328、
         # 49 号展开态 0.966）：先试展开态匹配，收起则点 »（Exploration_Expand）展开再匹配
         if not self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
@@ -166,9 +165,9 @@ class GoryouRealmTask(BuffBattleTask):
             if self.count == 1:
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             res = self.Find_finish(self.BattleTime)
             if res == 2:
                 self.log_warning("战斗失败！！")

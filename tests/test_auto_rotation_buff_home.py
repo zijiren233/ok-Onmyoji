@@ -198,7 +198,7 @@ class BuffEarlyOpenTest(unittest.TestCase):
         self.assertFalse(t._buff_early_done)
 
     def test_early_open_failure_stays_retryable(self):
-        """开启失败不置位：后续调用点（进图后位置自适应补开）可重试。"""
+        """开启失败不置位：导航前的调用点（如队员分支主页补开）可重试。"""
         t = _make_task(ExplorationTask, {"Buff Enable": ["经验增加50"]})
         results = iter([False, True])
         t.open_buff = lambda selected, close=False: next(results)
@@ -254,8 +254,8 @@ class BuffEarlyOpenTest(unittest.TestCase):
         self.assertEqual(order, ["home", "early", "page"])
 
     def test_member_branch_retry_semantics(self):
-        """队员分支：任务开头早开失败时，进探索大地图后补开一次（位置自适应透传）；
-        早开已成功则不再重复开面板。"""
+        """队员分支：任务开头早开失败时，进探索前仍在主页补开一次（buff 主页化：
+        探索路径不碰加成）；早开已成功则不再重复开面板。"""
         # 场景一：开头早开失败 → 队员分支补开成功（真实 _open_buff_early 驱动）
         t = _make_task(ExplorationTask, {"UserStatus": "队员", "Buff Enable": ["经验增加50"]})
         t.in_home_and_back = lambda: True

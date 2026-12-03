@@ -160,14 +160,13 @@ class ExplorationTask(BuffBattleTask):
             return ok or self._daily_capped('探索')
 
         else:  # 队员
-            if not self.click_explore_entrance(time_out=6):  # 使用跨皮肤探索入口定位
-                self.log_warning("找不到探索入口")
-
             # buff 主页化：加成已在任务开头于主页提前开启；此处仅当提前开启失败时
-            # （此刻已在探索大地图，HomeBuffMixin 位置自适应透传探索原路径）补开一次，
-            # 保证与旧「探索途中开加成」等同的失败恢复能力，成功路径零重复开面板
+            # （仍在主页）导航前补开一次，成功路径零重复开面板
             if not self._buff_early_done:
                 self._open_buff_early()
+
+            if not self.click_explore_entrance(time_out=6):  # 使用跨皮肤探索入口定位
+                self.log_warning("找不到探索入口")
 
             self.log_info("进入战斗")
             if self.Member_battle():
@@ -183,7 +182,7 @@ class ExplorationTask(BuffBattleTask):
         返回是否成功落位目标状态。
 
         buff 主页化（最终形态）：加成一律由任务开头在主页（庭院）早开（_open_buff_early），
-        本方法不再处理加成；探索大地图上的加成入口仅作位置自适应兜底保留。
+        本方法不再处理加成（探索大地图加成入口已彻底下岗）。
         """
         self.into_explore()
         if not self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.81, 0.61, 0.95, 0.70)):
@@ -354,7 +353,7 @@ class ExplorationTask(BuffBattleTask):
             self.log_info("进入战斗")
             if self.count == 1:
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             self.Find_finish(self.BattleTime)
             self.log_info(
                 f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")

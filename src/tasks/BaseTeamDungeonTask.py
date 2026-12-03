@@ -7,7 +7,7 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 class BaseTeamDungeonTask(BuffBattleTask):
     """组队副本基类（觉醒之塔与御魂八岐大蛇共用）：队长/单人/队员三分支与战斗循环骨架。
 
-    open_buff 位置自适应（buff 主页化：庭院走「加成」灯笼、探索大地图透传原路径）
+    open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
     经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
 
     差异通过类属性与钩子方法参数化：
@@ -224,7 +224,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
         if self.count == 1:
             self._first_round_switch()
         else:
-            self.click_green(self.green, self.GreenNum)
+            self.click_green()
 
         if not self._wait_battle_result():
             return False
@@ -253,7 +253,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
         """首场战斗准备：检测自动战斗。"""
         self.log_info("进入检测1")
         self.log_info("检测是否为自动")
-        self.change_auto(self.green, self.GreenNum)
+        self.change_auto()
 
     def _lock_team(self, lock: bool = True):
         """锁定（或解锁）准备页阵容锁。"""
@@ -341,7 +341,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
             if self.count == 1:
                 self._first_round_switch()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
 
             if not self._wait_battle_result():
                 return False
@@ -389,7 +389,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
             if self.count == 1:
                 self._first_round_switch()
             if self.MEMBER_FIRST_ROUND_GREEN or self.count >= 2:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
 
             if not self._wait_battle_result():
                 if self.MEMBER_FAIL_BACK_HOME:

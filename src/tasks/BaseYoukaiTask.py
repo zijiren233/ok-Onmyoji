@@ -8,7 +8,7 @@ from src.tasks.mixins.team_hub import TeamHubNavigator
 class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
     """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
 
-    open_buff 位置自适应（buff 主页化：庭院走「加成」灯笼、探索大地图透传原路径）
+    open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
     经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
 
     队长「组队入口」三路（场景默认 / 大厅 / 智能匹配）骨架在本基类统一表达，
@@ -101,7 +101,8 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
         settle_rect: tuple[float, float, float, float] | None = None,
     ) -> bool:
         """等待独立的 Youkai_Success 结算画面并点击关闭，未生效时补点一次。
-        settle_rect 仅由子类覆写实现使用，本实现不读取该参数。"""
+        settle_rect=结算点击区域，仅子类覆写实现使用（如经验妖怪区分队长/单人结算区）；
+        基类实现由 wait_click_feature 直接点击命中框，不读取该参数。"""
         success_box = self.box_of_screen(*self.SUCCESS_BOX)
         if not self.wait_click_feature(
             'Youkai_Success',
@@ -304,7 +305,7 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
                 self.sleep(2)
                 self.click_relative(0.91, 0.79)
             self.log_info("检测是否为自动")
-            self.change_auto(self.green, self.GreenNum)
+            self.change_auto()
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.LEADER_SETTLE_RECT):
@@ -333,7 +334,7 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
                 self.log_info("检测到预设")
                 self.click_rect_random((0.89, 0.79, 0.95, 0.85))
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.ALONE_SETTLE_RECT):
@@ -377,7 +378,7 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")
-            self.change_auto(self.green, self.GreenNum)
+            self.change_auto()
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self.wait_click_feature(
@@ -466,7 +467,7 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")
-            self.change_auto(self.green, self.GreenNum)
+            self.change_auto()
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.LEADER_SETTLE_RECT):
                 self.log_info(f"第 {self.count} 次战斗结束，总计 {self._attack_total_text} 次战斗")

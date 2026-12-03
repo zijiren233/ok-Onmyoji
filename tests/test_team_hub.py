@@ -448,7 +448,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
 
 @_requires_ok
 class HomeBuffMixinTest(unittest.TestCase):
-    """庭院加成组件：入口 OCR 主链/模板辅链、面板行同框复用、探索路径透传。"""
+    """庭院加成组件：入口 OCR 主链/模板辅链、面板行同框复用、探索入口下岗断言。"""
 
     def _courtyard_task(self, with_panel=False):
         task = _make_fake(HomeBuffMixin)
@@ -516,38 +516,16 @@ class HomeBuffMixinTest(unittest.TestCase):
         self.assertTrue(task._close_buff_panel(['金币增加50', '经验增加50']))
         self.assertIn(('ocr', '加成'), task.clicks)
 
-    def test_exploration_map_passthrough(self):
-        """探索大地图：两个钩子必须原样透传基类（现役任务行为零变化）。"""
-        from src.tasks.BaseBattleTask import BaseBattleTask
-
-        stub = type('StubExecutor', (), {'scene': None})()
-
-        class CourtyardCapable(HomeBuffMixin, BaseBattleTask):
-            frame = FakeFrame()  # 类属性遮蔽基类只读 property，供 _close_buff_panel 行文字复核用
-
-        t = CourtyardCapable(stub, None)
-        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)  # 框架实现依赖 executor 几何，桩化
-        calls = {'feature': [], 'rel': []}
-
-        def find_feature(names, box=None, threshold=0, **kw):
-            want = [names] if isinstance(names, str) else list(names)
-            return [FakeBox(0.1, 0.9, 'Exploration_Soul')] if 'Exploration_Soul' in want else []
-
-        t.find_feature = find_feature
-        t.B = lambda name: (0, 0, 1, 1)
-        t.wait_click_feature = lambda name, **kw: calls['feature'].append(name) or True
-        t.wait_ocr = lambda match=None, box=None, **kw: [FakeBox(0.45, 0.4, '战斗胜利获得的金币增加50%')]
-        t.click_relative = lambda x, y, **kw: calls['rel'].append((round(x, 3), round(y, 3)))
-        t.ocr = lambda match=None, box=None, **kw: []
-        t.wait_until = lambda condition, **kw: condition()
-        t.sleep = lambda *a: None
-        t.log_info = lambda *a, **k: None
-
-        results = t._open_buff_panel(['金币增加50'])
-        self.assertEqual(results[0].name, '战斗胜利获得的金币增加50%')
-        self.assertIn('Open_Buff', calls['feature'])  # 走探索模板入口而非庭院 OCR
-        self.assertTrue(t._close_buff_panel(['金币增加50']))
-        self.assertIn((0.32, 0.07), calls['rel'])  # 探索原盲点收起
+    def test_exploration_map_no_longer_serves_buff(self):
+        """最终形态：探索大地图不再是加成入口（旧透传路径已删）——钩子不再探测
+        探索页签，庭院灯笼双链点不中即返回 None。"""
+        task = self._courtyard_task()
+        task.texts = []      # 无灯笼 OCR 主链
+        task.features = []   # 无 Home_Buff 模板辅链
+        # 探索加成入口已下岗：不得再出现任何探索页签探测（旧透传判据）
+        task.find_feature = lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError('探索页签探测已下岗，不得再调用'))
+        self.assertIsNone(task._open_buff_panel(['金币增加50']))
 
 
 @_requires_ok

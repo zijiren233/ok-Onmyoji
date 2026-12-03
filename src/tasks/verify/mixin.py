@@ -59,10 +59,9 @@ class VerifyMixin:
     def run(self):
         self._humanize_reset()
         self._results = []
-        # 实例标记会被上一轮 close_buff_after_task 记成 False（任务实例跨轮复用），类属性的
-        # True 只对首次运行生效——验证项每次运行都恢复「可以照常跑全套关加成」的起点
-        if hasattr(self, '_buffs_may_be_on'):
-            self._buffs_may_be_on = True
+        # 实例标记会被上一轮 close_buff_after_task 记成 False（任务实例跨轮复用），验证项
+        # 每次运行都恢复「可以照常跑全套关加成」的起点
+        self._buffs_may_be_on = True
         ok = False
         try:
             ok = bool(self.verify())
@@ -149,8 +148,6 @@ class VerifyMixin:
 class VerifyTask(VerifyMixin, ExploreRaidLoopTask):
     """循环任务相关验证基类：混入 ExploreRaidLoopTask，复用探索与突破两侧的全部方法及配置。"""
     ICON, SECTION, TITLE = "🔁", "循环片段", "循环任务"
-    # 覆盖父类类属性：验证项每次运行均需完整执行关加成流程，不受「已确认关过」守卫跳过
-    _buffs_may_be_on = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -158,8 +155,8 @@ class VerifyTask(VerifyMixin, ExploreRaidLoopTask):
 
     # ---------- 加成读态（验证专用，不改任何开关）----------
     def _read_buffs(self):
-        """在探索大地图上打开加成面板读各加成开关状态后关面板。
-        返回 {加成名: True/False/None/('row_not_found')}；面板打不开 → None。"""
+        """在主页（庭院）打开加成面板读各加成开关状态后关面板（buff 主页化）。
+        返回 {加成名: True/False/None/'row_not_found'}；面板打不开 → None。"""
         selected = self.config.get("Buff Enable", [])
         rows = self._open_buff_panel(selected)
         if rows is None:
@@ -170,18 +167,17 @@ class VerifyTask(VerifyMixin, ExploreRaidLoopTask):
             states[name] = self._buff_state(match)[0] if match is not None else "row_not_found"
         if rows:
             self.snapshot("加成面板")
-            self.click_relative(0.32, 0.07)  # 只关面板，不动任何开关
-            self.sleep(1)
+            self._close_buff_panel(selected)  # 只关面板，不动任何开关
         return states
 
     def _check_buffs(self, label, expected):
-        """从主页进探索大地图核对所有已配置加成是否处于 expected 状态，然后回主页。"""
-        if not self.click_explore_entrance(time_out=6):
-            return self.check(f"{label}：进入探索大地图", False)
+        """在主页（庭院）核对所有已配置加成是否处于 expected 状态（面板读态后关面板）；
+        不在主页时先回主页。"""
+        if not self._home_visible():
+            self.Back_Home()
         states = self._read_buffs()
         ok = states is not None and bool(states) and all(v is expected for v in states.values())
         self.check(f"{label}：全部加成{'已开启' if expected else '已关闭'}", ok, str(states))
-        self.Back_Home()
         return ok
 
     def _need_buffs(self):
