@@ -25,8 +25,9 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
     MATCH_ROOM_ENTER_TIMEOUT = 30
     # 匹配房间约 5 分钟自动开始（114 实拍 04分52秒后自动开始），留 1 分钟余量
     MATCH_ROOM_AUTO_START_TIMEOUT = 336
-    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房）
-    MATCH_WAIT_SECONDS = 180
+    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房；
+    # 与组件默认 AUTO_MATCH_TIMEOUT、石距/年兽「匹配等待上限」默认 120 同口径）
+    MATCH_WAIT_SECONDS = 120
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
@@ -43,8 +44,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
   等房主开打（房间约 5 分钟自动开始）或跟随战斗，**不再邀请好友、不等好友到位**，
   好友配置在匹配路被忽略；仅队长模式生效，单人/队员模式不受影响。
   大厅/智能匹配路任一步失败即结束不回落（遇到问题请改回场景）。
-- 加成开关：大厅/智能匹配路在任务开头于**庭院**开（加成面板主页化，不进探索地图）；
-  场景路仍按原流程进探索后开。
+- 加成开关：三路统一在任务开头于**庭院**开（加成面板主页化），进探索后不碰加成。
 - 御魂选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
   队伍名换队（悲鸣/神罚/虚无优先取各自的专用队伍名），失败即结束任务；
   队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
@@ -217,7 +217,11 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
             self.sleep(1)
             self.click(res, after_sleep=1)
         else:
-            self.log_warning("单人战斗：未找到结算按钮 Battle_Finish")
+            # Treasure/Battle_Finish 双线都未确认到战斗结束：按失败收队（队长/队员路径同口径），
+            # 绝不计为完成——否则循环会拿「未结束的战场」继续点下一场
+            self.log_warning("单人战斗：未确认到战斗结束（Treasure/Battle_Finish 双线超时）")
+            self.snapshot('御魂单人-战斗结束未确认')
+            return False
         return True
 
     def _alone_exit(self):
@@ -230,12 +234,9 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
     # ---------- 副本导航与结算识别 ----------
 
     def SoulZones_page(self):
+        # buff 主页化：进探索前此刻仍在主页（庭院），加成在此开启，探索路径不碰加成
+        self._open_buff_logged()
         self.into_explore()
-
-        if self.open_buff(self.config.get("Buff Enable", [])):
-            self.log_info("open buff")
-        else:
-            self.log_info("not open buff")
 
         if self.wait_click_feature('Exploration_Soul', threshold=0.7,
                                         box=self.B('bottom'),
@@ -312,10 +313,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         （其内部自做 open_hub/select_target，此处不得重复导航）。
         庭院加成走 HomeBuffMixin 场景自适应入口（随 BuffBattleTask 混入）。"""
         if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") in ("大厅", "智能匹配"):
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
-            else:
-                self.log_info("not open buff")
+            self._open_buff_logged()
             zone = self.config["Soul Zones"]
             if self.config["Team Entry"] == "大厅":
                 if not self.open_hub():

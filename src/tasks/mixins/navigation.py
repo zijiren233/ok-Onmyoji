@@ -22,7 +22,14 @@ def _set_kicked_offline(cls, value: bool):
 
 
 class HomeNavMixin:
-    """主页/庭院/探索/商店导航、登录重连重启与通用弹窗门禁能力。"""
+    """主页/庭院/探索/商店导航、登录重连重启与通用弹窗门禁能力。
+
+    依赖（混入方须同时提供）：框架原语 ocr_and_click/wait_ocr/wait_click_ocr/
+    wait_click_feature/find_one/wait_until/click_rect_random/box_of_screen/sleep/
+    info_set/log_*/B/adb_shell/executor/frame，HumanizeMixin 的 remember_frame/
+    dump_evidence（留证）与 StatsMixin 的 _bump（导航计数），BaseOmjTask 代理属性
+    logged_in/home_ui/config；协战邀请门禁配置经 _init_coop_invite_config 并入。
+    """
 
     HOME_DOCK_FEATURES = ["Home_Store", "Home_Shikigami_Chronicles", "YinYang_Lodge"]
 

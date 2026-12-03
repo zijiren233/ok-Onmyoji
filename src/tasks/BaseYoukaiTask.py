@@ -45,8 +45,9 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
     HUB_PRIVATE_BOX = (0.28, 0.55, 0.56, 0.65)
     HUB_PRIVATE_CHECK_PATCH = (0.322, 0.570, 0.350, 0.612)
     HUB_CREATE_BTN_BOX = (0.40, 0.66, 0.62, 0.78)
-    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房）
-    MATCH_WAIT_SECONDS = 180
+    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房；
+    # 与组件默认 AUTO_MATCH_TIMEOUT、石距/年兽「匹配等待上限」默认 120 同口径）
+    MATCH_WAIT_SECONDS = 120
     # 匹配房间约 5 分钟自动开始（114 实拍 04分52秒后自动开始），留 1 分钟余量
     MATCH_ROOM_AUTO_START_TIMEOUT = 336
 
@@ -64,11 +65,12 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
+            "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
             "Preset Enable": "预设御魂：妖气组队页面没有「队伍预设」面板，协战准备界面的预设也不会替换御魂；"
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不拿错误御魂硬打",
-            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空且开启预设时任务按失败结束",
             "Team Entry": "队长模式建队入口：场景（默认）=妖气探索页点副本位创建队伍（实测"
                           "最稳）；大厅=回庭院底栏点「组队」进组队大厅左列选目标建队"
                           "（弹窗不公开默认已勾）；智能匹配=大厅选目标后点「自动匹配」"
@@ -161,14 +163,15 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
             if not self.Alone_battle():
                 return False
         else:
-            if self.config["Buff Enable"] and self.count == 1:
-                # 使用跨皮肤探索入口，开启加成后返回主页等待队长邀请
+            if self.config["Buff Enable"]:
+                # buff 主页化：此刻仍在主页（庭院），加成在此开启；面板没开成也回主页
+                # 保持已知状态，再走跨皮肤探索入口进妖气探索页等待队长邀请
+                self._open_buff_logged()
+                self.Back_Home()
                 if not self.click_explore_entrance(time_out=6):
                     self.log_warning("未找到探索入口")
+                    self.snapshot('妖气队员-找不到探索入口')
                 self.info_set("步骤", "进入探索页面")
-                if self.open_buff(self.config.get("Buff Enable", [])):
-                    self.log_info("已开启加成")
-                    self.Back_Home()
             else:
                 self.log_info("未开启加成")
 
@@ -256,7 +259,8 @@ class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
         if self.wait_ocr(match=re.compile("协战|队伍"), box=self.box_of_screen(0, 0, 0.2, 0.1), time_out=6):
             self.log_info("进入协战队伍")
             return True
-        self.log_info("未成功进入协战队伍")
+        self.snapshot('妖气-建队后未进协战房间')
+        self.log_warning("未成功进入协战队伍")
         return False
 
     def Leader_battle(self):

@@ -90,7 +90,8 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         self.description = "按「计划任务」面板里的 cron 计划自动执行任务（优先级/配置档案/立即运行）"
         self.trigger_count = 0
         self._sched_rest_log = ''
-        self.default_config = {'_enabled': True}
+        # 默认关：on_create 每次启动强制关闭（不记住上次勾选），声明默认与实际行为对齐
+        self.default_config = {'_enabled': False}
         self.default_config.update({"轮询间隔(秒)": 1,
                                     "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120})
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
@@ -132,7 +133,7 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
                 if nxt:
                     sm.update_row_in_plan(plan_id, row.get("id"), {"next_run": sm.fmt_time(nxt)})
                     row["next_run"] = sm.fmt_time(nxt)
-        due = [r for r in rows if self._is_due(r)]
+        due = [(i, r) for i, r in enumerate(rows) if self._is_due(r)]
         if not due:
             return False
         # 作息窗先于登录等待：休息期间不要反复点击登录界面（行不推进，窗结束后自然执行）
@@ -150,8 +151,8 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
                 self.log_warning("登录失败，请检查环境")
                 return False
             self.logged_in = True
-        # 优先级数字小者优先，同优先级按行序
-        for row in sorted(due, key=lambda r: (self._as_int(r.get("priority")), rows.index(r))):
+        # 优先级数字小者优先，同优先级按行序（enumerate 固定序号；rows.index 对重复行会取错位）
+        for _, row in sorted(due, key=lambda p: (self._as_int(p[1].get("priority")), p[0])):
             if not self.enabled:
                 break
             # 执行中用户切换了生效方案：本轮剩余行作罢（下轮轮询按新方案来）

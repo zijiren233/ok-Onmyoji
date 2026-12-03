@@ -50,8 +50,6 @@ class DuelTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "周常-斗技"
         self.description = "挂机打斗技：目标段位选「一段」时按挑战次数收尾，其它段位打到该段位即停；自动点「自动上阵」与「自动战斗」（轮换选式神模式），上阵顺序请第一次手动设置好；长时间没打过斗技请先手动打一场消除弹窗"
-        self.rank = 0 #斗技分数
-        self.rank_num = 0 #斗技段数
         self.default_config.update({
             "Duel": "一段",
             "Preset Enable": False,
@@ -72,7 +70,7 @@ class DuelTask(BaseBattleTask):
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
 
-        # 绿标点击点，格式 (x, y)，与基类 change_auto/click_green 一致
+        # 斗技战斗位与通用位不同：change_auto 的绿标（Green Enable>0 时）走这张表
         self.green = {
             1: (0.25, 0.60),
             2: (0.39, 0.545),

@@ -9,7 +9,13 @@ from datetime import datetime, timedelta
 
 
 class HumanizeMixin:
-    """拟人化输入、作息控制、主页摸鱼与异常现场留证能力。"""
+    """拟人化输入、作息控制、主页摸鱼与异常现场留证能力。
+
+    依赖（混入方须同时提供）：HomeNavMixin 的 _home_visible/in_home_and_back、
+    SwipeBackendMixin 的 _swipe、StatsMixin 的 _bump/_stat_dict（本 mixin 的
+    _humanize_reset 每轮清零），框架原语 wait_ocr/screenshot/B/box_of_screen/
+    get_box_by_name/log_*/logger 与任务侧的战斗预算属性（_attack_budget 等）。
+    """
 
     # 拟人输入参数：点击采用截断正态落点与随机按压时长
     _CLICK_SIGMA = 0.15      # 落点标准差（占目标框尺寸的比例）

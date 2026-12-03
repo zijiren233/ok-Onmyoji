@@ -49,8 +49,10 @@ class BaseBattleTask(BaseOmjTask):
             "Green Enable": {"min": 0, "max": 6},
         })
         if not self.COUNT_DRIVEN:
-            # 非次数驱动任务不使用挑战时限，移除该配置项避免界面出现无效选项
+            # 非次数驱动任务不使用挑战时限，三处同步移除避免界面出现无效选项及孤儿描述
             self.default_config.pop("Time Limit", None)
+            self.config_description.pop("Time Limit", None)
+            self.config_type.pop("Time Limit", None)
         # 伪装人类（休息/摸鱼间隔）的三个独立配置项，见 HumanizeMixin
         self._init_humanize_config()
 
@@ -520,6 +522,7 @@ class BaseBattleTask(BaseOmjTask):
             return result
 
         self.log_warning("战斗结束超时")
+        self.snapshot('战斗结束超时')
         self._bump('timeout_fight')
         return 3
 
@@ -544,10 +547,18 @@ class BaseBattleTask(BaseOmjTask):
             state = False
         return state, yellow_ratio, red_ratio, rel_y_top, rel_y_bot
 
+    def _open_buff_logged(self):
+        """开配置加成并记日志（四个字的日志口径与既有调用点一致），返回 open_buff 结果。"""
+        ok = self.open_buff(self.config.get("Buff Enable", []))
+        self.log_info("open buff" if ok else "not open buff")
+        return ok
+
     def open_buff(self, selected, close=False):
         """按 selected 中的加成名称开启或关闭对应加成，操作后收起面板。
         面板入口由 HomeBuffMixin 提供（buff 主页化：庭院「加成」灯笼）。
-        未配置加成或未识别到文字时返回 True；打不开面板时返回 False。"""
+        未配置加成或未识别到文字时返回 True；打不开面板时返回 False；
+        开/关动作均以时间牌颜色复核，任一项复核不生效返回 False（调用方据此
+        重试或保持「加成可能仍开着」的记账，绝不静默假成功）。"""
         if not selected:
             return True
         results = self._open_buff_panel(selected)
@@ -556,10 +567,12 @@ class BaseBattleTask(BaseOmjTask):
         if not results:
             return True
 
+        all_done = True
         for name in selected:
             match = next((r for r in results if name in r.name), None)
             if match is None:
-                self.log_info(f"屏幕上未找到加成文字: {name}")
+                self.log_warning(f"屏幕上未找到加成文字: {name}")
+                all_done = False
                 continue
 
             is_on, yellow_ratio, red_ratio, rel_y_top, rel_y_bot = self._buff_state(match)
@@ -569,13 +582,27 @@ class BaseBattleTask(BaseOmjTask):
             is_on = is_on is True
 
             if is_on:
-                self.log_info(f"{name} 加成已开启")
                 if close:
-                    self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=0.5)
-                    self.log_info(f"{name} 加成已关闭")
+                    # 关闭后复核红牌恢复：点空时加成会整夜残留
+                    for attempt in range(2):
+                        self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=0.5)
+                        red_after = self.calculate_color_percentage(
+                            {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
+                        if red_after >= 0.10:
+                            self.log_info(f"{name} 加成已关闭")
+                            break
+                        if attempt == 0:
+                            self.log_info(f"{name} 点击后未检测到关闭，重试一次")
+                    else:
+                        self.log_warning(f"{name} 关闭复核未生效（时间牌仍为开启色）")
+                        self.snapshot('加成关闭复核失败')
+                        all_done = False
+                else:
+                    self.log_info(f"{name} 加成已开启")
                 continue
             if yellow_ratio < 0.10 and red_ratio < 0.10:
                 self.log_warning(f"{name} 时间牌颜色无法识别，跳过以免误操作")
+                all_done = False
                 continue
             if close:
                 # 关闭模式只处理已开启项，避免误开启未激活加成
@@ -596,8 +623,12 @@ class BaseBattleTask(BaseOmjTask):
                     break
                 if attempt == 0:
                     self.log_info(f"{name} 点击后未检测到开启，重试一次")
+            else:
+                self.log_warning(f"{name} 开启复核失败（两次点击后仍非开启色）")
+                self.snapshot('加成开启复核失败')
+                all_done = False
         self._close_buff_panel(selected)
-        return True
+        return all_done
 
     def _map_back_home(self):
         """处于探索大地图时点击左上角返回按钮直达庭院，返回是否已回到主页；不在大地图返回 False。"""

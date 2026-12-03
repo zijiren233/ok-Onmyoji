@@ -8,9 +8,40 @@ class AutoLoginTask(TriggerTask, BaseOmjTask):
     # 只点击不滑动（SWIPE_CONFIG=False）：任务不声明滑动键，不并入「滑动方式」配置
     SWIPE_CONFIG = False
 
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+后台触发（每 5 秒）：停在登录界面时连续尝试进入游戏（至多 10 轮），仍进不去就重启；
+已在场景中时只置位登录态。每次应用启动强制关闭（不记住上次勾选），需手动开启。
+## 要点
+- 登录成功后重试计数归零，避免实例跨轮复用残留；
+- 已登录分支会清除手动任务失败标志（onetime_failed）：与「自动恢复」同时启用时
+  可能吞掉待恢复的失败状态（已知现状，留意开启组合）。"""
+    FLOW_CHART = [
+        ("start", "触发：自动登录（每 5 秒）"),
+        ("dec", "已登录?", [
+            ("是", [("step", "跳过登录检查")]),
+            ("否", [
+                ("dec", "已在游戏场景?", [
+                    ("是", [("step", "置位登录态，清除手动任务失败标志")]),
+                    ("否", [
+                        ("loop", "至多 10 轮尝试进入", [
+                            ("step", "走登录页链路（log_page）", "成功 → 计数归零并结束本轮"),
+                        ]),
+                        ("dec", "仍未登录?", [
+                            ("是", [("step", "重启游戏")]),
+                            ("否", []),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ("end", "结束"),
+    ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config = {'_enabled': True}
+        # 默认关：on_create 每次启动强制关闭（不记住上次勾选），声明默认与实际行为对齐
+        self.default_config = {'_enabled': False}
         self.trigger_interval = 5
         self.count = 0
         self.name = "自动登录"

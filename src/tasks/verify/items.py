@@ -315,7 +315,8 @@ class VerifyBuffCloseHere(_VerifyBuffCloseBase):
     ICON, SECTION, TITLE = "⚡", "加成", "关闭加成（从当前位置，不先回主页）"
     DESC = ("先手动切到任意非主页位置再运行（章节场景/突破页/式神录/加成面板等），"
             "验证 close_buff_after_task 自带的 Back_Home 能否恢复并关闭加成。")
-    IN_ALL = False    # 全量自检已包含从主页关闭加成，本项需手动切到非主页后单独运行
+    IN_ALL = False    # 交互型验证项：需手动切到非主页位置才能跑；全量自检不含加成关闭
+                      # （VerifyBuffClose 同为 IN_ALL=False，均需先勾选 Buff Enable）
 
     def verify(self):
         self.log_info("运行前主页探测: %s（False 是预期的：本项专门验证从非主页恢复）" % self._home_visible())
@@ -1094,7 +1095,7 @@ class VerifyProfilesIntegrity(VerifyMixin, BaseOmjTask):
 
 class VerifyConfigsHealth(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "💾", "诊断", "配置文件完整性自检（只读）"
-    DESC = ("只读扫描当前实例配置目录（schedule.json / batch.json / 任务配置 / daily_state.json 等）"
+    DESC = ("只读扫描当前实例配置目录（schedule.json / batch.json / 各任务配置 JSON 等）"
             "是否存在损坏 JSON 或残留原子写临时文件，提前发现会触发拒写保护的坏文件。不操作游戏。")
     SWIPE_CONFIG = False      # 纯读文件，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读文件，不落截图
@@ -1114,7 +1115,7 @@ class VerifyConfigsHealth(VerifyMixin, BaseOmjTask):
             if not ok:
                 bad.append(f"{fname} 损坏（保存操作将被拒写保护拦截）：{err}；"
                            "请先手工备份该文件，修正 JSON 语法或在「配置备份」页导入最近备份")
-        # 2) 其余一级 JSON（各任务配置、BatchTab.json、daily_state.json 等）
+        # 2) 其余一级 JSON（各任务配置、BatchTab.json 等）
         for fn in sorted(os.listdir(folder)):
             p = os.path.join(folder, fn)
             if not os.path.isfile(p):

@@ -47,6 +47,12 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     # 运行小结标题
     SUMMARY_TITLE = "石距小结"
 
+    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做。已裁掉 UserStatus，
+    # 不置位会被 humanize_allowed 当「单人」放行
+    TEAM_SESSION = True
+    # 创建队伍路等全部队友到位的单个等待上限（README 口径 60 秒；基类默认 30 偏短）
+    TEAM_WAIT_TIMEOUT = 60
+
     # ── 石距页面几何（186/187/190/192/193 实测） ──
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
     ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0 / 192 开 white 0.217）
@@ -130,8 +136,9 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         self._hub_room_ready = False
         self.description = ("石距（妖气首领）组队挂机：创建队伍邀请好友或自动匹配路人，"
                             "大厅/场景双入口，支持自动轮换开关（周五-周日自动为疯狂石距）")
-        # 石距必须多人：单人模式不可用，用「组队方式」替代基类「队伍角色」
-        self._drop_config_keys("UserStatus")
+        # 石距必须多人：单人模式不可用，用「组队方式」替代基类「队伍角色」；也没有
+        # 单人模式的「队伍预设」面板换队，分组名键无消费者一并裁掉
+        self._drop_config_keys("UserStatus", "Group Name")
         self.default_config.update({
             "Team Mode": "创建队伍",
             "Team Entry": "大厅",
@@ -145,6 +152,10 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                          "按失败结束；自动匹配是大厅页按钮，不受此项影响",
             "Auto Rotation": "大厅石距页「自动轮换」开关：选中石距后自动点开（192），"
                              "开启失败（如未配置轮换式神）只告警不中断流程；仅大厅路生效",
+            # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
+            "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
+                             "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空且开启预设时任务按失败结束",
         })
         self.config_type.update({
             "Team Mode": {

@@ -37,6 +37,11 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
     # 运行小结标题
     SUMMARY_TITLE = "年兽小结"
 
+    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做。已裁掉 UserStatus，
+    # 不置位会被 humanize_allowed 当「单人」放行；等首个队友的窗口由匹配骨架的
+    # MATCH_ROOM_READY_WAIT=60 给出（与 README 口径一致），无需 TEAM_WAIT_TIMEOUT
+    TEAM_SESSION = True
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 年兽（春节限定活动玩法）：只能「自动匹配」组队（187 实证创建队伍置灰，无法主动
@@ -77,14 +82,19 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
         self.name = "日常-年兽"
         self.description = ("年兽（春节限定活动玩法）自动匹配挂机：大厅选年兽等系统匹配"
                             "路人进房开打，无法主动创建队伍")
-        # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置
-        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode")
+        # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；无单人模式也就没有
+        # 「队伍预设」面板换队，分组名键无消费者一并裁掉
+        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode", "Group Name")
         self.default_config.update({
             "Match Wait": 120,
         })
         self.config_description.update({
             "Match Wait": "匹配等待上限（秒）：点「自动匹配」后等待进房的时间，"
                           "超时自动点匹配横幅 X 取消并结束任务",
+            # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
+            "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
+                             "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空且开启预设时任务按失败结束",
         })
         self.config_type.update({
             "Match Wait": {"min": 30, "max": 600},

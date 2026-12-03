@@ -37,6 +37,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
     # 战斗界面左下技能条（妖术/普攻仅战斗内存在；房间底栏「自动挑战」含自动二字必须避开）
     BATTLE_UI_BOX = (0.02, 0.85, 0.99, 1.0)
 
+    TEAM_WAIT_TIMEOUT = 60   # 等队友到位 60s（README 口径；SoulZones 同值可证覆写是有意为之）
     MEMBER_READY_WAIT = 300   # 队员等队长点「挑战」后准备页/战斗界面出现的等待上限（与邀请等待同量级）
     LEADER_READY_WAIT = 10    # 队长/单人点完房间「挑战」后准备页出现的等待
 
@@ -148,13 +149,10 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         """进入真蛇页面：探索大地图 → 左上「真八岐大蛇」入口 → 详情页落点确认
         （右下「挑战」模板可见才算到位）。入口模板未命中时用入口旁窄框 OCR 兜底
         （真八岐|八岐|大蛇，命中才点），宁可报失败不误点。"""
+        # buff 主页化：进探索前此刻仍在主页（庭院），加成在此开启，探索路径不碰加成
+        self._open_buff_logged()
         self.into_explore()
         self.info_set("步骤", "进入探索页面")
-
-        if self.open_buff(self.config.get("Buff Enable", [])):
-            self.log_info("open buff")
-        else:
-            self.log_info("not open buff")
 
         if not self.wait_click_feature('Trueorochi', threshold=0.7,
                                        box=self.box_of_screen(*self.ENTRY_ICON_BOX),
@@ -211,36 +209,10 @@ class TrueOrochiTask(BaseTeamDungeonTask):
 
     def _true_orochi_ready_up(self, wait):
         """等待准备页出现并点「准备」→「自动准备」，返回是否进入战斗链路。
-        两路信号任一成立即可：准备页「准备」可点（点了）；战斗界面已亮（妖术|普攻，
-        阵容被游戏侧锁定时挑战会跳过准备页直接开战，无准备页）。
-        「自动准备」可选：十层连战自动续场靠它，识别失败只告警不失败（NEEDS LIVE）。"""
-        def _entered():
-            if self.wait_click_feature('Ready_Ocr', threshold=0.7,
-                                       box=self.box_of_screen(*self.READY_BOX),
-                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.5):
-                self.log_info("已点击「准备」")
-                return True
-            if self.wait_click_ocr(match=re.compile('准备'), box=self.box_of_screen(*self.READY_BOX),
-                                   raise_if_not_found=False, time_out=0.8, after_sleep=0.5):
-                self.log_info("已点击「准备」（模板未命中，OCR 兜底）")
-                return True
-            if self.ocr(match=re.compile('妖术|普攻'), box=self.box_of_screen(*self.BATTLE_UI_BOX)):
-                self.log_info("未见准备页，战斗已直接开启")
-                return True
-            return False
-
-        if not self.wait_until(_entered, time_out=wait, settle_time=0, raise_if_not_found=False,
-                               # 准备页/战斗界面整段时间不会出现，post_action 节流轮询
-                               post_action=lambda: self.sleep(0.3)):
-            self.log_warning(f"{wait:g} 秒内未等到准备页/战斗界面")
-            return False
-        if self.wait_click_feature('Trueorochi_Auto_Ready', threshold=0.7,
-                                   box=self.box_of_screen(*self.AUTO_READY_BOX),
-                                   raise_if_not_found=False, time_out=3, after_sleep=0.5):
-            self.log_info("已点击「自动准备」")
-        else:
-            self.log_info("未找到「自动准备」（可能已开启或直接开战）")
-        return True
+        实现委托基类共享准备链（与 matched_room 同源）：两路信号任一成立即可
+        （准备页「准备」可点 / 战斗界面已亮）；「自动准备」可选——十层连战自动
+        续场靠它，识别失败只记日志不失败（NEEDS LIVE）。"""
+        return self._battle_ready_up(wait, self.READY_BOX, self.AUTO_READY_BOX)
 
     def _click_room_challenge(self):
         """协战房间点右下「挑战」；点中即视为本轮战斗链路开启。"""

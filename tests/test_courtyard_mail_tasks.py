@@ -131,7 +131,7 @@ class BoxConstantsTest(unittest.TestCase):
 
 @_requires_ok
 class DailyCapSemanticsTest(unittest.TestCase):
-    """庭院事务当日免重复记账语义（复用 BaseOmjTask._daily_capped，0 点换日）。
+    """庭院事务当日免重复记账语义（复用 DailyCapMixin._daily_capped，0 点换日）。
 
     不调 _mark_daily_capped（首记会触发框架推送截图，stub 执行器无 nullable_frame）；
     记账侧直接写类属性字典，读侧走任务继承的 _daily_capped。"""
@@ -139,22 +139,22 @@ class DailyCapSemanticsTest(unittest.TestCase):
     def test_daily_cap_roundtrip(self):
         from datetime import datetime
 
-        from src.tasks.BaseOmjTask import BaseOmjTask
         from src.tasks.CourtyardAffairTask import CourtyardAffairTask
+        from src.tasks.mixins import DailyCapMixin
 
-        old = BaseOmjTask._daily_capped_areas
+        old = DailyCapMixin._daily_capped_areas
         try:
-            BaseOmjTask._daily_capped_areas = {}
+            DailyCapMixin._daily_capped_areas = {}
             t = CourtyardAffairTask(_stub_executor(), None)
             today = datetime.now().strftime('%Y-%m-%d')
             self.assertFalse(t._daily_capped("庭院事务"))
-            BaseOmjTask._daily_capped_areas["庭院事务"] = today
+            DailyCapMixin._daily_capped_areas["庭院事务"] = today
             self.assertTrue(t._daily_capped("庭院事务"))
             self.assertFalse(t._daily_capped("其他玩法"), "不同玩法互不影响")
-            BaseOmjTask._daily_capped_areas["庭院事务"] = "2000-01-01"
+            DailyCapMixin._daily_capped_areas["庭院事务"] = "2000-01-01"
             self.assertFalse(t._daily_capped("庭院事务"), "非当日记录不生效（换日失效）")
         finally:
-            BaseOmjTask._daily_capped_areas = old
+            DailyCapMixin._daily_capped_areas = old
 
 
 class PrivacyGuardTest(unittest.TestCase):

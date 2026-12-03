@@ -123,7 +123,8 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_warning("展开底栏后仍未找到御灵入口")
         else:
             self.log_info("点击御灵")
-        if text := self.wait_ocr(match=re.compile("御灵|之境"), box=self.box_of_screen(0.11, 0, 0.24, 0.1)):
+        if text := self.wait_ocr(match=re.compile("御灵|之境"), box=self.box_of_screen(0.11, 0, 0.24, 0.1),
+                                 raise_if_not_found=False, time_out=6):
             self.log_info("进入御灵页面")
             self.sleep(1)
             if self.config["GoryouRealm"] == "神龙":

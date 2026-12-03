@@ -53,7 +53,7 @@ class UberBossTask(BaseBattleTask):
         })
         self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
-            "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0",
+            "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0（5/6 星暂不支持自动挑战，填了也不会消耗）",
             "Level": "自动打多少星以下的鬼王",
             "Preset Enable": "预设换队：超鬼王挑战的「队伍预设」选队出战会同时替换御魂和队伍。"
                              "面板自动选队接入中：开启后暂按当前阵容继续（换队未生效）",
@@ -143,9 +143,10 @@ class UberBossTask(BaseBattleTask):
                 self.battle_mode = "consume"
                 self.log_info("体力恢复到阈值或四星票数耗尽，退出恢复模式")
 
-        # 恢复模式：优先打四星
+        # 恢复模式：优先打四星（进入条件 ap>=90，退出条件 ap<=50——中间区间一律可打，
+        # 原上界 ap<=90 与进入条件自相矛盾：打四星回体后 ap>90 会被误判无可打目标提前收工）
         if self.battle_mode == "recover":
-            if self.ap <= 90 and self.four > 0:
+            if self.four > 0:
                 return 4
 
             return None
@@ -284,7 +285,8 @@ class UberBossTask(BaseBattleTask):
         if self.get_ap():
             self.log_info("体力识别成功")
         else:
-            self.log_info("体力识别失败")
+            self.log_warning("体力识别失败：沿用上一轮读数决策下一轮（连续失败会误选星级）")
+            self.snapshot('超鬼王-体力识别失败')
         return True
 
     def battle(self):

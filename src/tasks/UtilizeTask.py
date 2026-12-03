@@ -19,7 +19,7 @@ class UtilizeTask(BaseOmjTask):
         ("dec", "结界挂卡开启?", [
             ("是", [
                 ("step", "进结界 → 收取挂卡奖励"),
-                ("step", "再进挂卡页 → 识别右盘倒计时", "结界卡还在 → OCR 剩余时间存 kekkai_expire_time → 完成（旧 UI「位置」列已废，149-151 实测）"),
+                ("step", "再进挂卡页 → 识别右盘倒计时", "结界卡还在 → OCR 剩余时间记日志 → 完成（旧 UI「位置」列已废，149-151 实测）"),
                 ("step", "卡已用完 → 「全部」筛选 → 按配置卡种（太鼓/斗鱼）排序"),
                 ("step", "识别「结界寄养」（上四星标记）→ 点寄养位 → 确定"),
                 ("step", "Cancel_Old 取下旧卡"),
@@ -66,6 +66,9 @@ class UtilizeTask(BaseOmjTask):
             "UtilizeTarget":"只检测太鼓",
         })
         self.config_description.update({
+            "KekkaiActivation": "结界挂卡段：收取自己结界卡的挂卡奖励，卡已用完时按「放卡规则」续挂同类型卡",
+            "KekkaiUtilize": "结界蹭卡（寄养）段：把式神寄养到好友/跨区的目标结界卡（最多 4 次查找含下拉刷新）",
+            "Card Rule": "挂卡续挂的卡种（太鼓/斗鱼），同时是寄养段同卡种 6 星优先的判卡基线",
             "UtilizeConfig": "优先搜索好友寄养还是跨区寄养。",
             "UtilizeRule": "优先选择哪一种结界卡。",
             "UtilizeTarget": "搜索时检测哪些结界卡。",
@@ -88,9 +91,6 @@ class UtilizeTask(BaseOmjTask):
                 "options": ["太鼓", "斗鱼"],
             },
         })
-
-        # 保存结界卡到期时间，供定时任务使用
-        self.kekkai_expire_time = None  # 格式: "HH:MM:SS"
 
     def run(self):
         self._humanize_reset()
@@ -115,12 +115,12 @@ class UtilizeTask(BaseOmjTask):
             self.log_summary(t0, "结界小结")
 
     def _extract_kekkai_time(self, ocr_results):
-        """从 OCR 结果中提取结界卡剩余时间并保存。"""
+        """从 OCR 结果中提取结界卡剩余时间并记日志（原 kekkai_expire_time 属性
+        无任何读取方，「定时任务」消费从未接线，属死字段已删）。"""
         for r in ocr_results:
             m = re.search(r'\d{2}:\d{2}:\d{2}', r.name)
             if m:
-                self.kekkai_expire_time = m.group()
-                self.log_info(f"寄养剩余时间: {self.kekkai_expire_time}")
+                self.log_info(f"寄养剩余时间: {m.group()}")
                 return
         self.log_warning("未能从 OCR 结果中提取到时间")
 

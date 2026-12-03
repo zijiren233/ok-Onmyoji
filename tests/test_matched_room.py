@@ -1,0 +1,180 @@
+"""匹配房间战斗骨架（MatchedRoomBattleMixin）桩单测。
+
+不启动窗口、不截图、不连接游戏：以年兽任务为宿主（最小配置面，唯一战斗路=匹配骨架），
+用可编程 Fake 桩复现素材实测状态（193 协战房间标题 / Challenge_Featrue 挑战钮 /
+真蛇同框准备页 / 队友名牌框），断言：房间存活判据、挑战钮缺位=成员跟随（准备页置位
+链路标记）、战斗链未开启快速失败不空等单场超时、等队友不到照常开局、主循环轮次推进
+与散房收工、退房出口两态。需 ok-script 框架环境运行（缺失时整模块跳过，与 test_smoke
+同口径）。
+"""
+import os
+import sys
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+OK_AVAILABLE = False
+try:
+    import ok  # noqa: F401
+    OK_AVAILABLE = True
+except ImportError:
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(fallback, "ok")):
+        sys.path.append(fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+    from unittest.mock import patch
+
+    from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
+    from src.tasks.NianBeastTask import NianBeastTask
+    from tests.test_team_hub import FakePrimitives
+
+
+class _RoomPrimitives(FakePrimitives):
+    """补齐骨架需要的任务级原语桩（回主页/退房确认/上锁/切自动）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.back_confirm_calls = 0
+        self.in_home_calls = 0
+        self.lock_calls = 0
+        self.change_auto_calls = 0
+
+    def change_auto(self, **kw):
+        self.change_auto_calls += 1
+        return True
+
+    def _lock_team(self, lock=True):
+        self.lock_calls += 1
+
+    def _exit_with_back_confirm(self, box):
+        self.back_confirm_calls += 1
+
+    def in_home_and_back(self):
+        self.in_home_calls += 1
+        return True
+
+    def _time_up(self):
+        return False
+
+
+def _make_task(**config):
+    stub = type("StubExecutor", (), {"scene": None})()
+    # frame 用类属性遮蔽框架只读 property（test_team_hub 同款手法）
+    task_cls = type("RoomFake", (_RoomPrimitives, NianBeastTask), {"frame": None})
+    t = task_cls.__new__(task_cls)
+    _RoomPrimitives.__init__(t)
+    NianBeastTask.__init__(t, stub, None)
+    t.config = dict(t.default_config)
+    t.config.update(config)
+    return t
+
+
+@_requires_ok
+class MatchedRoomBattleTest(unittest.TestCase):
+    """匹配房间骨架契约（55/114/193 房间同族判据）。"""
+
+    def _room_task(self, in_room=True):
+        t = _make_task(AttackNumber=2)
+        if in_room:
+            t.add_text(0.122, 0.057, "协战队伍")  # 193 房间标题实测同位
+        return t
+
+    def test_room_survival_criterion(self):
+        """房间存活判据=左上「协战队伍」标题（55/114/193 同框）。"""
+        t = self._room_task(in_room=True)
+        self.assertTrue(t._still_in_room())
+        t.remove_text("协战队伍")
+        self.assertFalse(t._still_in_room())
+
+    def test_wait_teammate_missing_still_starts(self):
+        """等首个队友不到到点后照常尝试开局（匹配队列可能只差自己），不异常不阻塞。"""
+        t = self._room_task(in_room=True)
+        self.assertIsNone(t._wait_matched_teammate())  # 无队友名牌 OCR → 等待落空
+
+    def test_round_member_follow_ready_only(self):
+        """挑战钮缺位=成员跟随：准备页「准备」点中即置位链路标记，切自动后交结算。"""
+        t = self._room_task(in_room=True)
+        t.add_text(0.9, 0.8, "准备")  # 准备页按钮（真蛇同框 READY_BOX 内，OCR 兜底路径）
+        with patch.object(BaseTeamDungeonTask, "_wait_battle_result", lambda self: True):
+            self.assertTrue(t._matched_round())
+        self.assertTrue(t._round_entered)
+        self.assertNotIn(("feature", "Challenge_Featrue"), t.clicks)  # 成员视角无挑战钮
+        self.assertIn(("ocr", "准备"), t.clicks)
+        self.assertGreaterEqual(t.change_auto_calls, 1)
+
+    def test_round_leader_clicks_challenge(self):
+        """队长位：房间右下「挑战」点中（193 实测位）+ 准备页置位，链路标记成立。"""
+        t = self._room_task(in_room=True)
+        t.features.append((0.93, 0.83, "Challenge_Featrue"))  # ROOM_CHALLENGE_BOX 内
+        t.add_text(0.9, 0.8, "准备")
+        with patch.object(BaseTeamDungeonTask, "_wait_battle_result", lambda self: True):
+            self.assertTrue(t._matched_round())
+        self.assertTrue(t._round_entered)
+        self.assertIn(("feature", "Challenge_Featrue"), t.clicks)
+
+    def test_round_quick_fail_when_nothing_clicked(self):
+        """战斗链未开启（挑战/准备都没点到）：快速失败，不空等单场超时（super 不触达）。"""
+        t = self._room_task(in_room=True)
+        t._round_entered = False
+        self.assertFalse(t._wait_battle_result())  # mixin 真身快速失败分支
+
+    def test_ready_up_timeout_fails(self):
+        """等准备页/战斗界面到点未现 → 置位失败，本轮按失败处理。"""
+        t = self._room_task(in_room=True)
+        t.wait_until = lambda condition, **kw: False  # 永不就绪
+        self.assertFalse(t._matched_ready_up(t.MATCH_READY_WAIT))
+
+    def test_main_loop_runs_rounds_then_exit(self):
+        """房间存活时按 AttackNumber 打满轮次（进房先上锁），最后统一退房回主页一次。"""
+        t = self._room_task(in_room=True)
+        rounds = []
+        # 真身 _matched_round 不自带递增（轮次推进由主循环负责），桩同样只记录
+        t._matched_round = lambda: rounds.append(t.count) or True
+        self.assertTrue(t._matched_room_battle())
+        self.assertEqual(rounds, [1, 2])
+        self.assertEqual(t.in_home_calls, 1)
+        self.assertEqual(t.lock_calls, 1)
+
+    def test_main_loop_stops_when_room_dissolved(self):
+        """打完一场房间即散：第二场不再开打，直接收工回主页。"""
+        t = self._room_task(in_room=True)  # 首场时房间在
+        t.config["AttackNumber"] = 0  # 不限次数
+        rounds = []
+
+        def fake_round():
+            rounds.append(t.count)
+            t.remove_text("协战队伍")  # 首场打完房间即散
+            return True
+
+        t._matched_round = fake_round
+        self.assertTrue(t._matched_room_battle())
+        self.assertEqual(rounds, [1])
+        self.assertEqual(t.in_home_calls, 1)
+
+    def test_exit_room_when_still_in(self):
+        """仍在房间收尾：Back→确认弹窗→回主页。"""
+        t = self._room_task(in_room=True)
+        self.assertTrue(t._exit_matched_room())
+        self.assertEqual(t.back_confirm_calls, 1)
+        self.assertEqual(t.in_home_calls, 1)
+
+    def test_exit_room_when_already_home(self):
+        """已不在房间（打完即散）：直接回主页，不点退房确认。"""
+        t = self._room_task(in_room=False)
+        self.assertTrue(t._exit_matched_room())
+        self.assertEqual(t.back_confirm_calls, 0)
+        self.assertEqual(t.in_home_calls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

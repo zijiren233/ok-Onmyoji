@@ -44,6 +44,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
     ALONE_INITIAL_LOCK: bool = True
     # 队长模式结束确认弹窗的「确定」按钮区（实拍复核放宽：按钮行 y 0.55-0.66、x 0.53-0.66）
     EXIT_CONFIRM_BOX: tuple[float, float, float, float] = (0.53, 0.55, 0.66, 0.66)
+    # 战斗界面左下技能条（妖术|普攻）——准备链的「已直接开战」判据框
+    BATTLE_UI_BOX: tuple[float, float, float, float] = (0.02, 0.85, 0.99, 1.0)
     LEADER_EXIT_HOME_AND_BACK: bool = True
     MEMBER_FIRST_ROUND_GREEN: bool = True
     MEMBER_FAIL_BACK_HOME: bool = False
@@ -65,6 +67,7 @@ class BaseTeamDungeonTask(BuffBattleTask):
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
+            "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
             "Preset Enable": "预设换队：单人模式进副本选层页后按队伍名在「队伍预设」选队出战"
                              "（同时替换御魂和队伍），换队失败即结束任务；"
@@ -132,14 +135,13 @@ class BaseTeamDungeonTask(BuffBattleTask):
             return bool(self.Alone_battle())
 
         else:  # 队员
+            # buff 主页化：进探索前此刻仍在主页（庭院），加成在此开启，探索路径不碰加成
+            self._open_buff_logged()
+
             if not self.click_explore_entrance(time_out=6):  # 部分皮肤下 Home_Explore 模板匹配不到，统一走探索入口点击
                 self.log_warning("找不到探索入口（Home_Explore/Fox_Home_Explore）")
+                self.snapshot('组队队员-找不到探索入口')
             self.info_set("步骤", "进入探索页面")
-
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("open buff")
-            else:
-                self.log_info("not open buff")
 
             self.log_info("等待邀请")
             if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
@@ -277,6 +279,39 @@ class BaseTeamDungeonTask(BuffBattleTask):
         if self.ocr_and_click(["确定", "确认"], box=confirm_box):
             self.wait_click_feature("Home_Button", box=self.B("Home_Button"), threshold=0.8,
                                     raise_if_not_found=False, time_out=6, after_sleep=2)
+
+    def _battle_ready_up(self, wait, ready_box, auto_ready_box,
+                         auto_ready_feature='Trueorochi_Auto_Ready'):
+        """等准备页出现并点「准备」→「自动准备」（可选），或识别战斗界面已亮
+        （妖术|普攻——队长开局被锁阵容直进时无准备页）。matched_room 与真蛇
+        共用的开战链；「自动准备」识别失败只记日志不失败。"""
+        def _entered():
+            if self.wait_click_feature('Ready_Ocr', threshold=0.7,
+                                       box=self.box_of_screen(*ready_box),
+                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.5):
+                self.log_info("已点击「准备」")
+                return True
+            if self.wait_click_ocr(match=re.compile('准备'), box=self.box_of_screen(*ready_box),
+                                   raise_if_not_found=False, time_out=0.8, after_sleep=0.5):
+                self.log_info("已点击「准备」（模板未命中，OCR 兜底）")
+                return True
+            if self.ocr(match=re.compile('妖术|普攻'), box=self.box_of_screen(*self.BATTLE_UI_BOX)):
+                self.log_info("未见准备页，战斗已直接开启")
+                return True
+            return False
+
+        if not self.wait_until(_entered, time_out=wait, settle_time=0, raise_if_not_found=False,
+                               # 准备页/战斗界面整段时间不会出现，post_action 节流轮询
+                               post_action=lambda: self.sleep(0.3)):
+            self.log_warning(f"{wait:g} 秒内未等到准备页/战斗界面")
+            return False
+        if self.wait_click_feature(auto_ready_feature, threshold=0.7,
+                                   box=self.box_of_screen(*auto_ready_box),
+                                   raise_if_not_found=False, time_out=3, after_sleep=0.5):
+            self.log_info("已点击「自动准备」")
+        else:
+            self.log_info("未找到「自动准备」（可能已开启或直接开战）")
+        return True
 
     def _invite_targets(self):
         """返回已填写的非空好友名，避免空字符串误匹配任意好友。"""

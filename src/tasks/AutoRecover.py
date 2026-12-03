@@ -8,9 +8,42 @@ class AutoRecover(TriggerTask, BaseOmjTask):
     # 只点击不滑动（SWIPE_CONFIG=False）：任务不声明滑动键，不并入「滑动方式」配置
     SWIPE_CONFIG = False
 
+    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    README = """## 任务说明
+后台触发（每 20 秒）：检测任务失败标志，尝试返回庭院并按失败来源恢复——
+调度任务失败只清标志交还调度器；手动任务失败按待执行列表续跑，
+同一任务连续失败 2 次跳过不再执行。每次应用启动强制关闭（不记住上次勾选），需手动开启。
+## 要点
+- 未登录时先等登录完成再恢复；
+- 返回庭院连续两次失败 → unexpected_error 兜底判定或直接重启游戏；
+- 续跑中途再次失败时，剩余任务保留到下一轮恢复继续。"""
+    FLOW_CHART = [
+        ("start", "触发：自动恢复（每 20 秒）"),
+        ("dec", "有失败标志（手动/调度）且已登录?", [
+            ("否", [("step", "无事可做（或等登录完成后再恢复）")]),
+            ("是", [
+                ("loop", "至多 2 次尝试返回庭院", [
+                    ("step", "仍失败 → unexpected_error 兜底或重启游戏，本轮结束"),
+                ]),
+                ("dec", "失败来源?", [
+                    ("调度任务", [("step", "只清失败标志，交由调度器按原计划处理")]),
+                    ("手动任务", [
+                        ("loop", "按待执行列表续跑", [
+                            ("step", "单任务连续失败 2 次 → 跳过并清计数"),
+                            ("step", "单任务再次失败 → 剩余任务留到下轮恢复"),
+                        ]),
+                        ("step", "清标志收尾"),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ("end", "结束"),
+    ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_config = {'_enabled': True}
+        # 默认关：on_create 每次启动强制关闭（不记住上次勾选），声明默认与实际行为对齐
+        self.default_config = {'_enabled': False}
         self.trigger_interval = 20
         self.trigger_count = 0
         self.name = "自动恢复"

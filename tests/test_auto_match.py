@@ -414,7 +414,7 @@ class NianBeastTaskTest(unittest.TestCase):
         t._wait_matched_teammate = lambda: calls.append('wait')
         t.wait_click_feature = lambda *a, **k: calls.append('challenge') or True
         t._matched_ready_up = lambda wait: calls.append('ready') or True
-        t.change_auto = lambda **kw: True
+        t.change_auto = lambda: True
         t._wait_battle_result = lambda: True
         self.assertTrue(t._matched_round())
         self.assertEqual(calls, ['wait', 'challenge', 'ready'])
@@ -424,7 +424,7 @@ class NianBeastTaskTest(unittest.TestCase):
         t2._wait_matched_teammate = lambda: None
         t2.wait_click_feature = lambda *a, **k: False
         t2._matched_ready_up = lambda wait: False
-        t2.change_auto = lambda **kw: True
+        t2.change_auto = lambda: True
         self.assertFalse(t2._matched_round())
 
     def test_exit_matched_room_skips_back_when_disbanded(self):

@@ -70,8 +70,12 @@ class MatchedRoomBattleMixin:
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("点击房间「挑战」")
             self._round_entered = True
-        if self._matched_ready_up(self.MATCH_READY_WAIT):
-            self._round_entered = True
+        if not self._matched_ready_up(self.MATCH_READY_WAIT):
+            # 挑战点了但准备页/战斗界面始终未亮：战斗实际未开始，快速失败
+            # 不进 _wait_battle_result 空等整个单场超时（真蛇快速失败同口径）
+            self.snapshot('匹配房间-未等到准备页/战斗界面')
+            return False
+        self._round_entered = True
         if self.count == 1:
             self.log_info("进入检测1")
             self.log_info("检测是否为自动")
@@ -98,33 +102,9 @@ class MatchedRoomBattleMixin:
 
     def _matched_ready_up(self, wait):
         """等准备页出现并点「准备」→「自动准备」，或战斗界面已亮（妖术|普攻，
-        队长开局被锁阵容直进时无准备页）。真蛇同款链路移植；准备页按钮实测位置
-        NEEDS LIVE（模板未命中时「准备」OCR 兜底）。"""
-        def _entered():
-            if self.wait_click_feature('Ready_Ocr', threshold=0.7,
-                                       box=self.box_of_screen(*self.READY_BOX),
-                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.5):
-                self.log_info("已点击「准备」")
-                return True
-            if self.wait_click_ocr(match=re.compile('准备'), box=self.box_of_screen(*self.READY_BOX),
-                                   raise_if_not_found=False, time_out=0.8, after_sleep=0.5):
-                self.log_info("已点击「准备」（模板未命中，OCR 兜底）")
-                return True
-            if self.ocr(match=re.compile('妖术|普攻'), box=self.box_of_screen(*self.BATTLE_UI_BOX)):
-                self.log_info("未见准备页，战斗已直接开启")
-                return True
-            return False
-
-        if not self.wait_until(_entered, time_out=wait, settle_time=0, raise_if_not_found=False,
-                               # 准备页/战斗界面整段时间不会出现，post_action 节流轮询
-                               post_action=lambda: self.sleep(0.3)):
-            self.log_warning(f"{wait:g} 秒内未等到准备页/战斗界面")
-            return False
-        if self.wait_click_feature('Trueorochi_Auto_Ready', threshold=0.7,
-                                   box=self.box_of_screen(*self.AUTO_READY_BOX),
-                                   raise_if_not_found=False, time_out=3, after_sleep=0.5):
-            self.log_info("已点击「自动准备」")
-        return True
+        队长开局被锁阵容直进时无准备页）。实现委托基类共享准备链（真蛇同款）；
+        准备页按钮实测位置 NEEDS LIVE（模板未命中时「准备」OCR 兜底）。"""
+        return self._battle_ready_up(wait, self.READY_BOX, self.AUTO_READY_BOX)
 
     def _wait_battle_result(self):
         """等待单场结算；战斗链路未开启（挑战/准备都没点到）时不空等单场超时。"""

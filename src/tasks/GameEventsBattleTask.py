@@ -86,8 +86,10 @@ class GameEventsBattleTask(BaseBattleTask):
             "Preset Enable": "预设御魂：活动战斗准备界面的预设不会替换御魂；开启后各段进战斗前在式神录按"
                              "「古迹演武队伍」/「刹那试炼队伍」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不浪费活动票硬打",
-            "Relic Team": "古迹演武专用的式神录预设名称（预设列表里的队伍名字），开启预设御魂时生效，留空不应用",
-            "Instant Team": "刹那试炼专用的式神录预设名称，开启预设御魂时生效，留空不应用",
+            "Relic Team": "古迹演武专用的式神录预设名称（预设列表里的队伍名字），"
+                          "开启预设御魂时必填，留空视为未配置、任务直接结束",
+            "Instant Team": "刹那试炼专用的式神录预设名称，开启预设御魂时必填，"
+                            "留空视为未配置、任务直接结束",
         })
         # 场数由两段的票数存量驱动，挑战次数与时限不适用
         self._drop_config_keys("AttackNumber")
@@ -98,16 +100,18 @@ class GameEventsBattleTask(BaseBattleTask):
         try:
             if self.config["ApMode"]:
                 self.in_home_and_back()
-                # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂；
+                # 活动战斗准备界面的预设不会替换御魂：开启预设时进战斗前先在式神录套用本段御魂；
                 # 套用失败（含未填名）按失败收尾，不浪费活动票硬打
-                if not self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip()):
+                if self.config.get("Preset Enable") and \
+                        not self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip()):
                     self.log_warning("古迹演武预设御魂应用失败，结束活动爬塔")
                     return False
                 if not self.Battle_page1():
                     return False
             if self.config["GeneralClimb"]:
                 self.in_home_and_back()
-                if not self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip()):
+                if self.config.get("Preset Enable") and \
+                        not self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip()):
                     self.log_warning("刹那试炼预设御魂应用失败，结束活动爬塔")
                     return False
                 if not self.Battle_page2():
@@ -184,8 +188,14 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.Lock_team((0.66, 0.88, 0.72, 0.99))
 
             if text := self.wait_ocr(match=re.compile("挑战"),
-                                     box=self.box_of_screen(0.87, 0.8, 0.96, 0.95)):
+                                     box=self.box_of_screen(0.87, 0.8, 0.96, 0.95),
+                                     raise_if_not_found=False, time_out=6):
                 self.click_rect_random((0.88, 0.82, 0.96, 0.94))
+            else:
+                self.log_warning("找不到「挑战」按钮（入口异常或票数识别偏差），结束短线段")
+                self.snapshot('古迹演武-找不到挑战按钮')
+                self.Back_Home()
+                return False
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
@@ -222,6 +232,11 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.log_info("第一次没点到")
                 else:
                     self.log_info("第一次点到")
+            else:
+                self.log_warning(f"短线战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
+                self.snapshot('古迹演武-结算等待超时')
+                self.Back_Home()
+                return False
 
             self._grind_rest("爬塔")  # 场间按时间制短休
             self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.ap_tickets}")
@@ -248,8 +263,14 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.Lock_team((0.66, 0.88, 0.72, 0.99))
 
             if text := self.wait_ocr(match=re.compile("挑战"),
-                                     box=self.box_of_screen(0.87, 0.8, 0.97, 0.93)):
+                                     box=self.box_of_screen(0.87, 0.8, 0.97, 0.93),
+                                     raise_if_not_found=False, time_out=6):
                 self.click_rect_random((0.89, 0.84, 0.96, 0.9))
+            else:
+                self.log_warning("找不到「挑战」按钮（入口异常或票数识别偏差），结束长线段")
+                self.snapshot('刹那试炼-找不到挑战按钮')
+                self.Back_Home()
+                return False
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
@@ -261,7 +282,8 @@ class GameEventsBattleTask(BaseBattleTask):
             if res := self.wait_feature('Soul_1', threshold=0.7,
                                     box=self.box_of_screen(0.06, 0.09, 0.35, 0.38),
                                         raise_if_not_found=False,
-                                        time_out=self.BattleTime):
+                                        time_out=self.BattleTime,
+                                        post_action=lambda: self.sleep(0.3)):  # 轮询节流（Battle_1 同款）
                 self.sleep(2)
                 self.click_rect_random((0.65, 0.76, 0.95, 0.91))
                 self.sleep(2)
@@ -272,6 +294,11 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.log_info("第一次没点到")
                 else:
                     self.log_info("第一次点到")
+            else:
+                self.log_warning(f"长线战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
+                self.snapshot('刹那试炼-结算等待超时')
+                self.Back_Home()
+                return False
 
             self._grind_rest("爬塔")  # 场间按时间制短休
             self.log_info(f"第 {self.count} 次体力爬塔战斗结束 总共{self.general_tickets}")

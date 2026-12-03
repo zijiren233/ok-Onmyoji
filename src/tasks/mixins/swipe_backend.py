@@ -15,7 +15,12 @@ def _ease_out_quad(t):
 
 
 class SwipeBackendMixin:
-    """滑动双后端能力：相对坐标滑动入口、后台窗口消息拖动及真实鼠标回退。"""
+    """滑动双后端能力：相对坐标滑动入口、后台窗口消息拖动及真实鼠标回退。
+
+    依赖（混入方须同时提供）：HomeNavMixin 的 _coop_gate（滑动前协战弹窗门禁），
+    框架原语 executor/frame/sleep/log_info/log_warning；「滑动方式」配置经
+    _init_swipe_config 并入（BaseOmjTask 构造时统一调用）。
+    """
 
     # 滑动缓动曲线与权重：保留收尾减速曲线，避免抬手惯性滑过头
     _EASES = (_ease_in_out_quad, _ease_out_quad)

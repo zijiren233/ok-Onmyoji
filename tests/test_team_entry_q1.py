@@ -57,7 +57,7 @@ class Q1Primitives(FakePrimitives):
     def click_rect_random(self, rect, **kw):
         self.rect_clicks.append(rect)
 
-    def change_auto(self, **kw):
+    def change_auto(self):
         self.change_auto_calls += 1
 
     def Back_Home(self, **kw):
@@ -395,7 +395,7 @@ class YoukaiHubEntryTest(unittest.TestCase):
         t.auto_match = auto_match
         self.assertTrue(t._hub_match_room())
         # 匹配链由组件全程完成（内部自做 open_hub/select_target）：任务侧一次导航都不做
-        self.assertEqual(seq, [('auto_match', '金币妖怪', None, 180)])
+        self.assertEqual(seq, [('auto_match', '金币妖怪', None, 120)])
 
     def test_matched_battle_loop_member_semantics(self):
         """匹配路战斗循环：首轮匹配进房后等房主开打（等「预设|加成」），点准备、

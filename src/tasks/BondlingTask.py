@@ -156,7 +156,6 @@ class BondlingTask(BaseBattleTask):
         "高级盘子": "Buy High Plate",
     }
     STONE_BOX = (0.67, 0.01, 0.75, 0.08)       # 探查首页顶部鸣契石 x/30（避开体力位置）
-    BALL_BOX = (0.87, 0.90, 0.99, 0.98)        # 抓捕契灵剩余 x/99（右下）
     # 结契页「队伍预设」入口与「结契设置」面板
     # 入口行 协战/契灵录/队伍预设/式神录 实测 y≈0.80-0.885（44b 面板展开图），「队伍预设」文字 x≈0.583-0.643
     PRESET_BTN_BOX = (0.52, 0.78, 0.73, 0.88)
@@ -415,12 +414,6 @@ class BondlingTask(BaseBattleTask):
         text = ''.join(b.name for b in (hits or []))
         return self._first_int(text)
 
-    def _ball_left(self):
-        hits = self.wait_ocr(match=re.compile(r'\d'), box=self.box_of_screen(*self.BALL_BOX),
-                             raise_if_not_found=False, time_out=2)
-        text = ''.join(b.name for b in (hits or []))
-        return self._first_int(text)
-
     def _stone_count(self):
         hits = self.wait_ocr(match=re.compile(r'\d'), box=self.box_of_screen(*self.STONE_BOX),
                              raise_if_not_found=False, time_out=2)
@@ -491,7 +484,7 @@ class BondlingTask(BaseBattleTask):
     def _run_catch_mode(self):
         """低/中/高盘子模式：探查首页点球槽进结契 → 自动配结契设置/术印联结/队伍预设 → 捕捉循环。
         注意：盘子余量与抓捕剩余(x/99)只在结契页显示（探查首页顶部同位置是探查券计数），
-        因此在探查首页不读 _plate_left/_ball_left，进结契页后在 _run_catch 内检查；
+        因此在探查首页不读 _plate_left，进结契页后在 _run_catch 内检查；
         点不进球槽（台上没球）时按配置转探查补球或鸣契石召唤。
         探查零推进（次数/时限耗尽）时有出口不会空转；入口不拿「探查按钮」当门检（5 球满时它本就不在）。"""
         first = True

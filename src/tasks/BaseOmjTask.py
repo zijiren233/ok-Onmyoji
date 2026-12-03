@@ -1,20 +1,26 @@
-"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证与滑动双后端，提供安全执行、统计小结及通用工具。"""
+"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证、滑动双后端、统计小结与每日上限记账，
+提供安全执行与通用工具。"""
 import random
 import re
 import time
-from datetime import datetime
 
 from ok import BaseTask, og, TaskDisabledException
 
 from src.tasks.mixins import (
+    DailyCapMixin,
     HomeNavMixin,
     HumanizeMixin,
+    StatsMixin,
     SwipeBackendMixin,
 )
 
 
-class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
-    """阴阳师所有业务任务的统一基类。"""
+class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
+    """阴阳师所有业务任务的统一基类。
+
+    能力构成见 mixins/：导航与门禁 HomeNavMixin、运行统计 StatsMixin（_bump/超时记账/
+    log_summary）、每日上限记账 DailyCapMixin、拟人化与留证 HumanizeMixin、滑动双后端
+    SwipeBackendMixin；本类只保留安全执行包装、全局对象代理与通用工具。"""
 
     # 是否并入「滑动方式」配置（滑动入口在 BaseOmjTask 层）；不直接滑动游戏画面的
     # 引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 False 裁掉
@@ -80,6 +86,11 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
         og.my_app.failed_task = value
 
     @property
+    def fail_count(self):
+        """连续失败计数字典 {任务名: 次数}；只就地增改，不提供 setter。"""
+        return og.my_app.fail_count
+
+    @property
     def pending_tasks(self):
         return og.my_app.pending_tasks
 
@@ -131,104 +142,29 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
             result = self.run()
             if result is False:
                 if self.logged_in:
-                    og.my_app.fail_count[self.name] = og.my_app.fail_count.get(self.name, 0) + 1
+                    self.fail_count[self.name] = self.fail_count.get(self.name, 0) + 1
                 self.onetime_failed = True
                 self.failed_task = self.name
-                self.log_error(f"[{self.name}] 返回 False，fail_count={og.my_app.fail_count.get(self.name, 0)}",
+                self.log_error(f"[{self.name}] 返回 False，fail_count={self.fail_count.get(self.name, 0)}",
                                notify=True)
                 return False
-            og.my_app.fail_count[self.name] = 0  # 成功归零
+            self.fail_count[self.name] = 0  # 成功归零
             return True
         except TaskDisabledException:
             self.log_info(f"[{self.name}] 已停止")
             raise
         except Exception as e:
-            og.my_app.fail_count[self.name] = og.my_app.fail_count.get(self.name, 0) + 1
+            self.fail_count[self.name] = self.fail_count.get(self.name, 0) + 1
             self.onetime_failed = True
             self.failed_task = self.name
-            self.log_error(f"[{self.name}] 异常: {e}，fail_count={og.my_app.fail_count.get(self.name, 0)}",
+            self.log_error(f"[{self.name}] 异常: {e}，fail_count={self.fail_count.get(self.name, 0)}",
                            notify=True)
             return False
 
-    # ---------- 玩法每日次数上限 ----------
-    # 命中「该玩法次数已达本日上限」横幅后按游戏日（0 点换日，2026-12-03 用户定论）跨实例记录，当日不再重复进入
-    _DAILY_CAP_TOAST_BOX = (0.12, 0.18, 0.78, 0.42)
-    _daily_capped_areas = None   # {area: 'YYYY-MM-DD'}：按玩法记录游戏日，换日自动失效
-    _stat_dict = None            # 运行统计（win/lose/timeout…）：每轮入口清零后由 _bump 懒创建
-
-    @staticmethod
-    def _game_day():
-        """返回游戏日字符串（YYYY-MM-DD）。阴阳师每日 0 点刷新（用户定论，曾误作 05:00——
-        旧口径会让 0:00-5:00 之间运行时误用昨天的上限记录）。"""
-        return datetime.now().strftime('%Y-%m-%d')
-
-    def _daily_capped(self, area):
-        """判断当前游戏日内该玩法是否已达上限（读取类属性跨实例共享，换日自动失效）。"""
-        d = (BaseOmjTask._daily_capped_areas or {}).get(area)
-        return d == self._game_day()
-
-    def _mark_daily_capped(self, area):
-        """记录某玩法已达每日上限；当日首次置位时推送留证一次。"""
-        today = self._game_day()
-        if BaseOmjTask._daily_capped_areas is None:
-            BaseOmjTask._daily_capped_areas = {}
-        first = BaseOmjTask._daily_capped_areas.get(area) != today
-        BaseOmjTask._daily_capped_areas[area] = today
-        if first:
-            self.log_warning(f"识别到「该玩法次数已达本日上限」（{area}）：今天该玩法不再恢复",
-                             notify=True, screenshot=True)
-
-    def _daily_capped_toast(self, time_out=1):
-        """探测「该玩法次数已达本日上限」提示横幅，命中返回 True。
-        注意：必须调用 wait_ocr，框架 self.ocr 为单帧扫描，不接受 time_out / raise_if_not_found。"""
-        return bool(self.wait_ocr(match=re.compile('本日上限|次数已达'),
-                                  box=self.box_of_screen(*self._DAILY_CAP_TOAST_BOX),
-                                  raise_if_not_found=False, time_out=time_out))
-
-    def _cap_hit(self, area, where, time_out=0.5):
-        """点击进攻或挑战入口后探测每日上限提示；命中时记录标记、写日志并返回 True。"""
-        if not self._daily_capped_toast(time_out=time_out):
-            return False
-        self._mark_daily_capped(area)
-        self.log_info(f"{area}今日次数已达上限，{where}结束")
-        return True
-
-    def _raid_cap_hit(self, where, time_out=0.5):
-        """突破专用：点击进攻后探测每日上限提示，命中则记账并返回 True。"""
-        return self._cap_hit('突破', where, time_out=time_out)
-
-    # ---------- 运行统计与小结 ----------
-    # 汇总本轮战斗胜负、主动退战、休息/摸鱼、回主页与等待超时次数；每轮入口清零，结束时调用 log_summary。
-    def _bump(self, key, n=1):
-        """运行统计计数 +n（首计懒创建字典）。"""
-        stat = self._stat_dict
-        if stat is None:
-            stat = self._stat_dict = {}
-        stat[key] = stat.get(key, 0) + n
-
-    def wait_until(self, condition, time_out=0, pre_action=None, post_action=None, settle_time=-1,
-                   raise_if_not_found=False):
-        """覆写框架 wait_until：静默超时时计入运行统计，其余行为原样透传。"""
-        ret = super().wait_until(condition, time_out, pre_action, post_action, settle_time, raise_if_not_found)
-        if ret is None and not raise_if_not_found:
-            self._bump('timeout')
-        return ret
-
-    def log_summary(self, started_at, title="运行小结", notify=True):
-        """输出本轮运行小结：耗时、战斗结果、主动退战、人类行为及恢复/超时次数；默认推送通知。"""
-        stat = self._stat_dict or {}
-        secs = max(0.0, time.time() - started_at)
-        parts = [f"用时 {int(secs // 60)} 分 {int(secs % 60):02d} 秒"]
-        fights = sum(stat.get(k, 0) for k in ('win', 'lose', 'timeout_fight'))
-        if fights:
-            parts.append(f"战斗 {fights} 场（胜 {stat.get('win', 0)} · 负 {stat.get('lose', 0)}"
-                         + (f" · 超时 {stat['timeout_fight']}" if stat.get('timeout_fight') else '') + "）")
-        if stat.get('retreat'):
-            parts.append(f"主动退战 {stat['retreat']} 场")
-        for key, name in (('rest', '休息'), ('idle', '摸鱼'), ('home', '回主页'), ('timeout', '等待超时')):
-            if stat.get(key):
-                parts.append(f"{name} {stat[key]} 次")
-        self.log_info(f"📊 {title}｜" + "｜".join(parts), notify=notify)
+    # ---------- 玩法每日上限与运行统计 ----------
+    # 已拆分至 Mixin：每日上限记账（_game_day/_daily_capped/_mark_daily_capped/_cap_hit…）
+    # 见 mixins/daily_cap.DailyCapMixin；运行统计与小结（_stat_dict/_bump/wait_until 超时
+    # 记账/log_summary）见 mixins/stats.StatsMixin。
 
     # ---------- 通用定位与点击工具 ----------
     def ocr_and_click(self, match, sleep: float = 0.5, time_out: float = 6, box=None,
