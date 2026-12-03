@@ -20,6 +20,9 @@ from src.task_profiles import ConfigProfiles
 
 
 class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
+    # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），不并入滑动配置
+    SWIPE_CONFIG = False
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 计划任务引擎：在「计划任务」面板里添加调度行（任务 + cron 计划 + 优先级 + 可选配置档案），
@@ -91,8 +94,6 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         self.default_config.update({"轮询间隔(秒)": 1,
                                     "Rest Window": "", "Daily Active Hours": 0, "Long Rest Minutes": 120})
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
-        # 本引擎不直接滑动游戏画面（滑动发生在它启动的子任务里），裁掉继承的滑动配置
-        self._drop_config_keys('Swipe Mode')
         self.config_description.update({
             "轮询间隔(秒)": "检查间隔，默认 1 秒",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不启动到期任务，留到时段结束后再跑",

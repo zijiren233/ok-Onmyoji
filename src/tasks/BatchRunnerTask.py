@@ -14,6 +14,12 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class BatchRunnerTask(BaseOmjTask):
+    # 批次本身就是本任务的「配置档案」（独立存储于 batch.json，任务页有「批次」下拉），
+    # 任务页不再叠加配置档案条，避免两套等价概念重复
+    NO_PROFILES = True
+    # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），不并入滑动配置
+    SWIPE_CONFIG = False
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 一键多任务：把多个任务组成一个批次，点「运行此批次」后**按顺序**逐个执行。
@@ -74,8 +80,6 @@ class BatchRunnerTask(BaseOmjTask):
         self.config_type.update({
             "批次": {"type": "drop_down", "options": names},
         })
-        # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），裁掉继承的滑动配置
-        self._drop_config_keys('Swipe Mode')
 
     def run(self):
         batch_id = str(self.config.get("_batch_id", "") or "").strip()

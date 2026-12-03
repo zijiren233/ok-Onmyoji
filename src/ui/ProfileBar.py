@@ -119,10 +119,12 @@ class ProfileBar(QFrame):
                               else ConfigProfiles(self._task_key))
         else:
             self._profiles = None
-        # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务不显示档案条
+        # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务 / 声明
+        # NO_PROFILES 的任务（配置已有独立存储，如一键多任务的「批次」）不显示档案条
         # （set_task 在框架 _open_tab→_show_tab 之后执行，会覆盖 _show_tab 的 setVisible，
         # 所以这里必须同样按 default_config 判定）
-        self.setVisible(bool(task) and bool(getattr(task, 'default_config', None)))
+        self.setVisible(bool(task) and bool(getattr(task, 'default_config', None))
+                        and not getattr(task, 'NO_PROFILES', False))
         self._reload()
 
     def refresh_state(self, running):

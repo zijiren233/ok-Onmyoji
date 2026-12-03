@@ -16,6 +16,10 @@ from src.tasks.mixins import (
 class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
     """阴阳师所有业务任务的统一基类。"""
 
+    # 是否并入「滑动方式」配置（滑动入口在 BaseOmjTask 层）；不直接滑动游戏画面的
+    # 引擎类任务（计划任务/一键多任务）置 False 裁掉
+    SWIPE_CONFIG = True
+
     def _drop_config_keys(self, *keys):
         """裁剪本任务用不到的继承配置键（默认值/描述/类型三处同步移除）。
 
@@ -27,10 +31,12 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
             self.config_description.pop(key, None)
             self.config_type.pop(key, None)
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # 滑动方式是所有任务共用的运行参数（滑动入口在 BaseOmjTask 层）
-        self._init_swipe_config()
+    def after_init(self, executor=None, scene=None):
+        # 滑动方式在子类配置全部就位后再并入：设置页行序跟随 default_config 的键序，
+        # 这里最后注入，让极少用到的「滑动方式」固定排在设置列表末尾
+        if self.SWIPE_CONFIG:
+            self._init_swipe_config()
+        super().after_init(executor, scene)
 
     # ---------- 全局对象属性代理 ----------
     @property

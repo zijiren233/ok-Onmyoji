@@ -56,7 +56,9 @@ def install_profile_patch():
         original_show_tab(self, key)
         bar = getattr(self, 'profile_bar', None)
         if bar is not None and self.task is not None:
-            bar.setVisible(key == 'settings' and bool(getattr(self.task, 'default_config', None)))
+            # NO_PROFILES：配置已有独立存储的任务（如一键多任务的「批次」）不显示档案条
+            bar.setVisible(key == 'settings' and bool(getattr(self.task, 'default_config', None))
+                           and not getattr(self.task, 'NO_PROFILES', False))
             bar.refresh_state(running=bool(getattr(self.task, 'running', False)))
 
     TaskDetail.show_task = show_task_with_profiles

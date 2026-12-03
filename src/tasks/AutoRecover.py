@@ -5,6 +5,9 @@ from ok import TriggerTask, og
 class AutoRecover(TriggerTask, BaseOmjTask):
     """后台自动恢复任务：检测任务失败标志，尝试返回庭院并续跑待执行任务。"""
 
+    # 只点击不滑动，不并入「滑动方式」配置（与旧行为一致：覆写 default_config 后无滑动键）
+    SWIPE_CONFIG = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config = {'_enabled': True}
