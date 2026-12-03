@@ -569,6 +569,12 @@
             "file_name": "images/manual_Fox_Home_Town_Retake.png",
             "width": 1920,
             "height": 1080
+        },
+        {
+            "id": 217,
+            "file_name": "images/manual_WantedSealedList2.png",
+            "width": 1920,
+            "height": 1080
         }
     ],
     "annotations": [

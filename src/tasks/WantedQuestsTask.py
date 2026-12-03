@@ -184,7 +184,7 @@ class WantedQuestsTask(BaseBattleTask):
         仅保留金色描边与字符笔画参与模板匹配，屏蔽半透明内部与外围卡面。
         阈值取亮金档（r>170 & g>130 & r-b>60 & r-g>15）：宽档会把透出的锦鲤等
         暖色原画一并放进掩码，异卡面上这些像素会变（先例：突破页阵容锁菱形掩码；
-        离线复验：正样本 1.0、未封印/列表页/可领取负样本最高 0.22、跨卡面合成 1.0）。"""
+        双真实样本复验：87/90 两页跨卡面 0.92-0.95，负样本最高 0.17）。"""
         b, g, r = (mat[:, :, i].astype(np.int16) for i in range(3))
         gold = (r > 170) & (g > 130) & (r >= b + 60) & (g >= b + 20) & (r >= g + 15)
         mask = np.zeros(mat.shape[:2], np.uint8)
@@ -224,11 +224,10 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（87 号实拍，归一化高 0.319）
+            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（90 号灰白卡面实拍裁整框，
+            # 归一化高 0.341；87 与 90 卡1 双真实样本跨卡面复验 0.92-0.95）
             # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
             # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）。
-            # 印章内部半透明、卡面原画会透出来，配金色掩码只比印章描边与字符笔画
-            # （离线复验：正样本 1.0，未封印卡/列表页/可领取页负样本最高 0.23，跨卡面合成 1.0）
             slot = self.CARD_ROWS[self.count]
             if self.find_one('Wanted_Sealed', threshold=0.75,
                              box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
