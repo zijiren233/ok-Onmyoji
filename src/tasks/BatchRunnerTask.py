@@ -17,7 +17,9 @@ class BatchRunnerTask(BaseOmjTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 一键多任务：把多个任务组成一个批次，点「运行此批次」后**按顺序**逐个执行。
-在「一键多任务」页编排批次（拖动调整顺序）；通常不需要直接在本页运行。
+在「一键多任务」页编排批次（拖动调整顺序）；通常不需要直接在本页运行——
+本页的「批次」下拉只用于从任务页手动启动某一套（与面板点「运行此批次」等价，
+面板启动会自动带上所选批次）。
 ## 执行语义
 - 启动前**整批校验**：任务不在任务表、配置档案已被删除等失效项会让整批拒绝启动并列出明细，
   绝不拿任务当前配置蒙头跑；
@@ -60,22 +62,32 @@ class BatchRunnerTask(BaseOmjTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "一键多任务"
-        self.description = "按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）"
-        # 运行的批次：id 精确匹配（面板写入），name 仅兼容旧入口；由「一键多任务」页写入
-        self.default_config = {"_batch_id": "", "_batch": ""}
+        self.description = ("按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）；"
+                            "批次的新建/排序/编辑都在左侧「一键多任务」页完成，本页只选要跑哪套")
+        # 可见的「批次」下拉：任务页用户直接选要跑哪套；选项在启动时生成，
+        # 之后新建的批次不会出现在这里（到「一键多任务」页运行即可，无需重启）
+        names = [b["name"] for b in bm.load_batches().get("batches", [])] or ["默认批次"]
+        self.default_config = {"批次": names[0], "_batch_id": "", "_batch": ""}
+        self.config_description.update({
+            "批次": "要顺序执行的批次（编排入口在左侧「一键多任务」页；那里点「运行此批次」会自动带上所选批次）",
+        })
+        self.config_type.update({
+            "批次": {"type": "drop_down", "options": names},
+        })
         # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），裁掉继承的滑动配置
         self._drop_config_keys('Swipe Mode')
 
     def run(self):
         batch_id = str(self.config.get("_batch_id", "") or "").strip()
-        batch_name = str(self.config.get("_batch", "") or "").strip()
-        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作旧入口兼容
+        batch_name = str(self.config.get("_batch", "")
+                         or self.config.get("批次", "") or "").strip()
+        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作任务页/旧入口兼容
         batch = bm.get_batch(batch_id) if batch_id else None
         if batch is None and batch_name:
             batch = bm.get_batch_by_name(batch_name)
         if batch is None or not batch.get("items"):
             self.log_warning(f"批次「{batch_name or '（未指定）'}」不存在或为空——"
-                             "请到「一键多任务」页选择批次后点「运行此批次」")
+                             "请到「一键多任务」页编排批次后运行")
             return False
         items = batch["items"]
         # 启动前整批校验：任务存在 + 档案存在。存在失效项就整批拒绝（GUI 侧已先校验一次，

@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 from qfluentwidgets import (
-    BodyLabel, CaptionLabel, ComboBox, FluentIcon, InfoBar, InfoBarPosition,
-    ListWidget, MessageBox, MessageBoxBase, PrimaryPushButton, TitleLabel,
-    TransparentPushButton, TransparentToolButton,
+    BodyLabel, CaptionLabel, CardWidget, ComboBox, FluentIcon, InfoBar,
+    InfoBarPosition, ListWidget, MessageBox, MessageBoxBase, PrimaryPushButton,
+    TitleLabel, TransparentPushButton, TransparentToolButton,
 )
 
 from ok import Config
@@ -138,6 +138,24 @@ class BatchTab(CustomTab):
             lambda item: self._edit_item(self._list.row(item)))
         self._list.model().rowsMoved.connect(lambda *_: self._persist_order())
         self.add_widget(self._list)
+
+        # 空批次占位卡：把「添加任务」做成页面正中不可能错过的大按钮
+        self._empty_card = CardWidget()
+        empty_lay = QVBoxLayout(self._empty_card)
+        empty_lay.setContentsMargins(16, 28, 16, 28)
+        empty_lay.setSpacing(10)
+        empty_lay.setAlignment(Qt.AlignCenter)
+        empty_tip = BodyLabel("这个批次还是空的")
+        empty_tip.setAlignment(Qt.AlignCenter)
+        empty_lay.addWidget(empty_tip)
+        empty_add = PrimaryPushButton(FluentIcon.ADD, "添加第一个任务")
+        empty_add.clicked.connect(self._add_item)
+        empty_lay.addWidget(empty_add, 0, Qt.AlignCenter)
+        empty_hint = CaptionLabel("先到各任务页把参数调好并存「配置档案」，这里选任务 + 档案即可")
+        empty_hint.setAlignment(Qt.AlignCenter)
+        empty_lay.addWidget(empty_hint)
+        self.add_widget(self._empty_card)
+        self._empty_card.setVisible(False)
 
         item_btns = QWidget()
         item_layout = QHBoxLayout(item_btns)
@@ -265,7 +283,11 @@ class BatchTab(CustomTab):
                 list_item.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled | Qt.ItemIsDragEnabled)
                 self._list.addItem(list_item)
         count = self._list.count()
-        self._list.setFixedHeight(max(120, min(420, 36 * count + 16)))
+        empty = count == 0
+        self._list.setVisible(not empty)
+        self._empty_card.setVisible(empty)
+        if not empty:
+            self._list.setFixedHeight(max(120, min(420, 36 * count + 16)))
         self._list.blockSignals(False)
 
     def _selected_row(self):
@@ -361,9 +383,10 @@ class BatchTab(CustomTab):
             InfoBar.warning("一键多任务正在执行", "等当前批次跑完（或停止它）再运行新批次",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
-        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；name 仅作任务页可读展示
+        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；name 同步到任务页可见下拉
         task.config["_batch_id"] = batch["id"]
         task.config["_batch"] = batch["name"]
+        task.config["批次"] = batch["name"]
         self._append_log_start(batch)
         og.app.start_controller.start(task)
         InfoBar.success("已开始", f"批次「{batch['name']}」将按顺序执行 {len(batch['items'])} 项",
