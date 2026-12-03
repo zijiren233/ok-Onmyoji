@@ -5,17 +5,20 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 
 
 class HeroTask(BuffBattleTask):
+    """英杰试炼（HomeBuffMixin 经 BuffBattleTask 入 MRO：加成可主页化在庭院开）。"""
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 英杰试炼挂机打经验本：英杰选「源赖光」走鬼兵演武，选「藤原道长」走传承试炼，循环点「挑战」打满次数/时限。
 ## 要点
+- **加成在主页庭院提前开启**：任务开头直接点庭院「加成」灯笼开加成（加成面板主页化），
+  进探索后不再重复开。
 - 进英杰页自动识别当前英杰并按配置切换（源赖光/藤原道长）。
 - 预设换队：开启后首场进副本详情页时在右下角「队伍预设」面板按「队伍名」选队出战
   （同时替换御魂和队伍，出战直接开战）；换队失败任务结束，不按当前阵容硬打。
 - 场间 _grind_rest 时间制短休；连续找不到「挑战」按当日次数用尽收尾。"""
     FLOW_CHART = [
         ("start", "启动：战斗-英杰试炼"),
-        ("step", "回主页 → 进探索 → 开加成 → 底栏「英杰试炼」"),
+        ("step", "回主页 → 庭院开加成 → 进探索 → 底栏「英杰试炼」"),
         ("step", "读左下英杰页签，按配置切换英杰", "源赖光 / 藤原道长，识别失败 return False"),
         ("dec", "配置的英杰已在位?", [
             ("是", [
@@ -90,6 +93,11 @@ class HeroTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
+        # buff 主页化：任务开头此刻位于主页（庭院），提前点「加成」灯笼开启配置加成，
+        # 探索途中（hero_page 进探索大地图后）不再开加成。
+        # 实例可能被调度器跨轮复用：上一轮收尾已关加成，这里复位提前开启标记。
+        self._buff_early_done = False
+        self._open_buff_early()
         if not self.hero_page():
             return False
         if not self.battle_page():
@@ -111,11 +119,9 @@ class HeroTask(BuffBattleTask):
     def hero_page(self):
         self.into_explore()
 
-        if self.open_buff(self.config.get("Buff Enable", [])):
-            self.log_info("加成开启成功")
-        else:
-            self.log_info("加成未开启")
-
+        # buff 主页化：加成已在任务开头于主页（庭院）提前开启（_open_buff_early），探索途中
+        # 不再开；HomeBuffMixin 已混入，open_buff 位置自适应（庭院走「加成」灯笼、探索大地图
+        # 透传原路径），即使调用点时序变化行为也不退化
         # 探索底栏默认收起，「英杰」不在画面内（48 号收起态实测 Exploration_Hero 分 0.3007、
         # 49 号展开态 0.9925）：先试展开态匹配，收起则点 »（Exploration_Expand）展开再匹配；
         # 仍未命中则明确失败，不再盲跑后续识别

@@ -7,6 +7,9 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 class BaseTeamDungeonTask(BuffBattleTask):
     """组队副本基类（觉醒之塔与御魂八岐大蛇共用）：队长/单人/队员三分支与战斗循环骨架。
 
+    open_buff 位置自适应（buff 主页化：庭院走「加成」灯笼、探索大地图透传原路径）
+    经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
+
     差异通过类属性与钩子方法参数化：
     - LOCK_BOX：准备页阵容锁识别区域（相对坐标元组）
     - INVITE_CONFIRM_BOXES：邀请好友确认框区域（第 1/2 位队友各一个）

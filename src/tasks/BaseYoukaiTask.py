@@ -5,7 +5,11 @@ from src.tasks.BuffBattleTask import BuffBattleTask
 
 
 class BaseYoukaiTask(BuffBattleTask):
-    """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。"""
+    """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
+
+    open_buff 位置自适应（buff 主页化：庭院走「加成」灯笼、探索大地图透传原路径）
+    经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
+    """
 
     # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""

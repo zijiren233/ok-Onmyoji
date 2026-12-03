@@ -4,16 +4,17 @@ import time
 from src.tasks.BuffBattleTask import BuffBattleTask
 
 class GoryouRealmTask(BuffBattleTask):
+    """御灵副本（HomeBuffMixin 经 BuffBattleTask 入 MRO：加成可主页化在庭院开）。"""
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-御灵副本（神龙/白藏主/黑豹/孔雀四选一）：进探索开加成 → 底栏「御灵」→ 点选配置的御灵 →
-开启预设换队时先在页面「队伍预设」面板按队伍名选队并出战（出战同时替换御魂和队伍，确认后
-直接进入战斗，失败即结束任务），随后循环点「挑战」打满次数/时限；场间按伪装休息间隔短休。
-失败/超时直接结束。"""
+御灵副本（神龙/白藏主/黑豹/孔雀四选一）：任务开头在庭院开加成（加成面板主页化）→ 进探索 →
+底栏「御灵」→ 点选配置的御灵 → 开启预设换队时先在页面「队伍预设」面板按队伍名选队并出战
+（出战同时替换御魂和队伍，确认后直接进入战斗，失败即结束任务），随后循环点「挑战」打满
+次数/时限；场间按伪装休息间隔短休。失败/超时直接结束。"""
     FLOW_CHART = [
         ("start", "启动：战斗-御灵"),
         ("step", "回主页"),
-        ("step", "进探索 → 开加成 → 底栏「御灵」→ 确认「御灵|之境」页"),
+        ("step", "庭院开加成 → 进探索 → 底栏「御灵」→ 确认「御灵|之境」页"),
         ("step", "按配置点对应御灵", "神龙/白藏主/黑豹/孔雀 各自固定区域"),
         ("dec", "开启预设换队?", [
             ("是", [
@@ -89,6 +90,11 @@ class GoryouRealmTask(BuffBattleTask):
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
+        # buff 主页化：任务开头此刻位于主页（庭院），提前点「加成」灯笼开启配置加成，
+        # 探索途中（GoryouRealm_page 进探索大地图后）不再开加成。
+        # 实例可能被调度器跨轮复用：上一轮收尾已关加成，这里复位提前开启标记。
+        self._buff_early_done = False
+        self._open_buff_early()
         if not self.GoryouRealm_page():
             self.log_warning("找不到页面")
             return False
@@ -100,11 +106,9 @@ class GoryouRealmTask(BuffBattleTask):
 
     def GoryouRealm_page(self):
         self.into_explore()
-        if self.config["Buff Enable"] and self.count == 1:
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("加成开启成功")
-            else:
-                self.log_info("加成未开启")
+        # buff 主页化：加成已在任务开头于主页（庭院）提前开启（_open_buff_early），探索途中
+        # 不再开；HomeBuffMixin 已混入，open_buff 位置自适应（庭院走「加成」灯笼、探索大地图
+        # 透传原路径），即使调用点时序变化行为也不退化
         # 探索底栏默认收起，「御灵」排底栏第 8 位不在画面内（48 号收起态实测模板分 0.328、
         # 49 号展开态 0.966）：先试展开态匹配，收起则点 »（Exploration_Expand）展开再匹配
         if not self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
