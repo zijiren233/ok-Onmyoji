@@ -1,5 +1,10 @@
+#
 msgid ""
-msgstr "Project-Id-Version: 1.0\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: 1.0\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
 
 msgid "Ap Tickets"
 msgstr "鬼王票数"
@@ -208,6 +213,9 @@ msgstr "结束推送运行小结"
 msgid "Swipe Mode"
 msgstr "滑动方式"
 
+msgid "Team Entry"
+msgstr "组队入口"
+
 msgid "Team Name"
 msgstr "队伍名"
 
@@ -285,3 +293,12 @@ msgstr ""
 
 msgid "领任务"
 msgstr ""
+
+msgid "Confirm Dialog"
+msgstr "一键完成确认弹窗"
+
+msgid "Refresh Limit"
+msgstr "词条刷新次数上限"
+
+msgid "Refresh Target"
+msgstr "词条刷新目标关键字"

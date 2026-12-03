@@ -31,9 +31,14 @@ from src.tasks.UberBossTask import UberBossTask
 from src.tasks.HuntTask import HuntTask
 from src.tasks.GoryouRealmTask import GoryouRealmTask
 from src.tasks.BondlingTask import BondlingTask
+from src.tasks.TrueOrochiTask import TrueOrochiTask
+from src.tasks.CourtyardAffairTask import CourtyardAffairTask
+from src.tasks.MailTask import MailTask
 
 TASK_MAP = {
     "日常-签到": DailyTask,
+    "日常-庭院事务": CourtyardAffairTask,
+    "日常-邮件领取": MailTask,
     "日常-同心之兰": OrchidsTask,
     "日常-式神委派": DelegationTask,
     "日常-寄养": UtilizeTask,
@@ -48,6 +53,7 @@ TASK_MAP = {
     "战斗-御灵": GoryouRealmTask,
     "战斗-契灵之境": BondlingTask,
     "周常-秘闻竞速": SecretTask,
+    "周常-战斗-真八岐大蛇": TrueOrochiTask,
     "活动-战斗-当期爬塔": GameEventsBattleTask,
     "活动-战斗-超鬼王": UberBossTask,
 }
