@@ -575,6 +575,12 @@
             "file_name": "images/manual_WantedSealedList2.png",
             "width": 1920,
             "height": 1080
+        },
+        {
+            "id": 218,
+            "file_name": "images/manual_WantedPaging.png",
+            "width": 1920,
+            "height": 1080
         }
     ],
     "annotations": [
@@ -2410,6 +2416,17 @@
             ],
             "area": 36225,
             "iscrowd": 0
+        },
+        {
+            "id": 250,
+            "image_id": 218,
+            "category_id": 249,
+            "bbox": [
+                1735,
+                527,
+                82,
+                62
+            ]
         }
     ],
     "categories": [
@@ -3117,6 +3134,10 @@
             "id": 248,
             "name": "Wanted_Sealed",
             "supercategory": ""
+        },
+        {
+            "id": 249,
+            "name": "Wanted_Page_Next"
         }
     ]
 }

@@ -36,6 +36,7 @@ class WantedQuestsTask(BaseBattleTask):
 还没开始邀请好友的协作不代打，检测到时推送提示请手动处理。
 ## 要点
 - 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
+- 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
 - 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
 - 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍）；失败直接结束，不拿当前阵容硬打。
 - 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
@@ -43,7 +44,7 @@ class WantedQuestsTask(BaseBattleTask):
     FLOW_CHART = [
         ("start", "启动：日常-悬赏封印"),
         ("step", "回主页 → 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
-        ("loop", "逐张悬赏卡（最多 4 张）", [
+        ("loop", "逐张悬赏卡（每屏 4 张，处理完按右缘「»」箭头翻页继续）", [
             ("step", "先收「领取」圆标已亮的可领奖励"),
             ("dec", "协作未开始（勾协模板命中且无进度文案）?", [
                 ("是", [("step", "推送提示，跳过该张（代打也无法完成）")]),
@@ -265,8 +266,22 @@ class WantedQuestsTask(BaseBattleTask):
     def wanted_battle(self):
         self.count = 1          # 打到第几张卡
         self.trigger_count = 1  # 战斗了几次
+        scrolls = 0             # 已右翻次数（列表横滑不止 4 张卡，91/92 实机）
 
-        while self.count <= 4:
+        while True:
+            # 本屏 4 张处理完：右缘有 » 箭头（Wanted_Page_Next，91 号实拍
+            # (0.903-0.947, 0.489-0.543)，只在还有更多卡时出现，末屏消失）就点击
+            # 右翻继续扫新屏——已打过的卡翻回来会变已封印被预判快进跳过；
+            # 没箭头或翻页次数到顶（防滚死）才收尾
+            if self.count > 4:
+                if scrolls >= 8 or not self.find_one('Wanted_Page_Next', threshold=0.7,
+                                                     box=self.box_of_screen(0.88, 0.44, 0.99, 0.62)):
+                    break
+                scrolls += 1
+                self.log_info("本屏处理完，右翻查看更多悬赏卡")
+                self.click_rect_random((0.908, 0.492, 0.945, 0.545), after_sleep=1.2)
+                self.count = 1
+
             # 进度已满的卡先领奖励（领取后会变成已封印，不会再占点击）
             self._claim_ready()
 
@@ -380,7 +395,8 @@ class WantedQuestsTask(BaseBattleTask):
                 return False
             self.trigger_count += 1
             self.count += 1
-            if self.count <= 4 and not self._back_to_wanted():
+            # 打完必回列表（翻页后 slot 编号与屏位置解耦，下一屏还要靠封印预判快进）
+            if not self._back_to_wanted():
                 return False
 
         # 全部处理完，收尾再领一轮奖励
