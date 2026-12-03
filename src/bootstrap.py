@@ -5,9 +5,9 @@ main.py（正常启动）与 main_debug.py（调试模式）共用这份装配�
 
 补丁分两层，安装顺序固定：
 - 框架层：日志过滤、窗口闪烁容差、多开日志分目录、多窗口设备枚举；
-- UI 层：src/ui 下各 *_patch 模块（配置档案 → 收藏 → 流程图 → 日志 → 截图保留），
-  顺序敏感：flow_patch 会在「流程」页签短路 profile_patch 的页签钩子，
-  调整顺序前先阅读 src/ui/flow_patch.py 与 src/ui/profile_patch.py 中的说明。
+- UI 层：src/ui 下各 *_patch 模块（数字框行编辑区 → 配置档案 → 收藏 → 流程图 →
+  日志 → 截图保留），顺序敏感：flow_patch 会在「流程」页签短路 profile_patch 的
+  页签钩子，调整顺序前先阅读 src/ui/flow_patch.py 与 src/ui/profile_patch.py 中的说明。
 """
 import logging
 import os
@@ -57,6 +57,7 @@ def install_window_flicker_fix():
 def install_ui_patches():
     """按固定顺序安装 src/ui 下的界面补丁，单个失败不影响启动。"""
     installers = [
+        ("src.ui.spinbox_patch", "install_spinbox_patch", "数字框行编辑区"),
         ("src.ui.profile_patch", "install_profile_patch", "配置档案"),
         ("src.ui.favorite_patch", "install_favorite_patch", "任务收藏"),
         ("src.ui.flow_patch", "install_flow_patch", "任务流程图"),

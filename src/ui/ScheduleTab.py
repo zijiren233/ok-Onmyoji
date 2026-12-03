@@ -134,7 +134,7 @@ class _RowEditor(MessageBoxBase):
         step_min = SpinBox()
         step_min.setRange(1, 59)                # 5 段 cron 分钟域 0-59：≥60 会被解析成每小时
         step_min.setValue(30)
-        step_min.setFixedWidth(84)
+        step_min.setFixedWidth(120)             # qfluentwidgets 右侧两枚按钮+边距占 71px，需给数字留足宽度
         self._param_pairs["step_min"] = self._pair("N 分钟", step_min)
         params.addWidget(self._param_pairs["step_min"])
         self._widgets["step_min"] = step_min
@@ -142,7 +142,7 @@ class _RowEditor(MessageBoxBase):
         step_hour = SpinBox()
         step_hour.setRange(1, 23)               # 5 段 cron 小时域 0-23：≥24 会被解析成每天 0 点
         step_hour.setValue(1)
-        step_hour.setFixedWidth(84)
+        step_hour.setFixedWidth(120)
         self._param_pairs["step_hour"] = self._pair("N 小时", step_hour)
         params.addWidget(self._param_pairs["step_hour"])
         self._widgets["step_hour"] = step_hour
@@ -150,7 +150,7 @@ class _RowEditor(MessageBoxBase):
         minute_of_hour = SpinBox()
         minute_of_hour.setRange(0, 59)
         minute_of_hour.setValue(0)
-        minute_of_hour.setFixedWidth(70)
+        minute_of_hour.setFixedWidth(120)
         self._param_pairs["hour_minute"] = self._pair("第几分", minute_of_hour)
         params.addWidget(self._param_pairs["hour_minute"])
         self._widgets["hour_minute"] = minute_of_hour
@@ -158,7 +158,7 @@ class _RowEditor(MessageBoxBase):
         daily_time = TimeEdit()
         daily_time.setDisplayFormat("HH:mm")
         daily_time.setTime(QTime(8, 0))
-        daily_time.setFixedWidth(90)
+        daily_time.setFixedWidth(140)           # HH:mm 文本比两位数字更宽
         self._param_pairs["daily_time"] = self._pair("时刻", daily_time)
         params.addWidget(self._param_pairs["daily_time"])
         self._widgets["daily_time"] = daily_time
@@ -166,7 +166,7 @@ class _RowEditor(MessageBoxBase):
         dom = SpinBox()
         dom.setRange(1, 31)
         dom.setValue(1)
-        dom.setFixedWidth(70)
+        dom.setFixedWidth(120)
         self._param_pairs["dom"] = self._pair("每月几号", dom)
         params.addWidget(self._param_pairs["dom"])
         self._widgets["dom"] = dom
@@ -211,7 +211,7 @@ class _RowEditor(MessageBoxBase):
         priority = SpinBox()
         priority.setRange(1, 99)
         priority.setValue((row or {}).get("priority", 20))
-        priority.setFixedWidth(84)
+        priority.setFixedWidth(120)
         bottom.addWidget(self._pair("优先级（数字小者先跑）", priority))
         self._widgets["priority"] = priority
         enabled = CheckBox("保存后立即启用")
