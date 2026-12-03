@@ -737,18 +737,19 @@ class BaseBattleTask(BaseOmjTask):
             return True
 
     def click_green(self,green,GreenNum=0):
+        if GreenNum == 0:
+            return False  # 未配置绿标（0=不绿标），静默跳过，不打「准备标记绿标」日志
         self.log_info("准备标记绿标")
-        if GreenNum != 0:
-            if self.wait_ocr(
-                    match=re.compile('妖术|普攻|自动'),
-                    box=self.box_of_screen(0.02, 0.85, 0.99, 1.0),
-                    time_out=8
-            ):
-                self.sleep(0.3)
-                x, y = green[GreenNum]
-                self.log_info(f"点击绿标 ({x}, {y})")
-                self.click_relative(x, y, after_sleep=1)
-                return True
+        if self.wait_ocr(
+                match=re.compile('妖术|普攻|自动'),
+                box=self.box_of_screen(0.02, 0.85, 0.99, 1.0),
+                time_out=8
+        ):
+            self.sleep(0.3)
+            x, y = green[GreenNum]
+            self.log_info(f"点击绿标 ({x}, {y})")
+            self.click_relative(x, y, after_sleep=1)
+            return True
         return False
 
     def _invite_tabs(self, base_tabs=None, first=None):
