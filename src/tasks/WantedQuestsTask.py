@@ -134,26 +134,32 @@ class WantedQuestsTask(BaseBattleTask):
         self.log_warning("关闭目标详情后未回到列表页")
         return False
 
+    # 详情页线索类型词（81/82 实测四类 + 勾协）：类型列读出任一即证明页面渲染完成
+    _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
+
     def _shard_row_center(self):
-        """目标详情页线索行找「式神碎片」类型标签。类型列 (0.49,0.36,0.62,0.79) 单帧
-        OCR 一次读出全部行标签（81/82 实测各标签独立成行无合并，~0.3s，替代旧逐行
-        4×0.6s 轮询——无碎片卡旧口径要烧 8 秒以上）。详情页刚弹出可能未渲染完，
-        隔 0.8s 重读；仍未命中换整片线索区 (0.46,0.34,0.80,0.82) 再扫三次兜底
-        （个别卡标签偏出类型列）。命中返回标签自身 y 中心（前往按钮与标签同行，
-        按标签 y 定位更稳）；threshold 放低仅作保险，文本用精确正则兜住误匹配。
-        没有返回 None。"""
+        """目标详情页找「式神碎片」类型行，返回 (行 y 中心或 None, 结论是否可判定)。
+        类型列 (0.49,0.36,0.62,0.79) 单帧 OCR 一次读出全部行标签（81/82 实测各标签
+        独立成行无合并，~0.3s，替代旧逐行 4×0.6s 轮询）；读到其它线索类型词
+        （探索/秘闻等）即证明页面渲染完成——此时无「式神碎片」是确定结论，
+        立即返回不再空转重试（21:38 实机无碎片卡曾空转 7 秒）。一个词都没读到
+        （页面未渲染完/窗口被遮挡抓帧异常）才隔 0.8s 重读，类型列两轮后换整片
+        线索区 (0.46,0.34,0.80,0.82) 兜底。命中行返回标签自身 y 中心（前往按钮
+        与标签同行，按标签 y 定位更稳）；threshold 放低仅作保险，文本精确兜误匹配。"""
         column = self.box_of_screen(0.49, 0.36, 0.62, 0.79)
         wide = self.box_of_screen(0.46, 0.34, 0.80, 0.82)
         for attempt in range(5):
-            hits = self.ocr(match=re.compile('式神碎片'),
-                            box=column if attempt < 2 else wide, threshold=0.05)
-            if hits:
-                best = max(hits, key=lambda b: b.confidence)
+            texts = self.ocr(box=column if attempt < 2 else wide, threshold=0.05) or []
+            shard = [b for b in texts if '式神碎片' in b.name]
+            if shard:
+                best = max(shard, key=lambda b: b.confidence)
                 h = self.frame.shape[0]
-                return (best.y + best.height / 2) / h
+                return (best.y + best.height / 2) / h, True
+            if any(self._CLUE_TYPE_RE.search(b.name) for b in texts):
+                return None, True
             if attempt < 4:
                 self.sleep(0.8)
-        return None
+        return None, False
 
     def _claim_ready(self):
         """领取进度已满的悬赏奖励：卡上红色「领取」圆标（85 号 (0.375,0.552,0.423,0.601)），
@@ -265,20 +271,28 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            row = self._shard_row_center()
-            if row is None:
-                # 实机 19:20 曾整轮扫空但页面实际有碎片行：扫描窗口撞上被遮挡的游戏窗口
-                # （抓帧不可用）；隔 1.5 秒宽区补扫一次，仍未命中才判定无碎片线索
+            row, conclusive = self._shard_row_center()
+            if row is None and not conclusive:
+                # 扫描不可判定（详情页未渲染完/窗口被遮挡抓帧异常——实机 19:20 案例）：
+                # 隔 1.5 秒宽区补扫一次，读到碎片行继续，仍读不到按无碎片跳过并取证
                 self.sleep(1.5)
-                hits = self.ocr(match=re.compile('式神碎片'),
-                                box=self.box_of_screen(0.46, 0.34, 0.80, 0.82), threshold=0.05)
-                if hits:
-                    best = max(hits, key=lambda b: b.confidence)
+                texts = self.ocr(box=self.box_of_screen(0.46, 0.34, 0.80, 0.82),
+                                 threshold=0.05) or []
+                shard = [b for b in texts if '式神碎片' in b.name]
+                if shard:
+                    best = max(shard, key=lambda b: b.confidence)
                     h = self.frame.shape[0]
                     row = (best.y + best.height / 2) / h
+                    conclusive = True
+                else:
+                    conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
             if row is None:
-                self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过",
-                              screenshot=True)
+                if conclusive:
+                    self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过",
+                                  screenshot=True)
+                else:
+                    self.log_warning("线索区始终未读出任何类型标签（页面异常），按无碎片跳过",
+                                     screenshot=True)
                 self.close_target_page()
                 self.count += 1
                 continue
