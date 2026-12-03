@@ -7,19 +7,30 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-# 与 test_smoke 相同的框架引入兜底：unittest 按字母序收集，本模块可能先于 test_smoke
-# 被导入，因此必须自带路径探测（默认安装位置的 working/ok）
+# 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
+OK_AVAILABLE = False
 try:
     import ok  # noqa: F401
+    OK_AVAILABLE = True
 except ImportError:
     _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
                              "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
     if os.path.isdir(os.path.join(_fallback, "ok")):
         sys.path.append(_fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
 
-from ok.util import config as ok_config  # noqa: E402
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+
+    from ok.util import config as ok_config  # noqa: E402
 
 
+@_requires_ok
 class BatchStoreTest(unittest.TestCase):
     """batch.json 存取：临时目录隔离，覆盖批次管理与项顺序语义。"""
 
@@ -134,6 +145,7 @@ class BatchStoreTest(unittest.TestCase):
         self.assertEqual(data["batches"][0]["items"], [])
 
 
+@_requires_ok
 class FindBatchProblemsTest(unittest.TestCase):
     """启动前校验：任务存在 + 档案存在，失效项全部列出（档案被删防护）。"""
 
@@ -176,6 +188,7 @@ class FindBatchProblemsTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)                     # 删除后立即判失效
 
 
+@_requires_ok
 class BatchProfilesTest(unittest.TestCase):
     """批次即「一键多任务」的配置档案：BatchProfiles 与 ConfigProfiles 同接口同语义。"""
 
@@ -249,6 +262,7 @@ class BatchProfilesTest(unittest.TestCase):
             [{"task": "一键多任务", "profile": "日常批"}], self._tmp.name), [])
 
 
+@_requires_ok
 class BatchGuardsTest(unittest.TestCase):
     """数据层防呆：重名拒绝、批次项类型校验、空白名不误报、只读不落盘。"""
 

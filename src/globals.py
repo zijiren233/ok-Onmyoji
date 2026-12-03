@@ -4,7 +4,7 @@ import re
 
 from PySide6.QtCore import QObject
 
-from ok import Logger, get_path_relative_to_exe
+from ok import Logger
 
 logger = Logger.get_logger(__name__)
 
@@ -12,8 +12,9 @@ logger = Logger.get_logger(__name__)
 # TASK_MAP 驱动两处编排入口：「计划任务」面板（src/ui/ScheduleTab.py 的调度行）与
 # 计划任务引擎（src/tasks/ScheduledTasksRunner.py）。键名必须与任务的 self.name
 # 完全一致，否则按名查表落空。
-# 注意：并非所有 onetime 任务都收录于此——需要手动前置的任务（如斗技需先手动设置
-# 上阵顺序）、工具型任务（重启游戏）有意排除；新增可编排任务在下方同时补 import 与表项。
+# 注意：并非所有 onetime 任务都收录于此——有意排除的：斗技（需先手动设置上阵顺序）、
+# 悬赏/觉醒/英杰（onetime 专用任务，未纳入无人值守调度）、工具型任务（重启游戏/
+# 自动登录/自动恢复）；新增可编排任务在下方同时补 import 与表项。
 from src.tasks.DailyTask import DailyTask
 from src.tasks.ExplorationTask import ExplorationTask
 from src.tasks.DelegationTask import DelegationTask
@@ -191,7 +192,8 @@ def migrate_packed_task_configs(configs_dir):
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+                logger.warning(f"任务配置读取失败（跳过迁移）：{path}: {e}")
                 continue
             if not isinstance(data, dict):
                 continue
@@ -213,16 +215,9 @@ class Globals(QObject):
     def __init__(self, exit_event):
         super().__init__()
         self.logged_in = False       # 是否已进入游戏
-        self.onetime_failed = False  # 手动任务运行失败（备用恢复标记，恢复任务当前未启用）
-        self.schedule_failed = False # 调度触发的任务失败（备用恢复标记，恢复任务当前未启用）
+        self.onetime_failed = False  # 手动任务运行失败（「自动恢复」TriggerTask 消费；默认关闭）
+        self.schedule_failed = False # 调度触发的任务失败（「自动恢复」TriggerTask 消费；默认关闭）
         self.failed_task = ""        # 最近失败的任务名
         self.fail_count = {}         # {任务名: 连续失败次数}
-        self.pending_tasks = []      # 待续跑的任务列表（备用，配合恢复任务使用）
+        self.pending_tasks = []      # 待续跑的任务列表（「自动恢复」TriggerTask 消费；默认关闭）
         self.home_ui = 2             # 庭院皮肤：1=旧皮肤，2=新皮肤（默认）
-
-        from src.state import StateManager
-        from ok import Config as OkConfig
-        state_path = os.path.join(
-            getattr(OkConfig, "config_folder", "configs"), "daily_state.json"
-        )
-        self.state = StateManager(get_path_relative_to_exe(state_path))

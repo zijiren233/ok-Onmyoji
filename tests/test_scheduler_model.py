@@ -8,21 +8,32 @@ from datetime import datetime, timedelta
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-# 与 test_smoke 相同的框架引入兜底：unittest 按字母序收集，本模块可能先于 test_smoke
-# 被导入，因此必须自带路径探测（默认安装位置的 working/ok）
+# 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
+OK_AVAILABLE = False
 try:
     import ok  # noqa: F401
+    OK_AVAILABLE = True
 except ImportError:
     _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
                              "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
     if os.path.isdir(os.path.join(_fallback, "ok")):
         sys.path.append(_fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
 
-from ok.util import config as ok_config  # noqa: E402
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+
+    from ok.util import config as ok_config  # noqa: E402
 
 # 2026-12-03=周四、12-04=周五、12-11=周五、12-13=周日（isoweekday 4/5/5/7）
 
 
+@_requires_ok
 class CronTest(unittest.TestCase):
 
     def test_parse_and_validate(self):
@@ -86,6 +97,7 @@ class CronTest(unittest.TestCase):
         self.assertEqual(times[2], datetime(2026, 12, 6, 8, 0))
 
 
+@_requires_ok
 class ExpandTest(unittest.TestCase):
     """时间线展开：按天/按周、禁用行排除、高频截断与「每天固定」判定。"""
 
@@ -133,6 +145,7 @@ class ExpandTest(unittest.TestCase):
         self.assertEqual(len(week[friday]), 50)
 
 
+@_requires_ok
 class StoreTest(unittest.TestCase):
     """schedule.json 存取（v2 多方案）：临时目录隔离，含行操作与方案切换语义。"""
 

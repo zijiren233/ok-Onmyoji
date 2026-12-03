@@ -49,8 +49,8 @@ def install_window_flicker_fix():
             if self.visible and self.device_manager and self.device_manager.executor:
                 try:
                     self.device_manager.executor.resume()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug(f"窗口尺寸稳定化：executor resume 失败（忽略）: {e}")
 
     hwnd_mod.HwndWindow.do_update_window_size = stable_do_update
 

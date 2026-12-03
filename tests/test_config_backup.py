@@ -8,20 +8,31 @@ from datetime import datetime, timedelta
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-# 与 test_smoke 相同的框架引入兜底：unittest 按字母序收集，本模块可能先于 test_smoke
-# 被导入，因此必须自带路径探测（默认安装位置的 working/ok）
+# 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
+OK_AVAILABLE = False
 try:
     import ok  # noqa: F401
+    OK_AVAILABLE = True
 except ImportError:
     _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
                              "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
     if os.path.isdir(os.path.join(_fallback, "ok")):
         sys.path.append(_fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
 
-from ok.util import config as ok_config  # noqa: E402
-from ok.util.file import read_json_file, write_json_file  # noqa: E402
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+
+    from ok.util import config as ok_config  # noqa: E402
+    from ok.util.file import read_json_file, write_json_file  # noqa: E402
 
 
+@_requires_ok
 class BackupTest(unittest.TestCase):
     """备份构建/导入：临时目录隔离，重点验证档案依赖校验。"""
 

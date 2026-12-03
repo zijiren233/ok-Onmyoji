@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 
@@ -6,15 +7,22 @@ from ok import ConfigOption
 
 from src.tasks.VerifyTasks import VERIFY_CLASSES
 
+logger = logging.getLogger(__name__)
+
 # 本地源码运行显示 dev；发布时由 CI 写入 Tag，deploy.py 本地部署会写入 dev-<分支>
 version = "dev"
 
 
 def _get_instance_id():
-    """从命令行 --instance N 或环境变量 OK_INSTANCE 获取实例编号，默认 1。"""
+    """从命令行 --instance N 或环境变量 OK_INSTANCE 获取实例编号，默认 1；
+    非法值（如 --instance abc）告警后按默认处理，不阻断启动。"""
     for i, arg in enumerate(sys.argv):
         if arg == '--instance' and i + 1 < len(sys.argv):
-            return int(sys.argv[i + 1])
+            try:
+                return int(sys.argv[i + 1])
+            except ValueError:
+                logger.warning(f"非法的 --instance 值 {sys.argv[i + 1]!r}，按默认实例 1 处理")
+                break
     env = os.environ.get("OK_INSTANCE", "")
     return int(env) if env.isdigit() else 1
 
@@ -42,7 +50,7 @@ def make_bottom_right_black(frame):
         frame[start_y:height, start_x:width] = black_rect
         return frame
     except Exception as e:
-        print(f"Error processing frame: {e}")
+        logger.warning(f"右下角涂黑处理失败（跳过）: {e}")
         return frame
 
 
@@ -140,6 +148,7 @@ config = {
         ["src.tasks.GoryouRealmTask", "GoryouRealmTask"],
         ["src.tasks.BondlingTask", "BondlingTask"],
         ["src.tasks.HeroTask", "HeroTask"],
+        ["src.tasks.SekijiTask", "SekijiTask"],
 
         # ── 周常 ──
         ["src.tasks.SecretTask", "SecretTask"],

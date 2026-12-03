@@ -8,6 +8,7 @@
 
 - **多开与独立配置**：内置多开助手页签，支持同时控制多个账号窗口，配置、日志、状态各自隔离。
 - **计划任务（cron 定时调度）**：可视化 cron 排班，按优先级自动执行，支持每行挂配置档案、立即运行与作息限制。
+  可编排范围见 `src/globals.py` 的 `TASK_MAP`；斗技/悬赏/觉醒/英杰等 onetime 专用任务不在调度范围。
 - **一键多任务（批次顺序执行）**：把多个任务组成批次按列表顺序自动批跑，批次即配置档案（可保存多套），计划任务也能挂批次定时执行。
 - **配置档案与任务收藏**：单个任务可保存多份命名配置一键切换；常用任务支持收藏与置顶。
 - **配置备份**：任务级导入/导出（含全部档案），「配置备份」页一键导出/导入全局备份（任务配置、档案、调度方案、批次）。
@@ -80,7 +81,6 @@ python deploy.py --branch full-fixed --mirror https://gh-proxy.com/
 │   ├── bootstrap.py         启动装配与框架补丁入口
 │   ├── config.py            应用与任务注册表
 │   ├── globals.py           全局运行态与可编排任务映射
-│   ├── state.py             每日状态持久化
 │   ├── task_profiles.py     任务配置档案读写（文件档案与批次档案）
 │   ├── scheduler_model.py   计划任务调度方案读写
 │   ├── batch_model.py       一键多任务批次读写与整批校验
@@ -93,7 +93,7 @@ python deploy.py --branch full-fixed --mirror https://gh-proxy.com/
 ├── assets/                  模板图片与 COCO 标注
 ├── i18n/                    多语言翻译目录
 ├── tools/                   开发辅助脚本（坐标拾取等）
-└── tests/                   冒烟测试（python -m unittest discover tests）
+└── tests/                   单元/契约测试（python -m unittest discover tests）
 ```
 
 ## 构建与发布
