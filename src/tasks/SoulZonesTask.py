@@ -1,14 +1,19 @@
 import re
 
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
+from src.tasks.mixins.home_buff import HomeBuffMixin
+from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
-class SoulZonesTask(BaseTeamDungeonTask):
+class SoulZonesTask(TeamHubNavigator, HomeBuffMixin, BaseTeamDungeonTask):
     """御魂八岐大蛇（俗称魂土）：组队/单人/队员骨架复用 BaseTeamDungeonTask。
 
     与觉醒流程的差异通过类属性与钩子覆写表达：锁区域、队友等待 60s、
     建房走「创建队伍」、开战直接点击、首场结算多一步「发现宝藏」弹窗、
     队长结束走 Back_Home、单人结算走 Treasure 双识别。
+    队长组队入口双路（试点）：场景=御魂选层页点「组队」（默认，进大厅自动预选
+    目标，157/158/159 实证）；大厅=庭院底栏「组队」进大厅左列选目标（154-156/
+    164-167 实证交互机制，走 TeamHubNavigator，默认值保守取场景待实机验证）。
     """
     # 运行小结标题
     SUMMARY_TITLE = "御魂小结"
@@ -22,6 +27,9 @@ class SoulZonesTask(BaseTeamDungeonTask):
   等不齐 60 秒记缺席收队返回。
 - 「挑战层」可选八岐大蛇 13 层中的最高四档：拾层=第10层、悲鸣=第11层、神罚=第12层、
   虚无=第13层；悲鸣/神罚/虚无可配专用队伍名，拾层用通用队伍名。
+- 队长「组队入口」可选：场景（默认）=御魂选层页点「组队」，进大厅自动预选目标；
+  大厅=回庭院底栏点「组队」进组队大厅左列选御魂+层数建队（操作路径更短，
+  仍处试点，任一步失败即结束不回落，遇到问题请改回场景）。
 - 御魂选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
   队伍名换队（悲鸣/神罚/虚无优先取各自的专用队伍名），失败即结束任务；
   队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
@@ -34,7 +42,8 @@ class SoulZonesTask(BaseTeamDungeonTask):
                 ("title", "队长流程"),
                 ("step", "进探索 → 开加成 → 底栏「御魂」→ 御魂页点八岐大蛇"),
                 ("step", "下滑两屏 → 点所选层（拾层/悲鸣/神罚/虚无）"),
-                ("step", "组队：点「组队」→ 创建队伍 → 不公开/仅邀请"),
+                ("step", "组队：场景路 点「组队」→ 创建队伍 → 不公开/仅邀请",
+                 "「组队入口」选大厅则改走：庭院底栏「组队」→ 大厅左列选御魂+所选层 → 创建队伍（不公开默认已勾，复核一遍）"),
                 ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
                     ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
@@ -88,10 +97,12 @@ class SoulZonesTask(BaseTeamDungeonTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-八岐大蛇"
+        self._hub_room_ready = False
         self.description = ("御魂八岐大蛇（俗称魂土）挂机：可选挑战层 拾层(第10层)/悲鸣(第11层)/"
                             "神罚(第12层)/虚无(第13层)，支持队长组队、队员跟随、单人三种模式")
         self.default_config.update({
             "Soul Zones": "悲鸣",
+            "Team Entry": "场景",
             "Moans Team": "",
             "Judgement Team": "",
             "Nothingness Team": "",
@@ -99,6 +110,10 @@ class SoulZonesTask(BaseTeamDungeonTask):
         self.config_description.update({
             "Soul Zones": "选择挑战的八岐大蛇层数：拾层=第10层、悲鸣=第11层、神罚=第12层、"
                           "虚无=第13层；悲鸣/神罚/虚无可配专用队伍名，拾层用通用队伍名",
+            "Team Entry": "队长模式组队入口：场景（默认）=御魂选层页点「组队」，进大厅自动预选"
+                          "目标、创建队伍弹窗直接带好参数（实测最稳）；大厅=回庭院底栏点「组队」"
+                          "进组队大厅左列选御魂+所选层建队（路径更短，仍处试点，任一步失败即"
+                          "结束不回落）；仅队长模式生效，单人/队员模式不受影响",
             "Team Name": "通用队伍预设名称：所选层（悲鸣/神罚/虚无）未配置专用队伍名时使用",
             "Moans Team": "悲鸣专用队伍预设名称（游戏内「队伍预设」里的名字），留空则使用上方通用队伍名",
             "Judgement Team": "神罚专用队伍预设名称，留空则使用上方通用队伍名",
@@ -114,6 +129,10 @@ class SoulZonesTask(BaseTeamDungeonTask):
                     "神罚": ["Judgement Team"],
                     "虚无": ["Nothingness Team"],
                 },
+            },
+            "Team Entry": {
+                "type": "drop_down",
+                "options": ["场景", "大厅"],
             },
         })
 
@@ -259,5 +278,36 @@ class SoulZonesTask(BaseTeamDungeonTask):
             )
         return result
 
-    # 基类 _run_impl 调用的副本导航钩子
-    dungeon_page = SoulZones_page
+    # ---------- 队长组队入口双路（场景默认 / 大厅试点） ----------
+
+    def dungeon_page(self):
+        """基类 _run_impl 的副本导航钩子：队长+「大厅」入口走组队大厅建队链
+        （开加成 → 底栏「组队」→ 左列选御魂+所选层 → 创建队伍），其余（场景入口、
+        单人、队员）保持原御魂选层页导航。大厅路任一步失败即 False，不回落场景路
+        （失败即败口径；此时仍在大厅/庭院，由基类统一收尾）。大厅路建队成功后置
+        _hub_room_ready，leader_page 据此跳过场景建队链直接交给 invitation()。
+        大厅路不进探索地图，加成改在庭院开（HomeBuffMixin 场景自适应入口）。"""
+        if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") == "大厅":
+            if self.open_buff(self.config.get("Buff Enable", [])):
+                self.log_info("open buff")
+            else:
+                self.log_info("not open buff")
+            zone = self.config["Soul Zones"]
+            if not self.open_hub():
+                return False
+            if not self.select_target("御魂", zone):
+                return False
+            if not self.create_team("御魂", zone):
+                return False
+            self._hub_room_ready = True
+            return True
+        return self.SoulZones_page()
+
+    def leader_page(self):
+        """大厅路已在协战房间（dungeon_page 内建队完成）：跳过场景「组队→创建队伍」
+        链，直接进入邀请阶段；场景路原样走基类逻辑。"""
+        if getattr(self, "_hub_room_ready", False):
+            self._hub_room_ready = False
+            self.log_info("大厅路已在房间，跳过场景建队")
+            return True
+        return super().leader_page()
