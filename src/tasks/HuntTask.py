@@ -7,18 +7,41 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 class HuntTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动：一场打完即收工，移除无效的「挑战时限」选项
     TEAM_SESSION = True     # 寮内狩猎战是多人玩法（带协战、全寮一起打），休息/摸鱼/抖动一律不做
+    # ---------- 换队：狩猎战详情页底部「队伍预设」面板 ----------
+    # 74 号实拍（1920x1080）量取：入口在页面底部「阴阳术/队伍预设/式神录」图标行，
+    # 面板居中弹出：左栏分组（默认分组-分组7 连续可见到 y≈0.80 且可滚动）、
+    # 右侧预设卡片列、底部「出战」；与觉醒/御魂选层页同一面板布局。
+    _PRESET_ENTRY_BOX = (0.70, 0.92, 0.79, 0.985)   # 底部「队伍预设」文字
+    _PRESET_ENTRY_POINT = (0.744, 0.908)            # 入口图标中心（OCR 框偏低，点图标不点文字框）
+    _PRESET_GROUP_BOX = (0.465, 0.33, 0.535, 0.81)  # 面板左栏分组按钮列
+    _PRESET_NAME_BOX = (0.565, 0.30, 0.665, 0.72)   # 面板右侧预设卡片名称列
+    _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
+    # 详情页「挑战」按钮（74 号实拍 (0.878,0.825,0.960,0.907)）；今日打完变「已挑战」（78 号）
+    DETAIL_CHALLENGE_BOX = (0.87, 0.81, 0.97, 0.92)
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 寮内狩猎战（每周一~周四）：进阴阳寮 → 狩猎战入口 → 点挑战 → 准备 → 一场打完收工。
 多人玩法（TEAM_SESSION）：全程不做休息/摸鱼/输入抖动（队友会干等），因此也没有伪装人类选项。
-不支持更换协战式神。"""
+## 要点
+- 预设换队：开启后在狩猎战详情页底部「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍，
+  可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打。
+- 今日已挑战（按钮位变「已挑战」）直接按完成收尾。
+- 绿标位：战斗中点选指定号位集火；六式神站位随战斗推进偏移，号位点仅供参考。"""
     FLOW_CHART = [
         ("start", "启动：日常-寮内-狩猎战"),
         ("step", "回主页"),
         ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
-        ("step", "点「挑战」→ 确认进战斗准备页（扫「预设|加成」）"),
-        ("step", "点「准备」→ 检测自动（狩猎协战绿标 6 点位）"),
-        ("step", "等胜利横幅（战斗耗时上限）", "没等到 → 战斗失败 return False"),
+        ("dec", "按钮位已是「已挑战」?", [
+            ("是", [("step", "今日已完成，直接收尾")]),
+            ("否", [
+                ("dec", "开启「预设换队」?", [
+                    ("是", [("step", "详情页「队伍预设」面板按「队伍名」选队出战", "失败直接结束任务")]),
+                    ("否", []),
+                ]),
+                ("step", "点「挑战」→ 准备页点「准备」→ 检测自动"),
+                ("step", "等胜利横幅（战斗耗时上限）", "没等到 → 战斗失败 return False"),
+            ]),
+        ]),
         ("step", "Back_Home"),
         ("end", "结束"),
     ]
@@ -26,18 +49,20 @@ class HuntTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狩猎战"
-        self.description = "寮内狩猎战，每周一~周四开放。暂不支持更换协战式神；多人玩法全程不休息、不摸鱼（队友会干等）"
+        self.description = "寮内狩猎战，每周一~周四开放。多人玩法全程不休息、不摸鱼（队友会干等）"
         self.default_config.update({
             "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
-            "Preset Enable": "预设换队：狩猎战页面的「队伍预设」选队出战会同时替换御魂和队伍。"
-                             "面板自动选队接入中：开启后暂按当前锁定阵容继续（换队未生效）",
+            "Preset Enable": "预设换队：在狩猎战详情页底部「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍，"
+                             "可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打",
+            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
         })
-        # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类；
-        # 面板换队未接入，队伍名/分组名先不上界面（接入时随面板流程一并声明）
-        self._drop_config_keys("AttackNumber", "Team Name", "Group Name",
-                               "Humanize Enable", "Humanize Min", "Humanize Max")
+        # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
+        self._drop_config_keys("AttackNumber", "Humanize Enable", "Humanize Min", "Humanize Max")
         self.green = {
             1: (0.04, 0.59),
             2: (0.23, 0.43),
@@ -46,10 +71,18 @@ class HuntTask(BaseBattleTask):
             5: (0.44, 0.92),
             6: (0.2, 0.71),
         }
+
+    def switch_team_by_page_preset(self, team_name, group_name=""):
+        """在狩猎战详情页底部「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX)
+
     def run(self):
         self._humanize_reset()
         self.in_home_and_back()
-        self._warn_preset_panel_pending("狩猎战")
 
         if not self.hunt_page():
             self.log_warning("没有进入狩猎战页面")
@@ -95,7 +128,24 @@ class HuntTask(BaseBattleTask):
             return False
     def battle(self):
         self.sleep(1)
-        self.click_rect_random((0.89, 0.8, 0.96, 0.94))
+        # 今日已挑战（78 号实拍按钮位变「已挑战」）：直接按完成收尾，不再开战
+        if self.wait_ocr(match=re.compile('已挑战'),
+                         box=self.box_of_screen(*self.DETAIL_CHALLENGE_BOX),
+                         raise_if_not_found=False, time_out=2):
+            self.log_info("今日狩猎战已挑战，无需再打")
+            return True
+        if self.config.get("Preset Enable"):
+            # 详情页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；
+            # 识别失败或未填队伍名按失败收尾，绝不按当前阵容硬打
+            team_name = self._preset_team_name()
+            if not team_name:
+                self.log_warning("开启了预设换队但未填队伍名，结束狩猎战")
+                return False
+            group_name = str(self.config.get("Group Name") or "").strip()
+            if not self.switch_team_by_page_preset(team_name, group_name=group_name):
+                self.log_warning("狩猎战「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
+                return False
+        self.click_rect_random(self.DETAIL_CHALLENGE_BOX)
         self.log_info("点击挑战")
         if self.wait_ocr(match=re.compile("预设|加成"),time_out=6,
                          box=self.box_of_screen(0.0, 0.89, 0.14, 1),

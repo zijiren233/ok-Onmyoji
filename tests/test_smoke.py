@@ -276,7 +276,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertNotIn(key, keys(t), f"{cls.__name__} 不应声明 {key}")
 
         # 页面「队伍预设」面板类（已接入）：开关 + 队伍名 + 分组名
-        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask,
+        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask,
                        AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
         for cls in panel_tasks:
             t = cls(_stub_executor(), None)
@@ -285,7 +285,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
 
         # 面板未接入的 pending 任务：只保留开关供诚实告警，队伍名/分组名不上界面
-        for cls in (HuntTask, UberBossTask):
+        for cls in (UberBossTask,):
             t = cls(_stub_executor(), None)
             self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")
             for key in ("Team Name", "Group Name"):
