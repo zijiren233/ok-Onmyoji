@@ -134,12 +134,23 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _shard_row_center(self):
         """目标详情页线索行自上而下找「式神碎片」类型标签（81/82：类型列 x 0.501-0.582，
-        行 y 中心 0.417/0.523/0.629/0.732），返回该行 y 中心；没有返回 None。"""
+        行 y 中心 0.417/0.523/0.629/0.732）。先按固定行槽逐行找（快）；未命中再整片
+        线索区扫两次兜底（实机有卡的标签位置偏出固定槽位曾误跳过，19:20 卡3），
+        命中时返回标签自身的 y 中心（前往按钮与标签同行，按标签 y 定位更稳）；
+        没有返回 None。"""
         for yc in self.CLUE_ROW_CENTERS:
             if self.wait_ocr(match=re.compile('式神碎片'),
                              box=self.box_of_screen(0.49, yc - 0.048, 0.62, yc + 0.048),
                              raise_if_not_found=False, time_out=0.6):
                 return yc
+        for _ in range(2):
+            hits = self.ocr(match=re.compile('式神碎片'),
+                            box=self.box_of_screen(0.46, 0.34, 0.80, 0.82))
+            if hits:
+                best = max(hits, key=lambda b: b.confidence)
+                _, h = self.frame.shape[:2]
+                return (best.y + best.height / 2) / h
+            self.sleep(1)
         return None
 
     def _claim_ready(self):
