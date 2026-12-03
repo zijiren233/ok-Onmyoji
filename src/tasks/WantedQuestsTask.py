@@ -21,7 +21,9 @@ class WantedQuestsTask(BaseBattleTask):
     CLUE_TYPE_COL = (0.49, 0.37, 0.61, 0.78)
     GO_COL = (0.83, 0.37, 0.90, 0.78)
     # ── 碎片副本页「队伍预设」面板（83/84 号实拍，与 74 狩猎详情页同族骨架只量偏移）──
-    _PRESET_ENTRY_BOX = (0.70, 0.92, 0.81, 1.0)     # 底部「队伍预设」文字标签
+    # 入口搜索框必须罩住整行合并标签（实机 OCR 把「阴阳术队伍预设式神录」读成一行
+    # conf 1.00，窄框会从中间切断导致正则匹配不到——19:36 实测教训）
+    _PRESET_ENTRY_BOX = (0.60, 0.92, 0.88, 1.0)     # 底部图标行整排文字
     _PRESET_ENTRY_POINT = (0.742, 0.90)             # 入口图标中心（OCR 框偏低，点图标不点文字框）
     _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
     _PRESET_NAME_BOX = (0.54, 0.19, 0.67, 0.72)     # 预设卡片名称列（右界避开人数/菜单图标列）
@@ -204,6 +206,14 @@ class WantedQuestsTask(BaseBattleTask):
             self._claim_ready()
 
             if self.count == 1 and self._coop_on_first_card():
+                self.count += 1
+                continue
+
+            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（87 号实拍）在卡位上预判，
+            # 命中直接跳过，不再白点一次等 3 秒超时
+            if self.find_one('Wanted_Sealed', threshold=0.75,
+                             box=self.box_of_screen(*self.CARD_ROWS[self.count])):
+                self.log_info(f"第 {self.count} 张已封印，跳过")
                 self.count += 1
                 continue
 

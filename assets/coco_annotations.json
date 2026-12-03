@@ -557,6 +557,12 @@
             "file_name": "images/manual_Courtyard_ChuYuMingJing_Original.png",
             "width": 2560,
             "height": 1440
+        },
+        {
+            "id": 215,
+            "file_name": "images/manual_WantedSealedList.png",
+            "width": 1920,
+            "height": 1080
         }
     ],
     "annotations": [
@@ -2379,6 +2385,19 @@
             ],
             "area": 26680,
             "iscrowd": 0
+        },
+        {
+            "id": 249,
+            "image_id": 215,
+            "category_id": 248,
+            "bbox": [
+                707,
+                389,
+                105,
+                345
+            ],
+            "area": 36225,
+            "iscrowd": 0
         }
     ],
     "categories": [
@@ -3080,6 +3099,11 @@
         {
             "id": 247,
             "name": "Home_Town2",
+            "supercategory": ""
+        },
+        {
+            "id": 248,
+            "name": "Wanted_Sealed",
             "supercategory": ""
         }
     ]

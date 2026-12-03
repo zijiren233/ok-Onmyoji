@@ -158,7 +158,7 @@ class BaseBattleTask(BaseOmjTask):
                 if not self.wait_ocr(match=re.compile(entry_text),
                                      box=self.box_of_screen(*entry_box),
                                      raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
-                    self.log_warning(f"找不到页面「{entry_text}」入口")
+                    self.log_warning(f"找不到页面「{entry_text}」入口", screenshot=True)
                     return False
                 self.click_relative(*entry_point, after_sleep=1)
                 if self.wait_until(panel_open, time_out=2, settle_time=0, raise_if_not_found=False):
@@ -166,11 +166,11 @@ class BaseBattleTask(BaseOmjTask):
                 if attempt < 2:
                     self.log_info(f"点了「{entry_text}」但面板没弹出，再点一次")
             else:
-                self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）")
+                self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）", screenshot=True)
                 return False
         if not self.wait_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
                              raise_if_not_found=False, time_out=4):
-            self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）")
+            self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）", screenshot=True)
             return False
 
         if group_name:
@@ -196,7 +196,8 @@ class BaseBattleTask(BaseOmjTask):
                 self._swipe(mid_x, name_box[3] - 0.08, mid_x, name_box[1] + 0.06, 0.4)
                 self.sleep(0.9)
         if target is None:
-            self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败")
+            self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
+                             screenshot=True)
             close_panel()
             return False
 
