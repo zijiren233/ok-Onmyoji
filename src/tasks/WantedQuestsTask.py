@@ -121,13 +121,14 @@ class WantedQuestsTask(BaseBattleTask):
 
     def close_target_page(self):
         """关闭目标详情页回列表页：右上角粉色 X（90 号实拍 (0.905,0.155,0.955,0.215)，
-        与 81 号 (0.91,0.10,0.96,0.15) 两个位置轮换点）；以「悬赏目标」标题消失为关闭
-        判据——列表页与详情页顶部都有「悬赏封印」标题，不能用它判定（曾误判已关闭）。"""
+        与 81 号 (0.91,0.10,0.96,0.15) 两个位置轮换点）；以详情标题（悬赏目标/自己击败，
+        协作卡是后者）消失为关闭判据——列表页与详情页顶部都有「悬赏封印」标题，
+        不能用它判定（曾误判已关闭）。"""
         for attempt in range(4):
             self.click_rect_random((0.90, 0.14, 0.97, 0.22) if attempt % 2 == 0
                                    else (0.90, 0.09, 0.97, 0.16))
             self.sleep(0.8)
-            if not self.wait_ocr(match=re.compile('悬赏目标'),
+            if not self.wait_ocr(match=self._DETAIL_TITLE_RE,
                                  box=self.box_of_screen(0.48, 0.225, 0.79, 0.275),
                                  raise_if_not_found=False, time_out=0.8):
                 return True
@@ -136,6 +137,10 @@ class WantedQuestsTask(BaseBattleTask):
 
     # 详情页线索类型词（81/82 实测四类 + 勾协）：类型列读出任一即证明页面渲染完成
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
+    # 详情页标题：普通卡=「悬赏目标：击败N个X」；协作卡=「自己击败XXX」（无悬赏目标，
+    # 21:42 实机——协作识别与关闭判据都要带它）
+    _DETAIL_TITLE_RE = re.compile('悬赏目标|自己击败|好友击败')
+    _COOP_TITLE_RE = re.compile('自己击败|好友击败')
 
     def _shard_row_center(self):
         """目标详情页找「式神碎片」类型行，返回 (行 y 中心或 None, 结论是否可判定)。
@@ -195,7 +200,9 @@ class WantedQuestsTask(BaseBattleTask):
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
 
     def _coop_on_first_card(self):
-        """第一张卡检测勾玉/好友协作任务：只推送提示不代打（模板对旧 UI 制作，对新卡面尽力而为）。"""
+        """第一张卡检测勾玉/好友协作任务：只推送提示不代打。旧模板对新卡面
+        （山林奇遇+红「协」标，21:39 实机）可能漏检——「好友击败/自己击败」是协作卡
+        列表独有文案（普通卡是「击败N个X」），作 OCR 兜底判据。"""
         box = self.box_of_screen(0.06, 0.20, 0.29, 0.80)
         jade = self.find_one(["Home_WantedQuests_Jade"], threshold=0.75, box=box)
         self.sleep(0.5)
@@ -208,6 +215,10 @@ class WantedQuestsTask(BaseBattleTask):
         if friend:
             self.log_warning("有需要邀请好友的任务请手动处理")
             return True
+        if self.ocr(match=re.compile('好友击败|自己击败'), box=box):
+            communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
+            self.log_warning("有勾协请手动处理（OCR 兜底识别）")
+            return True
         return False
 
     def _back_to_wanted(self):
@@ -216,22 +227,23 @@ class WantedQuestsTask(BaseBattleTask):
         return self.wanted_page()
 
     def _open_card_detail(self, index, slot):
-        """点卡打开悬赏目标详情页。战斗后刚重进列表页时页面可能仍在过渡，单次点击
+        """点卡打开详情页。战斗后刚重进列表页时页面可能仍在过渡，单次点击
         等 3 秒会被当成「已封印/异常」跳过（21:20 实机：第 4 张是全页唯一未封卡被跳过）。
+        标题正则含「自己击败/好友击败」：协作卡详情没有「悬赏目标」标题（21:42 实机）。
         未点开时先复核印章模板排除真封印，再补点一次；补点前复查标题防止详情只是
         开得慢（详情页上补点会误触「前往」列）。返回 True 表示详情页已打开。"""
         title = self.box_of_screen(0.48, 0.21, 0.79, 0.28)
         for attempt, wait in ((1, 3), (2, 4)):
             if attempt == 2:
                 # 首次点击可能只是开得慢：复查到标题就不要再点卡
-                if self.wait_ocr(match=re.compile('悬赏目标'), box=title,
+                if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=title,
                                  raise_if_not_found=False, time_out=1.5):
                     self.log_info("详情页延迟打开，继续")
                     return True
                 self.log_info("详情未打开且卡面无封印，补点一次")
             self.click_rect_random(self.CARD_ROWS[index])
             self.log_info(f"打开第 {index} 张悬赏卡" + ("（补点）" if attempt == 2 else ""))
-            if self.wait_ocr(match=re.compile('悬赏目标'), box=title,
+            if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=title,
                              raise_if_not_found=False, time_out=wait):
                 return True
             # 复核印章：真封印卡点不开是预期，直接跳过；未封印才值得补点
@@ -268,6 +280,16 @@ class WantedQuestsTask(BaseBattleTask):
                 continue
 
             if not self._open_card_detail(self.count, slot):
+                self.count += 1
+                continue
+
+            # 协作卡详情标题是「自己击败XXX」：协作不代打，推送提示后跳过
+            # （列表页勾协模板对新卡面可能漏检，这是兜底闸口）
+            if self.ocr(match=self._COOP_TITLE_RE,
+                        box=self.box_of_screen(0.48, 0.21, 0.79, 0.28)):
+                communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
+                self.log_warning("协作卡详情已打开（标题=自己击败/好友击败），不代打，跳过该卡")
+                self.close_target_page()
                 self.count += 1
                 continue
 
