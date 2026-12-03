@@ -134,10 +134,10 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _shard_row_center(self):
         """目标详情页线索行自上而下找「式神碎片」类型标签（81/82：类型列 x 0.501-0.582，
-        行 y 中心 0.417/0.523/0.629/0.732）。彩色标签白字实机置信度可能低至 ~0.1
-        （19:26 唐纸伞妖实拍全部 _10，低于默认 0.2 会被滤掉误判无碎片线索），
-        故显式放低 threshold；文本用精确正则兜住误匹配。固定槽未命中再整片线索区
-        扫两次兜底，命中返回标签自身 y 中心（前往按钮与标签同行）；没有返回 None。"""
+        行 y 中心 0.417/0.523/0.629/0.732）。先按固定行槽逐行找（快）；未命中再整片
+        线索区扫两次兜底（个别卡标签可能偏出固定槽位），命中返回标签自身 y 中心
+        （前往按钮与标签同行，按标签 y 定位更稳）；threshold 放低仅作保险，
+        文本用精确正则兜住误匹配。没有返回 None。"""
         for yc in self.CLUE_ROW_CENTERS:
             if self.wait_ocr(match=re.compile('式神碎片'),
                              box=self.box_of_screen(0.49, yc - 0.048, 0.62, yc + 0.048),
@@ -219,7 +219,14 @@ class WantedQuestsTask(BaseBattleTask):
 
             row = self._shard_row_center()
             if row is None:
-                self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过")
+                # 实机卡3（19:20）整轮扫空但页面实际有碎片行：扫描窗口撞上游戏窗口
+                # 被遮挡（17.939 visible:False），抓帧不可用；稳 1.5 秒完整重扫一次，
+                # 两次都扫不到才判定无碎片线索，并留截图取证
+                self.sleep(1.5)
+                row = self._shard_row_center()
+            if row is None:
+                self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过",
+                              screenshot=True)
                 self.close_target_page()
                 self.count += 1
                 continue
