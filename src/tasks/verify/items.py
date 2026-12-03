@@ -92,7 +92,7 @@ class VerifyEnterScene(VerifyTask):
     def verify(self):
         self.in_home_and_back()
         # Exploration_page 停在章节详情页，需点击右下角「探索」进入章节场景
-        if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=False)):
+        if not self.check("进入困28章节详情页", self.Exploration_page()):
             return False
         if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):
             return False
@@ -221,7 +221,7 @@ class VerifySceneProbe(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=False)):
+        if not self.check("进入困28章节详情页", self.Exploration_page()):
             return False
         if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):
             return False
@@ -580,7 +580,8 @@ class VerifyOneFight(VerifyTask):
         self.count = 1
         try:
             # Exploration_page 停在章节详情页，需点击右下角「探索」进入章节场景
-            if not self.check("进入困28章节详情页", self.Exploration_page(open_buff=True)):
+            self._open_buff_early()  # buff 主页化：配置了 Buff Enable 则此时在主页早开
+            if not self.check("进入困28章节详情页", self.Exploration_page()):
                 return False
             if not self.check("点「探索」进入章节场景", self.enter_chapter_scene()):
                 return False
@@ -613,7 +614,8 @@ class VerifyOneLap(VerifyTask):
         # 困28队伍由游戏内「自动轮换」管理，此处不切预设
         before = after = None
         try:
-            if not self.check("进入困28详情页", self.Exploration_page(open_buff=True, hard=False)):
+            self._open_buff_early()  # buff 主页化：配置了 Buff Enable 则此时在主页早开
+            if not self.check("进入困28详情页", self.Exploration_page(hard=False)):
                 return False
             before = self._tickets_ocr_now()
             self.check("选中困难难度页签（画面仍在详情页）", self.select_hard_mode())
@@ -622,7 +624,7 @@ class VerifyOneLap(VerifyTask):
         finally:
             self.close_buff_after_task()
         self.in_home_and_back()
-        if self.Exploration_page(open_buff=False, hard=False):
+        if self.Exploration_page(hard=False):
             after = self._tickets_ocr_now()
             self.Back_Home()
         self.log_info(f"突破券 {before} → {after}")

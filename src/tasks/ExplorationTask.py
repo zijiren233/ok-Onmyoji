@@ -16,8 +16,11 @@ class ExplorationTask(BuffBattleTask):
 困难二十八章探索：队长组队带好友打、队员跟随进战、单人不组队三种模式；场内自动找怪
 （Boss 优先、同框候选随机选点）、自动领宝箱/卷轴、场景自动退出后自动回详情页续圈。
 ## 要点
-- **困 28 队伍由游戏内「自动轮换」管理**：任务只确保轮换开关已打开（首圈白度检测），
-  前提是用户先在游戏里设置好轮换队伍。
+- **加成在主页庭院提前开启**：任务开头直接点庭院「加成」灯笼开加成（加成面板主页化），
+  进探索后不再重复开。
+- **困 28 队伍由游戏内「自动轮换」管理**：「自动轮换」配置开启（默认）时任务只确保轮换
+  开关已打开（首圈白度检测），前提是用户先在游戏里设置好轮换队伍；选「关」则整段跳过
+  轮换检测（不会主动关闭轮换）。
 - 连续点怪未进战斗 → 快速失败并识别原因：体力不足（只提示）／今日次数上限（标记后
   干净收尾，明天恢复）；连续 5 次放弃本阶段；探索连续失败 3 次中止任务+推送。
 - 宝箱=剩余可领时间制，图标在即可点；「获得奖励」卷轴只点左上空白关闭（点屏幕中心会
@@ -28,11 +31,11 @@ class ExplorationTask(BuffBattleTask):
         ("dec", "身份（队长/队员/单人）?", [
             ("队长", [
                 ("title", "队长流程"),
-                ("step", "进探索 → 开加成 → 选困28章节"),
+                ("step", "庭院开加成 → 进探索 → 选困28章节"),
                 ("step", "组队：不公开/仅邀请 → 创建队伍 → 邀请好友", "按配置的第一个队友名字邀请（本任务仅 1 位）；「寻找队友模式」决定查找页签"),
                 ("loop", "战斗循环（挑战次数场 / 挑战时限）", [
                     ("step", "等好友进队（配置了才等）→ 点挑战进战斗"),
-                    ("step", "首圈白度检测确保「自动轮换」已开", "左下角白度检测，白占比达标即已开"),
+                    ("step", "首圈白度检测确保「自动轮换」已开", "左下角白度检测，白占比达标即已开；「自动轮换」配置选「关」时整步跳过"),
                     ("step", "首战检测自动，后续 click_green 协战标"),
                     ("step", "Find_finish 等结算", "单场失败/超时只计数继续；点怪未进战斗走快速失败"),
                     ("step", "续杯：扫「邀请|继续」→ 确定"),
@@ -41,7 +44,7 @@ class ExplorationTask(BuffBattleTask):
             ]),
             ("队员", [
                 ("title", "队员流程"),
-                ("step", "进探索开加成 → 等队长邀请（Invitation_Confirm，300s）"),
+                ("step", "庭院开加成 → 进探索等队长邀请（Invitation_Confirm，300s）"),
                 ("dec", "收到邀请?", [
                     ("是", [
                         ("step", "Member_battle：跟随进战", "不导航不滑动；Find_finish×N；失败/超时收队"),
@@ -66,7 +69,7 @@ class ExplorationTask(BuffBattleTask):
                 ("未触发", [
                     ("step", "点右下角「探索」进场景", "入口找不到 → 本阶段快速失败"),
                     ("step", "进场景探测：3 秒双信号轮询", "「本日上限」toast → 标记+本阶段失败；「轮换」出现 → 场景开；都没等到 → 10s 兜底等待"),
-                    ("step", "首圈白度检测确保「自动轮换」已开 → 开打 3 场"),
+                    ("step", "首圈白度检测确保「自动轮换」已开 → 开打 3 场", "「自动轮换」配置选「关」时整步跳过"),
                     ("step", "找怪循环：合并扫描（Boss 优先）→ 同框候选随机选点"),
                     ("note", "点怪未进战斗 → 快速失败：连续 3 次留证、识别体力不足提示、5 次推送一次；连续 5 次放弃本阶段"),
                     ("step", "Boss 战 → 小纸人宝箱清扫 → 「获得奖励」卷轴关左上 → 等落地页"),
@@ -89,11 +92,15 @@ class ExplorationTask(BuffBattleTask):
             "UserStatus": "队长",
             "Friend 1": "",
             "FindMode": "好友",
+            "Auto Rotation": "开",
         })
         self.config_description.update({
             "UserStatus": "队伍角色：队长创建队伍，队员加入队伍，单人独自挑战",
             "Friend 1": "填写要邀请的好友昵称，不邀请请留空",
             "FindMode": "邀请好友时的查找页签：好友 / 跨区 / 寮友",
+            "Auto Rotation": "游戏内「自动轮换」开关（困28队伍轮换由游戏管理）：开启时任务在首圈确保"
+                             "该开关已打开（左下角白度检测，需先在游戏里设置好轮换队伍）；"
+                             "选「关」则完全跳过轮换检测点击（不会主动关闭轮换）",
         })
         self.config_type.update({
             "UserStatus": {
@@ -103,6 +110,10 @@ class ExplorationTask(BuffBattleTask):
             "FindMode": {
                 "type": "drop_down",
                 "options": ["好友", "跨区", "寮友"],
+            },
+            "Auto Rotation": {
+                "type": "drop_down",
+                "options": ["开", "关"],
             },
         })
         # 探索队伍由游戏内「自动轮换」管理，点怪进战也没有准备界面，「预设换队」不成立（不声明相关配置）
@@ -120,6 +131,11 @@ class ExplorationTask(BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
+        # buff 主页化：任务开头此刻位于主页（庭院），提前点「加成」灯笼开启配置加成，
+        # 探索流程内（Exploration_page / 队员分支）不再在探索大地图上开加成。
+        # 实例可能被调度器跨轮复用：上一轮收尾已关加成，这里复位提前开启标记。
+        self._buff_early_done = False
+        self._open_buff_early()
 
         if self.config["UserStatus"] == "队长":
             if not self.Exploration_page():
@@ -147,10 +163,11 @@ class ExplorationTask(BuffBattleTask):
             if not self.click_explore_entrance(time_out=6):  # 使用跨皮肤探索入口定位
                 self.log_warning("找不到探索入口")
 
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("加成已开启")
-            else:
-                self.log_info("加成未开启/开启失败")
+            # buff 主页化：加成已在任务开头于主页提前开启；此处仅当提前开启失败时
+            # （此刻已在探索大地图，HomeBuffMixin 位置自适应透传探索原路径）补开一次，
+            # 保证与旧「探索途中开加成」等同的失败恢复能力，成功路径零重复开面板
+            if not self._buff_early_done:
+                self._open_buff_early()
 
             self.log_info("进入战斗")
             if self.Member_battle():
@@ -158,20 +175,17 @@ class ExplorationTask(BuffBattleTask):
             else:
                 return False
 
-    def Exploration_page(self, open_buff=True, hard=True):
-        """从主页进入探索大地图（可选开加成），点击「二十八」进入章节详情页；hard=True 时再选中左栏「困难」页签。
+    def Exploration_page(self, hard=True):
+        """从主页进入探索大地图，点击「二十八」进入章节详情页；hard=True 时再选中左栏「困难」页签。
 
         两种模式结束时均停留在章节详情页（点击「困难」不会进入章节场景，进场景由 Alone_battle 点击右下角「探索」完成）。
         hard=False 时通过右下角「探索」按钮确认详情页已落定；右上角突破券 HUD 仅在探索大地图与章节详情页可见，章节场景内不可见。
         返回是否成功落位目标状态。
+
+        buff 主页化（最终形态）：加成一律由任务开头在主页（庭院）早开（_open_buff_early），
+        本方法不再处理加成；探索大地图上的加成入口仅作位置自适应兜底保留。
         """
         self.into_explore()
-        # 循环任务决策导航传 open_buff=False：仅进详情页读突破券，加成开关由外层控制
-        if open_buff:
-            if self.open_buff(self.config.get("Buff Enable", [])):
-                self.log_info("加成已开启")
-            else:
-                self.log_info("加成未开启/开启失败")
         if not self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.81, 0.61, 0.95, 0.70)):
             self.log_info('探索大地图未识别到「二十八」章节入口')
         if not hard:
@@ -406,8 +420,19 @@ class ExplorationTask(BuffBattleTask):
             return True
         return getattr(self, '_entry_fail_streak', 0) >= 5
 
+    def _auto_rotation_enabled(self):
+        """「Auto Rotation」配置解析：仅显式选「关」才视为关闭，缺省/其他值一律按开启（默认开）。"""
+        return str(self.config.get("Auto Rotation") or "开") != "关"
+
     def _ensure_auto_rotation(self):
-        """检测左下角「自动轮换」白度占比，未开启时点击打开。"""
+        """检测左下角「自动轮换」白度占比，未开启时点击打开。
+
+        「Auto Rotation」配置选「关」时纯跳过（不做确保关闭）：轮换完全交由用户在游戏内
+        自行管理。白度检测 0.2 阈值手法保持不变。
+        """
+        if not self._auto_rotation_enabled():
+            self.log_info("「自动轮换」配置已选关，跳过轮换检测")
+            return
         if self.calculate_color_percentage({"b": (200, 255), "g": (200, 255), "r": (200, 255)},
                                            box=self.box_of_screen(0.09, 0.92, 0.11, 0.95)) > 0.2:
             self.log_info("自动轮换已经开启")

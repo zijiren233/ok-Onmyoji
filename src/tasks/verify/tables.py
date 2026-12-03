@@ -126,7 +126,7 @@ def _page_verify(item):
             self.report_ocr()
             self.snapshot()
         finally:
-            # 部分页面方法内部走 Exploration_page(open_buff=True) 会开启限时加成，
+            # buff 主页化后 Exploration_page 不再处理加成（早开在任务开头庭院完成），
             # 收尾统一调用 close_buff_after_task 关闭；非战斗任务无该方法则跳过
             closer = getattr(self, "close_buff_after_task", None)
             if closer is not None:

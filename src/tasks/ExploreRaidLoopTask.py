@@ -13,16 +13,19 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 ## 语义
 - **不是**「打一圈→关加成→回主页再决策」：票不足时开加成**连续**打圈，圈边界顺路读票，
   满 27 才关加成转突破；**突破段必须含寮突破**。
+- **加成主页化**：每段探索开始前正处圈次轮换回庭院时机，直接在主页点「加成」灯笼提前
+  开加成，再进探索连续打圈（圈间不重复开关）；票满转突破前自动关闭。
 - 圈边界读票在困28详情页（右上角 x/30 只有详情页可读，大地图读不到）。
 - 探索/突破连续失败各自计数 3 次中止+推送；每日次数上限（探索/突破）→ 干净收尾不算失败。
-- 队伍由游戏内「自动轮换」管理：任务只确保轮换开关已打开，探索段不做预设换队。
+- 队伍由游戏内「自动轮换」管理：「自动轮换」配置开启（默认）时任务只确保轮换开关已打开
+  （首圈白度检测），探索段不做预设换队；选「关」则跳过轮换检测（不会主动关闭轮换）。
 - 突破段的个人/寮细节见「日常-战斗-个人、寮突破」任务的流程页。"""
     FLOW_CHART = [
         ("start", "启动：战斗-困28突破循环（总窗 = 循环总时长）"),
         ("note", "语义：票不足开加成连续打圈、圈边界顺路读票，满 27 才关加成转突破；突破段必须含寮"),
         ("loop", "循环轮（直到总窗到点；余量 < 5 分钟收尾）", [
             ("step", "轮边界：作息检查（夜间休息窗/每日活跃上限）→ 归主页 → idle_humanize 摸鱼"),
-            ("step", "① 探索阶段：进探索大地图 → 开加成 → Alone_battle 连打困28（真圈数）",
+            ("step", "① 探索阶段：主页开加成（庭院「加成」灯笼）→ 进探索大地图 → Alone_battle 连打困28（真圈数）",
              "圈边界在详情页读票：票满='full' / 时间将尽='time' / 圈数轮换兜底收圈"),
             ("dec", "探索阶段成功?", [
                 ("失败", [
@@ -90,8 +93,15 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "Daily Active Hours": 0,
             "Long Rest Minutes": 120,
             "Summary Notify": True,  # 循环结束推送运行小结
+            # 继承自探索任务的键，按本任务语义重新归属声明（探索段首圈确保轮换开关已打开）
+            "Auto Rotation": "开",
         })
         self.config_type.update({"Daily Active Hours": {"min": 0, "max": 24}, "Long Rest Minutes": {"min": 0, "max": 1440}})
+        self.config_description.update({
+            "Auto Rotation": "游戏内「自动轮换」开关（困28探索队伍轮换由游戏管理）：开启时任务在探索段首圈确保"
+                             "该开关已打开（左下角白度检测，需先在游戏里设置好轮换队伍）；"
+                             "选「关」则完全跳过轮换检测点击（不会主动关闭轮换）",
+        })
         # 循环任务固定单人连打：隐藏继承自探索任务的多人配置项（humanize_allowed 读不到 UserStatus
         # 时按「单人」缺省，与固定单人语义一致；Friend 1 / FindMode 仅队长邀请流程读取，循环内不触达）
         self._drop_config_keys("UserStatus", "Friend 1", "FindMode", "AttackNumber")
@@ -132,6 +142,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.in_home_and_back()
         self._raid_page_teams = None  # 记录本次运行各突破页已应用的预设，None 表示首次进页需换队
         self._buffs_may_be_on = True  # 运行起点加成状态未知，首个突破入口据此防御性关闭
+        self._buff_early_done = False  # 实例跨轮复用，清掉上次运行的「加成已提前开启」标记
         self._raid_cooldown_pending = False  # 实例跨轮复用，清掉上次运行可能残留的冷却消磨标记
         deadline = time.time() + max(1, int(self.config["Loop Minutes"] or 60)) * 60
         # 探索与突破的连续失败分开计数，各自连续 3 次中止任务，仅由对应阶段成功清零
@@ -216,9 +227,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 探索连打 ----------
 
     def _explore_phase(self, deadline):
-        """探索连打阶段：归主页 → 进探索大地图开加成 → 连续打困28（圈间不关加成），
-        由圈边界 stop_when 在详情页读票并在票满（'full'）或时间将尽（'time'）时停止，
-        阶段结束通过 finally 关闭加成。
+        """探索连打阶段：归主页 → 于主页提前开加成（buff 主页化）→ 进探索大地图连续打困28
+        （圈间不关加成），由圈边界 stop_when 在详情页读票并在票满（'full'）或时间将尽
+        （'time'）时停止，阶段结束通过 finally 关闭加成。
 
         返回 True 表示阶段正常结束（含首圈即票满的 0 圈情况），False 表示导航或战斗异常。
         """
@@ -228,6 +239,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self._explore_stop_reason = None
         # 开加成前置位标记，由 finally 统一关闭限时加成
         self._buffs_may_be_on = True
+        # buff 主页化：此刻正处圈次轮换回庭院时机（轮边界/上一阶段 finally 关加成后均已归主页），
+        # 直接在主页点「加成」灯笼提前开加成，再进探索大地图连打——不再走旧「进图后开加成」；
+        # 上一段加成已在 finally 关闭，复位提前开启标记后重新开启（已开启行会被 open_buff 复核跳过）
+        self._buff_early_done = False
+        self._open_buff_early()
         try:
             if not self.Exploration_page(hard=False):
                 self.log_warning("Exploration_page 失败")
@@ -308,11 +324,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     # ---------- 决策/公共 ----------
 
     def _read_tickets_on_chapter_page(self):
-        """仅供验证任务使用：不开加成进入困28详情页，读取右上角突破券「x/30」后返回主页。
+        """仅供验证任务使用：进入困28详情页（不涉及加成），读取右上角突破券「x/30」后返回主页。
 
         保持在详情页（hard=False）以确保票数 HUD 可见。返回票数整数，导航或读取失败返回 None。
         """
-        if not self.Exploration_page(open_buff=False, hard=False):
+        if not self.Exploration_page(hard=False):
             self.log_warning("进困28详情页失败")
             return None
         tickets = self._tickets_ocr_now()
