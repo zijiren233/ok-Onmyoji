@@ -18,8 +18,9 @@ class BondlingTask(BaseBattleTask):
 - 地域选择：点左下地域图标，再点**招牌旁的岛屿地面**（点招牌无效）；4 个固定槽位
   （0=针女 / 1=薙魂 / 2=月魔兔 / 3=狐火）。
 - 空槽时按「鸣契石召唤」开关自动召唤 1 只，或转探查攒球。
-- 首进结契自动配置游戏自带「结契设置」：「连续使用式盘」按开关选是/否
-  （高级盘子游戏无此选项，自动跳过）；式盘较少(<10)弹窗自动勾「今日不再提示」+继续挑战。
+- 首进结契自动配置游戏自带「结契设置」：选默认式盘点**盘子右上角的圆圈**并复核蓝勾选中态，
+  数量为 0 会弹「式盘不足」拒选（原选中不变）→ 先买 1 个再配，买不到/选不中失败收尾；
+  「连续使用式盘」按开关选是/否（高级盘子游戏无此选项，自动跳过）；式盘较少(<10)弹窗自动勾「今日不再提示」+继续挑战。
 - 结算分成功三段（展示页→「结契成功」横幅→奖励碗）与失败（「放弃结契」→奖励碗）；
   失败点「放弃」立即重刷同一只拿挑战奖励；「再次结契」仅在连续使用式盘开启时点击（最多 10 次）。
 - 两层无盘子防护：挑战前检查购买开关与加号按钮；战斗中检测到无盘子卡在选盘界面会自动退出。
@@ -59,7 +60,7 @@ class BondlingTask(BaseBattleTask):
         ]),
         ("title", "结契阶段 _run_catch（捕捉）"),
         ("step", "球槽进结契界面 → 自动配置「结契设置」",
-         "式盘选择 / 强制开自动结契 / 连续使用式盘按开关选择（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
+         "式盘点右上角圆圈+复核选中（不足先买，买不到/选不中失败收尾）/ 强制开自动结契 / 连续使用式盘按开关选择（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
         ("dec", "开启预设换队?", [
             ("是", [
                 ("step", "底栏「队伍预设」面板按队伍名选队出战", "同时替换御魂和队伍；未填队伍名或换队失败 → return False"),
@@ -168,11 +169,14 @@ class BondlingTask(BaseBattleTask):
     SETTINGS_MINIMAL_POS = (0.618, 0.236)
     SETTINGS_AUTO_TRACK = (0.599, 0.286, 0.616, 0.306)
     SETTINGS_AUTO_POS = (0.618, 0.296)
+    # 选择默认结契式盘：点的是每个盘子右上角的圆圈单选钮（非盘体，2026-12-03 用户口径；
+    # 圆心实测 144a/144b/144c/145 四帧一致 ≈(0.420/0.529/0.637, 0.418)，点半径 25px）
     SETTINGS_PLATE_POS = {
-        "低级盘子": (0.422, 0.418),            # 百物式盘
-        "中级盘子": (0.531, 0.418),            # 千咒式盘
-        "高级盘子": (0.638, 0.418),            # 万象式盘
+        "低级盘子": (0.420, 0.418),            # 百物式盘
+        "中级盘子": (0.529, 0.418),            # 千咒式盘
+        "高级盘子": (0.637, 0.418),            # 万象式盘
     }
+    SETTINGS_PLATE_INSUFFICIENT_BOX = (0.30, 0.27, 0.80, 0.40)  # 「XX式盘不足」toast 带（145 实测 y≈0.30-0.36）
     SETTINGS_CONT_YES = (0.411, 0.675)         # 连续使用式盘(最多10次)至结契成功：是
     SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘至结契成功：否（百物最多10次/千咒最多5次/万象无此项）
     SETTINGS_BOND_YES = (0.411, 0.805)         # 优先连接羁绊式神：是
@@ -524,11 +528,17 @@ class BondlingTask(BaseBattleTask):
                 self.snapshot("契灵-不在结契界面")
                 return False
             # 一进结契页 fast-path：盘子为 0 且不可自动购买（未开开关或已无 + 号上限）→ 直接提前结束；
-            # 若开启了对应购盘开关且顶部仍有 + 号，则延迟到 _run_catch 点「挑战」前统一购买并复核余量
+            # 开了购盘开关且可买 → 先买 1 个再配设置：结契设置选盘子要求余量 > 0，
+            # 0 个会被「式盘不足」toast 拒选（145 实拍，见 _select_default_plate）
             if self._plate_left() == 0 and not self._can_buy_plate():
                 self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且不可自动购买（未开启或已达上限），提前结束结契")
                 return True
-            self._apply_catch_settings()
+            if self._plate_left() == 0 and not self._try_buy_plate():
+                self.log_warning(f"{self.config['Bondling Mode']}盘子为 0 且自动购买失败，提前结束结契")
+                return True
+            # 结契设置配置失败（按钮/面板/选盘任一步）→ 失败收尾，不允许按旧配置硬打
+            if not self._apply_catch_settings():
+                return False
             self._apply_spell_link()
             team_name = str(self.config.get("Team Name") or "").strip()
             group_name = str(self.config.get("Group Name") or "").strip()
@@ -565,30 +575,64 @@ class BondlingTask(BaseBattleTask):
         b, g, r = patch.mean(axis=(0, 1))
         return bool(r > 180 and g > 110 and (r - b) > 100)
 
+    def _is_circle_checked(self, pos):
+        """检测结契设置盘子右上角圆圈单选钮是否选中：
+        选中态=蓝底白勾（B>R+40 且 B>90 的像素占比高），未选中=纯深棕圆（实测蓝像素为 0，
+        144a 选中 vs 145 未选中同位对比）。取圆心 ±10px patch 判定，frame 缺失返回 None（未知）。"""
+        frame = getattr(self, "frame", None)
+        if frame is None:
+            return None
+        h, w = frame.shape[:2]
+        cx, cy = int(pos[0] * w), int(pos[1] * h)
+        patch = frame[cy - 10:cy + 10, cx - 10:cx + 10].astype(int)
+        if patch.size == 0:
+            return None
+        b, r = patch[..., 0], patch[..., 2]
+        return bool(((b > r + 40) & (b > 90)).mean() > 0.15)
+
+    def _select_default_plate(self, mode):
+        """选择默认结契式盘（点右上角圆圈），并复核真的选中了：
+        - 已选中（圆圈蓝勾）直接返回 True，不重复点击；
+        - 点击后若弹「XX式盘不足」toast（对应盘子数量为 0 时游戏拒选、原选中不变——145 实拍）
+          或复核圆圈仍非蓝勾 → 返回 False。调用方必须按失败收尾，
+          严禁带着旧盘子静默开打（2026-12-03 用户指出缺失）。"""
+        pos = self.SETTINGS_PLATE_POS.get(mode)
+        if pos is None:
+            return True
+        if self._is_circle_checked(pos):
+            return True
+        self.click_relative(*pos, after_sleep=0.6)
+        if self.wait_ocr(match=re.compile('式盘不足'),
+                         box=self.box_of_screen(*self.SETTINGS_PLATE_INSUFFICIENT_BOX),
+                         raise_if_not_found=False, time_out=1):
+            return False
+        # toast 扫描会顺带刷新 self.frame，紧随其后的像素复核用的是当前帧
+        return bool(self._is_circle_checked(pos))
+
     def _apply_catch_settings(self):
         """进入结契界面后自动配置游戏自带「结契设置」（每轮运行只配一次）：
         1) 结契极简模式按 Minimal Mode 开关对齐；
         2) 「自动结契」未开启时强制开启；
-        3) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）；
+        3) 选择默认结契式盘（低=百物 / 中=千咒 / 高=万象）：点右上角圆圈并复核选中态，
+           数量为 0 会被「式盘不足」toast 拒选（原选中不变）→ 失败收尾；
         4) 连续使用式盘至结契成功：百物/千咒按 Continuous Catch 选「是/否」，万象必定成功无此项跳过；
         5) 优先连接羁绊式神按 Priority Bond 选「是/否」；
         6) 点「确定」保存关闭。
-        配置失败返回 False；成功或无需配置返回 True。"""
+        配置失败返回 False（调用方结束结契，不带着未配置/旧盘子的状态硬打）；成功或无需配置返回 True。"""
         if getattr(self, '_catch_settings_applied', False):
             return True
         mode = self.config.get("Bondling Mode", "低级盘子")
-        plate_pos = self.SETTINGS_PLATE_POS.get(mode)
-        if not plate_pos:
+        if mode not in self.SETTINGS_PLATE_POS:
             return True
         if not self.wait_click_ocr(match=re.compile('结契设置'),
                                    box=self.box_of_screen(*self.SETTINGS_BTN_BOX),
                                    raise_if_not_found=False, time_out=3, after_sleep=0.8):
-            self.log_warning("未找到「结契设置」按钮，跳过自动配置")
+            self.log_warning("未找到「结契设置」按钮，配置中止")
             return False
         if not self.wait_ocr(match=re.compile('选择默认结契式盘|结契极简模式'),
                              box=self.box_of_screen(0.30, 0.15, 0.70, 0.42),
                              raise_if_not_found=False, time_out=3):
-            self.log_warning("「结契设置」面板未打开，跳过自动配置")
+            self.log_warning("「结契设置」面板未打开，配置中止")
             return False
         # 1) 结契极简模式：按 Minimal Mode 开关对齐
         want_minimal = bool(self.config.get("Minimal Mode", True))
@@ -600,8 +644,10 @@ class BondlingTask(BaseBattleTask):
         if cur_auto is False:
             self.click_relative(*self.SETTINGS_AUTO_POS, after_sleep=0.4)
             self.log_info("检测到「自动结契」未开启，已自动开启")
-        # 3) 选默认式盘
-        self.click_relative(plate_pos[0], plate_pos[1], after_sleep=0.4)
+        # 3) 选默认式盘（点右上角圆圈；不足弹 toast 拒选必须复核，失败留证收尾）
+        if not self._select_default_plate(mode):
+            self.snapshot(f"契灵-{mode}在结契设置中选不中（式盘不足或未响应）")
+            return False
         # 4) 连续使用式盘：万象式盘(高级盘子)必定成功，无此单选，跳过不点
         want_cont = bool(self.config.get("Continuous Catch", False))
         if mode != "高级盘子":
