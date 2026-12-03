@@ -1,0 +1,445 @@
+"""智能匹配组件（TeamHubNavigator.auto_match/_cancel_match）与石距/年兽任务接线单测。
+
+不启动窗口、不截图、不连接游戏：用可编程 Fake 桩复现素材实测状态
+（154 底栏 → 186 石距大厅四钮位 / 187 年兽三钮位 / 155 全部态无匹配钮 /
+190 主页匹配横幅 / 193 协战房间标题），交互语义（秒匹配竞态、横幅消失宽限、
+超时点 X 取消、石距自动轮换旋钮白/蓝占比、配置归属与路由）按素材实拍与
+用户实测定论断言。需 ok-script 框架环境运行（缺失时整模块跳过）：
+
+    python -m unittest discover tests
+"""
+import os
+import sys
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+OK_AVAILABLE = False
+try:
+    import ok  # noqa: F401
+    OK_AVAILABLE = True
+except ImportError:
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(fallback, "ok")):
+        sys.path.append(fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+    import numpy as np
+    from tests.test_team_hub import FakeBox, FakeFrame, FakePrimitives, _make_fake
+
+    from src.tasks.mixins.team_hub import TeamHubNavigator
+    from src.tasks.NianBeastTask import NianBeastTask
+    from src.tasks.SekijiTask import SekijiTask
+
+
+def _hub_state_with(item):
+    """186/187/155 大厅态：页顶标题 + 左列 7 项 + 底行按钮（y/文案取 ocr_audit 实测）。"""
+    texts = [
+        (0.102, 0.059, '组队'),        # 155 页顶标题（open_hub 页验信号）
+        (0.198, 0.232, '妖气封印'),
+        (0.2, 0.333, '经验妖怪'),
+        (0.199, 0.435, '金币妖怪'),
+        (0.2, 0.536, '年兽'),
+        (0.2, 0.639, '石距'),
+        (0.2, 0.739, '结界突破'),
+        (0.2, 0.842, '真·八岐大蛇'),
+    ]
+    if item == '石距':       # 186 四钮位
+        texts += [(0.392, 0.87, '刷新'), (0.541, 0.869, '自动匹配'),
+                  (0.685, 0.869, '创建队伍'), (0.869, 0.868, '自动轮换')]
+        title = (0.351, 0.216, '石距')
+    elif item == '年兽':     # 187 三钮位（创建队伍置灰，仍可见）
+        texts += [(0.395, 0.869, '刷新'), (0.617, 0.869, '自动匹配'),
+                  (0.837, 0.869, '创建队伍')]
+        title = (0.352, 0.215, '年兽')
+    else:                    # 155「全部」态：无匹配按钮
+        texts += [(0.392, 0.87, '刷新'), (0.837, 0.868, '创建队伍')]
+        title = (0.41, 0.214, '全部')
+    texts.append(title)
+    return texts
+
+
+def _banner_texts(item='经验妖怪'):
+    """190 匹配横幅实测：标题项名 + 副行排队文案。"""
+    return [(0.36, 0.047, item), (0.401, 0.099, '前方约有0排队......')]
+
+
+@_requires_ok
+class AutoMatchTest(unittest.TestCase):
+    """auto_match 全链：154 底栏进大厅 → 选目标 → 点匹配钮 → 横幅/房间轮询 → 超时取消。"""
+
+    def _task(self, item='石距', hook=None):
+        task = _make_fake(TeamHubNavigator)
+        task.texts = [(0.356, 0.931, '组队')]   # 154 底栏组队文字（大厅入口）
+        task.frame = FakeFrame()
+        task.BANNER_APPEAR_WAIT = 2             # 缩短真实等待（time.time 实时语义）
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '组队':
+                task.texts = _hub_state_with(item)  # 进大厅（154→155/186/187）
+            if hook:
+                hook(task, kind, key)
+
+        task.on_click = on_click
+        return task
+
+    def test_happy_path_banner_then_room(self):
+        """点击匹配 → 190 横幅出现 → 房间标题出现 → True；on_selected 钩子在点按钮前执行。"""
+        order = []
+
+        def hook(task, kind, key):
+            if kind == 'ocr' and key == '自动匹配':
+                task.texts.extend(_banner_texts())      # 190 横幅
+                order.append('clicked')
+
+                def _disband():
+                    task.texts = [t for t in task.texts if '排队' not in t[2]]
+                    task.texts.append((0.122, 0.057, '协战队伍'))   # 193 房间标题
+
+                task._disband = _disband
+
+        task = self._task(hook=hook)
+
+        def on_selected():
+            order.append('rotated')
+
+        def sleep_hook(s):
+            if getattr(task, '_disband', None):
+                task._disband()
+                task._disband = None
+
+        task.sleep = sleep_hook
+        self.assertTrue(task.auto_match('石距', on_selected=on_selected))
+        self.assertEqual(order[0], 'rotated')   # 钩子先于匹配按钮点击执行
+        self.assertIn('clicked', order)
+        self.assertIn(('ocr', '自动匹配'), task.clicks)
+
+    def test_instant_match_race_room_before_banner(self):
+        """秒匹配竞态：房间标题先于横幅出现 → 直接 True 不等横幅。"""
+
+        def hook(task, kind, key):
+            if kind == 'ocr' and key == '自动匹配':
+                task.texts.append((0.122, 0.057, '协战队伍'))
+
+        task = self._task(hook=hook)
+        self.assertTrue(task.auto_match('石距'))
+        self.assertNotIn('前方约有0排队......', [t for _, _, t in task.texts])
+
+    def test_timeout_clicks_banner_x_and_fails(self):
+        """等待超时：点横幅 X（190 实测位）→ 复核横幅仍在 → 补点一次 → 留证 False。"""
+        x_clicks = []
+
+        def hook(task, kind, key):
+            if kind == 'ocr' and key == '自动匹配':
+                task.texts.extend(_banner_texts())
+            elif kind == 'rel':
+                x_clicks.append(key)
+
+        task = self._task(hook=hook)
+        self.assertFalse(task.auto_match('石距', wait=0.3))
+        self.assertEqual(len([p for p in x_clicks if p == (0.662, 0.075)]), 2)  # 首点+复核补点
+        self.assertTrue(any('取消后横幅仍在' in s for s in task.snapshots))
+
+    def test_banner_vanishes_without_room_fails_after_grace(self):
+        """横幅消失且宽限内无房间信号=匹配中断 → 留证 False，不空等总超时、不点 X。"""
+
+        def hook(task, kind, key):
+            if kind == 'ocr' and key == '自动匹配':
+                task.texts.extend(_banner_texts())
+
+        task = self._task(hook=hook)
+        task.BANNER_GONE_GRACE = 0.05
+
+        def sleep_hook(s):
+            task.texts = [t for t in task.texts if '排队' not in t[2]]  # 横幅消失，房间不来
+
+        task.sleep = sleep_hook
+        self.assertFalse(task.auto_match('石距', wait=30))
+        self.assertTrue(any('横幅消失且未进房' in s for s in task.snapshots))
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
+
+    def test_banner_never_appears_fails_without_blind_click(self):
+        """横幅一直不出现：留证 False；无横幅时不盲点 X（页面位置未知）。"""
+        task = self._task()
+        task.BANNER_APPEAR_WAIT = 0.05
+        self.assertFalse(task.auto_match('石距'))
+        self.assertTrue(any('横幅未出现' in s for s in task.snapshots))
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
+
+    def test_match_button_missing_on_all_tab(self):
+        """155「全部」态底行无匹配按钮：选中成功但点不到匹配钮 → 留证 False。"""
+
+        def hook(task, kind, key):
+            if kind == 'box' and key == '石距':
+                task.texts = [(cx, cy, t) for cx, cy, t in task.texts if t != '全部']
+                task.texts.append((0.351, 0.216, '石距'))   # 左列可选中，标题换目标
+
+        task = self._task(item='全部', hook=hook)
+        self.assertFalse(task.auto_match('石距'))
+        self.assertTrue(any('找不到匹配按钮石距' in s for s in task.snapshots))
+        self.assertEqual([c for c in task.clicks if c == ('ocr', '自动匹配')], [])
+
+    def test_year_beast_uses_same_chain(self):
+        """187 年兽三钮位：同一链路可匹配（创建队伍置灰不影响匹配钮）。"""
+
+        def hook(task, kind, key):
+            if kind == 'ocr' and key == '自动匹配':
+                task.texts.extend(_banner_texts('年兽'))
+                task.texts.append((0.122, 0.057, '协战队伍'))
+
+        task = self._task(item='年兽', hook=hook)
+        self.assertTrue(task.auto_match('年兽', wait=60))
+
+
+@_requires_ok
+class SekijiTaskTest(unittest.TestCase):
+    """石距任务接线：配置归属、双入口路由、自动轮换旋钮判定、匹配/建队编排。"""
+
+    def _task(self):
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = SekijiTask(stub, None)
+        t.config = dict(t.default_config)  # 框架 config 在 load_config 前为 None，测试直接给值
+        t.sleep = lambda *a: None
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        return t
+
+    def test_config_ownership(self):
+        """石距必须多人：UserStatus 被裁掉；组队方式/入口/轮换三配置就位。"""
+        t = self._task()
+        self.assertNotIn('UserStatus', t.default_config)
+        self.assertEqual(t.default_config.get('Team Mode'), '创建队伍')
+        self.assertEqual(t.config_type['Team Mode']['options'], ['创建队伍', '自动匹配'])
+        self.assertEqual(t.default_config.get('Team Entry'), '大厅')
+        self.assertEqual(t.config_type['Team Entry']['options'], ['大厅', '场景'])
+        self.assertFalse(t.default_config.get('Auto Rotation'))
+        # 邀请好友属于创建队伍路：继承保留
+        self.assertIn('Friend 1', t.default_config)
+        self.assertIn('FindMode', t.default_config)
+
+    def test_hub_created_route(self):
+        """创建队伍+大厅路：开加成 → open_hub → select → 轮换(按需) → create_team → 置位。"""
+        t = self._task()
+        calls = []
+        t.open_buff = lambda selected: calls.append('buff') or True
+        t.open_hub = lambda: calls.append('hub') or True
+        t.select_target = lambda item, sub=None: calls.append(item) or True
+        t.create_team = lambda item, sub=None: calls.append('create') or True
+        t._toggle_hub_rotation = lambda: calls.append('rotation')
+
+        t.config['Auto Rotation'] = True
+        self.assertTrue(t.dungeon_page())
+        self.assertEqual(calls, ['buff', 'hub', '石距', 'rotation', 'create'])
+        self.assertTrue(t._hub_room_ready)
+        # leader_page 消费置位标志 → 直接进邀请阶段
+        self.assertTrue(t.leader_page())
+        self.assertFalse(t._hub_room_ready)
+
+    def test_rotation_disabled_skips_toggle(self):
+        t = self._task()
+        t.open_buff = lambda selected: True
+        t.open_hub = lambda: True
+        t.select_target = lambda item, sub=None: True
+        t.create_team = lambda item, sub=None: True
+        clicked = []
+        t._toggle_hub_rotation = lambda: clicked.append(1)
+        t.config['Auto Rotation'] = False
+        self.assertTrue(t.dungeon_page())
+        self.assertEqual(clicked, [])
+
+    def test_hub_fail_does_not_fall_back_to_scene(self):
+        """大厅路失败即败，不回落场景路（失败即败口径）。"""
+        t = self._task()
+        t.config['Team Entry'] = '大厅'
+        t.open_buff = lambda selected: False
+        t.open_hub = lambda: False
+        scene_calls = []
+        t._sekiji_scene_room = lambda: scene_calls.append(1) or True
+        self.assertFalse(t.dungeon_page())
+        self.assertEqual(scene_calls, [])
+
+    def test_scene_route_sets_room_ready(self):
+        t = self._task()
+        t.config['Team Entry'] = '场景'
+        t.open_buff = lambda selected: True
+
+        def _scene_room():
+            t._hub_room_ready = True   # 真实实现进房后置位
+            return True
+
+        t._sekiji_scene_room = _scene_room
+        self.assertTrue(t.dungeon_page())
+        self.assertTrue(t._hub_room_ready)
+        self.assertTrue(t.leader_page())
+        self.assertFalse(t._hub_room_ready)
+
+    def test_scene_private_check(self):
+        """113 同族弹窗：✅ 前缀已勾不补点；未勾判 False。"""
+        t = self._task()
+        t.ocr = lambda match=None, box=None, **k: [FakeBox(0.42, 0.595, '✅不公开（仅邀请）')]
+        self.assertTrue(t._scene_private_confirmed())
+        t.ocr = lambda match=None, box=None, **k: [FakeBox(0.42, 0.595, '不公开（仅邀请）')]
+        self.assertFalse(t._scene_private_confirmed())
+        t.ocr = lambda match=None, box=None, **k: []
+        self.assertFalse(t._scene_private_confirmed())
+
+    def test_rotation_knob_pixel_judgement(self):
+        """旋钮白/蓝占比判定（186 关 / 192 开实测签名）：开启 True、关闭/按钮不在位 False。"""
+        t = self._task()
+        t.ocr = lambda match=None, box=None, **k: [FakeBox(0.869, 0.868, '自动轮换')]
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        # frame 是基类只读 property：用带类属性 frame 的子类遮蔽（test_team_hub 同法）
+        t.__class__ = type('SekijiFrameStub', (t.__class__,), {'frame': frame})
+        self.assertFalse(t._hub_rotation_on())          # 黑底=关闭签名（white 0/blue 0）
+        x1, y1, x2, y2 = t.ROTATION_KNOB_PATCH
+        frame[int(y1 * 1080):int(y2 * 1080), int(x1 * 1920):int(x2 * 1920)] = (200, 130, 60)  # BGR 亮蓝
+        self.assertTrue(t._hub_rotation_on())           # 192 开启态签名（white>0.15 / blue>0.27）
+        t.ocr = lambda match=None, box=None, **k: []    # 按钮不在位=按未开处理（不误判）
+        self.assertFalse(t._hub_rotation_on())
+
+    def test_matched_flow_wiring(self):
+        """自动匹配路：auto_match('石距') → 匹配房间战斗循环；轮换开启时挂钩子。"""
+        t = self._task()
+        t.config['Team Mode'] = '自动匹配'
+        t.config['Auto Rotation'] = True
+        calls = {}
+        t.in_home_and_back = lambda: True
+        t.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
+            calls.__setitem__('item', item), calls.__setitem__('on_selected', on_selected), True)[2]
+        t._matched_room_battle = lambda: calls.__setitem__('battle', 1) or 'MATCH_OK'
+        self.assertTrue(t._run_impl())
+        self.assertEqual(calls['item'], '石距')
+        self.assertIsNotNone(calls['on_selected'])       # 轮换开启 → 挂大厅轮换钩子
+        self.assertIn('battle', calls)                    # 进房后接匹配战斗循环
+
+        t2 = self._task()
+        t2.config['Team Mode'] = '自动匹配'
+        t2.config['Auto Rotation'] = False
+        calls2 = {}
+        t2.in_home_and_back = lambda: True
+        t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
+            calls2.__setitem__('on_selected', on_selected), True)[1]
+        t2._matched_room_battle = lambda: calls2.__setitem__('battle', 1) or True
+        self.assertTrue(t2._run_impl())
+        self.assertIsNone(calls2['on_selected'])          # 轮换关闭 → 无钩子
+
+    def test_created_flow_wiring(self):
+        """创建队伍路：dungeon_page → leader_page → invitation → leader_battle。"""
+        t = self._task()
+        calls = []
+        t.in_home_and_back = lambda: True
+        t.dungeon_page = lambda: calls.append('dungeon') or True
+        t.leader_page = lambda: calls.append('leader') or True
+        t.invitation = lambda: calls.append('invite') or True
+        t.leader_battle = lambda: calls.append('battle') or 'LEADER_OK'
+        self.assertTrue(t._run_impl())
+        self.assertEqual(calls, ['dungeon', 'leader', 'invite', 'battle'])
+        # 邀请失败 → return False
+        t2 = self._task()
+        t2.in_home_and_back = lambda: True
+        t2.dungeon_page = lambda: True
+        t2.leader_page = lambda: True
+        t2.invitation = lambda: False
+        self.assertFalse(t2._run_impl())
+
+
+@_requires_ok
+class NianBeastTaskTest(unittest.TestCase):
+    """年兽任务接线：仅匹配一条路、配置裁剪、匹配等待上限透传。"""
+
+    def _task(self):
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = NianBeastTask(stub, None)
+        t.config = dict(t.default_config)
+        t.sleep = lambda *a: None
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        return t
+
+    def test_config_ownership(self):
+        """仅匹配：UserStatus/邀请好友/寻找模式全裁掉；匹配等待上限默认 120。"""
+        t = self._task()
+        for key in ('UserStatus', 'Friend 1', 'Friend 2', 'FindMode'):
+            self.assertNotIn(key, t.default_config)
+            self.assertNotIn(key, t.config_description)
+        self.assertEqual(t.default_config.get('Match Wait'), 120)
+        self.assertEqual(t.config_type['Match Wait']['min'], 30)
+        self.assertEqual(t.config_type['Match Wait']['max'], 600)
+        # A 类预设御魂保留（房间内没有换队入口）
+        self.assertIn('Preset Enable', t.default_config)
+        self.assertIn('Team Name', t.default_config)
+
+    def test_run_impl_passes_match_wait(self):
+        """匹配等待上限透传 auto_match(wait=)；匹配失败直接 False 不进战斗。"""
+        t = self._task()
+        calls = {}
+        t.in_home_and_back = lambda: True
+        t.open_buff = lambda selected: True
+
+        def _auto_match(item, sub_item=None, wait=None, on_selected=None):
+            calls['item'] = item
+            calls['wait'] = wait
+            return True
+
+        t.auto_match = _auto_match
+        t._matched_room_battle = lambda: calls.__setitem__('battle', 1) or 'MATCH_OK'
+        self.assertTrue(t._run_impl())
+        self.assertEqual(calls['item'], '年兽')
+        self.assertEqual(calls['wait'], 120)
+        self.assertIn('battle', calls)
+        t.config['Match Wait'] = 300
+        self.assertTrue(t._run_impl())
+        self.assertEqual(calls['wait'], 300)
+
+        t2 = self._task()
+        t2.in_home_and_back = lambda: True
+        t2.open_buff = lambda selected: False
+        battle = []
+        t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: False
+        t2._matched_room_battle = lambda: battle.append(1)
+        self.assertFalse(t2._run_impl())
+        self.assertEqual(battle, [])
+
+    def test_matched_round_chain(self):
+        """匹配房间单场：等队友 → 点挑战 → 准备链 → 检测自动 → 结算。"""
+        t = self._task()
+        calls = []
+        t._wait_matched_teammate = lambda: calls.append('wait')
+        t.wait_click_feature = lambda *a, **k: calls.append('challenge') or True
+        t._matched_ready_up = lambda wait: calls.append('ready') or True
+        t.change_auto = lambda **kw: True
+        t._wait_battle_result = lambda: True
+        self.assertTrue(t._matched_round())
+        self.assertEqual(calls, ['wait', 'challenge', 'ready'])
+        # 战斗链路未开启（挑战/准备都没点到）→ 真实 _wait_battle_result 快速失败，
+        # 不空等单场超时（不 stub 它，走真实守卫分支）
+        t2 = self._task()
+        t2._wait_matched_teammate = lambda: None
+        t2.wait_click_feature = lambda *a, **k: False
+        t2._matched_ready_up = lambda wait: False
+        t2.change_auto = lambda **kw: True
+        self.assertFalse(t2._matched_round())
+
+    def test_exit_matched_room_skips_back_when_disbanded(self):
+        """房间已散（打完自动散房）：不点 Back 直接回主页。"""
+        t = self._task()
+        back = []
+        t._still_in_room = lambda: False
+        t._exit_with_back_confirm = lambda box: back.append(1)
+        t.in_home_and_back = lambda: True
+        self.assertTrue(t._exit_matched_room())
+        self.assertEqual(back, [])
+        t._still_in_room = lambda: True
+        self.assertTrue(t._exit_matched_room())
+        self.assertEqual(back, [1])
+
+
+if __name__ == '__main__':
+    unittest.main()

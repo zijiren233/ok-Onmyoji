@@ -159,6 +159,9 @@ msgstr "长休息时长(分钟)"
 msgid "Loop Minutes"
 msgstr "循环总时长(分钟)"
 
+msgid "Match Wait"
+msgstr "匹配等待上限(秒)"
+
 msgid "Minimal Mode"
 msgstr "结契极简模式"
 
@@ -227,6 +230,9 @@ msgstr "滑动方式"
 
 msgid "Team Entry"
 msgstr "组队入口"
+
+msgid "Team Mode"
+msgstr "组队方式"
 
 msgid "Team Name"
 msgstr "队伍名"

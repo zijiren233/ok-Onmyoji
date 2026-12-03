@@ -34,6 +34,8 @@ from src.tasks.BondlingTask import BondlingTask
 from src.tasks.TrueOrochiTask import TrueOrochiTask
 from src.tasks.CourtyardAffairTask import CourtyardAffairTask
 from src.tasks.MailTask import MailTask
+from src.tasks.SekijiTask import SekijiTask
+from src.tasks.NianBeastTask import NianBeastTask
 
 TASK_MAP = {
     "日常-签到": DailyTask,
@@ -46,12 +48,14 @@ TASK_MAP = {
     "日常-战斗-个人、寮突破": RealmRaidTask,
     "日常-战斗-经验妖怪": ExperienceYoukaiTask,
     "日常-战斗-金币妖怪": GoldYoukaiTask,
+    "日常-年兽": NianBeastTask,
     "日常-寮内-狩猎战": HuntTask,
     "战斗-八岐大蛇": SoulZonesTask,
     "战斗-困难二十八": ExplorationTask,
     "战斗-困28突破循环": ExploreRaidLoopTask,
     "战斗-御灵": GoryouRealmTask,
     "战斗-契灵之境": BondlingTask,
+    "战斗-石距": SekijiTask,
     "周常-秘闻竞速": SecretTask,
     "周常-战斗-真八岐大蛇": TrueOrochiTask,
     "活动-战斗-当期爬塔": GameEventsBattleTask,

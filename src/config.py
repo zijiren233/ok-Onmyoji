@@ -127,6 +127,7 @@ config = {
         ["src.tasks.RealmRaidTask", "RealmRaidTask"],
         ["src.tasks.GoldYoukaiTask", "GoldYoukaiTask"],
         ["src.tasks.ExperienceYoukaiTask", "ExperienceYoukaiTask"],
+        ["src.tasks.NianBeastTask", "NianBeastTask"],
 
         # ── 日常-寮内 ──
         ["src.tasks.HuntTask", "HuntTask"],
