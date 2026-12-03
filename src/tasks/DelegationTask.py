@@ -180,7 +180,7 @@ class DelegationTask(BaseOmjTask):
                 self.click_relative(0.47, 0.91)
                 self.sleep(0.5)
         if self.wait_ocr(match=re.compile("式神|委派"),
-                         box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
+                         box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):  # 138实测标题「式神委派」右缘至~0.23，旧值0.17切掉「委派」
             self.log_info("回到式神委派页面")
         self.log_info('检查是否有已完成的委派')
         self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
@@ -203,7 +203,7 @@ class DelegationTask(BaseOmjTask):
                                         box=self.box_of_screen(0.26, 0.05, 0.8, 0.29), raise_if_not_found=False):
                 self.log_warning("找不到「顺利/达成」结算")
             if not self.wait_ocr(match=re.compile("式神|委派"),time_out=6,
-                                 box=self.box_of_screen(0, 0, 0.17, 0.1),  # 与 :182/:227 同页判定统一框，窄条会漏标题
+                                 box=self.box_of_screen(0, 0, 0.24, 0.1),  # 与 :182/:227 同页判定统一框，138实测完整罩住「式神委派」
                                  raise_if_not_found=False):
                 self.log_warning("没有回到式神委派")
                 return False
@@ -224,7 +224,7 @@ class DelegationTask(BaseOmjTask):
                                box=self.box_of_screen(0.85, 0.59, 0.98, 0.88),):
             self.log_warning('找到出发')
             if self.wait_ocr(match=re.compile("式神|委派"),
-                                    box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
+                                    box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):
                 self.log_info("回到式神委派页面")
                 return True
         else:

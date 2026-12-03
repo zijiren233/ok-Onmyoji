@@ -197,7 +197,8 @@ class GameEventsBattleTask(BaseBattleTask):
             if res := self.wait_feature('Battle_Finish', threshold=0.7,
                                     box=self.box_of_screen(0.41, 0.55, 0.62, 0.88),
                                         raise_if_not_found=False,
-                                        time_out=self.BattleTime):
+                                        time_out=self.BattleTime,
+                                        post_action=lambda: self.sleep(0.3)):  # 轮询节流：无内建间隔，否则满速空转整场战斗
                 self.sleep(2)
                 if random.randint(1, 2) == 1:
                     self.click_rect_random((0.34, 0.06, 0.63, 0.19))

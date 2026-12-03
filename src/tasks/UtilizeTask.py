@@ -19,7 +19,7 @@ class UtilizeTask(BaseOmjTask):
         ("dec", "结界挂卡开启?", [
             ("是", [
                 ("step", "进结界 → 收取挂卡奖励"),
-                ("step", "再进挂卡页 → 识别「位置」列", "结界卡还在 → OCR 剩余时间存 kekkai_expire_time → 完成"),
+                ("step", "再进挂卡页 → 识别右盘倒计时", "结界卡还在 → OCR 剩余时间存 kekkai_expire_time → 完成（旧 UI「位置」列已废，149-151 实测）"),
                 ("step", "卡已用完 → 「全部」筛选 → 按配置卡种（太鼓/斗鱼）排序"),
                 ("step", "识别「结界寄养」（上四星标记）→ 点寄养位 → 确定"),
                 ("step", "Cancel_Old 取下旧卡"),
@@ -169,13 +169,17 @@ class UtilizeTask(BaseOmjTask):
                          ):
             self.log_warning("没有进入挂卡页面")
         self.sleep(0.5)
-        if text :=self.ocr(match=re.compile("位置"),
-                           box=self.box_of_screen(0.45, 0.84, 0.64, 0.94)):
+        # 「结界卡还在」判定：旧 UI 的「位置」列已不存在（149-151 实测全帧无该词，误判会导致
+        # 在挂的卡被重挂路径白白替换）；改识别右盘当前挂卡的剩余倒计时 HH:MM:SS
+        # （149 实测「斗鱼 20:56:57」@y≈0.38，时间文本落在下方专用提取框内）
+        if self.wait_ocr(match=re.compile(r'\d{2}:\d{2}:\d{2}'),
+                         box=self.box_of_screen(0.52, 0.33, 0.82, 0.50),
+                         raise_if_not_found=False, time_out=3):
             self.log_info("结界卡还在")
             if text := self.ocr(box=self.box_of_screen(0.63, 0.36, 0.8, 0.41)):
                 # 从 OCR 结果中提取时间 (HH:MM:SS)
                 self._extract_kekkai_time(text)
-                return True
+            return True
 
         if not self.wait_click_ocr(match=re.compile("升序"),
                          time_out=2,
@@ -219,8 +223,10 @@ class UtilizeTask(BaseOmjTask):
         if not self.wait_click_feature('Kekkai_Utilize', threshold=0.7,
                                        box=self.box_of_screen(0.43, 0.36, 0.53, 0.6),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("没有进入寄养")
-            return False
+            # 140 实测该模板 0.766 余量紧（动态达摩/花瓣遮挡旗帜会掉下阈值），OCR「式神育」兜底
+            if not self.ocr_and_click(['式神育'], box=self.box_of_screen(0.43, 0.36, 0.53, 0.6), time_out=3):
+                self.log_warning("没有进入寄养")
+                return False
 
 
         if text := self.ocr_and_click(['智能','放入'],2,

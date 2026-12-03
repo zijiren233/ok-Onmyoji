@@ -242,13 +242,14 @@ class UberBossTask(BaseBattleTask):
         self.sleep(2)
         self.log_info(f"开始挑战{star}星鬼王")
 
-        # 4. 等待战斗成功
+        # 4. 等待战斗成功（post_action 节流：wait 轮询无内建间隔，不加会满速空转整场战斗）
         if self.wait_feature(
                 "Battle_Success",
                 time_out=self.BattleTime,
                 threshold=0.8,
                 box=self.box_of_screen(0.29, 0.06, 0.47, 0.34),
-                raise_if_not_found=False
+                raise_if_not_found=False,
+                post_action=lambda: self.sleep(0.3)
         ):
             self.sleep(2)
             self.click_rect_random((0.35, 0.16, 0.42, 0.27))
@@ -264,7 +265,8 @@ class UberBossTask(BaseBattleTask):
                 time_out=3,
                 threshold=0.8,
                 box=self.box_of_screen(0.29, 0.06, 0.47, 0.34),
-                raise_if_not_found=False
+                raise_if_not_found=False,
+                post_action=lambda: self.sleep(0.3)
         ):
             self.click_rect_random((0.35, 0.16, 0.42, 0.27))
             self.log_info("第一次没点到")
