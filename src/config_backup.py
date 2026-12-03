@@ -79,21 +79,22 @@ def _default_task_index():
 
 
 def build_task_bundle(task_name, config_folder=None, task_cls=None):
-    """任务级导出：该任务配置 + 全部档案。
+    """任务级导出：该任务配置 + 全部档案（经 profile_store 多态读取——批次任务的
+    "档案"= 全部批次 ``{批次名: {'items': [...]}}``，普通任务= 键值档案文件）。
 
     task_name 不在默认任务索引时可显式传 task_cls（如任务页运行实例的类）。
-    批次任务（一键多任务）的"档案"= 全部批次（档案名=批次名，内容={'items': [...]}），
-    与 BatchProfiles 同一口径；普通任务档案仍读 configs/task_profiles 目录。
     """
     folder = _folder(config_folder)
     cls = task_cls or _default_task_index().get(task_name)
     if cls is None:
         return None
-    profiles = _read_task_profiles(task_name, folder)
-    if getattr(cls, "PROFILES_FROM_BATCHES", False):
-        from src import batch_model as bm
-        profiles = {b["name"]: {"items": b["items"]}
-                    for b in bm.load_batches(use_cache=False, config_folder=folder)["batches"]}
+    from src.task_profiles import profile_store
+    store = profile_store(task_name, folder)
+    profiles = {}
+    for name in store.list():
+        data = store.load(name)
+        if data is not None:
+            profiles[name] = data          # 损坏档案 load 返回 None，跳过不进包
     return {
         "version": BUNDLE_VERSION,
         "app": "ok-Onmyoji",
@@ -198,50 +199,24 @@ def _apply_live(task, cfg):
 def _write_profiles(profiles, folder):
     """合并导入档案：同名覆盖、其余保留。返回写入份数。
 
-    批次任务（一键多任务）的"档案"按批次落地：同名批次覆盖 items、其余新建，
-    整体一次 mutate 原子写回目标目录；普通任务仍写 configs/task_profiles 目录文件。
+    经 profile_store 多态落地——批次任务的"档案"按批次写（同名覆盖 items、
+    其余新建），普通任务写 configs/task_profiles 目录文件；无效条目跳过不阻断。
     """
-    from src.globals import TASK_MAP
-    from src.task_profiles import task_profiles_dir, valid_profile_name
+    from src.task_profiles import profile_store
     count = 0
     for task_name, profs in (profiles or {}).items():
         if not isinstance(profs, dict):
             continue
-        cls = TASK_MAP.get(str(task_name))
-        if cls is not None and getattr(cls, "PROFILES_FROM_BATCHES", False):
-            from src import batch_model as bm
-            clean = []
-            for pname, payload in profs.items():
-                pname = str(pname).strip()
-                items = payload.get("items") if isinstance(payload, dict) else None
-                if not (valid_profile_name(pname) and isinstance(items, list)):
-                    logger.warning(f"跳过备份里无效的批次档案：{pname!r}")
-                    continue
-                clean.append((pname, [{"task": str(i.get("task", "")),
-                                       "profile": str(i.get("profile", ""))}
-                                      for i in items if isinstance(i, dict)]))
-
-            def _apply(data, _clean=clean):
-                for pname, items in _clean:
-                    target = bm.get_batch_by_name(pname, data)
-                    if target is not None:
-                        target["items"] = items       # 同名批次覆盖内容
-                    else:
-                        batch = bm.default_batch(pname)
-                        batch["items"] = items
-                        data["batches"].append(batch)
-
-            if clean:
-                bm.mutate_batches(_apply, config_folder=folder)
-                count += len(clean)
-            continue
-        dir_path = task_profiles_dir(str(task_name), folder)
-        os.makedirs(dir_path, exist_ok=True)
+        store = profile_store(str(task_name), folder)
         for pname, data in profs.items():
             pname = str(pname).strip()
-            if valid_profile_name(pname) and isinstance(data, dict):
-                write_json_file(os.path.join(dir_path, f"{pname}.json"), data)
+            try:
+                if not (pname and isinstance(data, dict)):
+                    raise ValueError("无效条目")
+                store.save(pname, data)
                 count += 1
+            except ValueError as e:
+                logger.warning(f"跳过备份里无效的档案条目：{task_name} / {pname}: {e}")
     return count
 
 

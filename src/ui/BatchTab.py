@@ -385,10 +385,9 @@ class BatchTab(CustomTab):
             InfoBar.warning("一键多任务正在执行", "等当前批次跑完（或停止它）再运行新批次",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
-        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；name 同步到任务页可见下拉
+        # id 精确匹配（批次允许重名，按名会错跑同名第一个）；与档案条「应用」同一对选择键
         task.config["_batch_id"] = batch["id"]
         task.config["_batch"] = batch["name"]
-        task.config["批次"] = batch["name"]
         self._append_log_start(batch)
         og.app.start_controller.start(task)
         InfoBar.success("已开始", f"批次「{batch['name']}」将按顺序执行 {len(batch['items'])} 项",

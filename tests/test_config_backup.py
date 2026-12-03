@@ -141,14 +141,13 @@ class BackupTest(unittest.TestCase):
         folder = self._tmp.name
         bm.add_batch("日常批", items=[{"task": "日常-签到", "profile": "没有的档案"}])
         bm.add_batch("周末批", items=[{"task": "周常-秘闻竞速", "profile": ""}])
-        write_json_file(os.path.join(folder, "BatchRunnerTask.json"),
-                        {"批次": "周末批", "_batch_id": ""})
         bundle = cb.build_task_bundle("一键多任务", folder, task_cls=BatchRunnerTask)
         self.assertIsNotNone(bundle)
         profiles = bundle["profiles"]["一键多任务"]
         self.assertEqual(set(profiles), {"默认批次", "日常批", "周末批"})
         self.assertEqual(profiles["日常批"]["items"][0]["task"], "日常-签到")
-        self.assertEqual(bundle["tasks"]["BatchRunnerTask"], {"批次": "周末批"})  # "_" 键剥离
+        # 运行选择键（_batch_id/_batch）按框架约定是 "_" 运行时键，不进备份
+        self.assertEqual(bundle["tasks"]["BatchRunnerTask"], {})
 
         # 导入到全新目录：批次按名落地（同名覆盖 items、其余新建）
         folder2 = tempfile.mkdtemp()
@@ -161,8 +160,6 @@ class BackupTest(unittest.TestCase):
             self.assertEqual(bm.get_batch_by_name("日常批", data)["items"][0]["profile"],
                              "没有的档案")
             self.assertTrue(any("没有的档案" in p for p in problems))   # 悬空引用逐条报告
-            self.assertEqual(read_json_file(os.path.join(folder2, "BatchRunnerTask.json")),
-                             {"批次": "周末批"})
         finally:
             import shutil
             shutil.rmtree(folder2, ignore_errors=True)

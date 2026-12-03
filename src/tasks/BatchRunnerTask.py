@@ -8,7 +8,7 @@ GUI 把所选批次名写进本任务配置后交给 start_controller，运行�
 from ok import TaskDisabledException
 
 from src import batch_model as bm
-from src.task_profiles import profile_store
+from src.task_profiles import is_batch_profile_task, profile_store
 from src.tasks.BaseOmjTask import BaseOmjTask
 # 注意：TASK_MAP 在函数内延迟导入——src/globals.py 收编本类时本模块正在部分初始化，
 # 顶层反向导入会炸出循环导入（见 globals.py 中「一键多任务」注册处注释）
@@ -74,18 +74,15 @@ class BatchRunnerTask(BaseOmjTask):
         self.name = "一键多任务"
         self.description = ("按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）；"
                             "批次的新建/排序/编辑都在左侧「一键多任务」页完成，本页「配置档案」选要跑哪套")
-        # 「批次」= 本任务的档案选择键：框架设置页按 hidden 不渲染（任务页由档案条承担
-        # 选择，没有下拉选项过期的问题）；键保留是为了旧配置里已选批次无缝迁移
-        names = [b["name"] for b in bm.load_batches().get("batches", [])] or ["默认批次"]
-        self.default_config = {"批次": names[0], "_batch_id": "", "_batch": ""}
-        self.config_type.update({"批次": {"hidden": True}})
+        # 本任务自身没有可调参数：唯一设置 = 选哪套批次（档案条承担选择），
+        # "_batch_id"/"_batch" 是运行选择键（框架约定 "_" 键不渲染、不进备份）
+        self.default_config = {"_batch_id": "", "_batch": ""}
 
     def run(self):
         from src.globals import TASK_MAP
         batch_id = str(self.config.get("_batch_id", "") or "").strip()
-        batch_name = str(self.config.get("_batch", "")
-                         or self.config.get("批次", "") or "").strip()
-        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作任务页/旧入口兼容
+        batch_name = str(self.config.get("_batch", "") or "").strip()
+        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作兜底
         batch = bm.get_batch(batch_id) if batch_id else None
         if batch is None and batch_name:
             batch = bm.get_batch_by_name(batch_name)
@@ -155,7 +152,7 @@ class BatchRunnerTask(BaseOmjTask):
                 if not applied:
                     self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按失败处理")
                     return False, "档案没有生效的键"
-            if getattr(task_cls, 'PROFILES_FROM_BATCHES', False):
+            if is_batch_profile_task(name):
                 t._batch_chain = (getattr(self, '_batch_chain', ()) or ()) + (batch_id,)
             # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
             t._enabled = True

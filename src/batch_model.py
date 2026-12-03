@@ -214,10 +214,8 @@ def find_batch_problems(items, config_folder=None, batch_name=None):
     直接自环；间接互套环由引擎执行链查重拦截（见 BatchRunnerTask.run）。
     """
     from src.globals import TASK_MAP
-    from src.task_profiles import profile_store
+    from src.task_profiles import is_batch_profile_task, profile_store
     folder = config_folder or Config.config_folder or "configs"
-    runner = next((n for n, c in TASK_MAP.items() if getattr(c, 'PROFILES_FROM_BATCHES', False)),
-                  None)
     problems = []
     for index, item in enumerate(items, start=1):
         name = str(item.get("task", "") or "").strip()
@@ -230,6 +228,6 @@ def find_batch_problems(items, config_folder=None, batch_name=None):
         profile = str(item.get("profile") or "").strip()
         if profile and profile not in profile_store(name, folder).list():
             problems.append(f"第{index}项 {name}：档案「{profile}」不存在")
-        elif batch_name and name == runner and profile == str(batch_name).strip():
+        elif batch_name and is_batch_profile_task(name) and profile == str(batch_name).strip():
             problems.append(f"第{index}项 {name}：引用了批次「{batch_name}」自身，会无限套娃")
     return problems

@@ -193,7 +193,7 @@ class BatchProfiles:
 
     def _source_items(self, config):
         """save 的复制来源：批次数据 dict（含 items）直接用；任务配置则按
-        运行选择键（_batch_id → _batch → 旧「批次」键）解析出当前选中批次。"""
+        运行选择键（_batch_id → _batch）解析出当前选中批次。"""
         if isinstance(config, dict) and isinstance(config.get('items'), list):
             return [dict(i) for i in config['items']]
         if not isinstance(config, dict):
@@ -204,7 +204,7 @@ class BatchProfiles:
         if batch_id:
             batch = self._bm().get_batch(batch_id, data)
         if batch is None:
-            name = str(config.get('_batch') or config.get('批次') or '').strip()
+            name = str(config.get('_batch') or '').strip()
             if name:
                 batch = self._bm().get_batch_by_name(name, data)
         return [dict(i) for i in batch['items']] if batch else None
@@ -276,17 +276,22 @@ class BatchProfiles:
         return applied, skipped
 
 
+def is_batch_profile_task(task_name):
+    """该任务的档案是否=批次（唯一检查点：任务类声明 PROFILES_FROM_BATCHES）。"""
+    from src.globals import TASK_MAP
+    cls = TASK_MAP.get(str(task_name or '').strip())
+    return cls is not None and getattr(cls, 'PROFILES_FROM_BATCHES', False)
+
+
 def profile_store(task_name, config_folder=None):
-    """按任务返回档案集合：声明 PROFILES_FROM_BATCHES 的任务档案=批次，其余=文件档案。
+    """按任务返回档案集合：批次任务（PROFILES_FROM_BATCHES）档案=批次，其余=文件档案。
 
     任务页档案条 / 调度行 / 批次项校验 / 验证项 / 配置备份等所有消费方统一从
-    这里取档案集合，「批次即一键多任务的配置档案」只在工厂这一处生效。
+    这里取档案集合；两种后端实现同一套接口，消费方多态使用，不感知任务类型。
     """
     from ok.util.config import Config
-    from src.globals import TASK_MAP
     name = str(task_name or '').strip()
     folder = config_folder or Config.config_folder or 'configs'
-    cls = TASK_MAP.get(name)
-    if cls is not None and getattr(cls, 'PROFILES_FROM_BATCHES', False):
+    if is_batch_profile_task(name):
         return BatchProfiles(folder)
     return ConfigProfiles(name, folder)
