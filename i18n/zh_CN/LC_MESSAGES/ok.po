@@ -21,6 +21,9 @@ msgstr "地域鬼王分组"
 msgid "AttackNumber"
 msgstr "挑战次数"
 
+msgid "Auto Rotation"
+msgstr "自动轮换"
+
 msgid "Awake"
 msgstr "觉醒分组"
 
@@ -56,6 +59,9 @@ msgstr "放卡规则"
 
 msgid "Cat Boss"
 msgstr "猫老大"
+
+msgid "Confirm Dialog"
+msgstr "一键完成确认弹窗"
 
 msgid "Continuous Catch"
 msgstr "连续使用式盘"
@@ -180,6 +186,12 @@ msgstr "突破目标等级"
 msgid "RealmRaid"
 msgstr "个人突破"
 
+msgid "Refresh Limit"
+msgstr "词条刷新次数上限"
+
+msgid "Refresh Target"
+msgstr "词条刷新目标关键字"
+
 msgid "Relic Team"
 msgstr "古迹演武队伍"
 
@@ -293,12 +305,3 @@ msgstr ""
 
 msgid "领任务"
 msgstr ""
-
-msgid "Confirm Dialog"
-msgstr "一键完成确认弹窗"
-
-msgid "Refresh Limit"
-msgstr "词条刷新次数上限"
-
-msgid "Refresh Target"
-msgstr "词条刷新目标关键字"
