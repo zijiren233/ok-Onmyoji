@@ -292,13 +292,13 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             return set(t.default_config)
 
         # 不换队的任务：不出现任何预设配置
-        for cls in (ExplorationTask, WantedQuestsTask):
+        for cls in (ExplorationTask,):
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
                 self.assertNotIn(key, keys(t), f"{cls.__name__} 不应声明 {key}")
 
         # 页面「队伍预设」面板类（已接入）：开关 + 队伍名 + 分组名
-        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask,
+        panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask, WantedQuestsTask,
                        AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
         for cls in panel_tasks:
             t = cls(_stub_executor(), None)

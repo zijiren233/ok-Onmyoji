@@ -20,6 +20,12 @@ class WantedQuestsTask(BaseBattleTask):
     CLUE_ROW_CENTERS = (0.417, 0.523, 0.629, 0.732)
     CLUE_TYPE_COL = (0.49, 0.37, 0.61, 0.78)
     GO_COL = (0.83, 0.37, 0.90, 0.78)
+    # ── 碎片副本页「队伍预设」面板（83/84 号实拍，与 74 狩猎详情页同族骨架只量偏移）──
+    _PRESET_ENTRY_BOX = (0.70, 0.92, 0.81, 1.0)     # 底部「队伍预设」文字标签
+    _PRESET_ENTRY_POINT = (0.742, 0.90)             # 入口图标中心（OCR 框偏低，点图标不点文字框）
+    _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
+    _PRESET_NAME_BOX = (0.54, 0.19, 0.67, 0.72)     # 预设卡片名称列（右界避开人数/菜单图标列）
+    _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 自动完成悬赏封印：进「悬赏封印」列表后逐张点卡片，在目标详情里找「式神碎片」类
@@ -27,6 +33,7 @@ class WantedQuestsTask(BaseBattleTask):
 勾协、需要邀请好友的协作任务不自动完成，检测到时仅推送提示，请手动处理。
 ## 要点
 - 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
+- 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍）；失败直接结束，不拿当前阵容硬打。
 - 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
 - 战斗失败/超时直接结束任务；打完回主页收尾。"""
     FLOW_CHART = [
@@ -43,7 +50,7 @@ class WantedQuestsTask(BaseBattleTask):
                     ]),
                 ]),
             ]),
-            ("step", "锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
+            ("step", "预设换队（可选）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
             ("step", "等结算", "失败/超时 → return False"),
             ("step", "返回主页 → 重进悬赏继续下一张"),
         ]),
@@ -55,8 +62,27 @@ class WantedQuestsTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "日常-悬赏封印"
         self.description = "自动完成悬赏封印；勾协、需邀请好友的协作任务不自动完成，检测到时仅提示，请手动处理"
-        # 悬赏按 4 张悬赏卡固定打完，不换预设队伍（不声明相关配置），次数不由配置驱动
+        # 悬赏按 4 张悬赏卡固定打完，次数不由配置驱动；预设换队可选（碎片副本页面板）
         self._drop_config_keys("AttackNumber")
+        self.default_config.update({
+            "Preset Enable": False,
+            "Team Name": "",
+            "Group Name": "",
+        })
+        self.config_description.update({
+            "Preset Enable": "预设换队：每场开打前在碎片副本页底部「队伍预设」面板按「队伍名」选队出战"
+                             "（同时替换御魂和队伍，可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打",
+            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
+        })
+
+    def switch_team_by_page_preset(self, team_name, group_name=""):
+        """在碎片副本页底部「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX)
 
     def run(self):
         self._humanize_reset()
@@ -201,6 +227,17 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
             self.sleep(1)
+            if self.config.get("Preset Enable"):
+                # 碎片副本页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；
+                # 失败按失败收尾，绝不按当前阵容硬打
+                team_name = self._preset_team_name()
+                if not team_name:
+                    self.log_warning("开启了预设换队但未填队伍名，结束悬赏封印")
+                    return False
+                group_name = str(self.config.get("Group Name") or "").strip()
+                if not self.switch_team_by_page_preset(team_name, group_name=group_name):
+                    self.log_warning("碎片副本页「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
+                    return False
             # 后续轮次重新上锁，避免停在准备界面等人工开战（83 号：阵容锁 (0.838,0.696,0.914,0.759)）
             self.Lock_team((0.82, 0.66, 0.96, 0.8))
             self.sleep(1)
