@@ -269,6 +269,24 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                         bad.append(f"{os.path.relpath(path, REPO_ROOT)}:{line}")
         self.assertEqual(bad, [], f"self.ocr() 传了不支持的参数: {bad}")
 
+    def test_batch_runner_interval_declared(self):
+        """一键多任务的任务间隔参数契约：可见、带说明与范围、默认 0（连续执行）、非法值回退。"""
+        stub = _stub_executor()
+        from src.tasks.BatchRunnerTask import BatchRunnerTask
+
+        t = BatchRunnerTask(stub, None)
+        self.assertEqual(t.default_config.get("任务间隔"), 0)
+        self.assertIn("任务间隔", t.config_description)
+        self.assertEqual(t.config_type.get("任务间隔"), {"min": 0, "max": 3600})
+        t.config = {"任务间隔": 0}
+        self.assertEqual(t._interval_seconds(), 0)
+        t.config = {"任务间隔": "120"}
+        self.assertEqual(t._interval_seconds(), 120)
+        t.config = {"任务间隔": "abc"}
+        self.assertEqual(t._interval_seconds(), 0)
+        t.config = {"任务间隔": 99999}
+        self.assertEqual(t._interval_seconds(), 3600)
+
     def test_preset_config_ownership_matches_scenario(self):
         """预设配置归属契约：面板类任务含分组键，式神录御魂类任务无分组键，不换队任务无预设键。"""
         from src.tasks.AreaBossTask import AreaBossTask
