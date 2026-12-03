@@ -36,4 +36,8 @@ class AutoLoginTask(TriggerTask, BaseOmjTask):
                     self.count = 0  # 登录成功后归零，避免实例跨轮复用残留计数
                     return True
             self.count = 0
+            if self.logged_in:
+                # 「切换账号/右侧竖条」恢复路径只置位 logged_in 不返回 True：
+                # 这里收口，避免把刚恢复的会话误重启
+                return True
             self.restart_game()

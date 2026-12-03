@@ -203,7 +203,7 @@ class DelegationTask(BaseOmjTask):
                                         box=self.box_of_screen(0.26, 0.05, 0.8, 0.29), raise_if_not_found=False):
                 self.log_warning("找不到「顺利/达成」结算")
             if not self.wait_ocr(match=re.compile("式神|委派"),time_out=6,
-                                 box=self.box_of_screen(0.11,0,0.17,0.1),
+                                 box=self.box_of_screen(0, 0, 0.17, 0.1),  # 与 :182/:227 同页判定统一框，窄条会漏标题
                                  raise_if_not_found=False):
                 self.log_warning("没有回到式神委派")
                 return False

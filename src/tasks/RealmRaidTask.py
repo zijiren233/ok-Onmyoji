@@ -348,6 +348,25 @@ class RealmRaidTask(BaseBattleTask):
         self.log_info(f"剩余挑战票数：{self.tickets}")
         return self.tickets
 
+    def _raid_page_visible(self, time_out=6):
+        """突破页判定：页首标题模板失败时用 OCR 旁证兜底（滚动公告横幅会盖住标题，
+        41b/43 实测模板分跌到 0.48 且同框 OCR 读不到标题）。
+        旁证一：同框 OCR「结界突破」（非遮挡帧 conf 0.999）；
+        旁证二：右上票数 HUD「N/N」（41b 实证横幅遮挡期间仍稳定可读）。"""
+        if self.wait_feature('RealmRaid_Feature', threshold=0.7,
+                             box=self.box_of_screen(0.40, 0, 0.65, 0.25),
+                             raise_if_not_found=False, time_out=time_out):
+            return True
+        if self.ocr(match=re.compile('结界突破'), box=self.box_of_screen(0.40, 0, 0.65, 0.25),
+                    threshold=0.6):
+            self.log_info("标题模板未命中，OCR 旁证确认在突破页")
+            return True
+        if self.ocr(match=re.compile(r'\d+\s*/\s*\d+'), box=self.box_of_screen(0.89, 0.02, 0.95, 0.10),
+                    threshold=0.6):
+            self.log_info("标题疑被公告横幅遮挡，票数 HUD 旁证确认在突破页")
+            return True
+        return False
+
     def RealmRaid_page(self):
         self.into_explore()
 
@@ -356,9 +375,7 @@ class RealmRaidTask(BaseBattleTask):
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 RealmRaid")
             self.info_set("步骤", "进入RealmRaid")
-        if self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                                   box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                                   raise_if_not_found=False, time_out=6):
+        if self._raid_page_visible():
             self.log_info("进入突破页面")
             return True
         else:
@@ -371,8 +388,9 @@ class RealmRaidTask(BaseBattleTask):
         4: (0.140, 0.447), 5: (0.398, 0.447), 6: (0.659, 0.447),
         7: (0.140, 0.634), 8: (0.398, 0.634), 9: (0.659, 0.634),
     }
-    # 每徽章裁剪小正方形（中心偏移, 半宽 0.02）：裁剪过大时 OCR 容易漏检小数字
-    _LEVEL_SQUARES = [(0.0, 0.02)]
+    # 每徽章裁剪小正方形（中心偏移, 半宽）：默认 0.02 裁剪过大时 OCR 容易漏检小数字；
+    # 第二档 0.026 更宽裁剪专救裂读（真值 58 曾被拆成单 '8' 过阈）
+    _LEVEL_SQUARES = [(0.0, 0.02), (0.0, 0.026)]
 
     def _board_level_majority(self):
         """识别个人突破盘面上各对手的结界等级（头像左上角徽章纯数字，文本格式以 screenshots/ 素材为准）。
@@ -385,6 +403,9 @@ class RealmRaidTask(BaseBattleTask):
                 return None
             levels = []
             for bx, by in self._LEVEL_BADGES.values():
+                # 个位数读值可疑（真值 58 裂读成 '8' 实证）：默认小框读出个位数时换更宽档重试，
+                # 仍是个位数则丢弃不计票，防止多卡同帧裂读到同一错值翻盘众数门限
+                read = None
                 for off, half in self._LEVEL_SQUARES:
                     hits = self.ocr(match=re.compile(r'\d{1,2}'),
                                     x=bx + off - half, y=by - half,
@@ -398,8 +419,14 @@ class RealmRaidTask(BaseBattleTask):
                     if parts:
                         # 两位数偶发被拆成两个单数字框，按 x 中心排序拼接恢复完整数值
                         parts.sort(key=lambda p: p[0])
-                        levels.append(int(''.join(t for _, t in parts)))
-                        break
+                        value = int(''.join(t for _, t in parts))
+                        if value >= 10:
+                            read = value
+                            break
+                        if read is None:
+                            read = value
+                if read is not None and read >= 10:
+                    levels.append(read)
             # 保存各卡读数明细，供爬升判定核验众数置信度
             self._last_level_reads = list(levels)
             if not levels:
@@ -417,9 +444,7 @@ class RealmRaidTask(BaseBattleTask):
         saved_gate = getattr(self, '_coop_gate_suspend', False)
         self._coop_gate_suspend = True
         try:
-            if not self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                                     box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                                     raise_if_not_found=False, time_out=6):
+            if not self._raid_page_visible():
                 return False
             self.click_relative(x, y, after_sleep=1)
             if not self.wait_click_feature('RealmRaid_Attack', threshold=0.7,
@@ -779,9 +804,7 @@ class RealmRaidTask(BaseBattleTask):
     def _enter_raid_target(self, state, target, x, y):
         """点击目标卡片并进攻，处理补锁、每日上限检测及首战准备/自动检查。
         返回 'entered' | 'capped' | 'not_started'。"""
-        if self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                             box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                             raise_if_not_found=False, time_out=6):
+        if self._raid_page_visible():
             if state.relock_once:
                 self.log_info("锁住阵容")
                 self.Lock_team((0.50, 0.70, 0.70, 0.90))
@@ -1088,9 +1111,7 @@ class RealmRaidTask(BaseBattleTask):
         if self.config["Preset Enable"]:
             # 队伍已在阶段外通过「队伍预设」切换，这里兜底确保寮阵容已锁定；
             # 仅识别到「未锁」时点击上锁，识别不到则不动，若停在准备界面由首战检测开战并补锁
-            self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                              box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                              raise_if_not_found=False, time_out=6)
+            self._raid_page_visible()
             state, box = self._ryou_lock_state()
             if state == 'locked':
                 self.log_info("寮阵容已锁定")
@@ -1114,9 +1135,7 @@ class RealmRaidTask(BaseBattleTask):
         while True:
             self.handle_coop_invite()
             self.remember_frame()
-            if self.wait_feature('RealmRaid_Feature', threshold=0.7,
-                                 box=self.box_of_screen(0.40, 0, 0.65, 0.25),
-                                 raise_if_not_found=False, time_out=6):
+            if self._raid_page_visible():
                 self.log_info("进入突破页面")
             else:
                 self.log_info('找不到突破')

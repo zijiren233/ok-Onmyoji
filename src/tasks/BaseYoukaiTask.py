@@ -177,10 +177,12 @@ class BaseYoukaiTask(BuffBattleTask):
             if entry_delay > 0:
                 self.sleep(entry_delay)
             self._click_dungeon_entry()
+        # 显式 time_out：省略时框架按 0 处理＝无限等待；弹窗式样不符（54 大厅式）时也不能卡死在这里
         if self.wait_click_ocr(
             match=re.compile("不公开|仅邀请"),
             threshold=0.7,
             box=self.box_of_screen(0.3457, 0.5653, 0.5074, 0.6243),
+            raise_if_not_found=False, time_out=6,
         ):
             self.sleep(0.5)
             self.click_relative(0.51, 0.71, after_sleep=1)

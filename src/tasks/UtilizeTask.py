@@ -198,13 +198,14 @@ class UtilizeTask(BaseOmjTask):
                 self.log_info(f"找到{res}")
                 self.sleep(1)
                 self.click_relative(0.84,0.84,after_sleep=1)
-                if self.ocr_and_click("确定",box=self.box_of_screen(0.51, 0.53, 0.67, 0.67),time_out=6):
+                if self.ocr_and_click(['确定', '确认'],box=self.box_of_screen(0.51, 0.53, 0.67, 0.67),time_out=6):
                     self.log_info(f"确定")
                     self.sleep(0.5)
             else:
                 self.log_info("该卡没有上四星")
+            # 旧版 X 实测渲染在 (0.9245-0.9703, 0.1148-0.1944)，旧框右缘 0.95 会把 X 切成半截匹配不到
             if not self.wait_click_feature('Cancel_Old', threshold=0.7,
-                                box=self.box_of_screen(0.89, 0.11, 0.95, 0.21),
+                                box=self.box_of_screen(0.88, 0.08, 1.0, 0.24),
                                 raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_warning("找不到Cancel_Old")
                 return False

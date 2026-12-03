@@ -563,6 +563,12 @@
             "file_name": "images/manual_WantedSealedList.png",
             "width": 1920,
             "height": 1080
+        },
+        {
+            "id": 216,
+            "file_name": "images/manual_Fox_Home_Town_Retake.png",
+            "width": 1920,
+            "height": 1080
         }
     ],
     "annotations": [
@@ -2297,13 +2303,13 @@
         },
         {
             "id": 241,
-            "image_id": 207,
+            "image_id": 216,
             "category_id": 241,
             "bbox": [
-                2025,
-                717,
-                43,
-                40
+                1494,
+                478,
+                77,
+                122
             ],
             "area": 1720,
             "iscrowd": 0

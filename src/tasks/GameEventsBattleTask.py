@@ -206,8 +206,10 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.click_rect_random((0.24, 0.67, 0.75, 0.88))
                     self.log_info("点击下面")
                 self.sleep(2)
+                # 二次保险复用首次框：模板图章记录位 (0.459-0.524, 0.744-0.815) 在下半屏，
+                # 旧框 (0.28,0.15,0.71,0.63) 罩不住 y≥0.744，图章留在原位时永远查不到
                 if res1 := self.find_one('Battle_Finish', threshold=0.7,
-                                    box=self.box_of_screen(0.28, 0.15, 0.71, 0.63)):
+                                    box=self.box_of_screen(0.41, 0.55, 0.62, 0.88)):
                     self.sleep(2)
                     if random.randint(1, 2) == 1:
                         self.click_rect_random((0.34, 0.06, 0.63, 0.19))
@@ -230,10 +232,11 @@ class GameEventsBattleTask(BaseBattleTask):
             self.general_tickets = int(self.config["GeneralTickets"])
             self.log_info(f"长线爬塔票数：{self.general_tickets}")
         else:
-            if text := self.ocr(threshold=0.8,box=self.box_of_screen(0.91, 0.02, 0.97, 0.1)):
+            # x0 0.88：旧框宽仅 0.06 实证会切掉首位数字（63 号页同位读成「.2万+」取错值）
+            if text := self.ocr(threshold=0.8,box=self.box_of_screen(0.88, 0.02, 0.97, 0.1)):
                 nums = re.findall(r'\d+', text[0].name)
                 self.general_tickets = int(nums[0]) if nums else 0
-                self.log_info(f"长线爬塔票数：{self.general_tickets}")
+                self.log_info(f"长线爬塔票数原文：{text[0].name} → {self.general_tickets}")
         self.Lock_team((0.57, 0.89, 0.62, 0.96))
 
         self.count = 0

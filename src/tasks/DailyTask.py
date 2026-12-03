@@ -66,8 +66,8 @@ class DailyTask(BaseOmjTask):
         else:
             self.log_info("没有一键完成")
 
-        # 结界式神经验满弹窗
-        if texts := self.wait_ocr(match='确认', box=self.B('ocr_confirm_dialog'),
+        # 结界式神经验满弹窗（通用确认弹窗实测用字多为「确定」，正则双词兜住两种文案）
+        if texts := self.wait_ocr(match=re.compile('确认|确定'), box=self.B('ocr_confirm_dialog'),
                              threshold=0.8,time_out=1):
             self.click_box(texts[0])
             self.log_info("点击 确认")
@@ -81,12 +81,12 @@ class DailyTask(BaseOmjTask):
                 self.log_info("五日")
                 self.click(res)
                 if not self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
-                                               box=self.box_of_screen(0.64, 0.09, 0.75, 0.21),
+                                               box=self.B('Daily_New_Cancel'),
                                                raise_if_not_found=False, time_out=5):
                     self.log_info("找不到一键完成每日签到关闭")
                 return True
             if res := self.find_one('Daily_New_Cancel', threshold=0.7,
-                                    box=self.box_of_screen(0.64, 0.09, 0.75, 0.21)):
+                                    box=self.B('Daily_New_Cancel')):
                 self.click(res, after_sleep=1)
                 self.log_info("每日签到关闭")
                 return True
@@ -109,7 +109,7 @@ class DailyTask(BaseOmjTask):
                                            box=self.B('Daily_New_Cancel'),
                                            raise_if_not_found=False, time_out=6):
                 self.log_warning("找不到万花关闭")
-                self.click_relative(0.9, 0.09, after_sleep=1)
+                self.click_relative(0.947, 0.153, after_sleep=1)  # 实测关闭钮中心，旧点 (0.9,0.09) 会点空
 
         # 签到成功
         if not self.wait_click_feature('Daily_Sign_Success', threshold=0.7,

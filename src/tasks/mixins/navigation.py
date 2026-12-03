@@ -74,8 +74,9 @@ class HomeNavMixin:
             return False
         elif self.home_ui == 2:
             self.sleep(1)
+            # 搜索框罩住整个町中招牌（79 实测 (0.775-0.82, 0.44-0.56)），模板为整块木牌裁片
             if hit := self.find_one('Fox_Home_Town', threshold=0.75,
-                                    box=self.box_of_screen(0.75, 0.42, 0.85, 0.56)):
+                                    box=self.box_of_screen(0.74, 0.41, 0.86, 0.58)):
                 self.click_box(hit, after_sleep=1)
             else:
                 self.click_rect_random((0.79, 0.45, 0.81, 0.53), after_sleep=1)
@@ -106,7 +107,7 @@ class HomeNavMixin:
             if self.base_scene():
                 self.logged_in = True
                 return True
-        if text := self.ocr(match='公告', box=self.box_of_screen(0, 0, 0.24, 0.81)):
+        if text := self.ocr(match=re.compile('公告'), box=self.box_of_screen(0, 0, 0.24, 0.81)):
             self.log_info("检测到公告弹窗")
             if btns := self.find_feature('Daily_New_Cancel', box=self.B('Cancel_Box'), threshold=0.7):
                 self.click(btns[0], after_sleep=0.2)
@@ -115,7 +116,7 @@ class HomeNavMixin:
                     box=self.box_of_screen(0.37, 0.87, 0.63, 0.96)):
             self.log_info("检测到正在下载")
             self.sleep(5)
-        if self.ocr(match='切换', box=self.box_of_screen(0.38, 0.69, 0.62, 0.77)):
+        if self.ocr(match=re.compile('切换'), box=self.box_of_screen(0.38, 0.69, 0.62, 0.77)):
             self.click_relative(0.5, 0.83)
             self.sleep(3)
             if self.base_scene():
@@ -140,8 +141,9 @@ class HomeNavMixin:
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
             self.click(btns[0], after_sleep=0.3)
             self.log_info('点击主页按钮')
+        # 框从 y≥0.51 起只扫按钮行：完整弹窗框会先把「确认退出…吗?」类标题排到 res[0] 点空
         if res := self.ocr(match=re.compile("确认|确定"),
-                           box=self.box_of_screen(0.2, 0.2, 0.8, 0.8)):
+                           box=self.box_of_screen(0.2, 0.51, 0.8, 0.8)):
             self.log_info("点击确定")
             self.click(res[0], after_sleep=0.2)
         self.unexpected_error()
@@ -273,7 +275,8 @@ class HomeNavMixin:
     def _kick_check(self):
         """检测「在其他设备登录」被挤下线弹窗：首次检出时置位类标记、推送截图并抛异常终止当前任务。
         不自动点击「确定」以免退出游戏客户端，保留弹窗由用户处理；标记在门禁确认弹窗消失后清除。"""
-        if self.ocr(match=re.compile('在其他设备登录'),
+        # 「.{0,2}」容下文案变体（如「在其他设备上登录」），避免固定四字连写漏检
+        if self.ocr(match=re.compile('在其他设备.{0,2}登录'),
                     box=self.box_of_screen(0.25, 0.35, 0.75, 0.55)):
             if not _get_kicked_offline(type(self)):
                 _set_kicked_offline(type(self), True)
@@ -304,13 +307,13 @@ class HomeNavMixin:
         self._coop_busy = True
         try:
             # 单次宽框 OCR 覆盖三种弹窗，命中后由各自处理函数在紧凑区域复核再操作
-            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备登录|印记获得'),
+            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备.{0,2}登录|印记获得'),
                            box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
             if hit:
                 texts = ' '.join(t.name for t in hit)
                 if '协助悬赏封印' in texts:
                     self.handle_coop_invite()
-                elif '在其他设备登录' in texts:
+                elif re.search('在其他设备.{0,2}登录', texts):
                     self._kick_check()
                 elif '印记获得' in texts:
                     self._dismiss_stamp_popup()
@@ -387,11 +390,12 @@ class HomeNavMixin:
         return True
 
     def In_Home(self):
-        want = self.find_one(["Daily_New_Cancel"], threshold=0.8, box=self.box_of_screen(0.57, 0.12, 0.66, 0.24))
+        # 悬赏封印弹窗关闭钮实测在 (0.927-0.971, 0.121-0.182)，右上角框才罩得住（旧框 0.57-0.66 是死分支）
+        want = self.find_one(["Daily_New_Cancel"], threshold=0.8, box=self.box_of_screen(0.85, 0.05, 1.0, 0.25))
         if want:
             self.log_info("悬赏封印")
             if self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
-                                       box=self.box_of_screen(0.57, 0.12, 0.66, 0.24),
+                                       box=self.box_of_screen(0.85, 0.05, 1.0, 0.25),
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
                 self.log_info("关闭悬赏封印")
                 self.sleep(1)

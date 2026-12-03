@@ -105,7 +105,7 @@ class OrchidsTask(BaseOmjTask):
                          box=self.box_of_screen(0.34, 0.09, 0.64, 0.25),
                          time_out=3):
             self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
-                                       box=self.box_of_screen(0.86, 0.07, 0.94, 0.2),
+                                       box=self.box_of_screen(0.85, 0.05, 1.0, 0.24),  # 旧框 x1=0.94 切掉 X 右半
                                        raise_if_not_found=False, time_out=6, after_sleep=1)
             self.log_info("关闭弹窗")
         if not self.ocr_and_click(['最近'], 1,
