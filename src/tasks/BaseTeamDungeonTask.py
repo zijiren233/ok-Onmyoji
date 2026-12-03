@@ -18,8 +18,9 @@ class BaseTeamDungeonTask(BuffBattleTask):
       _member_first_settle_extra / _alone_round / _alone_exit：流程差异钩子
 
     页面「队伍预设」面板换队：单人模式进副本选层页后自动按预设选队出战
-    （_apply_alone_page_preset，面板几何见 PANEL_* 类属性）；队长/队员模式的
-    面板时机尚未验证，保持 _warn_preset_panel_pending 诚实告警、不做换队动作。
+    （_apply_alone_page_preset，面板几何见 PANEL_* 类属性）；队长/队员模式在
+    组队房间内没有换队入口（房间换队已确认为伪需求），预设=任务开始时在式神录
+    应用御魂（_apply_preset_souls，与斗技/妖气/秘闻同口径），失败即结束任务。
     """
 
     # 子类按副本覆盖的差异参数
@@ -61,9 +62,10 @@ class BaseTeamDungeonTask(BuffBattleTask):
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
-            "Preset Enable": "预设换队：副本选层页的「队伍预设」选队出战会同时替换御魂和队伍。"
-                             "单人模式进副本选层页后自动按队伍名换队，换队失败即结束任务；"
-                             "队长/队员模式暂未接入自动换队，开启后按当前锁定阵容继续",
+            "Preset Enable": "预设换队：单人模式进副本选层页后按队伍名在「队伍预设」选队出战"
+                             "（同时替换御魂和队伍），换队失败即结束任务；"
+                             "队长/队员模式在任务开始时按队伍名于式神录应用御魂"
+                             "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空在当前分组里直接找",
         })
@@ -92,10 +94,12 @@ class BaseTeamDungeonTask(BuffBattleTask):
         self.in_home_and_back()
 
         status = self.config["UserStatus"]
-        if status != "单人":
-            # 单人模式已在副本选层页接入「队伍预设」面板换队；队长/队员在组队房间流程中
-            # 出战是否会破坏组队尚无截图依据，保持诚实告警，不做任何换队动作。
-            self._warn_preset_panel_pending(self.PRESET_PAGE_NAME)
+        if status != "单人" and self.config.get("Preset Enable"):
+            # 队长/队员：组队房间内没有换队入口（房间换队是伪需求），预设=任务开始时
+            # 在式神录按队伍名应用御魂（与斗技/妖气/秘闻同口径）；失败即收尾，
+            # 绝不拿错误御魂进组队流程
+            if not self._apply_preset_souls():
+                return False
 
         if status == "队长":
             if not self.dungeon_page():
