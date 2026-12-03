@@ -26,7 +26,7 @@ class WantedQuestsTask(BaseBattleTask):
     _PRESET_ENTRY_BOX = (0.60, 0.92, 0.88, 1.0)     # 底部图标行整排文字
     _PRESET_ENTRY_POINT = (0.742, 0.90)             # 入口图标中心（OCR 框偏低，点图标不点文字框）
     _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
-    _PRESET_NAME_BOX = (0.54, 0.19, 0.67, 0.72)     # 预设卡片名称列（右界避开人数/菜单图标列）
+    _PRESET_NAME_BOX = (0.54, 0.19, 0.67, 0.78)     # 预设卡片名称列（右界避开人数/菜单图标列；下界含第 4 位卡名）
     _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
@@ -128,7 +128,7 @@ class WantedQuestsTask(BaseBattleTask):
                                    else (0.90, 0.09, 0.97, 0.16))
             self.sleep(1)
             if not self.wait_ocr(match=re.compile('悬赏目标'),
-                                 box=self.box_of_screen(0.48, 0.21, 0.79, 0.28),
+                                 box=self.box_of_screen(0.48, 0.225, 0.79, 0.275),
                                  raise_if_not_found=False, time_out=1):
                 return True
         self.log_warning("关闭目标详情后未回到列表页")
@@ -151,7 +151,7 @@ class WantedQuestsTask(BaseBattleTask):
                             threshold=0.05)
             if hits:
                 best = max(hits, key=lambda b: b.confidence)
-                _, h = self.frame.shape[:2]
+                h = self.frame.shape[0]
                 return (best.y + best.height / 2) / h
             self.sleep(1)
         return None
@@ -209,10 +209,12 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（87 号实拍）在卡位上预判，
-            # 命中直接跳过，不再白点一次等 3 秒超时
+            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（87 号实拍，归一化高 0.319）
+            # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
+            # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）
+            slot = self.CARD_ROWS[self.count]
             if self.find_one('Wanted_Sealed', threshold=0.75,
-                             box=self.box_of_screen(*self.CARD_ROWS[self.count])):
+                             box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73)):
                 self.log_info(f"第 {self.count} 张已封印，跳过")
                 self.count += 1
                 continue

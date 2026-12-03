@@ -50,7 +50,7 @@ class HeroTask(BuffBattleTask):
     # 入口「队伍预设」与「阴阳术/式神录」同排：OCR 整排确认入口可见，点固定坐标防文字框偏移点空
     _PRESET_ENTRY_BOX = (0.615, 0.82, 0.83, 0.875)
     _PRESET_ENTRY_POINT = (0.724, 0.855)            # 「队伍预设」文字标签中心
-    _PRESET_GROUP_BOX = (0.435, 0.21, 0.53, 0.35)   # 面板左栏分组列（默认分组/分组2…）
+    _PRESET_GROUP_BOX = (0.435, 0.21, 0.53, 0.74)   # 面板左栏分组列（12 号实测整列延伸到 y≈0.726，旧值 0.35 截断分组3-7）
     _PRESET_NAME_BOX = (0.545, 0.19, 0.66, 0.66)    # 预设卡片名（⑪ 道长技能/⑫ 真蛇/⑬ 麒麟/⑭ 金币）
     _PRESET_GO_BOX = (0.62, 0.64, 0.75, 0.73)       # 面板底部「出战」按钮
 
@@ -116,9 +116,21 @@ class HeroTask(BuffBattleTask):
         else:
             self.log_info("加成未开启")
 
-        if self.wait_click_feature('Exploration_Hero', threshold=0.7,
-                                        box=self.B('bottom'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
+        # 探索底栏默认收起，「英杰」不在画面内（48 号收起态实测 Exploration_Hero 分 0.3007、
+        # 49 号展开态 0.9925）：先试展开态匹配，收起则点 »（Exploration_Expand）展开再匹配；
+        # 仍未命中则明确失败，不再盲跑后续识别
+        if not self.wait_click_feature('Exploration_Hero', threshold=0.7,
+                                       box=self.B('bottom'),
+                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.8):
+            if not self.wait_click_feature('Exploration_Expand', threshold=0.8,
+                                           box=self.box_of_screen(0.54, 0.91, 0.61, 0.99),
+                                           raise_if_not_found=False, time_out=1.5, after_sleep=0.8):
+                self.click_rect_random((0.562, 0.93, 0.60, 0.99), after_sleep=0.8)
+            if not self.wait_click_feature('Exploration_Hero', threshold=0.7,
+                                           box=self.B('bottom'),
+                                           raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_warning("展开底栏后仍未找到英杰试炼入口")
+                return False
             self.log_info("点击英杰试炼")
         if self.wait_ocr(match=re.compile("英杰|试炼"), box=self.box_of_screen(0, 0, 0.23, 0.2),
                          time_out=6,raise_if_not_found=False):

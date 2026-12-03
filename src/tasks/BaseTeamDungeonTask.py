@@ -265,12 +265,13 @@ class BaseTeamDungeonTask(BuffBattleTask):
         return True
 
     def _exit_with_back_confirm(self, confirm_box):
-        """点 Back → 确认弹窗「确定」→ Home_Button 回主页。"""
+        """点 Back → 确认弹窗 → Home_Button 回主页。场景退出弹窗用字是「确认」、
+        战斗内退出是「确定」（素材 60/61 实测），两字都点。"""
         if not self.wait_click_feature('Back', threshold=0.7,
                                        box=self.B('Back'),
                                        raise_if_not_found=False, time_out=5, after_sleep=1):
             self.log_warning("找不到返回按钮")
-        if self.ocr_and_click("确定", box=confirm_box):
+        if self.ocr_and_click(["确定", "确认"], box=confirm_box):
             self.wait_click_feature("Home_Button", box=self.B("Home_Button"), threshold=0.8,
                                     raise_if_not_found=False, time_out=6, after_sleep=2)
 

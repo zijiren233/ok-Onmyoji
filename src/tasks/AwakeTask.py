@@ -102,15 +102,16 @@ class AwakeTask(BaseTeamDungeonTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("Exploration_Awake")
-        elif self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.30, 0.99)):
-            # 兜底框覆盖底栏「觉醒材料」文字（48 号截图实测 x≈0.115-0.19，旧版底栏在 x≈0.05，
-            # 关键词只有「觉醒/材料」能命中，放宽到 0.03-0.30 同时兼容新旧两版底栏）
+        elif self.ocr_and_click(['觉醒','材料'],1,box=self.box_of_screen(0.03, 0.88, 0.19, 0.99)):
+            # 兜底框覆盖底栏「觉醒材料」文字（48 号截图实测 x≈0.1135-0.19，旧版底栏在 x≈0.05）；
+            # 右缘 0.19 是硬边界：底栏标签会被 OCR 合并成一行「觉醒材料妖气探索结界突破…」，
+            # 放宽到 0.30 会在合并框内随机点击点进相邻入口（实测仅 ~1/3 命中真标签）
             self.log_info("已点击「觉醒/材料」入口")
         else:
             self.log_info('找不到觉醒 ')
             return False
 
-        if not self.wait_ocr(match=re.compile("觉醒|之塔"), box=self.box_of_screen(0.11, 0, 0.17, 0.1), time_out=6):
+        if not self.wait_ocr(match=re.compile("觉醒|之塔"), box=self.box_of_screen(0.11, 0, 0.24, 0.1), time_out=6):
             # 25 号截图：觉醒之塔标题在左上 (0.11-0.17, 0-0.1)；未确认页面前禁止盲点属性坐标
             self.log_warning("未确认觉醒之塔页标题，进入觉醒失败")
             return False

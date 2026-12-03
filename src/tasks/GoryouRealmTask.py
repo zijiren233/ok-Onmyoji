@@ -104,11 +104,22 @@ class GoryouRealmTask(BuffBattleTask):
                 self.log_info("加成开启成功")
             else:
                 self.log_info("加成未开启")
-        if self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
-                                   box=self.B('bottom'),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
+        # 探索底栏默认收起，「御灵」排底栏第 8 位不在画面内（48 号收起态实测模板分 0.328、
+        # 49 号展开态 0.966）：先试展开态匹配，收起则点 »（Exploration_Expand）展开再匹配
+        if not self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
+                                       box=self.B('bottom'),
+                                       raise_if_not_found=False, time_out=1.5, after_sleep=0.8):
+            if not self.wait_click_feature('Exploration_Expand', threshold=0.8,
+                                           box=self.box_of_screen(0.54, 0.91, 0.61, 0.99),
+                                           raise_if_not_found=False, time_out=1.5, after_sleep=0.8):
+                self.click_rect_random((0.562, 0.93, 0.60, 0.99), after_sleep=0.8)
+            if not self.wait_click_feature('Exploration_GoryouRealm', threshold=0.7,
+                                           box=self.B('bottom'),
+                                           raise_if_not_found=False, time_out=3, after_sleep=1):
+                self.log_warning("展开底栏后仍未找到御灵入口")
+        else:
             self.log_info("点击御灵")
-        if text := self.wait_ocr(match=re.compile("御灵|之境"), box=self.box_of_screen(0.11, 0, 0.17, 0.1)):
+        if text := self.wait_ocr(match=re.compile("御灵|之境"), box=self.box_of_screen(0.11, 0, 0.24, 0.1)):
             self.log_info("进入御灵页面")
             self.sleep(1)
             if self.config["GoryouRealm"] == "神龙":

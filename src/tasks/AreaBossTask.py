@@ -38,9 +38,11 @@ class AreaBossTask(BaseBattleTask):
     ]
 
     # ---------- 换队：鬼王详情页右侧「队伍预设」面板 ----------
-    # 02/03/04/05 截图（1920x1080）量取：入口在右缘竖排图标栏最下方，左栏分组列、右栏卡片列、底部「出战」
-    _PRESET_ENTRY_BOX = (0.895, 0.525, 0.995, 0.595)   # 右缘「队伍预设」文字 OCR 框
-    _PRESET_ENTRY_POINT = (0.944, 0.530)               # 「队伍预设」圆形按钮中心，避开 OCR 框偏低点空
+    # 02/03/04/05（已通关 4 按钮）与 71（未通关 3 按钮）截图（1920x1080）量取：入口在右缘
+    # 竖排图标栏，但两种详情页按钮数不同导致「队伍预设」整格 y 位置漂移（实测 conf 1.0
+    # 中心分别为 (0.944,0.561)/(0.944,0.443)）——固定点击点会点空，改点 OCR 命中框中心
+    # （基类 entry_point=None 支持），搜索框纵向加宽同时罩住两态
+    _PRESET_ENTRY_BOX = (0.895, 0.375, 0.995, 0.635)   # 右缘「队伍预设」文字 OCR 框（罩 3/4 按钮两态）
     _PRESET_GROUP_BOX = (0.475, 0.325, 0.570, 0.850)   # 面板左栏分组列（默认分组/分组2… 整列覆盖）
     _PRESET_NAME_BOX = (0.585, 0.325, 0.765, 0.775)    # 预设卡片队名区域（右界避开背景评分与卡头图标）
     _PRESET_GO_BOX = (0.675, 0.778, 0.775, 0.842)      # 面板底部「出战」按钮
@@ -70,10 +72,11 @@ class AreaBossTask(BaseBattleTask):
 
     def switch_team_by_page_preset(self, team_name, group_name=""):
         """在地域鬼王详情页右侧「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。
-        可选先按 group_name 切分组，再翻页查找 team_name；任一步失败返回 False，由调用方按失败收尾。"""
+        可选先按 group_name 切分组，再翻页查找 team_name；任一步失败返回 False，由调用方按失败收尾。
+        不传 entry_point：点击用 OCR 命中框中心，自适应已通关/未通关两种详情页的入口漂移。"""
         return self.switch_team_by_page_panel(
             team_name, group_name,
-            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
+            entry_box=self._PRESET_ENTRY_BOX,
             group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
             go_box=self._PRESET_GO_BOX)
 

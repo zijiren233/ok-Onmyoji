@@ -126,14 +126,15 @@ class BaseBattleTask(BaseOmjTask):
     #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
 
     def switch_team_by_page_panel(self, team_name, group_name="", *,
-                                  entry_box, entry_point, group_box, name_box, go_box,
+                                  entry_box, entry_point=None, group_box, name_box, go_box,
                                   confirm_box=(0.38, 0.52, 0.72, 0.72),
                                   entry_text="队伍预设", go_text="出战", max_pages=4):
         """在页面「队伍预设」面板中按名称选队并点「出战」（同时替换御魂和队伍）。
 
-        需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字），点固定 entry_point
-        而非 OCR 框中心（框偏低会点空）。任一步识别失败都返回 False，由调用方按
-        失败收尾——绝不允许按当前阵容继续开打。
+        需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字）时传固定 entry_point
+        （OCR 框偏低会点空）；入口在底部图标行等整体可点区域时可不传 entry_point，
+        直接点 OCR 命中框中心。任一步识别失败都返回 False，由调用方按失败收尾——
+        绝不允许按当前阵容继续开打。
         """
         if not team_name:
             return False
@@ -145,22 +146,30 @@ class BaseBattleTask(BaseOmjTask):
                                  box=self.box_of_screen(*go_box)))
 
         def close_panel():
-            if self.wait_ocr(match=re.compile(entry_text),
-                             box=self.box_of_screen(*entry_box),
-                             raise_if_not_found=False, time_out=2):
-                self.click_relative(*entry_point, after_sleep=0.8)
+            hit = self.wait_ocr(match=re.compile(entry_text),
+                                box=self.box_of_screen(*entry_box),
+                                raise_if_not_found=False, time_out=2)
+            if hit:
+                if entry_point:
+                    self.click_relative(*entry_point, after_sleep=0.8)
+                else:
+                    self.click_box(hit[0], after_sleep=0.8)
             return bool(self.wait_until(lambda: not panel_open(), time_out=2, settle_time=0,
                                         raise_if_not_found=False))
 
         if not panel_open():
-            # OCR 确认入口可见后点固定坐标；面板未弹出则重试，最多 3 次
+            # OCR 确认入口可见后点击；面板未弹出则重试，最多 3 次
             for attempt in range(3):
-                if not self.wait_ocr(match=re.compile(entry_text),
-                                     box=self.box_of_screen(*entry_box),
-                                     raise_if_not_found=False, time_out=4 if attempt == 0 else 2):
+                hit = self.wait_ocr(match=re.compile(entry_text),
+                                    box=self.box_of_screen(*entry_box),
+                                    raise_if_not_found=False, time_out=4 if attempt == 0 else 2)
+                if not hit:
                     self.log_warning(f"找不到页面「{entry_text}」入口", screenshot=True)
                     return False
-                self.click_relative(*entry_point, after_sleep=1)
+                if entry_point:
+                    self.click_relative(*entry_point, after_sleep=1)
+                else:
+                    self.click_box(hit[0], after_sleep=1)
                 if self.wait_until(panel_open, time_out=2, settle_time=0, raise_if_not_found=False):
                     break
                 if attempt < 2:
@@ -187,9 +196,11 @@ class BaseBattleTask(BaseOmjTask):
         name_region = self.box_of_screen(*name_box)
         target = None
         for page in range(max_pages):
-            target = next((b for b in (self.ocr(match=rx, box=name_region) or [])
-                           if re.search(rx, b.name)), None)
-            if target is not None:
+            cands = [b for b in (self.ocr(match=rx, box=name_region) or [])
+                     if re.search(rx, b.name)]
+            if cands:
+                # 精确同名优先：搜「葛叶土」不应先命中前缀相似的「葛叶土单」
+                target = next((b for b in cands if b.name.strip() == team_name), cands[0])
                 break
             if page < max_pages - 1:                 # 卡片列表上翻一页（手指上滑），停稳后再认
                 mid_x = (name_box[0] + name_box[2]) / 2
@@ -471,7 +482,7 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     self.log_info("已点击结算画面")
                     return True
-            if self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.1, 0.77, 0.24, 0.86)):  # 结算常驻文字，单帧识别
+            if self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.04, 0.71, 0.30, 0.92)):  # 结算常驻文字（66/67 实测 '通关时间00:23' center (0.172,0.765)，旧框 y0=0.77 拦腰切断），单帧识别
                 self.sleep(1)
                 self.click_rect_random((0.36, 0.07, 0.61, 0.18))
                 self.log_info("检测到通关结算")
@@ -533,18 +544,27 @@ class BaseBattleTask(BaseOmjTask):
 
     def _close_buff_panel(self, selected):
         """点击加成灯笼收起加成面板，并通过 OCR 复核目标加成文字已消失；未收起时补点一次。
-        返回 True 表示面板已收起，False 表示仍检测到加成文字。"""
+        返回 True 表示面板已收起，False 表示仍检测到加成文字。
+        探索地图中央的「御魂」竖牌是常驻元素（48/49 实测 center≈(0.445,0.408) conf 1.0），
+        会与加成名正则撞车造成「面板未收起」假阳性 → 二次点击反而把面板重新点开，
+        故命中排除该竖牌区域。"""
         buff_pattern = '|'.join(selected)
+
+        def _panel_text_gone():
+            hits = self.ocr(match=re.compile(buff_pattern),
+                            box=self.box_of_screen(0.29, 0.18, 0.72, 0.85)) or []
+            w, h = self.frame.shape[1], self.frame.shape[0]
+            real = [b for b in hits
+                    if not (0.40 <= (b.x + b.width / 2) / w <= 0.50
+                            and 0.28 <= (b.y + b.height / 2) / h <= 0.55)]
+            return not real
+
         self.click_relative(0.32, 0.07, after_sleep=0.8)
-        if self.wait_ocr(match=re.compile(buff_pattern),
-                         box=self.box_of_screen(0.29, 0.18, 0.72, 0.85),
-                         raise_if_not_found=False, time_out=1) is None:
+        if self.wait_until(_panel_text_gone, time_out=1, settle_time=0, raise_if_not_found=False):
             return True  # 面板文字消失即确认已收起
         self.log_info("加成面板还没收起，再点一次")
         self.click_relative(0.32, 0.07, after_sleep=0.8)
-        return self.wait_ocr(match=re.compile(buff_pattern),
-                             box=self.box_of_screen(0.29, 0.18, 0.72, 0.85),
-                             raise_if_not_found=False, time_out=1) is None
+        return self.wait_until(_panel_text_gone, time_out=1, settle_time=0, raise_if_not_found=False)
 
     def _buff_state(self, match):
         """根据加成行内「剩余时间牌」颜色判断开关状态（黄牌=已开启，红牌=未开启）。
