@@ -32,9 +32,11 @@ class WantedQuestsTask(BaseBattleTask):
     README = """## 任务说明
 自动完成悬赏封印：进「悬赏封印」列表后逐张点卡片，在目标详情里找「式神碎片」类
 线索行点「前往」打完对应碎片副本；结束后把进度已满的可领取奖励一并领取。
-勾协、需要邀请好友的协作任务不自动完成，检测到时仅推送提示，请手动处理。
+协作任务（卡面有「好友击败/自己击败」进度文案＝已开始）照常代打自己击败部分；
+还没开始邀请好友的协作不代打，检测到时推送提示请手动处理。
 ## 要点
 - 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
+- 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
 - 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍）；失败直接结束，不拿当前阵容硬打。
 - 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
 - 战斗失败/超时直接结束任务；打完回主页收尾。"""
@@ -43,18 +45,23 @@ class WantedQuestsTask(BaseBattleTask):
         ("step", "回主页 → 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
         ("loop", "逐张悬赏卡（最多 4 张）", [
             ("step", "先收「领取」圆标已亮的可领奖励"),
-            ("dec", "点卡打开目标详情?", [
-                ("否（已封印等）", [("note", "跳过该张")]),
-                ("是", [
-                    ("dec", "线索行里有「式神碎片」类?", [
-                        ("否", [("step", "关闭详情，跳过（勾协/探索/妖气/秘闻类不自动）")]),
-                        ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
+            ("dec", "协作未开始（勾协模板命中且无进度文案）?", [
+                ("是", [("step", "推送提示，跳过该张（代打也无法完成）")]),
+                ("否", [
+                    ("dec", "点卡打开目标详情?", [
+                        ("否（已封印等）", [("note", "跳过该张")]),
+                        ("是", [
+                            ("dec", "线索行里有「式神碎片」类?", [
+                                ("否", [("step", "关闭详情，跳过（探索/妖气/秘闻类不自动）")]),
+                                ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
+                            ]),
+                        ]),
                     ]),
+                    ("step", "预设换队（可选）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
+                    ("step", "等结算", "失败/超时 → return False"),
+                    ("step", "返回主页 → 重进悬赏继续下一张"),
                 ]),
             ]),
-            ("step", "预设换队（可选）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
-            ("step", "等结算", "失败/超时 → return False"),
-            ("step", "返回主页 → 重进悬赏继续下一张"),
         ]),
         ("step", "收尾领取 + Back_Home"),
         ("end", "结束"),
@@ -63,7 +70,8 @@ class WantedQuestsTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-悬赏封印"
-        self.description = "自动完成悬赏封印；勾协、需邀请好友的协作任务不自动完成，检测到时仅提示，请手动处理"
+        self.description = ("自动完成悬赏封印；已开始的协作（卡面有好友击败/自己击败进度文案）照常代打，"
+                            "还没开始邀请好友的协作不代打，仅推送提示")
         # 悬赏按 4 张悬赏卡固定打完，次数不由配置驱动；预设换队可选（碎片副本页面板）
         self._drop_config_keys("AttackNumber")
         self.default_config.update({
@@ -138,9 +146,8 @@ class WantedQuestsTask(BaseBattleTask):
     # 详情页线索类型词（81/82 实测四类 + 勾协）：类型列读出任一即证明页面渲染完成
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
     # 详情页标题：普通卡=「悬赏目标：击败N个X」；协作卡=「自己击败XXX」（无悬赏目标，
-    # 21:42 实机——协作识别与关闭判据都要带它）
+    # 21:42 实机——开卡判据与关闭判据都要带它）
     _DETAIL_TITLE_RE = re.compile('悬赏目标|自己击败|好友击败')
-    _COOP_TITLE_RE = re.compile('自己击败|好友击败')
 
     def _shard_row_center(self):
         """目标详情页找「式神碎片」类型行，返回 (行 y 中心或 None, 结论是否可判定)。
@@ -199,45 +206,25 @@ class WantedQuestsTask(BaseBattleTask):
         mask[gold] = 255
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
 
-    def _coop_on_first_card(self):
-        """第一张卡检测协作任务。已接受且好友部分打满的协作（「好友击败X」行下方
-        进度分 n/n，21:39 实机 6/6）：剩余「自己击败」部分与普通碎片卡同构，照常
-        代打返回 False；好友部分未满或读不出进度 → 推送提示手动处理。旧模板对
-        新卡面（山林奇遇+红「协」标）可能漏检——「好友击败/自己击败」是协作卡列表
-        独有文案（普通卡是「击败N个X」），作 OCR 兜底判据。"""
-        box = self.box_of_screen(0.06, 0.20, 0.29, 0.80)
+    def _coop_card_intercept(self, index):
+        """协作卡闸口（每张卡都查，2026-12-03 用户口径）：
+        - 卡面读出「好友击败/自己击败」进度文案＝协作已开始（已接受邀请），
+          剩余的自己击败部分与普通卡同构，**照常代打**返回 False；
+        - 勾协模板命中但读不到进度文案＝协作还没开始邀请人，代打也无法完成，
+          推送提示手动处理，返回 True；
+        - 两者皆无＝普通卡，返回 False。"""
+        slot = self.CARD_ROWS[index]
+        box = self.box_of_screen(slot[0], 0.20, slot[2], 0.80)
+        texts = self.ocr(box=box, threshold=0.2) or []
+        if any('好友击败' in b.name or '自己击败' in b.name for b in texts):
+            self.log_info(f"第 {index} 张为已开始的协作卡，照常代打自己击败部分")
+            return False
         jade = self.find_one(["Home_WantedQuests_Jade"], threshold=0.75, box=box)
-        self.sleep(0.5)
         friend = self.find_one(["Home_WantedQuests_Friend", "Home_WantedQuests_Friend2"],
                                threshold=0.75, box=box)
-        texts = self.ocr(box=box, threshold=0.2) or []
-        h = self.frame.shape[0]
-        coop_line = next((b for b in texts if '好友击败' in b.name), None)
-        if coop_line is not None:
-            # 好友部分进度分渲染在行下方 ~0.03（实测 6/6 @行+0.031），取行下方 0.05 带内的分数
-            for b in texts:
-                m = re.fullmatch(r'(\d+)\s*/\s*(\d+)', b.name.strip())
-                if m and 0 < (b.y + b.height / 2) / h - (coop_line.y + coop_line.height / 2) / h <= 0.05:
-                    got, need = int(m.group(1)), int(m.group(2))
-                    if got >= need > 0:
-                        self._coop_farmable = True
-                        self.log_info(f"协作卡好友部分已完成（{got}/{need}），照常代打自己击败部分")
-                        return False
-                    break
+        if jade or friend:
             communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
-            self.log_warning("协作卡好友部分未完成（需等好友击杀），请手动处理")
-            return True
-        if '自己击败' in ' '.join(b.name for b in texts):
-            # 只有自己击败行（勾玉协办式样无样本）：保守提示手动处理
-            communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
-            self.log_warning("检测到协作任务（自己击败式样），请手动处理")
-            return True
-        if jade and friend:
-            communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
-            self.log_warning("有勾协请手动处理")
-            return True
-        if friend:
-            self.log_warning("有需要邀请好友的任务请手动处理")
+            self.log_warning(f"第 {index} 张协作卡还没开始邀请好友，代打无法完成，请手动处理")
             return True
         return False
 
@@ -278,15 +265,10 @@ class WantedQuestsTask(BaseBattleTask):
     def wanted_battle(self):
         self.count = 1          # 打到第几张卡
         self.trigger_count = 1  # 战斗了几次
-        self._coop_farmable = False  # 首卡协作且好友部分已打满时置位（详情闸口据此放行）
 
         while self.count <= 4:
             # 进度已满的卡先领奖励（领取后会变成已封印，不会再占点击）
             self._claim_ready()
-
-            if self.count == 1 and self._coop_on_first_card():
-                self.count += 1
-                continue
 
             # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（90 号灰白卡面实拍裁整框，
             # 归一化高 0.341；87 与 90 卡1 双真实样本跨卡面复验 0.92-0.95）
@@ -300,18 +282,12 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            if not self._open_card_detail(self.count, slot):
+            # 协作闸口放在封印预判之后：已封印的卡不可能是待打协作，省一次扫描
+            if self._coop_card_intercept(self.count):
                 self.count += 1
                 continue
 
-            # 协作卡详情标题是「自己击败XXX」：列表页已判「好友部分打满可代打」的放行
-            # （_coop_farmable），其余协作卡不代打，推送提示后跳过（列表页旧模板可能
-            # 漏检新卡面，这是兜底闸口）
-            if not self._coop_farmable and self.ocr(match=self._COOP_TITLE_RE,
-                                                    box=self.box_of_screen(0.48, 0.21, 0.79, 0.28)):
-                communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
-                self.log_warning("协作卡详情已打开（标题=自己击败/好友击败），不代打，跳过该卡")
-                self.close_target_page()
+            if not self._open_card_detail(self.count, slot):
                 self.count += 1
                 continue
 
