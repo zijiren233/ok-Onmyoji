@@ -213,6 +213,10 @@ def install_favorite_patch():
             _reorder_rows(section, favorites)
 
     def refresh_tasks_with_favorites(self):
+        # 框架 refresh_tasks 在收藏重排「之前」就把默认选中指到原始任务表第一个
+        # （=非收藏的第一个）；fresh 标记「本次是框架默认选中」，重排后改指显示顺序
+        # 第一行（收藏置顶后的最顶部）。仅全新会话生效，绝不覆盖用户已点的选择。
+        fresh = self.selected_task is None
         original_refresh_tasks(self)
         # 收藏任务置顶：各分区内部稳定排序，行 widget 原地重排（不重建、
         # 不动可见性——过滤状态由 _apply_filter 管理）；行内 ♥ 徽标随 refresh() 同步
@@ -221,6 +225,14 @@ def install_favorite_patch():
             _reorder_rows(section, favorites)
             for row in section.rows:
                 row.refresh()
+        if fresh:
+            first = None
+            for section in (self.onetime_section, self.trigger_section):
+                first = next((row for row in section.rows if not row.isHidden()), None)
+                if first is not None:
+                    break
+            if first is not None and self.selected_task is not first.task:
+                self.select_task(first.task, scroll_to=False)
         # 收藏 tab 角标数（验证任务不计入）；首次出现收藏时自动切到收藏 tab
         tasks = self.onetime_tasks + self.trigger_tasks
         n_fav = len([t for t in tasks if _countable(t, favorites)])
