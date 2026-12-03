@@ -1,4 +1,5 @@
 import re
+import time
 
 from ok import communicate
 
@@ -59,14 +60,18 @@ class WantedQuestsTask(BaseBattleTask):
 
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        if not self.wanted_page():
-            self.log_warning("找不到悬赏封印页面")
-            return False
-        if not self.wanted_battle():
-            self.log_warning("悬赏失败")
-            return False
-        return True
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            if not self.wanted_page():
+                self.log_warning("找不到悬赏封印页面")
+                return False
+            if not self.wanted_battle():
+                self.log_warning("悬赏失败")
+                return False
+            return True
+        finally:
+            self.log_summary(t0, "悬赏小结")
     def wanted_page(self):
         """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（80 号实拍 (0.447,0.064,0.554,0.129)）。"""
         if self.wait_click_feature('Wanted', threshold=0.7,

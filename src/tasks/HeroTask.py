@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 
@@ -80,10 +81,12 @@ class HeroTask(BuffBattleTask):
         self.israikou = True
     def run(self):
         self._humanize_reset()
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             self.close_buff_after_task()
+            self.log_summary(t0, "英杰小结")
 
     def _run_impl(self):
         self.in_home_and_back()

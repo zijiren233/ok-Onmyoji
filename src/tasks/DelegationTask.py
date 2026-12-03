@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseOmjTask import BaseOmjTask
 
@@ -88,22 +89,26 @@ class DelegationTask(BaseOmjTask):
 
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        if not self.Delegation_page():
-            self.log_warning("进入式神委派页面失败")
-            return False
-        if not self.Finish_delegation():
-            self.log_warning("收取已完成委派失败")
-            return False
-        if not self.Delegation_select():
-            self.log_warning("派出新委派失败")
-            return False
-        if self.wait_click_feature('Home_Button', box=self.B('Home_Button'), time_out=3,threshold=0.8):
-            self.log_info('点击 Home_Button')
-        if not self.in_home_and_back():
-            self.log_warning("Back_Home 失败")
-            return False
-        return True
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            if not self.Delegation_page():
+                self.log_warning("进入式神委派页面失败")
+                return False
+            if not self.Finish_delegation():
+                self.log_warning("收取已完成委派失败")
+                return False
+            if not self.Delegation_select():
+                self.log_warning("派出新委派失败")
+                return False
+            if self.wait_click_feature('Home_Button', box=self.B('Home_Button'), time_out=3,threshold=0.8):
+                self.log_info('点击 Home_Button')
+            if not self.in_home_and_back():
+                self.log_warning("Back_Home 失败")
+                return False
+            return True
+        finally:
+            self.log_summary(t0, "委派小结")
 
 
     def Delegation_page(self):

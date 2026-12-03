@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseOmjTask import BaseOmjTask
 from src.tasks.BaseBattleTask import BaseBattleTask
@@ -61,32 +62,36 @@ class OrchidsTask(BaseOmjTask):
 
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        if self.config["First"]:
-            self.log_info("开始邀请")
-            if not self.Orchids():
-                self.log_warning("赠送同心之兰失败")
-                return False
-            self.sleep(2)
-            self.log_info("等待邀请")
-            if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
-                                       box=self.B('Invitation_Confirm'),
-                                       raise_if_not_found=False, time_out=30, after_sleep=1):
-                self.log_info("完成邀请")
-                return True
-            self.log_warning("等待对方接受超时")
-            return False
-        else:
-            if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
-                                       box=self.B('Invitation_Confirm'),
-                                       raise_if_not_found=False, time_out=30, after_sleep=1):
-                if self.Orchids():
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            if self.config["First"]:
+                self.log_info("开始邀请")
+                if not self.Orchids():
+                    self.log_warning("赠送同心之兰失败")
+                    return False
+                self.sleep(2)
+                self.log_info("等待邀请")
+                if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
+                                           box=self.B('Invitation_Confirm'),
+                                           raise_if_not_found=False, time_out=30, after_sleep=1):
                     self.log_info("完成邀请")
                     return True
-                self.log_warning("接受同心之兰失败")
+                self.log_warning("等待对方接受超时")
                 return False
-            self.log_info("没接收到邀请")
-            return False
+            else:
+                if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
+                                           box=self.B('Invitation_Confirm'),
+                                           raise_if_not_found=False, time_out=30, after_sleep=1):
+                    if self.Orchids():
+                        self.log_info("完成邀请")
+                        return True
+                    self.log_warning("接受同心之兰失败")
+                    return False
+                self.log_info("没接收到邀请")
+                return False
+        finally:
+            self.log_summary(t0, "同心之兰小结")
     def Orchids(self):
         if not self.config["Friend 1"]:
             self.log_warning("未配置第一个队友名字，跳过赠送")  # 空串会匹配到列表里任意好友

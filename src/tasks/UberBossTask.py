@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -70,25 +71,29 @@ class UberBossTask(BaseBattleTask):
         self.battle_mode = "consume"
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        self.level = int(self.config["Level"])
-        # 一~六星各自的票数；个别项非法或缺失按 0 兜底
-        tickets = []
-        for v in (self.config.get("Ap Tickets") or [])[:6]:
-            try:
-                tickets.append(max(0, int(v)))
-            except (TypeError, ValueError):
-                tickets.append(0)
-        tickets += [0] * (6 - len(tickets))
-        self.one, self.two, self.three, self.four, self.five, self.six = tickets
-        self._warn_preset_panel_pending("超鬼王")
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            self.level = int(self.config["Level"])
+            # 一~六星各自的票数；个别项非法或缺失按 0 兜底
+            tickets = []
+            for v in (self.config.get("Ap Tickets") or [])[:6]:
+                try:
+                    tickets.append(max(0, int(v)))
+                except (TypeError, ValueError):
+                    tickets.append(0)
+            tickets += [0] * (6 - len(tickets))
+            self.one, self.two, self.three, self.four, self.five, self.six = tickets
+            self._warn_preset_panel_pending("超鬼王")
 
-        if not self.page():
-            self.log_warning("进入超鬼王页面失败")
-            return False
-        if not self.battle():
-            return False
-        return True
+            if not self.page():
+                self.log_warning("进入超鬼王页面失败")
+                return False
+            if not self.battle():
+                return False
+            return True
+        finally:
+            self.log_summary(t0, "超鬼王小结")
 
     def get_ap(self):
         if self.wait_ocr(match=re.compile("祸主|降临"),

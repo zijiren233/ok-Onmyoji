@@ -1,4 +1,5 @@
 import re
+import time
 from src.tasks.BaseOmjTask import BaseOmjTask
 
 
@@ -93,21 +94,25 @@ class UtilizeTask(BaseOmjTask):
 
     def run(self):
         self._humanize_reset()
-        if not self.in_home_and_back():
-            self.log_warning("回主页失败")
-            return False
-        if not self.Utilize_page():
-            self.log_warning("进入结界页失败")
-            return False
-        if self.config.get("KekkaiActivation"):
-            if not self.KekkaiActivation():
+        t0 = time.time()
+        try:
+            if not self.in_home_and_back():
+                self.log_warning("回主页失败")
                 return False
+            if not self.Utilize_page():
+                self.log_warning("进入结界页失败")
+                return False
+            if self.config.get("KekkaiActivation"):
+                if not self.KekkaiActivation():
+                    return False
 
-        if self.config.get("KekkaiUtilize"):
-            if not self.KekkaiUtilize():
-                return False
-        self.Back_Home()
-        return True
+            if self.config.get("KekkaiUtilize"):
+                if not self.KekkaiUtilize():
+                    return False
+            self.Back_Home()
+            return True
+        finally:
+            self.log_summary(t0, "结界小结")
 
     def _extract_kekkai_time(self, ocr_results):
         """从 OCR 结果中提取结界卡剩余时间并保存。"""

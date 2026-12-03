@@ -5,6 +5,8 @@ class GoldYoukaiTask(BaseYoukaiTask):
     DUNGEON_LABEL = "金币副本"
     ENTRY_RECT = (0.16, 0.66, 0.25, 0.75)
     ALONE_ENTRY_DELAY = 1
+    # 运行小结标题
+    SUMMARY_TITLE = "金币妖怪小结"
 
     # GUI「流程」页签展示的任务说明与流程图
     README = """## 任务说明

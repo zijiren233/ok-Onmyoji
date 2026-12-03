@@ -134,7 +134,8 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
                     og.my_app.fail_count[self.name] = og.my_app.fail_count.get(self.name, 0) + 1
                 self.onetime_failed = True
                 self.failed_task = self.name
-                self.log_error(f"[{self.name}] 返回 False，fail_count={og.my_app.fail_count.get(self.name, 0)}")
+                self.log_error(f"[{self.name}] 返回 False，fail_count={og.my_app.fail_count.get(self.name, 0)}",
+                               notify=True)
                 return False
             og.my_app.fail_count[self.name] = 0  # 成功归零
             return True
@@ -145,7 +146,8 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
             og.my_app.fail_count[self.name] = og.my_app.fail_count.get(self.name, 0) + 1
             self.onetime_failed = True
             self.failed_task = self.name
-            self.log_error(f"[{self.name}] 异常: {e}，fail_count={og.my_app.fail_count.get(self.name, 0)}")
+            self.log_error(f"[{self.name}] 异常: {e}，fail_count={og.my_app.fail_count.get(self.name, 0)}",
+                           notify=True)
             return False
 
     # ---------- 玩法每日次数上限 ----------
@@ -210,8 +212,8 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
             self._bump('timeout')
         return ret
 
-    def log_summary(self, started_at, title="运行小结", notify=False):
-        """输出本轮运行小结：耗时、战斗结果、主动退战、人类行为及恢复/超时次数。"""
+    def log_summary(self, started_at, title="运行小结", notify=True):
+        """输出本轮运行小结：耗时、战斗结果、主动退战、人类行为及恢复/超时次数；默认推送通知。"""
         stat = getattr(self, '_stat_dict', None) or {}
         secs = max(0.0, time.time() - started_at)
         parts = [f"用时 {int(secs // 60)} 分 {int(secs % 60):02d} 秒"]

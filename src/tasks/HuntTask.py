@@ -1,5 +1,6 @@
 import re
 import random
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -83,17 +84,21 @@ class HuntTask(BaseBattleTask):
 
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
 
-        if not self.hunt_page():
-            self.log_warning("没有进入狩猎战页面")
-            self.Back_Home()
-            return False
-        if self.battle():
-            self.Back_Home()
-            return True
-        else:
-            return False
+            if not self.hunt_page():
+                self.log_warning("没有进入狩猎战页面")
+                self.Back_Home()
+                return False
+            if self.battle():
+                self.Back_Home()
+                return True
+            else:
+                return False
+        finally:
+            self.log_summary(t0, "狩猎小结")
     def hunt_page(self):
         if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
                                         box=self.B('YinYang_Lodge'),

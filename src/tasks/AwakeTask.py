@@ -12,6 +12,9 @@ class AwakeTask(BaseTeamDungeonTask):
     # 页面「队伍预设」面板尚未接入时告警用的页面名
     PRESET_PAGE_NAME = "觉醒"
 
+    # 运行小结标题
+    SUMMARY_TITLE = "觉醒小结"
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 觉醒之塔（火/风/水/雷四属性，壹层/拾层可选）：队长组队、队员跟随、单人三种模式。

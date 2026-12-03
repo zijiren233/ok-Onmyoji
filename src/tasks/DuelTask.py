@@ -1,5 +1,6 @@
 import re
 import random
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -114,16 +115,20 @@ class DuelTask(BaseBattleTask):
 
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        # 斗技没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
-        # 套用失败（含未填队伍名）按失败收尾，绝不拿错误御魂硬打（段位/积分代价不可逆）
-        if self.config.get("Preset Enable") and not self._apply_preset_souls():
-            self.log_warning("预设御魂应用失败，结束斗技")
-            return False
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            # 斗技没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
+            # 套用失败（含未填队伍名）按失败收尾，绝不拿错误御魂硬打（段位/积分代价不可逆）
+            if self.config.get("Preset Enable") and not self._apply_preset_souls():
+                self.log_warning("预设御魂应用失败，结束斗技")
+                return False
 
-        if self.duel_page() is False:
-            return False
-        return self.battle()
+            if self.duel_page() is False:
+                return False
+            return self.battle()
+        finally:
+            self.log_summary(t0, "斗技小结")
     def duel_page(self):
         if not self.into_town():
             return False

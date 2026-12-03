@@ -10,6 +10,9 @@ class SoulZonesTask(BaseTeamDungeonTask):
     建房走「创建队伍」、开战直接点击、首场结算多一步「发现宝藏」弹窗、
     队长结束走 Back_Home、单人结算走 Treasure 双识别。
     """
+    # 运行小结标题
+    SUMMARY_TITLE = "御魂小结"
+
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 御魂八岐大蛇（俗称魂土）：队长组队带好友、队员跟随、单人三种模式；战斗中「发现宝藏」弹窗自动点掉，

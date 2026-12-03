@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 
@@ -9,6 +10,8 @@ class BaseYoukaiTask(BuffBattleTask):
     # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""
     ENTRY_RECT: tuple[float, float, float, float] | None = None
+    # 运行小结标题：子类可覆盖
+    SUMMARY_TITLE = "妖气小结"
 
     # 独立结算画面识别区域与子类可覆盖的差异参数
     SUCCESS_BOX: tuple[float, float, float, float] = (0.2, 0, 0.5, 0.43)
@@ -82,11 +85,13 @@ class BaseYoukaiTask(BuffBattleTask):
 
     def run(self):
         self._humanize_reset()
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             # 无论正常完成还是中途失败退出，统一关闭加成
             self.close_buff_after_task()
+            self.log_summary(t0, self.SUMMARY_TITLE)
 
     def _run_impl(self):
         self.in_home_and_back()

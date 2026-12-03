@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseOmjTask import BaseOmjTask
 
@@ -30,12 +31,16 @@ class DailyTask(BaseOmjTask):
         self.description = "签到，黑蛋"
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        if not self.Sign():
-            return False
-        if not self.Gift_Shop_Sign():
-            return False
-        return True
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            if not self.Sign():
+                return False
+            if not self.Gift_Shop_Sign():
+                return False
+            return True
+        finally:
+            self.log_summary(t0, "日常小结")
     def Sign(self):
         """签到流程"""
 

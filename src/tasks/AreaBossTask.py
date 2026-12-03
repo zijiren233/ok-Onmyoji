@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -77,18 +78,21 @@ class AreaBossTask(BaseBattleTask):
             go_box=self._PRESET_GO_BOX)
 
     def run(self):
-
         self._humanize_reset()
-        self.in_home_and_back()
-        if not self.AreaBoss_page():
-            self.log_warning("找不到鬼王页面")
-            return False
-        if not self.Battle():
-            self.log_warning("地域鬼王挑战失败")
-            return False
-        self.sleep(1)
-        self.Back_Home()
-        return True
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            if not self.AreaBoss_page():
+                self.log_warning("找不到鬼王页面")
+                return False
+            if not self.Battle():
+                self.log_warning("地域鬼王挑战失败")
+                return False
+            self.sleep(1)
+            self.Back_Home()
+            return True
+        finally:
+            self.log_summary(t0, "鬼王小结")
 
     def AreaBoss_page(self):
         self.into_explore()

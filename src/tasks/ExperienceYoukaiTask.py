@@ -6,6 +6,8 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     ENTRY_RECT = (0.16, 0.28, 0.25, 0.36)
     LEADER_SETTLE_RECT = (0.34, 0.15, 0.52, 0.19)
     ALONE_SETTLE_RECT = (0.32, 0.05, 0.66, 0.2)
+    # 运行小结标题
+    SUMMARY_TITLE = "经验妖怪小结"
 
     # GUI「流程」页签展示的任务说明与流程图
     README = """## 任务说明

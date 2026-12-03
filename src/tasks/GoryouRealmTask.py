@@ -1,5 +1,6 @@
 import re
 import random
+import time
 from src.tasks.BuffBattleTask import BuffBattleTask
 
 class GoryouRealmTask(BuffBattleTask):
@@ -57,10 +58,12 @@ class GoryouRealmTask(BuffBattleTask):
         })
     def run(self):
         self._humanize_reset()
+        t0 = time.time()
         try:
             return self._run_impl()
         finally:
             self.close_buff_after_task()
+            self.log_summary(t0, "御灵小结")
 
     # ---------- 换队：御灵页「队伍预设」面板 ----------
     # 入口在页面底部「阴阳术/队伍预设/式神录」图标行；面板居中弹出：左栏分组、

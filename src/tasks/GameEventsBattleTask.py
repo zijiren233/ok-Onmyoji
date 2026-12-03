@@ -1,5 +1,6 @@
 import re
 import random
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -93,23 +94,27 @@ class GameEventsBattleTask(BaseBattleTask):
 
     def run(self):
         self._humanize_reset()
-        if self.config["ApMode"]:
-            self.in_home_and_back()
-            # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂；
-            # 套用失败（含未填名）按失败收尾，不浪费活动票硬打
-            if not self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip()):
-                self.log_warning("古迹演武预设御魂应用失败，结束活动爬塔")
-                return False
-            if not self.Battle_page1():
-                return False
-        if self.config["GeneralClimb"]:
-            self.in_home_and_back()
-            if not self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip()):
-                self.log_warning("刹那试炼预设御魂应用失败，结束活动爬塔")
-                return False
-            if not self.Battle_page2():
-                return False
-        return True
+        t0 = time.time()
+        try:
+            if self.config["ApMode"]:
+                self.in_home_and_back()
+                # 活动战斗准备界面的预设不会替换御魂：进战斗前先在式神录套用本段御魂；
+                # 套用失败（含未填名）按失败收尾，不浪费活动票硬打
+                if not self._apply_preset_souls(str(self.config.get("Relic Team") or "").strip()):
+                    self.log_warning("古迹演武预设御魂应用失败，结束活动爬塔")
+                    return False
+                if not self.Battle_page1():
+                    return False
+            if self.config["GeneralClimb"]:
+                self.in_home_and_back()
+                if not self._apply_preset_souls(str(self.config.get("Instant Team") or "").strip()):
+                    self.log_warning("刹那试炼预设御魂应用失败，结束活动爬塔")
+                    return False
+                if not self.Battle_page2():
+                    return False
+            return True
+        finally:
+            self.log_summary(t0, "活动小结")
 
     def Battle_page1(self):
         self.click_rect_random((0.35, 0.27, 0.39, 0.33))

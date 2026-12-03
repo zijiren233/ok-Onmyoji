@@ -1,4 +1,5 @@
 import re
+import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 class SecretTask(BaseBattleTask):
@@ -54,19 +55,23 @@ class SecretTask(BaseBattleTask):
         })
     def run(self):
         self._humanize_reset()
-        self.in_home_and_back()
-        # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
-        # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂进入竞速
-        if self.config.get("Preset Enable") and not self._apply_preset_souls():
-            self.log_warning("预设御魂应用失败，结束秘闻竞速")
-            return False
-        if not self.secret_page():
-            self.log_warning("找不到页面")
-            return False
-        if not self.secret_battle():
-            self.log_warning("秘闻失败")
-            return False
-        return True
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+            # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
+            # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂进入竞速
+            if self.config.get("Preset Enable") and not self._apply_preset_souls():
+                self.log_warning("预设御魂应用失败，结束秘闻竞速")
+                return False
+            if not self.secret_page():
+                self.log_warning("找不到页面")
+                return False
+            if not self.secret_battle():
+                self.log_warning("秘闻失败")
+                return False
+            return True
+        finally:
+            self.log_summary(t0, "秘闻小结")
 
     def secret_page(self):
         self.into_explore()
