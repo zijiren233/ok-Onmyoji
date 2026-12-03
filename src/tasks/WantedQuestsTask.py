@@ -181,10 +181,12 @@ class WantedQuestsTask(BaseBattleTask):
     @staticmethod
     def _sealed_stamp_mask(mat):
         """「已封印」印章金色掩码：印章内部半透明、卡面原画会透出来（随卡变化），
-        仅保留金色描边与字符笔画参与模板匹配，屏蔽半透明内部与外围卡面
-        （先例：突破页阵容锁菱形掩码；离线复验负样本最高 0.23、跨卡面合成 1.0）。"""
+        仅保留金色描边与字符笔画参与模板匹配，屏蔽半透明内部与外围卡面。
+        阈值取亮金档（r>170 & g>130 & r-b>60 & r-g>15）：宽档会把透出的锦鲤等
+        暖色原画一并放进掩码，异卡面上这些像素会变（先例：突破页阵容锁菱形掩码；
+        离线复验：正样本 1.0、未封印/列表页/可领取负样本最高 0.22、跨卡面合成 1.0）。"""
         b, g, r = (mat[:, :, i].astype(np.int16) for i in range(3))
-        gold = (r > 140) & (g > 100) & (r >= b + 40) & (g >= b + 10)
+        gold = (r > 170) & (g > 130) & (r >= b + 60) & (g >= b + 20) & (r >= g + 15)
         mask = np.zeros(mat.shape[:2], np.uint8)
         mask[gold] = 255
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
