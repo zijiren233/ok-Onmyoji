@@ -7,13 +7,13 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 class DailyTask(BaseOmjTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-每日签到 + 礼包屋签到两段：庭院签到位点「一键完成」处理各弹窗；再进商店礼包屋领每日礼包。
-礼包屋签到完成后会推送通知。"""
+每日签到 + 礼包屋签到两段：庭院签到入口（小纸人手持「签」木牌，三皮实测）进签到页
+点「一键完成」处理各弹窗；再进商店礼包屋领每日礼包。礼包屋签到完成后会推送通知。"""
     FLOW_CHART = [
         ("start", "启动：日常-签到"),
         ("step", "回主页"),
         ("title", "第一段：庭院签到 Sign"),
-        ("step", "点签到入口 → 签到页 → 点右上方「一键完成」"),
+        ("step", "点签到入口（小纸人「签」木牌，旧清单图标兜底）→ 签到页 → 点「一键完成」"),
         ("step", "弹窗清理：结界经验满「确认」/ 五日签到 / Daily_New_Cancel / 万花关闭（点右上）"),
         ("step", "签到成功弹窗（模板/OCR「成功」）"),
         ("step", "Home_Button 返回主页"),
@@ -24,6 +24,13 @@ class DailyTask(BaseOmjTask):
         ("step", "点弹窗外左侧空白关每日礼包详情 → Home_Button 返回主页"),
         ("end", "完成（礼包屋段完成时推送通知）"),
     ]
+
+    # 签到入口：小纸人手持「签」木牌（真实庭院三皮实测——初始 175 = Courtyard_Sign_Slip
+    # 自匹配 1.000、焕新 173 = 0.741（余量 0.041 偏紧）；fox 171 = Courtyard_Sign_Slip_Fox
+    # 自匹配 1.000，两模板交叉不命中）。木牌随小纸人游走，用宽框搜索；三皮观察位置均在
+    # x 0.21-0.32 / y 0.62-0.76，游走边界未见素材 → 框外漏检按 NEEDS LIVE 处理（宽框已放宽）。
+    # 竖排「签」字 OCR 零读出（同「已封印」印章案例），必须走模板。
+    SIGN_SLIP_BOX = (0.15, 0.50, 0.48, 0.85)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -41,22 +48,39 @@ class DailyTask(BaseOmjTask):
             return True
         finally:
             self.log_summary(t0, "日常小结")
+    def _open_sign_entry(self):
+        """点签到入口，返回命中的入口名（'Courtyard_Sign_Slip'/'Courtyard_Sign_Slip_Fox'/
+        'Home_Sign'），都没命中返回 'none'。
+        主判据为小纸人手持「签」木牌（三皮实测模板）；旧 Home_Sign 清单图标素材为庭院
+        事务入口旧切图，在当前三皮庭院 0.43-0.45 不命中，仅作旧 UI 兜底。"""
+        for name in ('Courtyard_Sign_Slip', 'Courtyard_Sign_Slip_Fox'):
+            if self.wait_click_feature(name, threshold=0.7,
+                                       box=self.box_of_screen(*self.SIGN_SLIP_BOX),
+                                       raise_if_not_found=False, time_out=2, after_sleep=1):
+                self.log_info(f"点击签到入口（{name}）")
+                return name
+        if self.wait_click_feature('Home_Sign', threshold=0.7,
+                                   box=self.B('Home_Sign'),
+                                   raise_if_not_found=False, time_out=3, after_sleep=1):
+            self.log_info("点击签到入口（Home_Sign 旧清单图标兜底）")
+            return 'Home_Sign'
+        return 'none'
     def Sign(self):
         """签到流程"""
-
-        # 点击签到入口
-        if not self.wait_click_feature('Home_Sign', threshold=0.7,
-                                        box=self.B('Home_Sign'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到签到入口 Home_Sign")
+        entry = self._open_sign_entry()
+        if entry == 'none':
+            self.log_warning("找不到签到入口")
             if self.In_Home():
                 # 已在主页但无签到入口（如已签过），跳过庭院签到继续礼包屋
                 self.log_info("已在主页，跳过庭院签到")
                 return True
             self.log_warning("不在主页且找不到签到入口")
             return False
-        self.log_info("进入签到页面")
-        self.click_relative(0.92, 0.22, after_sleep=1)
+        if entry == 'Home_Sign':
+            # 旧清单图标进入的是庭院事务页：点右上「日常」页签（Sign_Daily_Button 位置）
+            self.click_relative(0.92, 0.22, after_sleep=1)
+        # 签页内部流程素材缺失（NEEDS LIVE）：以下「一键完成 + 弹窗清理」链为旧流程保留，
+        # 经庭院事务链素材佐证（Sign_Button=一键完成圆钮 0.895 / 确认弹窗 / 领取成功横幅 0.972）
 
         # 点击一键完成
         if self.wait_click_feature('Sign_Button', threshold=0.7,
