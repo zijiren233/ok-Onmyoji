@@ -118,13 +118,19 @@ class WantedQuestsTask(BaseBattleTask):
         return True
 
     def close_target_page(self):
-        """关闭目标详情页回列表页：右上角粉色 X（81 号实拍 (0.91,0.10,0.96,0.15)）。"""
-        self.click_rect_random((0.90, 0.09, 0.98, 0.17))
-        self.sleep(1)
-        if not self.wait_ocr(match=re.compile('悬赏|悬賞'),
-                             box=self.box_of_screen(0.43, 0.05, 0.57, 0.14),
-                             raise_if_not_found=False, time_out=2):
-            self.log_warning("关闭目标详情后未回到列表页")
+        """关闭目标详情页回列表页：右上角粉色 X（90 号实拍 (0.905,0.155,0.955,0.215)，
+        与 81 号 (0.91,0.10,0.96,0.15) 两个位置轮换点）；以「悬赏目标」标题消失为关闭
+        判据——列表页与详情页顶部都有「悬赏封印」标题，不能用它判定（曾误判已关闭）。"""
+        for attempt in range(4):
+            self.click_rect_random((0.90, 0.14, 0.97, 0.22) if attempt % 2 == 0
+                                   else (0.90, 0.09, 0.97, 0.16))
+            self.sleep(1)
+            if not self.wait_ocr(match=re.compile('悬赏目标'),
+                                 box=self.box_of_screen(0.48, 0.21, 0.79, 0.28),
+                                 raise_if_not_found=False, time_out=1):
+                return True
+        self.log_warning("关闭目标详情后未回到列表页")
+        return False
 
     def _shard_row_center(self):
         """目标详情页线索行自上而下找「式神碎片」类型标签（81/82：类型列 x 0.501-0.582，
@@ -206,14 +212,26 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 点该行「前往」（81 号实测 (0.841,0.399,0.883,0.441)，四行同列）进章节页
-            self.click_rect_random((0.83, row - 0.045, 0.90, row + 0.045))
-            self.log_info("点击「前往」进碎片副本")
-            entry = self.wait_ocr(match=re.compile('式神碎片'),
-                                  box=self.box_of_screen(0.01, 0.58, 0.17, 0.67),
-                                  raise_if_not_found=False, time_out=5)
+            # 点该行「前往」：OCR 定位按钮本体点其中心（90 号实拍按钮 x 0.826-0.901、行中心
+            # 与常量偏差 ~0.01，固定矩形随机点约两成概率落到按钮外/「推荐」标签上点空）；
+            # 以章节页「式神碎片」入口出现为点击生效判据，未进则重新定位再点，最多 3 次
+            entry = None
+            for _try in range(3):
+                go = self.wait_ocr(match=re.compile('^前往$'),
+                                   box=self.box_of_screen(0.78, row - 0.05, 0.96, row + 0.05),
+                                   raise_if_not_found=False, time_out=3)
+                if not go:
+                    break
+                self.click_box(go[0], after_sleep=1)
+                self.log_info("点击「前往」进碎片副本")
+                entry = self.wait_ocr(match=re.compile('式神碎片'),
+                                      box=self.box_of_screen(0.01, 0.58, 0.17, 0.67),
+                                      raise_if_not_found=False, time_out=6)
+                if entry:
+                    break
+                self.log_info("点了「前往」但未进入章节页，重试")
             if not entry:
-                self.log_warning("章节页未找到「式神碎片」入口，跳过该卡")
+                self.log_warning("前往碎片副本失败（点「前往」无响应），跳过该卡")
                 self.close_target_page()
                 self.count += 1
                 continue
