@@ -287,6 +287,11 @@ def load_schedule(use_cache=True, config_folder=None):
             if use_cache:
                 _read_cache.update({"path": path, "sig": sig, "data": data})
             return data
+        except FileNotFoundError:
+            # 引导落盘：默认方案的 id 是随机的，只在内存 fabricate 会让两次 load 的
+            # active_id 对不上（面板按 id 查方案/行将永远落空）；写盘后 id 从此稳定
+            data = _normalize(None)
+            return save_schedule(data, config_folder)
         except (OSError, ValueError):
             # json.JSONDecodeError 是 ValueError 子类，一并兜住；读失败只影响本次读取，
             # 写侧（mutate_*）会另做解析校验，绝不把读失败当空表写回覆盖原文件

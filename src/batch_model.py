@@ -61,7 +61,11 @@ def _normalize(raw):
 
 
 def load_batches(use_cache=True, config_folder=None):
-    """读取批次数据并归一；文件缺失/损坏返回含空默认批次的全新表。"""
+    """读取批次数据并归一；文件缺失时落盘一份默认批次做引导。
+
+    引导落盘是必须的：默认批次的 id 是随机的，若只在不落盘的内存里 fabricate，
+    两次 load 会得到两个不同 id，面板按 id 查找批次将永远落空（按钮全部静默失效）。
+    """
     path = batch_file(config_folder)
     with _lock:
         try:
@@ -76,6 +80,9 @@ def load_batches(use_cache=True, config_folder=None):
             if use_cache:
                 _read_cache.update({"path": path, "sig": sig, "data": data})
             return data
+        except FileNotFoundError:
+            data = _normalize(None)
+            return save_batches(data, config_folder)        # 引导：把默认批次写盘，id 从此稳定
         except (OSError, ValueError):
             # json.JSONDecodeError 是 ValueError 子类，一并兜住；写侧 mutate 另有解析校验
             if use_cache:

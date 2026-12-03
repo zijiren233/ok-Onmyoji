@@ -151,6 +151,7 @@ class BatchTab(CustomTab):
         empty_add = PrimaryPushButton(FluentIcon.ADD, "添加第一个任务")
         empty_add.clicked.connect(self._add_item)
         empty_lay.addWidget(empty_add, 0, Qt.AlignCenter)
+        self._empty_add = empty_add
         empty_hint = CaptionLabel("先到各任务页把参数调好并存「配置档案」，这里选任务 + 档案即可")
         empty_hint.setAlignment(Qt.AlignCenter)
         empty_lay.addWidget(empty_hint)
