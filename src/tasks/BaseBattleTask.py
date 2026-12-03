@@ -139,8 +139,10 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         def panel_open():
+            # ocr() 无 raise_if_not_found 参数（只有 wait_ocr 有），误传会 TypeError；
+            # 无命中时 ocr() 本就返回空列表，bool() 即可
             return bool(self.ocr(match=re.compile(f'^{go_text}$'),
-                                 box=self.box_of_screen(*go_box), raise_if_not_found=False))
+                                 box=self.box_of_screen(*go_box)))
 
         def close_panel():
             if self.wait_ocr(match=re.compile(entry_text),

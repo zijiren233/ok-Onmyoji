@@ -247,6 +247,28 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         t.config["Team Name"] = "一阵"
         self.assertFalse(t._apply_preset_souls())
 
+    def test_ocr_calls_use_supported_kwargs(self):
+        """self.ocr() 只支持框架签名 kwargs（无 raise_if_not_found/time_out，只有 wait_ocr 有）。
+
+        突破页预设换队的 panel_open 曾误传 raise_if_not_found，运行到即 TypeError
+        直接终止任务（2026-12-03 实机踩雷）；本守卫静态扫描全 src 防复发。"""
+        import re
+        src_dir = os.path.join(REPO_ROOT, "src")
+        call_re = re.compile(r"self\.ocr\((?:[^()]|\([^()]*\))*?\)")
+        bad = []
+        for root, _dirs, files in os.walk(src_dir):
+            for fn in files:
+                if not fn.endswith(".py"):
+                    continue
+                path = os.path.join(root, fn)
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                for m in call_re.finditer(text):
+                    if "raise_if_not_found" in m.group(0) or "time_out" in m.group(0):
+                        line = text[:m.start()].count("\n") + 1
+                        bad.append(f"{os.path.relpath(path, REPO_ROOT)}:{line}")
+        self.assertEqual(bad, [], f"self.ocr() 传了不支持的参数: {bad}")
+
     def test_preset_config_ownership_matches_scenario(self):
         """预设配置归属契约：面板类任务含分组键，式神录御魂类任务无分组键，不换队任务无预设键。"""
         from src.tasks.AreaBossTask import AreaBossTask
