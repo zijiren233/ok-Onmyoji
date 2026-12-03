@@ -212,6 +212,34 @@ class WantedQuestsTask(BaseBattleTask):
         self.Back_Home()
         return self.wanted_page()
 
+    def _open_card_detail(self, index, slot):
+        """点卡打开悬赏目标详情页。战斗后刚重进列表页时页面可能仍在过渡，单次点击
+        等 3 秒会被当成「已封印/异常」跳过（21:20 实机：第 4 张是全页唯一未封卡被跳过）。
+        未点开时先复核印章模板排除真封印，再补点一次；补点前复查标题防止详情只是
+        开得慢（详情页上补点会误触「前往」列）。返回 True 表示详情页已打开。"""
+        title = self.box_of_screen(0.48, 0.21, 0.79, 0.28)
+        for attempt, wait in ((1, 3), (2, 4)):
+            if attempt == 2:
+                # 首次点击可能只是开得慢：复查到标题就不要再点卡
+                if self.wait_ocr(match=re.compile('悬赏目标'), box=title,
+                                 raise_if_not_found=False, time_out=1.5):
+                    self.log_info("详情页延迟打开，继续")
+                    return True
+                self.log_info("详情未打开且卡面无封印，补点一次")
+            self.click_rect_random(self.CARD_ROWS[index])
+            self.log_info(f"打开第 {index} 张悬赏卡" + ("（补点）" if attempt == 2 else ""))
+            if self.wait_ocr(match=re.compile('悬赏目标'), box=title,
+                             raise_if_not_found=False, time_out=wait):
+                return True
+            # 复核印章：真封印卡点不开是预期，直接跳过；未封印才值得补点
+            if self.find_one('Wanted_Sealed', threshold=0.75,
+                             box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
+                             mask_function=self._sealed_stamp_mask):
+                self.log_info(f"第 {index} 张已封印（点击后复核），跳过")
+                return False
+        self.log_warning("详情页始终未打开（页面过渡或响应异常），跳过该卡", screenshot=True)
+        return False
+
     def wanted_battle(self):
         self.count = 1          # 打到第几张卡
         self.trigger_count = 1  # 战斗了几次
@@ -236,13 +264,7 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            self.click_rect_random(self.CARD_ROWS[self.count])
-            self.log_info(f"打开第 {self.count} 张悬赏卡")
-            if not self.wait_ocr(match=re.compile('悬赏目标'),
-                                 box=self.box_of_screen(0.48, 0.21, 0.79, 0.28),
-                                 raise_if_not_found=False, time_out=3):
-                # 点不开详情：已封印/已领完的卡，直接跳过
-                self.log_info("目标详情未打开（已封印或异常），跳过该卡")
+            if not self._open_card_detail(self.count, slot):
                 self.count += 1
                 continue
 
