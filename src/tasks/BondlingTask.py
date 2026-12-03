@@ -525,9 +525,8 @@ class BondlingTask(BaseBattleTask):
             if slot_res != 'catch':
                 self.snapshot("契灵-点不进球槽")
                 return False
-            if not self._ensure_catch_ui():
-                self.snapshot("契灵-不在结契界面")
-                return False
+            # slot_res=='catch' 的唯一来源是 _click_ball_slot 双信号轮询刚在 FIRE_BOX 读到
+            # 「挑战/开战」（102/44 实证同框文案），结契页已就地确认，不再重复等一次同信号
             # 一进结契页 fast-path：盘子为 0 且不可自动购买（未开开关或已无 + 号上限）→ 直接提前结束；
             # 开了购盘开关且可买 → 先买 1 个再配设置：结契设置选盘子要求余量 > 0，
             # 0 个会被「式盘不足」toast 拒选（145 实拍，见 _select_default_plate）
@@ -820,8 +819,30 @@ class BondlingTask(BaseBattleTask):
         """结契循环：失败→点「放弃结契」→同一只 boss 再挑战；成功→球被消耗，返回 'next' 回探查换下一球；
         盘子/抓捕剩余用完或次数/时限/上限到达返回 'done' 正常结束整个结契任务；异常返回 'error'。"""
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
-            if not self._ensure_catch_ui():
-                if self._ensure_search_ui():
+            # 页面判别单帧合一：结契「挑战/开战」与探查「探查」是右下同一按钮区的两种文案
+            # （SEARCH_BTN_BOX (0.86,0.76,0.99,0.96) 完整落在 FIRE_BOX (0.85,0.74,1.0,0.97) 内，
+            # 102/44 实证两页文案零交叉，_click_ball_slot 双信号同构先例），一次合并 OCR 同帧区分。
+            # 捕获成功后游戏回探查首页，旧结构先烧满 _ensure_catch_ui 的 4s 超时才落到
+            # _ensure_search_ui——每球固定多等 ~3.5s（5-20 球/任务），现 ~0.3s 内落分支；
+            # 同帧既读到「挑战/开战」又读到「探查」时按结契页处理（与旧 ensure 只认「挑战|开战」一致）
+            in_catch = None  # True=结契页 / False=探查页 / None=两页皆未确认（走原恢复链）
+            deadline = time.time() + 4
+            while time.time() < deadline:
+                frame = self.executor.next_frame()
+                if frame is None:
+                    break
+                hits = self.ocr(match=re.compile('挑战|开战|探查'),
+                                box=self.box_of_screen(*self.FIRE_BOX), frame=frame)
+                if hits:
+                    texts = ''.join(b.name for b in hits)
+                    # 「挑战/开战」优先：同帧混杂时按结契页处理（与旧 ensure 只认「挑战|开战」一致）
+                    in_catch = '挑战' in texts or '开战' in texts
+                    break
+                self.sleep(0.3)
+            if not in_catch:
+                # 探查页在=正常换球收口；两页皆未确认（页面过渡/抓帧异常）沿用原恢复链
+                #（原 ensure 失败分支：_ensure_search_ui 成功→'next'，失败→留证报错）
+                if in_catch is False or self._ensure_search_ui():
                     self.log_info("已回到探查界面，本轮结契结束")
                     return 'next'
                 self.snapshot("契灵-结契界面丢失")

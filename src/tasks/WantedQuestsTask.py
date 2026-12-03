@@ -116,7 +116,8 @@ class WantedQuestsTask(BaseBattleTask):
                                    box=self.box_of_screen(0.15, 0.17, 0.27, 0.6),
                                    raise_if_not_found=False, time_out=3):
             self.log_info('点击悬赏封印')
-        self.sleep(1)
+        # 框架 wait_click_feature 默认 after_sleep=0，旧固定 sleep(1) 是纯加时：
+        # 列表页标题由紧随的 wait_ocr 3s 窗口等待出现（80 号实拍标题框），过渡帧多扫一次无害
         if not self.wait_ocr(match=re.compile('悬赏|悬賞'),
                              box=self.box_of_screen(0.43, 0.05, 0.57, 0.14),
                              raise_if_not_found=False, time_out=3):

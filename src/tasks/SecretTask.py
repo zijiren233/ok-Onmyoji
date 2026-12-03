@@ -168,12 +168,17 @@ class SecretTask(BaseBattleTask):
                     3  超时
                 """
         result = 1
+        rounds = 0  # 失败结算 OCR 隔轮扫门控：单次 ~72ms 是轮询主成本（仿 Find_finish rounds%2 先例）
+
         def check():
-            nonlocal result
-            if self.wait_click_feature('Battle_Finish', threshold=0.7,
-                                       box=self.B('Battle_Finish'),
-                                       raise_if_not_found=False, time_out=1,
-                                       after_sleep=0.5):
+            nonlocal result, rounds
+            rounds += 1
+            # 单帧合并扫描两路结算标志（模板毫秒级）：旧结构两段 wait_click_feature 串行各烧 1s，
+            # 战斗常态每轮固定 ~2.2s；改单帧扫描 + post_action 0.2s 轮询后常态每轮 ~0.25s，
+            # 结算响应从最坏 ~2.2s 缩到 ~0.3s（模板/阈值/点击目标/失败路径均不变）
+            if res := self.find_one('Battle_Finish', threshold=0.7,
+                                    box=self.B('Battle_Finish')):
+                self.click(res, after_sleep=0.5)
                 if res1 := self.find_one('Battle_Finish', threshold=0.7,
                                          box=self.B('Battle_Finish')):
                     self.click(res1)
@@ -183,25 +188,26 @@ class SecretTask(BaseBattleTask):
                 else:
                     self.log_info("第一次点到")
                     return True
-            if self.wait_click_feature('Battle_Success', threshold=0.9,
-                                       box=self.box_of_screen(0, 0, 0.49, 0.43),
-                                       raise_if_not_found=False, time_out=1,
-                                       after_sleep=0.5):
+            if res := self.find_one('Battle_Success', threshold=0.9,
+                                    box=self.box_of_screen(0, 0, 0.49, 0.43)):
+                self.click(res, after_sleep=0.5)
                 self.log_info("已点击胜利横幅，等待结算按钮")
                 # 胜利横幅后仍需点击 Battle_Finish 结算按钮，继续轮询等待
                 return False
-            if self.ocr(match=re.compile("提升|再次|阴阳师"),
-                                box=self.box_of_screen(0.22, 0.53, 0.79, 0.8)):
+            # 失败页停留数秒，隔轮扫最坏 +0.2s 识别延迟，仍远快于旧结构 ~2.2s 的轮间隔
+            if rounds % 2 and self.ocr(match=re.compile("提升|再次|阴阳师"),
+                                       box=self.box_of_screen(0.22, 0.53, 0.79, 0.8)):
                 result = 2
                 if res := self.find_one('Battle_Failure', threshold=0.9,
                                         box=self.B('Battle_Failure')):
                     self.click_rect_random(res)
                     self.log_info("已点击战斗失败画面")
                 return True
-            else:
-                return False
+            return False
 
-        if self.wait_until(check, time_out=self.BattleTime, settle_time=0, raise_if_not_found=False):
+        # 未命中时 post_action 间隔 0.2 秒轮询（与基类 Find_finish 同构）
+        if self.wait_until(check, time_out=self.BattleTime, settle_time=0, raise_if_not_found=False,
+                           post_action=lambda: self.sleep(0.2)):
             return result
 
         self.log_warning("战斗结束超时")
