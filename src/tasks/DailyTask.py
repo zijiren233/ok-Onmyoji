@@ -19,9 +19,9 @@ class DailyTask(BaseOmjTask):
         ("step", "Home_Button 返回主页"),
         ("title", "第二段：礼包屋签到 Gift_Shop_Sign"),
         ("step", "回主页 → 点「商店」→ 点中间 → 确认在商店（不在重进一次）"),
-        ("step", "点「礼包」页签 → Gift_Daily → Gift_Daily_Finish 领取"),
-        ("step", "「获得奖励」卷轴 → 点左上空白关闭（禁点屏幕中心，会弹物品详情）"),
-        ("step", "Home_Button 返回主页（找不到 → return False）"),
+        ("step", "点「礼包屋」→ 右侧「日常」→ 点「每日礼包」卡（未见时切顶栏「全部」）"),
+        ("step", "详情页判已领取红印（已领直接跳过）；未领点「免费」并关「获得奖励」卷轴"),
+        ("step", "点弹窗外左侧空白关每日礼包详情 → Home_Button 返回主页"),
         ("end", "完成（礼包屋段完成时推送通知）"),
     ]
 
@@ -145,22 +145,63 @@ class DailyTask(BaseOmjTask):
                 self.log_info("找不到Home_Store")
 
         self.ocr_and_click('礼包', box=self.B('Gift_Store'))
-        if not self.wait_click_feature('Gift_Daily', threshold=0.7,
-                                        box=self.B('Gift_Daily'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info("找不到Gift_Daily")
-        if not self.wait_click_feature('Gift_Daily_Finish', threshold=0.7,
-                                        box=self.B('Gift_Daily_Finish'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=2):
-            self.log_info("找不到Gift_Daily_Finish")
+        # 右侧「日常」灯笼（137a/137b 实测：旧模板 Gift_Daily 含红点，无红点仅 0.732、选中态 0.619 漏检；
+        # OCR 识别「日常」在 137a=0.881 / 137b=0.999、136 负样本不命中，以旧模板作兜底）
+        if not self.wait_click_ocr(match=re.compile('日常'),
+                                   box=self.box_of_screen(0.88, 0.10, 1.0, 0.70),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1):
+            if not self.wait_click_feature('Gift_Daily', threshold=0.7,
+                                           box=self.B('Gift_Daily'),
+                                           raise_if_not_found=False, time_out=2, after_sleep=1):
+                self.log_warning("找不到礼包屋「日常」页签")
 
-        if self.wait_ocr(match=re.compile('获得|奖励'), box=self.box_of_screen(0.35, 0.24, 0.65, 0.37),
-                         raise_if_not_found=False, time_out=6):
-            self.log_info("找到获得奖励卷轴，点击左上空白关闭")
-            self.sleep(0.5)
-            self.click_relative(0.2, 0.2, after_sleep=0.5)
+        # 新版礼包屋（137b/137c 实测）：旧模板 Gift_Daily_Finish 已失效（0.268/0.252），
+        # 改为点「每日礼包」卡进四档详情弹窗，先判「已领取/已領取」红印再决定是否点「免费」
+        card_box = self.box_of_screen(0.10, 0.16, 0.86, 0.85)
+        card = self.wait_ocr(match=re.compile('每日礼包'), box=card_box,
+                             raise_if_not_found=False, time_out=2)
+        if not card:
+            # 默认子页签未展示「每日礼包」时切顶栏「全部」（137b 实测 conf=0.999，137a 负样本无）
+            if self.wait_click_ocr(match=re.compile('^全部$'),
+                                   box=self.box_of_screen(0.08, 0.09, 0.86, 0.17),
+                                   raise_if_not_found=False, time_out=2, after_sleep=1):
+                card = self.wait_ocr(match=re.compile('每日礼包'), box=card_box,
+                                     raise_if_not_found=False, time_out=3)
+
+        modal_title_box = self.box_of_screen(0.18, 0.15, 0.40, 0.33)
+        if card:
+            self.click_box(card[0], after_sleep=1.2)
+            if self.wait_ocr(match=re.compile('御行达摩'), box=modal_title_box,
+                             raise_if_not_found=False, time_out=3):
+                # 已领取置灰态（137c 实测）：底部仍保留「免费」字样(0.998)，必须先查首档「已領取」红印
+                # （OCR 实测读作「領取」0.967 /「已領取」0.808，137b 负样本不命中），命中直接跳过不点免费
+                if self.ocr(match=re.compile('已?[领領]取'),
+                            box=self.box_of_screen(0.18, 0.40, 0.35, 0.58)):
+                    self.log_info("每日礼包免费档已领取，跳过")
+                elif self.wait_click_ocr(match=re.compile('^免费$'),
+                                         box=self.box_of_screen(0.18, 0.64, 0.35, 0.74),
+                                         raise_if_not_found=False, time_out=3, after_sleep=1.5):
+                    self.log_info("点击每日礼包免费领取")
+                    if self.wait_ocr(match=re.compile('获得|奖励'),
+                                     box=self.box_of_screen(0.35, 0.24, 0.65, 0.37),
+                                     raise_if_not_found=False, time_out=5):
+                        self.log_info("找到获得奖励卷轴，点击左上空白关闭")
+                        self.sleep(0.5)
+                        self.click_relative(0.2, 0.2, after_sleep=0.5)
+                    else:
+                        self.log_info("未检测到获得奖励卷轴")
+                else:
+                    self.log_info("每日礼包详情页未找到「免费」按钮")
+                # 137c 实测弹窗打开时左上 Home_Button 虽被遮暗仍会匹配(0.942)，直接点仅关闭弹窗；
+                # 先点弹窗左侧暗边空白关闭详情，再点 Home_Button 回主页
+                for _ in range(2):
+                    if not self.ocr(match=re.compile('御行达摩'), box=modal_title_box):
+                        break
+                    self.click_relative(0.08, 0.50, after_sleep=0.8)
+            else:
+                self.log_warning("点击「每日礼包」后未打开详情弹窗")
         else:
-            self.log_info("找不到奖励")
+            self.log_warning("礼包屋「日常」页未找到「每日礼包」入口")
 
         if not self.wait_click_feature('Home_Button', threshold=0.7,
                                 box=self.B('Home_Button'),

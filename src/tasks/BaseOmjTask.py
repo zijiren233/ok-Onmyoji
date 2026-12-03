@@ -151,14 +151,15 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
             return False
 
     # ---------- 玩法每日次数上限 ----------
-    # 命中「该玩法次数已达本日上限」横幅后按游戏日（05:00 换日）跨实例记录，当日不再重复进入
+    # 命中「该玩法次数已达本日上限」横幅后按游戏日（0 点换日，2026-12-03 用户定论）跨实例记录，当日不再重复进入
     _DAILY_CAP_TOAST_BOX = (0.12, 0.18, 0.78, 0.42)
     _daily_capped_areas = None   # {area: 'YYYY-MM-DD'}：按玩法记录游戏日，换日自动失效
 
     @staticmethod
     def _game_day():
-        """返回以 05:00 为换日线的游戏日字符串（YYYY-MM-DD）。"""
-        return (datetime.now() - timedelta(hours=5)).strftime('%Y-%m-%d')
+        """返回游戏日字符串（YYYY-MM-DD）。阴阳师每日 0 点刷新（用户定论，曾误作 05:00——
+        旧口径会让 0:00-5:00 之间运行时误用昨天的上限记录）。"""
+        return datetime.now().strftime('%Y-%m-%d')
 
     def _daily_capped(self, area):
         """判断当前游戏日内该玩法是否已达上限（读取类属性跨实例共享，换日自动失效）。"""

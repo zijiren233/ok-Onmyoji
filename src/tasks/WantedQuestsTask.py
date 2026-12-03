@@ -111,13 +111,10 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_summary(t0, "悬赏小结")
     def wanted_page(self):
         """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（80 号实拍 (0.447,0.064,0.554,0.129)）。"""
-        if self.wait_click_feature('Wanted', threshold=0.7,
+        # 合并双模板同帧扫描，避免仅 Wanted2 态时先空等 Wanted 3 秒超时
+        if self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7,
                                    box=self.box_of_screen(0.15, 0.17, 0.27, 0.6),
                                    raise_if_not_found=False, time_out=3):
-            self.log_info('点击悬赏封印')
-        elif self.wait_click_feature('Wanted2', threshold=0.7,
-                                     box=self.box_of_screen(0.15, 0.17, 0.27, 0.6),
-                                     raise_if_not_found=False, time_out=3):
             self.log_info('点击悬赏封印')
         self.sleep(1)
         if not self.wait_ocr(match=re.compile('悬赏|悬賞'),
@@ -255,7 +252,8 @@ class WantedQuestsTask(BaseBattleTask):
                              raise_if_not_found=False, time_out=wait):
                 return True
             # 复核印章：真封印卡点不开是预期，直接跳过；未封印才值得补点
-            if self.find_one('Wanted_Sealed', threshold=0.75,
+            # 阈值 0.62：147 槽1「感谢好友」浮条遮挡印章下部时掩码分 0.719，未封印负样本槽内最高 0.166
+            if self.find_one('Wanted_Sealed', threshold=0.62,
                              box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
                              mask_function=self._sealed_stamp_mask):
                 self.log_info(f"第 {index} 张已封印（点击后复核），跳过")
@@ -286,11 +284,12 @@ class WantedQuestsTask(BaseBattleTask):
             self._claim_ready()
 
             # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（90 号灰白卡面实拍裁整框，
-            # 归一化高 0.341；87 与 90 卡1 双真实样本跨卡面复验 0.92-0.95）
+            # 归一化高 0.341；常规已封印 0.915-1.000，147 槽1 带「感谢好友」遮挡 0.719，
+            # 槽内未封印负样本最高 0.166，故阈值取 0.62 兼顾协作已封印遮挡态）
             # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
             # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）。
             slot = self.CARD_ROWS[self.count]
-            if self.find_one('Wanted_Sealed', threshold=0.75,
+            if self.find_one('Wanted_Sealed', threshold=0.62,
                              box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
                              mask_function=self._sealed_stamp_mask):
                 self.log_info(f"第 {self.count} 张已封印，跳过")
