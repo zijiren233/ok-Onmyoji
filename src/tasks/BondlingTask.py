@@ -285,6 +285,7 @@ class BondlingTask(BaseBattleTask):
         self._catch_settings_applied = False
         self._spell_link_applied = False
         self._bondling_team_ready = None
+        self._plate_few_popup_handled = False  # 式盘较少弹窗门闸（勾选今日不再提示后当日不再弹）
         # 换队统一在结契页「队伍预设」面板按 Group Name / Team Name 执行，不走式神录编号
         if not self.Bondling_page():
             self.log_warning("进不了契灵之境（入口/标题识别失败），已留证", screenshot=True)
@@ -530,10 +531,11 @@ class BondlingTask(BaseBattleTask):
             # 一进结契页 fast-path：盘子为 0 且不可自动购买（未开开关或已无 + 号上限）→ 直接提前结束；
             # 开了购盘开关且可买 → 先买 1 个再配设置：结契设置选盘子要求余量 > 0，
             # 0 个会被「式盘不足」toast 拒选（145 实拍，见 _select_default_plate）
-            if self._plate_left() == 0 and not self._can_buy_plate():
+            plate = self._plate_left()
+            if plate == 0 and not self._can_buy_plate():
                 self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且不可自动购买（未开启或已达上限），提前结束结契")
                 return True
-            if self._plate_left() == 0 and not self._try_buy_plate():
+            if plate == 0 and not self._try_buy_plate():
                 self.log_warning(f"{self.config['Bondling Mode']}盘子为 0 且自动购买失败，提前结束结契")
                 return True
             # 结契设置配置失败（按钮/面板/选盘任一步）→ 失败收尾，不允许按旧配置硬打
@@ -727,11 +729,25 @@ class BondlingTask(BaseBattleTask):
         slot = self.BALL_SLOTS[idx]
         self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
                                after_sleep=1.2)
-        if self._ensure_catch_ui():
-            return 'catch'
-        if self.wait_ocr(match=re.compile('请选择鸣契|鸣契'),
-                         box=self.box_of_screen(*self.SUMMON_TITLE_BOX),
-                         raise_if_not_found=False, time_out=2):
+        # 双信号单帧轮询替代串行两问（探查页无「挑战/开战」、结契页无「鸣契」，102/44 实证零文案交叉）：
+        # 空槽原 _ensure_catch_ui 烧满 4s 后才读鸣契弹窗，现两信号同帧判，~1.5s 内落分支
+        summon_open = False
+        deadline = time.time() + 4
+        while True:
+            frame = self.executor.next_frame()
+            if frame is None:
+                break
+            if self.ocr(match=re.compile('挑战|开战'),
+                        box=self.box_of_screen(*self.FIRE_BOX), frame=frame):
+                return 'catch'
+            if self.ocr(match=re.compile('请选择鸣契|鸣契'),
+                        box=self.box_of_screen(*self.SUMMON_TITLE_BOX), frame=frame):
+                summon_open = True
+                break
+            if time.time() >= deadline:
+                break
+            self.sleep(0.3)
+        if summon_open:
             if self.config.get("Stone Enable"):
                 # 鸣契石明确为 0 时不点召唤：关闭弹窗返回 'empty' 交外层转探查；读不到（None）保持原行为
                 stones = self._stone_count()
@@ -819,17 +835,22 @@ class BondlingTask(BaseBattleTask):
                                        raise_if_not_found=False, time_out=4, after_sleep=1):
                 self.snapshot("契灵-找不到挑战按钮")
                 return 'error'
-            # 式盘较少(<10)时点挑战会弹「所需式盘较少，是否继续挑战?」→ OCR 勾今日不再提示 + 点继续挑战
-            if self.wait_ocr(match=re.compile('继续挑战'),
-                             box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
-                             raise_if_not_found=False, time_out=0.8):
-                self.wait_click_ocr(match=re.compile('今日不再提示'),
-                                    box=self.box_of_screen(0.40, 0.46, 0.62, 0.55),
-                                    raise_if_not_found=False, time_out=1, after_sleep=0.3)
-                self.wait_click_ocr(match=re.compile('继续挑战'),
-                                    box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
-                                    raise_if_not_found=False, time_out=2, after_sleep=1)
-                self.log_info("检测到式盘较少提示弹窗，已勾选今日不再提示并继续挑战")
+            # 式盘较少(<10)时点挑战会弹「所需式盘较少，是否继续挑战?」→ OCR 勾今日不再提示 + 点继续挑战；
+            # 勾选后当日不再弹（游戏持久语义），两步点击全中才设门闸跳过后续轮次的 0.8s 探针，
+            # 未全中不设门闸，下轮继续探测兜底
+            if not getattr(self, '_plate_few_popup_handled', False):
+                if self.wait_ocr(match=re.compile('继续挑战'),
+                                 box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
+                                 raise_if_not_found=False, time_out=0.8):
+                    ok_check = self.wait_click_ocr(match=re.compile('今日不再提示'),
+                                                   box=self.box_of_screen(0.40, 0.46, 0.62, 0.55),
+                                                   raise_if_not_found=False, time_out=1, after_sleep=0.3)
+                    ok_go = self.wait_click_ocr(match=re.compile('继续挑战'),
+                                                box=self.box_of_screen(0.50, 0.55, 0.68, 0.67),
+                                                raise_if_not_found=False, time_out=2, after_sleep=1)
+                    if ok_check and ok_go:
+                        self._plate_few_popup_handled = True
+                    self.log_info("检测到式盘较少提示弹窗，已勾选今日不再提示并继续挑战")
             if self._cap_hit('契灵', '结契阶段'):
                 return 'done'
             if self.trigger_count == 1:
