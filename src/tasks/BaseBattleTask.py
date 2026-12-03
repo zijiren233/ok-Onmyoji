@@ -452,8 +452,11 @@ class BaseBattleTask(BaseOmjTask):
                     return True
             return False
 
+        rounds = 0  # 轮计数：「通关|时间」OCR 兜底隔轮扫——单次 ~72ms 是轮询主成本（模板毫秒级每轮全扫不节流）
+
         def check():
-            nonlocal result
+            nonlocal result, rounds
+            rounds += 1
             # 每轮单帧扫描全部结算标志，未命中时由外层 post_action 间隔 0.2 秒轮询
             if self.find_one('Battle_Success', threshold=0.9, box=self.B('Battle_Success')):
                 self.sleep(0.2)
@@ -482,7 +485,9 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     self.log_info("已点击结算画面")
                     return True
-            if self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.04, 0.71, 0.30, 0.92)):  # 结算常驻文字（66/67 实测 '通关时间00:23' center (0.172,0.765)，旧框 y0=0.77 拦腰切断），单帧识别
+            # 结算常驻文字（66/67 实测 '通关时间00:23' center (0.172,0.765)，旧框 y0=0.77 拦腰切断），单帧识别；
+            # 奇数轮才扫（结算页停留数秒，最坏 +0.2s 识别延迟），战斗常态整场不存在结算画面，省一半 OCR 推理
+            if rounds % 2 and self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.04, 0.71, 0.30, 0.92)):
                 self.sleep(1)
                 self.click_rect_random((0.36, 0.07, 0.61, 0.18))
                 self.log_info("检测到通关结算")

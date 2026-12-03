@@ -19,6 +19,8 @@ class DuelTask(BaseBattleTask):
 - 斗技没有页面「队伍预设」面板，准备界面的预设也不换御魂：开启预设御魂时，
   任务开始先在式神录按队伍名套好御魂再进町中。
 - 町中原生与极致（新版）两种皮肤自动适配：先找灯笼「斗技」，没有则进「町中武馆」再点竖牌「斗技」。
+- 点「战」可能弹「部分被动阴阳术已卸下」：自动点「忽略」不一键装备；进攻阵容确认页自动点「确定」鼓开战。
+- 结算是斗技专用链路（右上胜利/失败横幅判胜负 + 「点击屏幕继续」逐屏点掉含胜场奖励弹窗）。
 - 上阵顺序请第一次手动设置好；长时间没打过斗技请先手动打一场消除赛季弹窗。
 - 战败不算失败继续下一场；战斗超时/异常才中止任务。"""
     FLOW_CHART = [
@@ -35,9 +37,9 @@ class DuelTask(BaseBattleTask):
             ]),
         ]),
         ("loop", "战斗循环（挑战时限统一生效）", [
-            ("step", "点「战」开战 → 点「自动上阵」「自动战斗」", "检测不到只告警不中断"),
+            ("step", "点「战」开战（弹被动阴阳术点忽略）→ 确定鼓 → 点「自动上阵」「自动战斗」", "检测不到只告警不中断"),
             ("step", "绿标集火（按绿标配置）"),
-            ("step", "等结算", "战败继续下一场；超时/异常 → Back_Home → return False"),
+            ("step", "等结算（斗技专用：胜利/失败横幅+点击屏幕继续）", "战败继续下一场；超时/异常 → Back_Home → return False"),
             ("step", "_grind_rest 短休（时间制）"),
         ]),
         ("step", "Back_Home"),
@@ -112,6 +114,74 @@ class DuelTask(BaseBattleTask):
                 if rank in text:
                     return i
         return -1
+
+    def _dismiss_passive_popup(self):
+        """点「战」后可能弹「部分被动阴阳术已卸下，是否一键装备？」（115 实拍）：按用户口径
+        点「忽略」不一键装备（忽略按钮实测中心 (0.411,0.607) conf 1.0）；未弹出静默跳过。"""
+        if self.wait_ocr(match=re.compile('一键装备|被动阴阳术'),
+                         box=self.box_of_screen(0.30, 0.34, 0.70, 0.52),
+                         raise_if_not_found=False, time_out=2):
+            if self.wait_click_ocr(match=re.compile('^忽略$'),
+                                   box=self.box_of_screen(0.32, 0.55, 0.50, 0.67),
+                                   raise_if_not_found=False, time_out=2, after_sleep=0.8):
+                self.log_info("已忽略被动阴阳术一键装备弹窗")
+            else:
+                self.log_warning("一键装备弹窗未点中「忽略」，继续后续流程")
+
+    def _wait_confirm_then_battle(self):
+        """点「战」后到开战的过渡等待（33b 匹配 → 118 进攻阵容确认 → 战斗内）：
+        轮询中出现「确定」鼓（118 实测 (0.919,0.835) conf 1.0；大厅战/练鼓与匹配页均无「确定」，
+        33/33b 负样本实测）即点击确认开战；左下「自动战斗」徽标出现（已开战）即点击并返回 True。
+        超时（120s）返回 False，由调用方按原语义告警继续。"""
+        def confirm_or_auto():
+            if self.wait_click_ocr(match=re.compile('^确定$'),
+                                   box=self.box_of_screen(0.87, 0.78, 0.99, 0.98),
+                                   raise_if_not_found=False, time_out=1, after_sleep=0.8):
+                self.log_info("已点确定鼓确认进攻阵容")
+                return False
+            return bool(self.wait_click_feature('Duel_Auto_Battle', threshold=0.8,
+                                                box=self.box_of_screen(0.0, 0.74, 0.13, 0.99),
+                                                raise_if_not_found=False, time_out=1))
+        return bool(self.wait_until(confirm_or_auto, time_out=120, settle_time=0,
+                                    raise_if_not_found=False))
+
+    def _duel_find_finish(self, battle_time):
+        """斗技专用结算等待（119a/119b/65 实测）：胜利结算没有通用 Battle_Success/Battle_Finish
+        模板形态（tpl_match MISS 0.251/0.338），改用右上横幅 OCR「胜利|失败」判胜负
+        （119a 胜利 conf 0.993 / 65 失败 conf 0.798），失败画面保留 Battle_Failure 模板兜底
+        （65 实测 HIT 0.998）；「点击屏幕继续」逐屏点掉（119a→119b 胜场奖励弹窗同款提示），
+        全部点净才算结束。返回 1 胜 / 2 负 / 3 超时，与 Find_finish 语义一致。"""
+        result = 1
+        seen = False
+        tip_re = re.compile("点击|屏幕|继续")
+        tip_box = self.box_of_screen(0.34, 0.87, 0.67, 1.0)
+        banner_re = re.compile("胜利|失败")
+        banner_box = self.box_of_screen(0.40, 0.02, 0.95, 0.40)
+
+        def check():
+            nonlocal result, seen
+            if hits := self.ocr(match=banner_re, box=banner_box):
+                result = 2 if any('失败' in h.name for h in hits) else 1
+                seen = True
+            if self.wait_ocr(match=tip_re, box=tip_box, raise_if_not_found=False, time_out=0.8):
+                seen = True
+                self.sleep(0.5)
+                self.click_rect_random((0.49, 0.89, 0.97, 0.96))
+                return False
+            if self.find_one('Battle_Failure', threshold=0.9, box=self.B('Battle_Failure')):
+                self.click_rect_random((0.1, 0.1, 0.9, 0.47))
+                result = 2
+                seen = True
+                return False
+            return seen
+
+        if self.wait_until(check, time_out=battle_time, settle_time=0,
+                           raise_if_not_found=False, post_action=lambda: self.sleep(0.2)):
+            self._bump('win' if result == 1 else 'lose')
+            return result
+        self.log_warning("战斗结束超时")
+        self._bump('timeout_fight')
+        return 3
 
     def run(self):
         self._humanize_reset()
@@ -199,19 +269,18 @@ class DuelTask(BaseBattleTask):
                     self.log_info("未识别到段位")
             self.sleep(1)
             self.click_rect_random((0.92, 0.81, 0.95, 0.88)) #start
+            self._dismiss_passive_popup()
             if not self.wait_click_feature('Duel_Auto_Choose', threshold=0.8,
                                            time_out=6, box=self.box_of_screen(0.0, 0.13, 0.08, 0.27),
                                            raise_if_not_found=False):
                 self.log_warning("没有检测到自动上阵")
-            if not self.wait_click_feature('Duel_Auto_Battle', threshold=0.8,
-                                           time_out=120, box=self.box_of_screen(0.0, 0.74, 0.13, 0.99),
-                                           raise_if_not_found=False):
+            if not self._wait_confirm_then_battle():
                 self.log_warning("没有检测到自动战斗")
             self.log_info("进入绿标")
             self.sleep(0.3)
             if self.GreenNum != 0:
                 self.click_rect_random(self.green_rects[self.GreenNum])
-            res = self.Find_finish(self.BattleTime)
+            res = self._duel_find_finish(self.BattleTime)
             if res == 2:
                 # 正常战败：记录后继续下一场
                 self.log_warning("斗技战败，继续下一场")
