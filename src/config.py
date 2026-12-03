@@ -115,6 +115,8 @@ config = {
     'onetime_tasks': [  # 用户手动点击运行的任务，按界面分组排列
         # ── 日常 ──
         ["src.tasks.DailyTask", "DailyTask"],
+        ["src.tasks.CourtyardAffairTask", "CourtyardAffairTask"],
+        ["src.tasks.MailTask", "MailTask"],
         ["src.tasks.DelegationTask", "DelegationTask"],
         ["src.tasks.UtilizeTask", "UtilizeTask"],
         ["src.tasks.OrchidsTask", "OrchidsTask"],
@@ -141,6 +143,7 @@ config = {
         # ── 周常 ──
         ["src.tasks.SecretTask", "SecretTask"],
         ["src.tasks.DuelTask", "DuelTask"],
+        ["src.tasks.TrueOrochiTask", "TrueOrochiTask"],
 
         # ── 活动 ──
         ["src.tasks.GameEventsBattleTask", "GameEventsBattleTask"],
