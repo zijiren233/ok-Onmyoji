@@ -168,16 +168,17 @@ class BatchProfiles:
     复制为档案名对应的批次（同名覆盖内容，GUI 覆盖确认在调用方完成）。
     """
 
-    def __init__(self, config_folder='configs'):
+    def __init__(self, config_folder='configs', bootstrap=True):
         self.task_key = '一键多任务'
         self.config_folder = config_folder
+        self.bootstrap = bootstrap     # False=纯读路径：文件缺失不引导落盘
 
     def _bm(self):
         from src import batch_model as bm
         return bm
 
     def _data(self):
-        return self._bm().load_batches(config_folder=self.config_folder)
+        return self._bm().load_batches(config_folder=self.config_folder, bootstrap=self.bootstrap)
 
     def list(self):
         """全部批次名（batch.json 里的存储顺序，与「一键多任务」页一致）。"""
@@ -195,7 +196,10 @@ class BatchProfiles:
         """save 的复制来源：批次数据 dict（含 items）直接用；任务配置则按
         运行选择键（_batch_id → _batch）解析出当前选中批次。"""
         if isinstance(config, dict) and isinstance(config.get('items'), list):
-            return [dict(i) for i in config['items']]
+            items = config['items']
+            if not all(isinstance(i, dict) for i in items):
+                raise ValueError('批次项格式不合法（含非对象元素）')
+            return [dict(i) for i in items]
         if not isinstance(config, dict):
             return None
         data = self._data()
@@ -212,14 +216,21 @@ class BatchProfiles:
     def save(self, name, config, user_keys=None):
         """把当前批次复制为档案名对应的批次（同名覆盖内容）。user_keys 与键值
         档案共用签名，此处忽略——批次内容不接受键级筛选。"""
-        if not valid_profile_name(name):
-            raise ValueError(f'档案名不合法：{name!r}（允许中文/字母/数字/空格/_-()，≤40 字符）')
+        name = str(name or '').strip()
+        if not name or len(name) > 40:
+            raise ValueError(f'批次名不合法：{name!r}（非空且 ≤40 字符）')
         source = self._source_items(config)
         if source is None:
-            raise ValueError('当前未选择批次，先在「一键多任务」页选中一套批次再保存档案')
-        name = name.strip()
+            raise ValueError('当前未选中批次：先在档案条点「应用」选中一套，或在「一键多任务」页运行一次，再保存')
         bm = self._bm()
-        target = bm.get_batch_by_name(name, self._data())
+        data = self._data()
+        # 同名批次可能不止一个（历史数据）：带 _batch_id 时优先精确覆写当前选中的那个
+        target = bm.get_batch_by_name(name, data)
+        batch_id = str(config.get('_batch_id') or '').strip() if isinstance(config, dict) else ''
+        if target is not None and batch_id and target['id'] != batch_id:
+            same = bm.get_batch(batch_id, data)
+            if same is not None and same['name'] == name:
+                target = same
         if target is not None:
             bm.set_items(target['id'], source, config_folder=self.config_folder)
         else:
@@ -237,7 +248,7 @@ class BatchProfiles:
 
     def rename(self, old, new):
         old, new = str(old or '').strip(), str(new or '').strip()
-        if not (valid_profile_name(old) and valid_profile_name(new)):
+        if not old or not new or len(new) > 40:
             return False
         data = self._data()
         batch = self._bm().get_batch_by_name(old, data)
@@ -283,15 +294,16 @@ def is_batch_profile_task(task_name):
     return cls is not None and getattr(cls, 'PROFILES_FROM_BATCHES', False)
 
 
-def profile_store(task_name, config_folder=None):
+def profile_store(task_name, config_folder=None, bootstrap=True):
     """按任务返回档案集合：批次任务（PROFILES_FROM_BATCHES）档案=批次，其余=文件档案。
 
     任务页档案条 / 调度行 / 批次项校验 / 验证项 / 配置备份等所有消费方统一从
     这里取档案集合；两种后端实现同一套接口，消费方多态使用，不感知任务类型。
+    bootstrap=False 供纯读路径（备份导出/依赖校验/只读验证项）：文件缺失不引导落盘。
     """
     from ok.util.config import Config
     name = str(task_name or '').strip()
     folder = config_folder or Config.config_folder or 'configs'
     if is_batch_profile_task(name):
-        return BatchProfiles(folder)
+        return BatchProfiles(folder, bootstrap=bootstrap)
     return ConfigProfiles(name, folder)

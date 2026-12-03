@@ -62,11 +62,13 @@ def _normalize(raw):
     return {"version": BATCH_VERSION, "batches": clean}
 
 
-def load_batches(use_cache=True, config_folder=None):
-    """读取批次数据并归一；文件缺失时落盘一份默认批次做引导。
+def load_batches(use_cache=True, config_folder=None, bootstrap=True):
+    """读取批次数据并归一；文件缺失时落盘一份默认批次做引导（bootstrap=False 只读不写）。
 
     引导落盘是必须的：默认批次的 id 是随机的，若只在不落盘的内存里 fabricate，
     两次 load 会得到两个不同 id，面板按 id 查找批次将永远落空（按钮全部静默失效）。
+    bootstrap=False 供纯读路径（备份导出/依赖校验/只读验证项）使用，避免无文件的
+    目标目录被顺带创建文件。
     """
     path = batch_file(config_folder)
     with _lock:
@@ -84,6 +86,8 @@ def load_batches(use_cache=True, config_folder=None):
             return data
         except FileNotFoundError:
             data = _normalize(None)
+            if not bootstrap:
+                return data
             return save_batches(data, config_folder)        # 引导：把默认批次写盘，id 从此稳定
         except (OSError, ValueError):
             # json.JSONDecodeError 是 ValueError 子类，一并兜住；写侧 mutate 另有解析校验
@@ -149,13 +153,17 @@ def get_batch_by_name(name, data=None):
 
 
 def add_batch(name, items=None, config_folder=None):
-    """新建批次（可选带初始项）；返回新批次。"""
-    batch = default_batch(str(name).strip() or "未命名批次")
-    if items:
-        batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
-                          for i in items if isinstance(i, dict)]
-    mutate_batches(lambda data: data["batches"].append(batch), config_folder)
-    return batch
+    """新建批次（可选带初始项）；重名抛 ValueError（批次名=档案名，必须唯一）。"""
+    name = str(name).strip() or "未命名批次"
+    with _lock:
+        if get_batch_by_name(name, load_batches(config_folder=config_folder)) is not None:
+            raise ValueError(f"批次「{name}」已存在")
+        batch = default_batch(name)
+        if items:
+            batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
+                              for i in items if isinstance(i, dict)]
+        mutate_batches(lambda data: data["batches"].append(batch), config_folder)
+        return batch
 
 
 def copy_batch(batch_id, name, config_folder=None):
@@ -170,14 +178,24 @@ def copy_batch(batch_id, name, config_folder=None):
 
 
 def rename_batch(batch_id, name, config_folder=None):
-    """重命名批次（空白名忽略）。"""
+    """重命名批次；重名抛 ValueError（批次名=档案名，必须唯一），空白名忽略。"""
+    name = str(name).strip()
+    if not name:
+        return
+    with _lock:
+        data = load_batches(config_folder=config_folder)
+        batch = get_batch(batch_id, data)
+        if batch is None or batch["name"] == name:
+            return
+        if get_batch_by_name(name, data) is not None:
+            raise ValueError(f"批次「{name}」已存在")
+        mutate_batches(lambda d: _rename_in(d, batch_id, name), config_folder)
 
-    def _apply(data):
-        for batch in data["batches"]:
-            if batch["id"] == batch_id and str(name).strip():
-                batch["name"] = str(name).strip()
 
-    mutate_batches(_apply, config_folder)
+def _rename_in(data, batch_id, name):
+    for batch in data["batches"]:
+        if batch["id"] == batch_id:
+            batch["name"] = name
 
 
 def delete_batch(batch_id, config_folder=None):
@@ -216,6 +234,7 @@ def find_batch_problems(items, config_folder=None, batch_name=None):
     from src.globals import TASK_MAP
     from src.task_profiles import is_batch_profile_task, profile_store
     folder = config_folder or Config.config_folder or "configs"
+    own_name = str(batch_name or "").strip()
     problems = []
     for index, item in enumerate(items, start=1):
         name = str(item.get("task", "") or "").strip()
@@ -228,6 +247,6 @@ def find_batch_problems(items, config_folder=None, batch_name=None):
         profile = str(item.get("profile") or "").strip()
         if profile and profile not in profile_store(name, folder).list():
             problems.append(f"第{index}项 {name}：档案「{profile}」不存在")
-        elif batch_name and is_batch_profile_task(name) and profile == str(batch_name).strip():
-            problems.append(f"第{index}项 {name}：引用了批次「{batch_name}」自身，会无限套娃")
+        elif own_name and is_batch_profile_task(name) and profile == own_name:
+            problems.append(f"第{index}项 {name}：引用了批次「{own_name}」自身，会无限套娃")
     return problems

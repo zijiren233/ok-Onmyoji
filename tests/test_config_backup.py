@@ -165,5 +165,42 @@ class BackupTest(unittest.TestCase):
             shutil.rmtree(folder2, ignore_errors=True)
 
 
+    def test_task_bundle_relaxed_batch_name_roundtrip(self):
+        """放宽后的批次名（含全角括号/空格，如「日常（上午）」）完整导出导入往返。"""
+        from src import batch_model as bm
+        from src import config_backup as cb
+        from src.tasks.BatchRunnerTask import BatchRunnerTask
+        folder = self._tmp.name
+        bm.add_batch("日常（上午）", items=[{"task": "日常-签到", "profile": ""}])
+        bundle = cb.build_task_bundle("一键多任务", folder, task_cls=BatchRunnerTask)
+        self.assertIn("日常（上午）", bundle["profiles"]["一键多任务"])
+
+        folder2 = tempfile.mkdtemp()
+        try:
+            summary, problems = cb.import_task_bundle(bundle, "一键多任务", None, folder2)
+            data = bm.load_batches(use_cache=False, config_folder=folder2)
+            restored = bm.get_batch_by_name("日常（上午）", data)
+            self.assertIsNotNone(restored)
+            self.assertEqual([i["task"] for i in restored["items"]], ["日常-签到"])
+            self.assertEqual(problems, [])
+        finally:
+            import shutil
+            shutil.rmtree(folder2, ignore_errors=True)
+
+    def test_write_profiles_skips_invalid_entries(self):
+        """_write_profiles 对坏条目（非对象 / items 含非对象元素）逐条跳过不断包。"""
+        from src import batch_model as bm
+        from src import config_backup as cb
+        count = cb._write_profiles({"一键多任务": {
+            "好批": {"items": [{"task": "日常-签到", "profile": ""}]},
+            "坏条目": "not-a-dict",                       # 非对象档案 → 跳过
+            "坏项批": {"items": ["not-a-dict"]},           # 批次项类型不合法 → save 抛 ValueError → 跳过
+        }}, self._tmp.name)
+        self.assertEqual(count, 1)
+        self.assertIsNotNone(bm.get_batch_by_name("好批"))
+        self.assertIsNone(bm.get_batch_by_name("坏条目"))
+        self.assertIsNone(bm.get_batch_by_name("坏项批"))
+
+
 if __name__ == "__main__":
     unittest.main()

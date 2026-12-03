@@ -327,14 +327,17 @@ class MigrationAndBootstrapTest(unittest.TestCase):
 
     def test_bootstrap_ui_patch_entrypoints(self):
         import src.bootstrap  # noqa: F401
+        from src.ui.diagnosis_patch import install_diagnosis_patch
         from src.ui.favorite_patch import install_favorite_patch
         from src.ui.flow_patch import install_flow_patch
         from src.ui.log_patch import install_log_patches
         from src.ui.profile_patch import install_profile_patch
         from src.ui.screenshot_patch import install_screenshot_retention_patch
+        from src.ui.spinbox_patch import install_spinbox_patch
 
-        for fn in (install_profile_patch, install_favorite_patch, install_flow_patch,
-                   install_log_patches, install_screenshot_retention_patch):
+        for fn in (install_spinbox_patch, install_profile_patch, install_favorite_patch,
+                   install_flow_patch, install_log_patches, install_diagnosis_patch,
+                   install_screenshot_retention_patch):
             self.assertTrue(callable(fn))
 
 

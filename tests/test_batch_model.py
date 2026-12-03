@@ -220,5 +220,66 @@ class BatchProfilesTest(unittest.TestCase):
             [{"task": "一键多任务", "profile": "日常批"}], self._tmp.name), [])
 
 
+class BatchGuardsTest(unittest.TestCase):
+    """数据层防呆：重名拒绝、批次项类型校验、空白名不误报、只读不落盘。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def test_add_and_rename_duplicate_rejected(self):
+        """批次名=档案名必须唯一：add/rename 撞名都抛 ValueError，不产生重名批次。"""
+        from src import batch_model as bm
+        bm.add_batch("日常批", items=[{"task": "日常-签到", "profile": ""}])
+        with self.assertRaises(ValueError):
+            bm.add_batch("日常批")
+        other = bm.add_batch("其他批")
+        with self.assertRaises(ValueError):
+            bm.rename_batch(other["id"], "日常批")
+        data = bm.load_batches()
+        names = [b["name"] for b in data["batches"]]
+        self.assertEqual(names.count("日常批"), 1)
+
+    def test_save_rejects_non_dict_items(self):
+        """批次项必须是对象列表：含非 dict 元素的 items 在 save 入口被拒（B-P1）。"""
+        from src.task_profiles import BatchProfiles
+        store = BatchProfiles(self._tmp.name)
+        with self.assertRaises(ValueError):
+            store.save("坏批", {"items": [{"task": "日常-签到"}, "not-a-dict"]})
+        # 合法 items 直接落地
+        store.save("好批", {"items": [{"task": "日常-签到", "profile": ""}]})
+        loaded = store.load("好批")
+        self.assertEqual(loaded["items"][0]["task"], "日常-签到")
+
+    def test_blank_batch_name_no_false_self_reference(self):
+        """batch_name 为空白时不做自引用判定：空 profile 不再被误报「引用自身」。"""
+        from src import batch_model as bm
+        problems = bm.find_batch_problems(
+            [{"task": "一键多任务", "profile": ""}], self._tmp.name, batch_name="   ")
+        self.assertEqual(problems, [])
+
+    def test_bootstrap_false_reads_without_creating(self):
+        """纯读路径（备份导出/依赖校验）：目标目录无文件时返回默认结构但不落盘。"""
+        from src import batch_model as bm
+        from src import scheduler_model as sm
+        fresh = os.path.join(self._tmp.name, "fresh")
+        os.makedirs(fresh, exist_ok=True)
+        data = bm.load_batches(use_cache=False, config_folder=fresh, bootstrap=False)
+        self.assertEqual(len(data["batches"]), 1)
+        self.assertEqual(data["batches"][0]["name"], "默认批次")
+        self.assertFalse(os.path.exists(os.path.join(fresh, "batch.json")))
+        sched = sm.load_schedule(use_cache=False, config_folder=fresh, bootstrap=False)
+        self.assertIn("plans", sched)
+        self.assertFalse(os.path.exists(os.path.join(fresh, "schedule.json")))
+        # 默认 bootstrap=True 的常规路径才落盘
+        bm.load_batches(use_cache=False, config_folder=fresh)
+        self.assertTrue(os.path.exists(os.path.join(fresh, "batch.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

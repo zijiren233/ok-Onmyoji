@@ -269,8 +269,12 @@ def _normalize(raw):
     return {"version": SCHEDULE_VERSION, "plans": clean, "active_id": active}
 
 
-def load_schedule(use_cache=True, config_folder=None):
-    """读取调度数据并归一为 v2 结构；文件缺失/损坏返回含空默认方案的全新表。"""
+def load_schedule(use_cache=True, config_folder=None, bootstrap=True):
+    """读取调度数据并归一为 v2 结构；文件缺失/损坏返回含空默认方案的全新表。
+
+    bootstrap=False 供纯读路径（备份导出/依赖校验/只读验证项）使用：文件缺失时
+    只在内存 fabricate 不落盘，避免无文件的目标目录被顺带创建 schedule.json。
+    """
     path = schedule_file(config_folder)
     with _lock:
         try:
@@ -291,6 +295,8 @@ def load_schedule(use_cache=True, config_folder=None):
             # 引导落盘：默认方案的 id 是随机的，只在内存 fabricate 会让两次 load 的
             # active_id 对不上（面板按 id 查方案/行将永远落空）；写盘后 id 从此稳定
             data = _normalize(None)
+            if not bootstrap:
+                return data
             return save_schedule(data, config_folder)
         except (OSError, ValueError):
             # json.JSONDecodeError 是 ValueError 子类，一并兜住；读失败只影响本次读取，

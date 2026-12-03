@@ -82,10 +82,12 @@ class BatchRunnerTask(BaseOmjTask):
         from src.globals import TASK_MAP
         batch_id = str(self.config.get("_batch_id", "") or "").strip()
         batch_name = str(self.config.get("_batch", "") or "").strip()
-        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作兜底
-        batch = bm.get_batch(batch_id) if batch_id else None
+        # id 精确匹配优先；批次允许重名，按名匹配可能错跑同名第一个，仅作兜底。
+        # 整轮读取基于同一份磁盘快照（与本函数后续校验/取项同 folder 口径）
+        data = bm.load_batches(use_cache=False, config_folder=self._config_folder())
+        batch = bm.get_batch(batch_id, data) if batch_id else None
         if batch is None and batch_name:
-            batch = bm.get_batch_by_name(batch_name)
+            batch = bm.get_batch_by_name(batch_name, data)
         if batch is None or not batch.get("items"):
             self.log_warning(f"批次「{batch_name or '（未指定）'}」不存在或为空——"
                              "请到「一键多任务」页编排批次后运行")

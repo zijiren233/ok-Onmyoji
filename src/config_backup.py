@@ -61,12 +61,17 @@ def read_task_user_config(cls_name, config_folder=None):
 
 
 def _read_task_profiles(task_name, folder):
-    """某任务的全部档案 {档案名: data}；目录不存在返回 {}。"""
+    """某任务的全部文件档案 {档案名: data}；目录不存在返回 {}。
+
+    仅被 build_global_bundle 扫描 configs/task_profiles 目录时调用（全局包另由
+    batches 键独立打包 batch.json）——直连 ConfigProfiles 是有意为之，不涉及
+    批次任务（批次档案经 profile_store 在 build_task_bundle 多态读取）。
+    """
     from src.task_profiles import ConfigProfiles
     profiles = ConfigProfiles(task_name, folder)
     out = {}
     for name in profiles.list():
-        data = read_json_file(os.path.join(profiles.dir, f"{name}.json"))
+        data = profiles.load(name)
         if isinstance(data, dict):
             out[name] = data
     return out
@@ -89,7 +94,7 @@ def build_task_bundle(task_name, config_folder=None, task_cls=None):
     if cls is None:
         return None
     from src.task_profiles import profile_store
-    store = profile_store(task_name, folder)
+    store = profile_store(task_name, folder, bootstrap=False)   # 纯读导出：不引导落盘
     profiles = {}
     for name in store.list():
         data = store.load(name)
@@ -317,10 +322,10 @@ def validate_schedule_dependencies(config_folder=None):
     def _has_profile(task, profile):
         names = profiles_cache.get(task)
         if names is None:
-            names = profiles_cache[task] = profile_store(task, folder).list()
+            names = profiles_cache[task] = profile_store(task, folder, bootstrap=False).list()
         return profile in names
 
-    data = sm.load_schedule(use_cache=False, config_folder=folder)
+    data = sm.load_schedule(use_cache=False, config_folder=folder, bootstrap=False)
     for plan in data.get("plans", []):
         for index, row in enumerate(plan.get("rows", []), start=1):
             task = str(row.get("task", "") or "").strip()
@@ -330,7 +335,7 @@ def validate_schedule_dependencies(config_folder=None):
                 problems.append(f"{label}：任务不在任务表里（可能已改名或移除）")
             elif profile and not _has_profile(task, profile):
                 problems.append(f"{label}：档案「{profile}」不存在（包内与本机都没有）")
-    bdata = bm.load_batches(use_cache=False, config_folder=folder)
+    bdata = bm.load_batches(use_cache=False, config_folder=folder, bootstrap=False)
     for batch in bdata.get("batches", []):
         for index, item in enumerate(batch.get("items", []), start=1):
             task = str(item.get("task", "") or "").strip()

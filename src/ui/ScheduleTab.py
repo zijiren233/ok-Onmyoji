@@ -134,7 +134,7 @@ class _RowEditor(MessageBoxBase):
         step_min = SpinBox()
         step_min.setRange(1, 59)                # 5 段 cron 分钟域 0-59：≥60 会被解析成每小时
         step_min.setValue(30)
-        step_min.setFixedWidth(120)             # qfluentwidgets 右侧两枚按钮+边距占 71px，需给数字留足宽度
+        step_min.setFixedWidth(120)             # qfluentwidgets 右侧两枚按钮+边距占 71px+5px=76px，需给数字留足宽度
         self._param_pairs["step_min"] = self._pair("N 分钟", step_min)
         params.addWidget(self._param_pairs["step_min"])
         self._widgets["step_min"] = step_min
@@ -292,7 +292,13 @@ class _RowEditor(MessageBoxBase):
         if not self._confirm_profile_name(name):
             return
         user_keys = [k for k in config if not str(k).startswith("_")]
-        self._profiles().save(name, config, user_keys=user_keys or None)
+        try:
+            self._profiles().save(name, config, user_keys=user_keys or None)
+        except (ValueError, OSError, RuntimeError) as e:
+            # 批次后端在未选批次/数据损坏时抛错（任务页档案条同口径），对话框内提示不外抛
+            InfoBar.warning("保存失败", str(e), duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         self._reload_profiles(select=name)
 
     def _duplicate_profile(self):
@@ -312,7 +318,12 @@ class _RowEditor(MessageBoxBase):
             InfoBar.warning("复制失败", f"档案「{source}」读取失败", duration=2500,
                             position=InfoBarPosition.TOP, parent=self)
             return
-        self._profiles().save(name, data)
+        try:
+            self._profiles().save(name, data)
+        except (ValueError, OSError, RuntimeError) as e:
+            InfoBar.warning("复制失败", str(e), duration=4000,
+                            position=InfoBarPosition.TOP, parent=self)
+            return
         self._reload_profiles(select=name)
 
     def _live_task_config(self, task_name):

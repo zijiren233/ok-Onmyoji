@@ -108,6 +108,13 @@ class AreaBossTask(BaseBattleTask):
                 return False
         
 
+    def _boss_daily_cap_toast(self, time_out=2.5):
+        """挑战后探测「每日最多挑战1个鬼王」上限 toast（71 号实拍双 toast 叠现），
+        命中=今日次数用尽，按正常完成收尾（按钮仍可见但不会再开局）。"""
+        return bool(self.wait_ocr(match=re.compile('每日最多挑战'),
+                                  box=self.box_of_screen(0.38, 0.29, 0.82, 0.68),
+                                  raise_if_not_found=False, time_out=time_out))
+
     def Battle(self):
         self.log_info("进入battle")
         self.count = 1
@@ -162,12 +169,18 @@ class AreaBossTask(BaseBattleTask):
                     self.Lock_team((0.86, 0.88, 1, 1))
                     self.click_box(challenge[0], after_sleep=0.5)
                     self.log_info("换队后检测到「挑战」按钮，已锁定并点击开战")
+                    if self._boss_daily_cap_toast():
+                        self.log_info("鬼王今日次数已达上限，今日地域鬼王完成")
+                        return True
                 else:
                     self.log_info("换队出战后未见「挑战」按钮，按已直接进入战斗继续")
             else:
                 self.Lock_team((0.86, 0.88, 1, 1))
-                if self.ocr_and_click(['挑战'], 0.5, box=self.box_of_screen(0.86, 0.73, 0.93, 0.79)):
+                if self.ocr_and_click(['挑战'], 0.5, box=self.box_of_screen(0.85, 0.71, 0.95, 0.82)):
                     self.log_info("已点击「挑战」")
+                    if self._boss_daily_cap_toast():
+                        self.log_info("鬼王今日次数已达上限，今日地域鬼王完成")
+                        return True
                 else:
                     # 未识别到「挑战」（如当日已打完），打日志并中止，不再干等换队与结算超时
                     self.log_warning("未找到「挑战」按钮，结束本轮地域鬼王")
@@ -184,13 +197,13 @@ class AreaBossTask(BaseBattleTask):
             elif res == 3:
                 self.log_warning("战斗超时！！")
                 return False
-            
-            if not self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
+
+            # 胜利后收尾：66→67→68 实测链路是 胜利→奖励掉落→回详情页，无「开启礼包」弹窗；
+            # 弹窗出现（部分账号有日常弹窗）则顺手关掉，绝不再把「无弹窗」当失败——
+            # 旧逻辑会导致打完一场即判负，三鬼王轮换成死代码
+            self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
                                     box=self.B('Daily_New_Cancel'),
-                                    raise_if_not_found=False, time_out=5, after_sleep=1):
-                self.log_warning("找不到Daily_New_Cancel")
-                self.Back_Home()
-                return False
+                                    raise_if_not_found=False, time_out=2, after_sleep=1)
             self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count+=1
             self.trigger_count+=1

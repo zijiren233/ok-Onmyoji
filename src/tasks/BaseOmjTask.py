@@ -17,7 +17,7 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
     """阴阳师所有业务任务的统一基类。"""
 
     # 是否并入「滑动方式」配置（滑动入口在 BaseOmjTask 层）；不直接滑动游戏画面的
-    # 引擎类任务（计划任务/一键多任务）置 False 裁掉
+    # 引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 False 裁掉
     SWIPE_CONFIG = True
 
     def _drop_config_keys(self, *keys):

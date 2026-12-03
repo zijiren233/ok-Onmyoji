@@ -457,8 +457,8 @@ class HomeNavMixin:
         return False
 
     def _dismiss_exit_confirm(self, time_out=1):
-        """在弹窗按钮行（y>=0.55，避开正文区域）通过 OCR 点击「确定/确认」关闭退出确认弹窗，命中返回 True。"""
-        if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.55, 0.85, 0.78),
+        """在弹窗按钮行（y>=0.51，避开正文区域）通过 OCR 点击「确定/确认」关闭退出确认弹窗，命中返回 True。"""
+        if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.51, 0.85, 0.78),
                                raise_if_not_found=False, time_out=time_out, after_sleep=1):
             self.log_warning("OCR 兜底点击确定/确认关闭弹窗")
             return True

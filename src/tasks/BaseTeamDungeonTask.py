@@ -24,6 +24,9 @@ class BaseTeamDungeonTask(BuffBattleTask):
 
     # 子类按副本覆盖的差异参数
     LOCK_BOX: tuple[float, float, float, float] = (0.01, 0.88, 0.05, 0.95)
+    # 协战房间「+」空位逐位点击点（55 号实拍：第 1 位 c≈(0.504,0.354)、第 2 位 c≈(0.831,0.350)，
+    # 共用一点会把第 2 次邀请点在队友 1 头像上）
+    INVITE_SLOT_POINTS: tuple[tuple[float, float], ...] = ((0.50, 0.35), (0.83, 0.35))
     INVITE_CONFIRM_BOXES: tuple[tuple[float, float, float, float], ...] = (
         (0.43, 0.15, 0.53, 0.19),
         (0.77, 0.14, 0.88, 0.19),
@@ -34,7 +37,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
     )
     TEAM_WAIT_TIMEOUT: int = 30
     ALONE_INITIAL_LOCK: bool = True
-    EXIT_CONFIRM_BOX: tuple[float, float, float, float] = (0.54, 0.57, 0.63, 0.62)
+    # 队长模式结束确认弹窗的「确定」按钮区（实拍复核放宽：按钮行 y 0.55-0.66、x 0.53-0.66）
+    EXIT_CONFIRM_BOX: tuple[float, float, float, float] = (0.53, 0.55, 0.66, 0.66)
     LEADER_EXIT_HOME_AND_BACK: bool = True
     MEMBER_FIRST_ROUND_GREEN: bool = True
     MEMBER_FAIL_BACK_HOME: bool = False
@@ -138,7 +142,8 @@ class BaseTeamDungeonTask(BuffBattleTask):
     # 底部「出战」；面板不遮住入口行（见素材 27/31「面板打开」截图，1920x1080）。
     PANEL_ENTRY_BOX: tuple[float, float, float, float] = (0.56, 0.84, 0.66, 0.90)   # 底部「队伍预设」文字
     PANEL_ENTRY_POINT: tuple[float, float] = (0.61, 0.81)    # 入口图标中心（OCR 框偏低，点图标不点文字框）
-    PANEL_GROUP_BOX: tuple[float, float, float, float] = (0.315, 0.21, 0.41, 0.47)  # 面板左栏分组按钮列
+    # 面板左栏分组按钮列（补10 实拍：分组列连续可见到 y≈0.78 且可滚动，y1 0.47 会漏 分组5-8）
+    PANEL_GROUP_BOX: tuple[float, float, float, float] = (0.315, 0.21, 0.41, 0.81)
     PANEL_NAME_BOX: tuple[float, float, float, float] = (0.43, 0.215, 0.625, 0.685) # 面板右侧预设卡片名称列
     PANEL_GO_BOX: tuple[float, float, float, float] = (0.52, 0.66, 0.625, 0.745)    # 面板底部「出战」按钮
 
@@ -282,11 +287,14 @@ class BaseTeamDungeonTask(BuffBattleTask):
     def invitation(self):
         """进入协战队伍后依次邀请已配置好友。"""
         if text := self.wait_ocr(match=re.compile('协战|队伍'),
-                                 box=self.box_of_screen(0, 0, 0.17, 0.1), time_out=6):
+                                 box=self.box_of_screen(0, 0, 0.18, 0.1), time_out=6):
             self.log_info(f"OCR: {text}")
 
         for i, friend in enumerate(self._invite_targets()):
-            ok = self._invite_one(friend, (0.50, 0.34), self.INVITE_CONFIRM_BOXES[i],
+            if i >= len(self.INVITE_SLOT_POINTS):
+                self.log_warning(f"好友{i + 1}超出房间空位数（{len(self.INVITE_SLOT_POINTS)}），跳过邀请")
+                return False
+            ok = self._invite_one(friend, self.INVITE_SLOT_POINTS[i], self.INVITE_CONFIRM_BOXES[i],
                                   findmode=self.config["FindMode"])
             if not ok:
                 return False

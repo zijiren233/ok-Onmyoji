@@ -141,11 +141,18 @@ class ProfileBar(QFrame):
     def _names(self):
         return self._profiles.list() if self._profiles else []
 
+    def _is_batch(self):
+        """批次档案任务（一键多任务）：文案从「档案」切换为「批次」。"""
+        return isinstance(self._profiles, BatchProfiles)
+
+    def _new_item_text(self):
+        return '➕ 保存为新批次…' if self._is_batch() else NEW_PROFILE
+
     def _reload(self):
         self._loading = True
         try:
             self.combo.clear()
-            self.combo.addItem(NEW_PROFILE)
+            self.combo.addItem(self._new_item_text())
             for name in self._names():
                 self.combo.addItem(name, name)
             self.combo.setCurrentIndex(0)
@@ -170,7 +177,7 @@ class ProfileBar(QFrame):
     def _on_pick(self, _index):
         if self._loading:
             return
-        if self.combo.currentText() == NEW_PROFILE:
+        if self.combo.currentText() == self._new_item_text():
             self._on_save()
         else:
             self._update_buttons()
@@ -185,17 +192,19 @@ class ProfileBar(QFrame):
     def _on_save(self):
         if self._task is None or self._profiles is None:
             return
+        kind = '批次' if self._is_batch() else '档案'
+        title = f'保存{kind}'
         current = self._current_name()
         if current is not None:
-            box = Dialog(self, '保存配置档案',
-                         f'把当前配置覆盖保存到「{current}」？',
+            box = Dialog(self, title,
+                         f'把当前配置覆盖保存到{kind}「{current}」？',
                          ok_text='覆盖保存')
             if not box.exec():
                 return
             name = current
         else:
-            name, ok = QInputDialog.getText(self.window(), '保存配置档案',
-                                            '档案名称：', text='方案 1')
+            name, ok = QInputDialog.getText(self.window(), title,
+                                            f'{kind}名称：', text='方案 1')
             if not ok:
                 return
             name = name.strip()
@@ -204,8 +213,8 @@ class ProfileBar(QFrame):
                 return
             # 新名字与已有档案同名 = 覆盖，同样要确认（与 combo 覆盖路径一致）
             if name in self._names():
-                box = Dialog(self, '保存配置档案',
-                             f'档案「{name}」已存在，把当前配置覆盖它？',
+                box = Dialog(self, title,
+                             f'{kind}「{name}」已存在，把当前配置覆盖它？',
                              ok_text='覆盖保存')
                 if not box.exec():
                     return
@@ -251,10 +260,14 @@ class ProfileBar(QFrame):
         if form is not None:
             form.update_config()
         if applied:
-            msg = f'已应用 {len(applied)} 项'
-            if skipped:
-                msg += f'（跳过 {len(skipped)} 项失效键）'
-            self._flash(msg)
+            # 批次任务的应用=选中要执行的批次（写 _batch_id/_batch），报数量无意义
+            if self._is_batch():
+                self._flash(f'已选中批次「{name}」')
+            else:
+                msg = f'已应用 {len(applied)} 项'
+                if skipped:
+                    msg += f'（跳过 {len(skipped)} 项失效键）'
+                self._flash(msg)
         else:
             self._flash('档案为空或已损坏', 'danger')
 
@@ -264,13 +277,15 @@ class ProfileBar(QFrame):
         name = self._current_name()
         if name is None:
             return
-        box = Dialog(self, '删除配置档案', f'确定删除档案「{name}」？此操作不可撤销。',
+        box = Dialog(self, f'删除{"批次" if self._is_batch() else "配置档案"}',
+                     f'确定删除{"批次" if self._is_batch() else "档案"}「{name}」？此操作不可撤销。',
                      ok_text='删除', danger=True)
         if not box.exec():
             return
         try:
             deleted = self._profiles.delete(name)
-        except OSError as e:
+        except (OSError, RuntimeError, ValueError) as e:
+            # RuntimeError=batch.json 损坏时 mutate 拒绝写回（数据层保护语义）
             self._flash(f'删除失败: {e}', 'danger')
             return
         if deleted:
