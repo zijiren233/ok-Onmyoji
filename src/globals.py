@@ -52,6 +52,13 @@ TASK_MAP = {
     "活动-战斗-超鬼王": UberBossTask,
 }
 
+# 「一键多任务」引擎本身也是可编排任务：调度行「任务=一键多任务 + 档案=批次名」
+# 定时跑指定批次、批次项套另一套批次，全靠它在表里（批次即其配置档案，见
+# task_profiles.profile_store）。导入必须在 TASK_MAP 定义之后——BatchRunnerTask
+# 在函数内反向 import TASK_MAP（避免部分初始化环）。
+from src.tasks.BatchRunnerTask import BatchRunnerTask
+TASK_MAP["一键多任务"] = BatchRunnerTask
+
 ALL_TASK_NAMES = list(TASK_MAP.keys())
 
 # 旧键兼容：用户已存的计划任务行/配置档案里引用过旧任务名（任务更名后旧名仍需可解析）。

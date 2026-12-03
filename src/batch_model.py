@@ -3,6 +3,8 @@
 与计划任务（src/scheduler_model.py）职责隔离：批次是**手动一键顺序执行**的
 任务清单——顺序即执行顺序、无优先级、无 cron；列表顺序由面板拖拽决定，
 落盘即生效。引擎（src/tasks/BatchRunnerTask.py）启动时按名直读磁盘。
+批次同时是「一键多任务」的**配置档案**（档案名=批次名，经 task_profiles
+.profile_store 工厂适配），调度行/档案条/备份看到的档案就是这里的批次。
 
 存储：``configs/batch.json``，结构 ``{"version": 1, "batches": [...]}``，
 每个批次 ``{"id", "name", "items": [{"task", "profile"}, ...]}``。
@@ -146,28 +148,28 @@ def get_batch_by_name(name, data=None):
     return next((b for b in data["batches"] if b.get("name") == name), None)
 
 
-def add_batch(name, items=None):
+def add_batch(name, items=None, config_folder=None):
     """新建批次（可选带初始项）；返回新批次。"""
     batch = default_batch(str(name).strip() or "未命名批次")
     if items:
         batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
                           for i in items if isinstance(i, dict)]
-    mutate_batches(lambda data: data["batches"].append(batch))
+    mutate_batches(lambda data: data["batches"].append(batch), config_folder)
     return batch
 
 
-def copy_batch(batch_id, name):
+def copy_batch(batch_id, name, config_folder=None):
     """复制批次（项与顺序原样保留），返回新批次（源不存在返回 None）。"""
-    source = get_batch(batch_id, load_batches())
+    source = get_batch(batch_id, load_batches(config_folder=config_folder))
     if source is None:
         return None
     batch = default_batch(str(name).strip() or f"{source['name']} 副本")
     batch["items"] = [dict(item) for item in source["items"]]
-    mutate_batches(lambda data: data["batches"].append(batch))
+    mutate_batches(lambda data: data["batches"].append(batch), config_folder)
     return batch
 
 
-def rename_batch(batch_id, name):
+def rename_batch(batch_id, name, config_folder=None):
     """重命名批次（空白名忽略）。"""
 
     def _apply(data):
@@ -175,10 +177,10 @@ def rename_batch(batch_id, name):
             if batch["id"] == batch_id and str(name).strip():
                 batch["name"] = str(name).strip()
 
-    mutate_batches(_apply)
+    mutate_batches(_apply, config_folder)
 
 
-def delete_batch(batch_id):
+def delete_batch(batch_id, config_folder=None):
     """删除批次；全删光则重建空的「默认批次」。"""
 
     def _apply(data):
@@ -186,10 +188,10 @@ def delete_batch(batch_id):
         if not data["batches"]:
             data["batches"] = [default_batch()]
 
-    mutate_batches(_apply)
+    mutate_batches(_apply, config_folder)
 
 
-def set_items(batch_id, items):
+def set_items(batch_id, items, config_folder=None):
     """整体替换批次项（顺序即执行顺序）——面板拖拽/编辑后的统一落盘入口。"""
     clean = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
              for i in items if isinstance(i, dict) and str(i.get("task", "")).strip()]
@@ -199,18 +201,23 @@ def set_items(batch_id, items):
         if batch is not None:
             batch["items"] = clean
 
-    mutate_batches(_apply)
+    mutate_batches(_apply, config_folder)
 
 
-def find_batch_problems(items, config_folder=None):
+def find_batch_problems(items, config_folder=None, batch_name=None):
     """校验批次项引用，返回问题描述列表（空 = 全部有效，可以直接启动）。
 
     任务不在任务表、任务为空、配置档案已被删除都会被列出——引擎启动前与面板
-    「运行此批次」前共用本函数，避免档案被删后拿任务当前配置蒙头跑。
+    「运行此批次」前共用本函数，避免档案被删后拿任务当前配置蒙头跑。档案存在性
+    经 task_profiles.profile_store 解析（批次项引用「一键多任务」时档案=另一套
+    批次名）。batch_name 传被校验批次自己的名字，用于拦截「批次引用自身」的
+    直接自环；间接互套环由引擎执行链查重拦截（见 BatchRunnerTask.run）。
     """
     from src.globals import TASK_MAP
-    from src.task_profiles import ConfigProfiles
+    from src.task_profiles import profile_store
     folder = config_folder or Config.config_folder or "configs"
+    runner = next((n for n, c in TASK_MAP.items() if getattr(c, 'PROFILES_FROM_BATCHES', False)),
+                  None)
     problems = []
     for index, item in enumerate(items, start=1):
         name = str(item.get("task", "") or "").strip()
@@ -221,6 +228,8 @@ def find_batch_problems(items, config_folder=None):
             problems.append(f"第{index}项 {name}：不在任务表里")
             continue
         profile = str(item.get("profile") or "").strip()
-        if profile and profile not in ConfigProfiles(name, folder).list():
+        if profile and profile not in profile_store(name, folder).list():
             problems.append(f"第{index}项 {name}：档案「{profile}」不存在")
+        elif batch_name and name == runner and profile == str(batch_name).strip():
+            problems.append(f"第{index}项 {name}：引用了批次「{batch_name}」自身，会无限套娃")
     return problems

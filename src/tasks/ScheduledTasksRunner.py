@@ -16,7 +16,7 @@ from ok import TaskDisabledException, TriggerTask
 from src import scheduler_model as sm
 from src.globals import TASK_MAP
 from src.tasks.BaseOmjTask import BaseOmjTask
-from src.task_profiles import ConfigProfiles
+from src.task_profiles import profile_store
 
 
 class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
@@ -198,9 +198,10 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
             return
 
         # 行指定的配置档案若已被删除，跳过本次触发并记失败——绝不拿任务当前配置蒙头跑
-        #（推进 next_run 避免每轮轮询重试刷屏；通知首次即发、之后每 10 次再提醒）
+        #（推进 next_run 避免每轮轮询重试刷屏；通知首次即发、之后每 10 次再提醒；
+        # 任务=一键多任务时档案=批次名，同一套存在性语义经 profile_store 解析）
         profile = str(row.get("profile") or "").strip()
-        if profile and profile not in ConfigProfiles(name, self._config_folder()).list():
+        if profile and profile not in profile_store(name, self._config_folder()).list():
             now = datetime.now()
             self._advance_row(plan_id, row, now, sm.compute_next_run(row, now))
             self._write_result(plan_id, row, "failed", f"配置档案「{profile}」不存在，已跳过本次触发")
@@ -274,7 +275,7 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
             t.after_init(executor=self.executor, scene=self.scene)
             profile = str(row.get("profile") or "").strip()
             if profile:
-                applied, _skipped = ConfigProfiles(name, self._config_folder()).apply(
+                applied, _skipped = profile_store(name, self._config_folder()).apply(
                     profile, t.config, t.default_config)
                 if not applied:
                     # 正常情况下触发前的档案校验已拦截；这里防御档案在校验与执行之间被删/清空

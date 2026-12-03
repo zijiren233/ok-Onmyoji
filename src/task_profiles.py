@@ -6,6 +6,11 @@
   走框架 ``Config.__setitem__`` 的校验与自动落盘路径，与 GUI 手动编辑一致；
 - 框架 ``Config`` 不支持整体从磁盘重载，且 UI 与任务共享同一配置对象，
   因此应用档案必须原地逐键写回，不能整体替换 ``task.config``。
+
+例外：「一键多任务」的配置本体是批次（有序任务清单，独立存 batch.json），
+不是键值快照——它声明 ``PROFILES_FROM_BATCHES``，:func:`profile_store` 会把
+批次适配成同一套档案接口（:class:`BatchProfiles`），档案名=批次名、应用=选中
+该批次。所有档案消费方一律经工厂取档案集合，禁止绕过批次适配直连 ConfigProfiles。
 """
 
 import os
@@ -151,3 +156,137 @@ class ConfigProfiles:
         logger.info(f'配置档案已应用：{self.task_key} / {name.strip()}'
                     f'（生效 {len(applied)}，跳过 {len(skipped)}）')
         return applied, skipped
+
+
+class BatchProfiles:
+    """「一键多任务」的档案后端：档案名 = 批次名，批次内容即档案内容。
+
+    与 ConfigProfiles 同一套方法语义（list/save/load/delete/rename/apply），
+    数据读写全部经 src/batch_model 落在 batch.json——批次是唯一存储，档案
+    只是同一份数据在设置系统里的名字。apply 语义 = 选中该批次（写运行选择键
+    ``_batch_id``/``_batch``，引擎按此解析要跑哪套）；save 语义 = 把当前批次
+    复制为档案名对应的批次（同名覆盖内容，GUI 覆盖确认在调用方完成）。
+    """
+
+    def __init__(self, config_folder='configs'):
+        self.task_key = '一键多任务'
+        self.config_folder = config_folder
+
+    def _bm(self):
+        from src import batch_model as bm
+        return bm
+
+    def _data(self):
+        return self._bm().load_batches(config_folder=self.config_folder)
+
+    def list(self):
+        """全部批次名（batch.json 里的存储顺序，与「一键多任务」页一致）。"""
+        return [b['name'] for b in self._data()['batches']]
+
+    def load(self, name):
+        """读取批次内容 → ``{'items': [...]}``；名为空或批次不存在返回 None。"""
+        name = str(name or '').strip()
+        if not name:
+            return None
+        batch = self._bm().get_batch_by_name(name, self._data())
+        return {'items': [dict(i) for i in batch['items']]} if batch else None
+
+    def _source_items(self, config):
+        """save 的复制来源：批次数据 dict（含 items）直接用；任务配置则按
+        运行选择键（_batch_id → _batch → 旧「批次」键）解析出当前选中批次。"""
+        if isinstance(config, dict) and isinstance(config.get('items'), list):
+            return [dict(i) for i in config['items']]
+        if not isinstance(config, dict):
+            return None
+        data = self._data()
+        batch = None
+        batch_id = str(config.get('_batch_id') or '').strip()
+        if batch_id:
+            batch = self._bm().get_batch(batch_id, data)
+        if batch is None:
+            name = str(config.get('_batch') or config.get('批次') or '').strip()
+            if name:
+                batch = self._bm().get_batch_by_name(name, data)
+        return [dict(i) for i in batch['items']] if batch else None
+
+    def save(self, name, config, user_keys=None):
+        """把当前批次复制为档案名对应的批次（同名覆盖内容）。user_keys 与键值
+        档案共用签名，此处忽略——批次内容不接受键级筛选。"""
+        if not valid_profile_name(name):
+            raise ValueError(f'档案名不合法：{name!r}（允许中文/字母/数字/空格/_-()，≤40 字符）')
+        source = self._source_items(config)
+        if source is None:
+            raise ValueError('当前未选择批次，先在「一键多任务」页选中一套批次再保存档案')
+        name = name.strip()
+        bm = self._bm()
+        target = bm.get_batch_by_name(name, self._data())
+        if target is not None:
+            bm.set_items(target['id'], source, config_folder=self.config_folder)
+        else:
+            bm.add_batch(name, source, config_folder=self.config_folder)
+        logger.info(f'配置档案已保存：{self.task_key} / {name}（{len(source)} 项）')
+
+    def delete(self, name):
+        name = str(name or '').strip()
+        batch = self._bm().get_batch_by_name(name, self._data()) if name else None
+        if batch is None:
+            return False
+        self._bm().delete_batch(batch['id'], config_folder=self.config_folder)
+        logger.info(f'配置档案已删除：{self.task_key} / {name}')
+        return True
+
+    def rename(self, old, new):
+        old, new = str(old or '').strip(), str(new or '').strip()
+        if not (valid_profile_name(old) and valid_profile_name(new)):
+            return False
+        data = self._data()
+        batch = self._bm().get_batch_by_name(old, data)
+        if batch is None or self._bm().get_batch_by_name(new, data) is not None:
+            return False
+        self._bm().rename_batch(batch['id'], new, config_folder=self.config_folder)
+        return True
+
+    def apply(self, name, config, default_config=None):
+        """选中该批次：写 ``_batch_id``/``_batch``（走 ``Config.__setitem__`` 校验+落盘）。
+
+        返回 (applied_keys, skipped_keys)，键级判定与 ConfigProfiles.apply 一致
+        （键不在 default_config 或写后被 validator 拒绝都算 skipped）。
+        """
+        name = str(name or '').strip()
+        batch = self._bm().get_batch_by_name(name, self._data()) if name else None
+        if batch is None:
+            return [], []
+        applied, skipped = [], []
+        for key, value in (('_batch_id', batch['id']), ('_batch', batch['name'])):
+            if default_config is not None and key not in default_config:
+                skipped.append(key)
+                continue
+            try:
+                config[key] = value
+                if config.get(key) == value:
+                    applied.append(key)
+                else:
+                    logger.warning(f'应用配置档案键被 validator 拒绝：{self.task_key} / {key}')
+                    skipped.append(key)
+            except Exception as e:
+                logger.warning(f'应用配置档案键失败：{self.task_key} / {key}: {e}')
+                skipped.append(key)
+        logger.info(f'配置档案已应用：{self.task_key} / {name.strip()}'
+                    f'（生效 {len(applied)}，跳过 {len(skipped)}）')
+        return applied, skipped
+
+
+def profile_store(task_name, config_folder=None):
+    """按任务返回档案集合：声明 PROFILES_FROM_BATCHES 的任务档案=批次，其余=文件档案。
+
+    任务页档案条 / 调度行 / 批次项校验 / 验证项 / 配置备份等所有消费方统一从
+    这里取档案集合，「批次即一键多任务的配置档案」只在工厂这一处生效。
+    """
+    from ok.util.config import Config
+    from src.globals import TASK_MAP
+    name = str(task_name or '').strip()
+    folder = config_folder or Config.config_folder or 'configs'
+    cls = TASK_MAP.get(name)
+    if cls is not None and getattr(cls, 'PROFILES_FROM_BATCHES', False):
+        return BatchProfiles(folder)
+    return ConfigProfiles(name, folder)

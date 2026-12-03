@@ -365,7 +365,8 @@ class BatchTab(CustomTab):
                             position=InfoBarPosition.TOP, parent=self)
             return
         # 启动前校验任务/档案引用：档案被删的项会让批次跑偏，直接拒绝并列出明细
-        problems = bm.find_batch_problems(batch["items"])
+        #（带批次名：项里套「一键多任务」时拦截引用自身的自环）
+        problems = bm.find_batch_problems(batch["items"], batch_name=batch.get("name", ""))
         if problems:
             InfoBar.warning("批次存在失效项，未启动", "；".join(problems[:4])
                             + ("…" if len(problems) > 4 else ""),

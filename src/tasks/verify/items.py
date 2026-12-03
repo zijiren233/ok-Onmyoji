@@ -743,7 +743,7 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
         # 循环/过早导入与多开路径错位
         from src import scheduler_model as sm
         from src.globals import TASK_MAP
-        from src.task_profiles import ConfigProfiles
+        from src.task_profiles import profile_store
         from ok.util.config import Config
         bad = []
         data = sm.load_schedule(use_cache=False)
@@ -770,7 +770,7 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
                     bad.append(f"[{plan_name}] {name}: cron 永不触发（{cron}）")
                 profile = str(row.get("profile") or "").strip()
                 if profile and name in TASK_MAP and \
-                        profile not in ConfigProfiles(name, folder).list():
+                        profile not in profile_store(name, folder).list():
                     marks.append("档案不存在")
                     bad.append(f"[{plan_name}] {name}: 配置档案「{profile}」不存在")
                 mark_text = f"（{'；'.join(marks)}）" if marks else ""
@@ -792,14 +792,15 @@ class VerifyBatchConfig(VerifyMixin, BaseOmjTask):
         data = bm.load_batches(use_cache=False)
         batches = data.get("batches", [])
         total = 0
+        problems = []
+        # 逐批校验并带批次名：任务在表 + 档案存在 + 批次项套「一键多任务」时不引用自身
         for batch in batches:
             items = batch.get("items", [])
             total += len(items)
             self.log_info(f"  批次「{batch.get('name', '')}」共 {len(items)} 项："
                           + " → ".join(str(i.get("task", "")) for i in items))
-        # 与「运行此批次」前校验同一函数：任务在表 + 档案存在，一次定义两处生效
-        problems = bm.find_batch_problems(
-            [item for batch in batches for item in batch.get("items", [])])
+            problems += [f"批次「{batch.get('name', '')}」{p}"
+                         for p in bm.find_batch_problems(items, batch_name=batch.get("name", ""))]
         for problem in problems:
             self.log_info(f"  ✗ {problem}")
         self.check("批次任务项全部有效", not problems, "；".join(problems))

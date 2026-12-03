@@ -133,5 +133,40 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(any("调度方案" in s or "批次" in s for s in summary))
 
 
+    def test_task_bundle_batch_profiles(self):
+        """批次任务的"档案"= 批次：导出整批 items，导入按批次落地并报告悬空引用。"""
+        from src import batch_model as bm
+        from src import config_backup as cb
+        from src.tasks.BatchRunnerTask import BatchRunnerTask
+        folder = self._tmp.name
+        bm.add_batch("日常批", items=[{"task": "日常-签到", "profile": "没有的档案"}])
+        bm.add_batch("周末批", items=[{"task": "周常-秘闻竞速", "profile": ""}])
+        write_json_file(os.path.join(folder, "BatchRunnerTask.json"),
+                        {"批次": "周末批", "_batch_id": ""})
+        bundle = cb.build_task_bundle("一键多任务", folder, task_cls=BatchRunnerTask)
+        self.assertIsNotNone(bundle)
+        profiles = bundle["profiles"]["一键多任务"]
+        self.assertEqual(set(profiles), {"默认批次", "日常批", "周末批"})
+        self.assertEqual(profiles["日常批"]["items"][0]["task"], "日常-签到")
+        self.assertEqual(bundle["tasks"]["BatchRunnerTask"], {"批次": "周末批"})  # "_" 键剥离
+
+        # 导入到全新目录：批次按名落地（同名覆盖 items、其余新建）
+        folder2 = tempfile.mkdtemp()
+        try:
+            summary, problems = cb.import_task_bundle(bundle, "一键多任务", None, folder2)
+            data = bm.load_batches(use_cache=False, config_folder=folder2)
+            names = {b["name"] for b in data["batches"]}
+            self.assertIn("日常批", names)
+            self.assertIn("周末批", names)
+            self.assertEqual(bm.get_batch_by_name("日常批", data)["items"][0]["profile"],
+                             "没有的档案")
+            self.assertTrue(any("没有的档案" in p for p in problems))   # 悬空引用逐条报告
+            self.assertEqual(read_json_file(os.path.join(folder2, "BatchRunnerTask.json")),
+                             {"批次": "周末批"})
+        finally:
+            import shutil
+            shutil.rmtree(folder2, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

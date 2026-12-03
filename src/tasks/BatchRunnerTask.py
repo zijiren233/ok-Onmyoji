@@ -8,15 +8,17 @@ GUI 把所选批次名写进本任务配置后交给 start_controller，运行�
 from ok import TaskDisabledException
 
 from src import batch_model as bm
-from src.globals import TASK_MAP
-from src.task_profiles import ConfigProfiles
+from src.task_profiles import profile_store
 from src.tasks.BaseOmjTask import BaseOmjTask
+# 注意：TASK_MAP 在函数内延迟导入——src/globals.py 收编本类时本模块正在部分初始化，
+# 顶层反向导入会炸出循环导入（见 globals.py 中「一键多任务」注册处注释）
 
 
 class BatchRunnerTask(BaseOmjTask):
-    # 批次本身就是本任务的「配置档案」（独立存储于 batch.json，任务页有「批次」下拉），
-    # 任务页不再叠加配置档案条，避免两套等价概念重复
-    NO_PROFILES = True
+    # 批次即本任务的「配置档案」：档案名=批次名、档案内容=批次项（适配层见
+    # task_profiles.BatchProfiles，经 profile_store 工厂接入）。该标记让任务页
+    # 档案条、调度行、验证项、配置备份全部按批次解析本任务的档案，复用既有设置系统
+    PROFILES_FROM_BATCHES = True
     # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），不并入滑动配置
     SWIPE_CONFIG = False
 
@@ -24,14 +26,16 @@ class BatchRunnerTask(BaseOmjTask):
     README = """## 任务说明
 一键多任务：把多个任务组成一个批次，点「运行此批次」后**按顺序**逐个执行。
 在「一键多任务」页编排批次（拖动调整顺序）；通常不需要直接在本页运行——
-本页的「批次」下拉只用于从任务页手动启动某一套（与面板点「运行此批次」等价，
-面板启动会自动带上所选批次）。
+本页「配置档案」条下拉选的就是要跑哪套批次（批次=本任务的配置档案，新建/
+复制批次即另存档案），与调度行「任务=一键多任务 + 档案=批次名」同一语义；
+面板启动会自动带上所选批次。
 ## 执行语义
 - 启动前**整批校验**：任务不在任务表、配置档案已被删除等失效项会让整批拒绝启动并列出明细，
   绝不拿任务当前配置蒙头跑；
 - 顺序 = 批次项顺序，没有优先级概念；某一项失败（或游戏内条件不满足）记录结果后
   **继续下一项**，最后一并汇总成功/失败数量；
 - 项指定「配置档案」时，启动前把档案逐键写回任务配置（运行后保留，与手动应用档案一致）；
+  项也可以是「一键多任务」本身（档案=另一套批次），执行链会拦截批次互套死循环；
 - 批次内容启动时直读磁盘，「一键多任务」页的修改即时生效；
 - 点击停止会在当前项结束后中止后续项（正在跑的一项按其自身停止语义结束）。"""
     FLOW_CHART = [
@@ -69,19 +73,15 @@ class BatchRunnerTask(BaseOmjTask):
         super().__init__(*args, **kwargs)
         self.name = "一键多任务"
         self.description = ("按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）；"
-                            "批次的新建/排序/编辑都在左侧「一键多任务」页完成，本页只选要跑哪套")
-        # 可见的「批次」下拉：任务页用户直接选要跑哪套；选项在启动时生成，
-        # 之后新建的批次不会出现在这里（到「一键多任务」页运行即可，无需重启）
+                            "批次的新建/排序/编辑都在左侧「一键多任务」页完成，本页「配置档案」选要跑哪套")
+        # 「批次」= 本任务的档案选择键：框架设置页按 hidden 不渲染（任务页由档案条承担
+        # 选择，没有下拉选项过期的问题）；键保留是为了旧配置里已选批次无缝迁移
         names = [b["name"] for b in bm.load_batches().get("batches", [])] or ["默认批次"]
         self.default_config = {"批次": names[0], "_batch_id": "", "_batch": ""}
-        self.config_description.update({
-            "批次": "要顺序执行的批次（编排入口在左侧「一键多任务」页；那里点「运行此批次」会自动带上所选批次）",
-        })
-        self.config_type.update({
-            "批次": {"type": "drop_down", "options": names},
-        })
+        self.config_type.update({"批次": {"hidden": True}})
 
     def run(self):
+        from src.globals import TASK_MAP
         batch_id = str(self.config.get("_batch_id", "") or "").strip()
         batch_name = str(self.config.get("_batch", "")
                          or self.config.get("批次", "") or "").strip()
@@ -93,10 +93,16 @@ class BatchRunnerTask(BaseOmjTask):
             self.log_warning(f"批次「{batch_name or '（未指定）'}」不存在或为空——"
                              "请到「一键多任务」页编排批次后运行")
             return False
+        # 嵌套守卫：批次项可以套「一键多任务」（档案=另一套批次），执行链查重拦截
+        # A→B→A 式互套死循环；直接自引用在 find_batch_problems 校验期就报错
+        chain = getattr(self, '_batch_chain', ()) or ()
+        if batch["id"] in chain:
+            self.log_error(f"批次「{batch['name']}」已在执行链中（批次互套成环），中止执行")
+            return False
         items = batch["items"]
         # 启动前整批校验：任务存在 + 档案存在。存在失效项就整批拒绝（GUI 侧已先校验一次，
         # 这里防的是校验与启动之间批次被改动）；绝不拿任务当前配置蒙头跑
-        problems = bm.find_batch_problems(items, self._config_folder())
+        problems = bm.find_batch_problems(items, self._config_folder(), batch_name=batch["name"])
         if problems:
             self.log_warning(f"批次「{batch['name']}」存在失效项，未启动：" + "；".join(problems),
                              notify=True)
@@ -115,7 +121,7 @@ class BatchRunnerTask(BaseOmjTask):
                 self.log_warning(f"{label}: 不是可执行的任务，跳过")
                 fail_names.append(name)
                 continue
-            ok, note = self._run_item(name, item)
+            ok, note = self._run_item(name, item, batch["id"])
             if ok:
                 ok_count += 1
                 self.log_info(f"{label} 完成")
@@ -127,8 +133,13 @@ class BatchRunnerTask(BaseOmjTask):
                       notify=True)
         return not fail_names
 
-    def _run_item(self, name, item):
-        """执行单项：实例化 → 校验并应用档案 → run_safe。返回 (成功?, 失败备注)。"""
+    def _run_item(self, name, item, batch_id):
+        """执行单项：实例化 → 校验并应用档案 → run_safe。返回 (成功?, 失败备注)。
+
+        档案一律经 profile_store 解析（批次项引用「一键多任务」时档案=另一套批次，
+        同一套校验/应用语义）；批次型子任务带上当前执行链，供其 run() 做嵌套查重。
+        """
+        from src.globals import TASK_MAP
         task_cls = TASK_MAP.get(name)
         try:
             t = task_cls(self.executor, self._app)
@@ -136,14 +147,16 @@ class BatchRunnerTask(BaseOmjTask):
             profile = str(item.get("profile") or "").strip()
             if profile:
                 # 防批次执行中途档案被删/改名：失效即本项失败，绝不拿任务当前配置继续
-                if profile not in ConfigProfiles(name, self._config_folder()).list():
+                profiles = profile_store(name, self._config_folder())
+                if profile not in profiles.list():
                     self.log_warning(f"[{name}] 配置档案「{profile}」不存在，本项按失败处理")
                     return False, "档案不存在"
-                applied, _skipped = ConfigProfiles(name, self._config_folder()).apply(
-                    profile, t.config, t.default_config)
+                applied, _skipped = profiles.apply(profile, t.config, t.default_config)
                 if not applied:
                     self.log_warning(f"[{name}] 配置档案「{profile}」没有生效的键，按失败处理")
                     return False, "档案没有生效的键"
+            if getattr(task_cls, 'PROFILES_FROM_BATCHES', False):
+                t._batch_chain = (getattr(self, '_batch_chain', ()) or ()) + (batch_id,)
             # BaseTask 默认 _enabled=False，显式置 True 以确保子任务内作息等待等循环正常运行
             t._enabled = True
             return bool(t.run_safe()), ""

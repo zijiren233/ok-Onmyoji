@@ -147,5 +147,78 @@ class FindBatchProblemsTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)                     # 删除后立即判失效
 
 
+class BatchProfilesTest(unittest.TestCase):
+    """批次即「一键多任务」的配置档案：BatchProfiles 与 ConfigProfiles 同接口同语义。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def test_list_apply_save_roundtrip(self):
+        from src import batch_model as bm
+        from src.task_profiles import BatchProfiles
+        bm.add_batch("日常批", items=[{"task": "日常-签到", "profile": ""}])
+        weekend = bm.add_batch("周末批", items=[{"task": "周常-秘闻竞速", "profile": ""}])
+        store = BatchProfiles(self._tmp.name)
+        self.assertEqual(store.list(), ["默认批次", "日常批", "周末批"])
+        # apply = 选中该批次：写运行选择键（引擎按 _batch_id 解析）
+        config = {"_batch_id": "", "_batch": ""}
+        applied, skipped = store.apply("周末批", config, {"_batch_id": "", "_batch": ""})
+        self.assertEqual(len(applied), 2)
+        self.assertEqual(skipped, [])
+        self.assertEqual(config["_batch"], "周末批")
+        self.assertEqual(bm.get_batch(config["_batch_id"])["name"], "周末批")
+        self.assertEqual(store.apply("不存在", config), ([], []))
+        # save = 把当前选中的批次复制为新档案（同名=新建同名批次）
+        store.save("周末批-改", config)
+        copied = bm.get_batch_by_name("周末批-改")
+        self.assertEqual([i["task"] for i in copied["items"]], ["周常-秘闻竞速"])
+        # 未选批次时 save 明确报错，不静默造出空批次
+        with self.assertRaises(ValueError):
+            store.save("空档案", {"_batch_id": "", "_batch": ""})
+        # load 供「复制档案」流程读取
+        self.assertEqual(store.load("周末批")["items"][0]["task"], "周常-秘闻竞速")
+        self.assertIsNone(store.load("不存在"))
+        # rename / delete 与 ConfigProfiles 同语义
+        self.assertTrue(store.rename("周末批-改", "改名批"))
+        self.assertIsNone(bm.get_batch_by_name("周末批-改"))
+        self.assertIsNotNone(bm.get_batch_by_name("改名批"))
+        self.assertTrue(store.delete("改名批"))
+        self.assertFalse(store.delete("改名批"))
+        self.assertEqual(bm.get_batch(weekend["id"])["name"], "周末批")
+
+    def test_save_overwrites_same_name_batch(self):
+        from src import batch_model as bm
+        from src.task_profiles import BatchProfiles
+        bm.add_batch("日常批", items=[{"task": "日常-签到", "profile": ""}])
+        bm.add_batch("副本批", items=[])
+        store = BatchProfiles(self._tmp.name)
+        store.save("副本批", {"_batch_id": "", "_batch": "日常批"})
+        data = bm.load_batches()
+        self.assertEqual(len(data["batches"]), 3)              # 不新增批次
+        merged = bm.get_batch_by_name("副本批", data)
+        self.assertEqual([i["task"] for i in merged["items"]], ["日常-签到"])
+
+    def test_find_batch_problems_self_reference(self):
+        """批次项套「一键多任务」合法，但引用所在批次自身要被拦截（防无限套娃）。"""
+        from src import batch_model as bm
+        bm.add_batch("日常批", items=[])
+        bm.add_batch("其他批", items=[])
+        problems = bm.find_batch_problems(
+            [{"task": "一键多任务", "profile": "日常批"}], self._tmp.name, batch_name="日常批")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("自身", problems[0])
+        # 档案指向别的批次 = 合法；不传 batch_name（如旧调用方）不做自引用检查
+        self.assertEqual(bm.find_batch_problems(
+            [{"task": "一键多任务", "profile": "其他批"}], self._tmp.name, batch_name="日常批"), [])
+        self.assertEqual(bm.find_batch_problems(
+            [{"task": "一键多任务", "profile": "日常批"}], self._tmp.name), [])
+
+
 if __name__ == "__main__":
     unittest.main()

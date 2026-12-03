@@ -23,7 +23,7 @@ from ok.gui.widget.CustomTab import CustomTab
 from src import config_backup
 from src import scheduler_model as sm
 from src.globals import ALL_TASK_NAMES, TASK_MAP
-from src.task_profiles import ConfigProfiles, valid_profile_name
+from src.task_profiles import profile_store, valid_profile_name
 
 # cron 可视化模式 → 生成函数（参数widgets值 → cron 文本）
 _MODE_EVERY_MIN = "每 N 分钟"
@@ -38,11 +38,11 @@ _STATUS_TEXT = {"": "—", "running": "… 运行中", "ok": "✓ 成功", "fail
 
 
 def _profile_names(task_name):
-    """列出任务可用的配置档案名；框架目录未就绪时返回空表。"""
+    """列出任务可用的配置档案名（批次任务的档案=批次名）；框架目录未就绪时返回空表。"""
     if not task_name:
         return []
     from ok.util.config import Config
-    return ConfigProfiles(task_name, Config.config_folder or "configs").list()
+    return profile_store(task_name, Config.config_folder or "configs").list()
 
 
 def _cron_from_mode(mode, widgets):
@@ -261,8 +261,8 @@ class _RowEditor(MessageBoxBase):
 
     def _profiles(self):
         from ok.util.config import Config
-        return ConfigProfiles(self._widgets["task"].currentText(),
-                              Config.config_folder or "configs")
+        return profile_store(self._widgets["task"].currentText(),
+                             Config.config_folder or "configs")
 
     def _confirm_profile_name(self, name):
         """校验档案名；重名时确认覆盖。返回是否可以继续保存。"""

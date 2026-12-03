@@ -14,7 +14,8 @@ bundle 结构：
   就地逐键应用（走框架 ``Config.__setitem__`` 校验+自动落盘，任务页立即生效）；
   全局导入只写盘，运行中的任务页需重启后显示新值（引擎每次触发都重新实例化，
   下次运行即用新配置）；
-- 配置档案：合并导入——同名覆盖、其余保留；
+- 配置档案：合并导入——同名覆盖、其余保留；批次任务（一键多任务）的"档案"= 批次
+  （档案名=批次名、内容={'items': [...]}），导入按批次落地（同名覆盖 items、其余新建）；
 - schedule/batches：整体替换（备份恢复语义）；源机器没有对应文件时 bundle 不带该键，
   导入不动本地数据。导入的调度数据会把残留的「运行中」标记清掉，并把生效方案
   启用行的 next_run 从当前时间重算（与切方案同语义，防陈旧排期补跑风暴）；
@@ -81,11 +82,18 @@ def build_task_bundle(task_name, config_folder=None, task_cls=None):
     """任务级导出：该任务配置 + 全部档案。
 
     task_name 不在默认任务索引时可显式传 task_cls（如任务页运行实例的类）。
+    批次任务（一键多任务）的"档案"= 全部批次（档案名=批次名，内容={'items': [...]}），
+    与 BatchProfiles 同一口径；普通任务档案仍读 configs/task_profiles 目录。
     """
     folder = _folder(config_folder)
     cls = task_cls or _default_task_index().get(task_name)
     if cls is None:
         return None
+    profiles = _read_task_profiles(task_name, folder)
+    if getattr(cls, "PROFILES_FROM_BATCHES", False):
+        from src import batch_model as bm
+        profiles = {b["name"]: {"items": b["items"]}
+                    for b in bm.load_batches(use_cache=False, config_folder=folder)["batches"]}
     return {
         "version": BUNDLE_VERSION,
         "app": "ok-Onmyoji",
@@ -94,7 +102,7 @@ def build_task_bundle(task_name, config_folder=None, task_cls=None):
         "task": task_name,
         "task_names": {cls.__name__: task_name},
         "tasks": {cls.__name__: _read_user_config(_task_config_path(cls.__name__, folder))},
-        "profiles": {task_name: _read_task_profiles(task_name, folder)},
+        "profiles": {task_name: profiles},
         "schedule": None,
         "batches": None,
     }
@@ -188,11 +196,44 @@ def _apply_live(task, cfg):
 
 
 def _write_profiles(profiles, folder):
-    """合并导入档案：同名覆盖、其余保留。返回写入份数。"""
+    """合并导入档案：同名覆盖、其余保留。返回写入份数。
+
+    批次任务（一键多任务）的"档案"按批次落地：同名批次覆盖 items、其余新建，
+    整体一次 mutate 原子写回目标目录；普通任务仍写 configs/task_profiles 目录文件。
+    """
+    from src.globals import TASK_MAP
     from src.task_profiles import task_profiles_dir, valid_profile_name
     count = 0
     for task_name, profs in (profiles or {}).items():
         if not isinstance(profs, dict):
+            continue
+        cls = TASK_MAP.get(str(task_name))
+        if cls is not None and getattr(cls, "PROFILES_FROM_BATCHES", False):
+            from src import batch_model as bm
+            clean = []
+            for pname, payload in profs.items():
+                pname = str(pname).strip()
+                items = payload.get("items") if isinstance(payload, dict) else None
+                if not (valid_profile_name(pname) and isinstance(items, list)):
+                    logger.warning(f"跳过备份里无效的批次档案：{pname!r}")
+                    continue
+                clean.append((pname, [{"task": str(i.get("task", "")),
+                                       "profile": str(i.get("profile", ""))}
+                                      for i in items if isinstance(i, dict)]))
+
+            def _apply(data, _clean=clean):
+                for pname, items in _clean:
+                    target = bm.get_batch_by_name(pname, data)
+                    if target is not None:
+                        target["items"] = items       # 同名批次覆盖内容
+                    else:
+                        batch = bm.default_batch(pname)
+                        batch["items"] = items
+                        data["batches"].append(batch)
+
+            if clean:
+                bm.mutate_batches(_apply, config_folder=folder)
+                count += len(clean)
             continue
         dir_path = task_profiles_dir(str(task_name), folder)
         os.makedirs(dir_path, exist_ok=True)
@@ -288,11 +329,12 @@ def validate_schedule_dependencies(config_folder=None):
     """扫描当前调度方案与批次项的依赖：任务必须在任务表、引用的档案必须存在。
 
     供导入后告知用户问题所在（档案被删/换机迁移后引用悬空）；返回问题列表，空 = 全部满足。
+    存在性经 task_profiles.profile_store 解析（任务=一键多任务的行/项，档案=批次名）。
     """
     from src import batch_model as bm
     from src import scheduler_model as sm
     from src.globals import TASK_MAP
-    from src.task_profiles import ConfigProfiles
+    from src.task_profiles import profile_store
     folder = _folder(config_folder)
     problems = []
     profiles_cache = {}
@@ -300,7 +342,7 @@ def validate_schedule_dependencies(config_folder=None):
     def _has_profile(task, profile):
         names = profiles_cache.get(task)
         if names is None:
-            names = profiles_cache[task] = ConfigProfiles(task, folder).list()
+            names = profiles_cache[task] = profile_store(task, folder).list()
         return profile in names
 
     data = sm.load_schedule(use_cache=False, config_folder=folder)

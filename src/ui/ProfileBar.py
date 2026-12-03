@@ -5,6 +5,10 @@
 - 「应用」把选中档案逐键写回当前配置（走框架 __setitem__ 校验与落盘），
   任务运行中禁用，避免运行中读到半截配置；
 - 「删除」需确认弹窗；未选档案时对应按钮自动禁用。
+
+档案集合经 task_profiles.profile_store 工厂获取：普通任务为文件档案
+（ConfigProfiles），「一键多任务」为批次档案（BatchProfiles，档案名=批次名，
+保存=复制当前批次），标签与提示文案随之切换。
 """
 
 from PySide6.QtCore import QPoint, Qt, QTimer
@@ -18,7 +22,7 @@ from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 
 from src import config_backup as cb
-from src.task_profiles import ConfigProfiles, valid_profile_name
+from src.task_profiles import BatchProfiles, profile_store, valid_profile_name
 
 NEW_PROFILE = '➕ 另存为新档案…'
 
@@ -114,17 +118,17 @@ class ProfileBar(QFrame):
         # 这里必须传原始显示名——调度行/批次/备份全都用原始名查档案与任务表）
         key = (getattr(task, 'name', None) or task.__class__.__name__) if task else None
         self._task_key = str(key) if key else None
-        if task:
-            self._profiles = (ConfigProfiles(self._task_key, config_folder=folder) if folder
-                              else ConfigProfiles(self._task_key))
-        else:
-            self._profiles = None
-        # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务 / 声明
-        # NO_PROFILES 的任务（配置已有独立存储，如一键多任务的「批次」）不显示档案条
+        # 工厂统一取档案集合：批次任务（一键多任务）返回 BatchProfiles，档案=批次
+        self._profiles = profile_store(self._task_key, folder) if task else None
+        batch_mode = isinstance(self._profiles, BatchProfiles)
+        self.label.setText('批次' if batch_mode else '配置档案')
+        self.label.setToolTip('批次即本任务的配置档案：下拉选择要执行的一套，'
+                              '保存=复制当前批次、删除=删批次' if batch_mode
+                              else '一个任务可保存多份命名配置，随时一键切换')
+        # 与 profile_patch 的可见性规则一致：触发任务 / 无配置项的任务不显示档案条
         # （set_task 在框架 _open_tab→_show_tab 之后执行，会覆盖 _show_tab 的 setVisible，
         # 所以这里必须同样按 default_config 判定）
-        self.setVisible(bool(task) and bool(getattr(task, 'default_config', None))
-                        and not getattr(task, 'NO_PROFILES', False))
+        self.setVisible(bool(task) and bool(getattr(task, 'default_config', None)))
         self._reload()
 
     def refresh_state(self, running):

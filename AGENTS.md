@@ -88,11 +88,8 @@
   单项失败记录后继续，结束汇总推送；删光批次自动重建空「默认批次」。**启动前整批校验任务与
   档案引用（面板与引擎共用 `batch_model.find_batch_problems`），存在失效项（任务不在表里/
   档案已删除）拒绝启动并列出明细；单项执行时档案失效同样按失败处理，不回退当前配置**。
-  与计划任务数据层互相独立，禁止合并存储或互相引用。「一键多任务」任务页**不显示配置档案
-  条**（`NO_PROFILES`）：批次本身就是它的档案（任务页「批次」下拉 + batch.json）。
-- **BaseOmjTask 配置注入时序**：共用配置（「滑动方式」）在 `after_init`（子类键全部就位后、
-  `load_config` 前）末尾并入——设置页行序跟随 default_config 键序，极少用到的滑动方式因此
-  固定排末尾；不直接滑动的引擎类任务置 `SWIPE_CONFIG = False` 裁掉。
+  与计划任务数据层互相独立，禁止合并存储或互相引用。**批次即「一键多任务」的配置档案**：任务类声明 `PROFILES_FROM_BATCHES`，所有档案消费方（任务页档案条/调度行/批次项校验/验证项/配置备份）一律经 `task_profiles.profile_store` 工厂取档案集合——批次任务得到 `BatchProfiles`（档案名=批次名，应用=写 `_batch_id`/`_batch` 运行选择键，保存=复制当前批次，备份打包=整批 items），其余任务为文件档案 `ConfigProfiles`，禁止绕过工厂直连 ConfigProfiles 造成两套口径。任务页「配置档案」条即批次选择入口；「批次」配置键仅为旧选择迁移保留（框架 hidden 不渲染）。批次项可套「一键多任务」本身（档案=另一套批次）：直接自引用由 `find_batch_problems(batch_name=...)` 校验期拦截，间接互套环由引擎执行链 `_batch_chain` 查重中止。
+- **BaseOmjTask 配置注入时序**：共用配置（「滑动方式」）在 `after_init`（子类键全部就位后、`load_config` 前）末尾并入——设置页行序跟随 default_config 键序，极少用到的滑动方式因此固定排末尾；不直接滑动的引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 `SWIPE_CONFIG = False` 裁掉。
 - **配置备份**（`src/config_backup.py` + `src/ui/BackupTab.py`「配置备份」页 + ProfileBar
   「导入/导出」按钮）：任务级 / 全局级 bundle（任务配置剥离 "_" 运行时键；档案合并导入、
   同名覆盖；schedule/batches 仅全局包且源文件存在才带上，导入整体替换并清「运行中」残留、
