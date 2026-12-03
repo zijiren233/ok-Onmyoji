@@ -18,10 +18,8 @@ class WantedQuestsTask(BaseBattleTask):
         3: (0.52, 0.30, 0.70, 0.60),
         4: (0.73, 0.30, 0.91, 0.60),
     }
-    # 目标详情页线索行 y 中心（行距 0.105）：类型标签列 x 0.501-0.582，「前往」列 x 0.841-0.884
-    CLUE_ROW_CENTERS = (0.417, 0.523, 0.629, 0.732)
-    CLUE_TYPE_COL = (0.49, 0.37, 0.61, 0.78)
-    GO_COL = (0.83, 0.37, 0.90, 0.78)
+    # 目标详情页线索行几何（81/82 实拍）：类型标签列 x 0.501-0.582，行 y 中心
+    # 0.417/0.523/0.629/0.732（行距 0.105），「前往」列 x 0.826-0.901——扫描框见 _shard_row_center
     # ── 碎片副本页「队伍预设」面板（83/84 号实拍，与 74 狩猎详情页同族骨架只量偏移）──
     # 入口搜索框必须罩住整行合并标签（实机 OCR 把「阴阳术队伍预设式神录」读成一行
     # conf 1.00，窄框会从中间切断导致正则匹配不到——19:36 实测教训）
@@ -128,44 +126,43 @@ class WantedQuestsTask(BaseBattleTask):
         for attempt in range(4):
             self.click_rect_random((0.90, 0.14, 0.97, 0.22) if attempt % 2 == 0
                                    else (0.90, 0.09, 0.97, 0.16))
-            self.sleep(1)
+            self.sleep(0.8)
             if not self.wait_ocr(match=re.compile('悬赏目标'),
                                  box=self.box_of_screen(0.48, 0.225, 0.79, 0.275),
-                                 raise_if_not_found=False, time_out=1):
+                                 raise_if_not_found=False, time_out=0.8):
                 return True
         self.log_warning("关闭目标详情后未回到列表页")
         return False
 
     def _shard_row_center(self):
-        """目标详情页线索行自上而下找「式神碎片」类型标签（81/82：类型列 x 0.501-0.582，
-        行 y 中心 0.417/0.523/0.629/0.732）。先按固定行槽逐行找（快）；未命中再整片
-        线索区扫两次兜底（个别卡标签可能偏出固定槽位），命中返回标签自身 y 中心
-        （前往按钮与标签同行，按标签 y 定位更稳）；threshold 放低仅作保险，
-        文本用精确正则兜住误匹配。没有返回 None。"""
-        for yc in self.CLUE_ROW_CENTERS:
-            if self.wait_ocr(match=re.compile('式神碎片'),
-                             box=self.box_of_screen(0.49, yc - 0.048, 0.62, yc + 0.048),
-                             threshold=0.05, raise_if_not_found=False, time_out=0.6):
-                return yc
-        for _ in range(2):
+        """目标详情页线索行找「式神碎片」类型标签。类型列 (0.49,0.36,0.62,0.79) 单帧
+        OCR 一次读出全部行标签（81/82 实测各标签独立成行无合并，~0.3s，替代旧逐行
+        4×0.6s 轮询——无碎片卡旧口径要烧 8 秒以上）。详情页刚弹出可能未渲染完，
+        隔 0.8s 重读；仍未命中换整片线索区 (0.46,0.34,0.80,0.82) 再扫三次兜底
+        （个别卡标签偏出类型列）。命中返回标签自身 y 中心（前往按钮与标签同行，
+        按标签 y 定位更稳）；threshold 放低仅作保险，文本用精确正则兜住误匹配。
+        没有返回 None。"""
+        column = self.box_of_screen(0.49, 0.36, 0.62, 0.79)
+        wide = self.box_of_screen(0.46, 0.34, 0.80, 0.82)
+        for attempt in range(5):
             hits = self.ocr(match=re.compile('式神碎片'),
-                            box=self.box_of_screen(0.46, 0.34, 0.80, 0.82),
-                            threshold=0.05)
+                            box=column if attempt < 2 else wide, threshold=0.05)
             if hits:
                 best = max(hits, key=lambda b: b.confidence)
                 h = self.frame.shape[0]
                 return (best.y + best.height / 2) / h
-            self.sleep(1)
+            if attempt < 4:
+                self.sleep(0.8)
         return None
 
     def _claim_ready(self):
         """领取进度已满的悬赏奖励：卡上红色「领取」圆标（85 号 (0.375,0.552,0.423,0.601)），
-        点击后弹「获得奖励」面板（86 号标题 (0.40,0.28,0.60,0.39)），点面板外空白关闭。"""
+        点击后弹「获得奖励」面板（86 号标题 (0.40,0.28,0.60,0.39)），点面板外空白关闭。
+        单帧扫描无可领立即返回（旧口径每轮空等 1s 超时，四卡纯跳过场景白烧 4 秒）。"""
         claimed = False
         for _ in range(4):
-            hits = self.wait_ocr(match=re.compile('领取'),
-                                 box=self.box_of_screen(0.06, 0.52, 0.93, 0.63),
-                                 raise_if_not_found=False, time_out=1)
+            hits = self.ocr(match=re.compile('领取'),
+                            box=self.box_of_screen(0.06, 0.52, 0.93, 0.63))
             if not hits:
                 break
             self.click_box(hits[0], after_sleep=1)
@@ -270,11 +267,15 @@ class WantedQuestsTask(BaseBattleTask):
 
             row = self._shard_row_center()
             if row is None:
-                # 实机卡3（19:20）整轮扫空但页面实际有碎片行：扫描窗口撞上游戏窗口
-                # 被遮挡（17.939 visible:False），抓帧不可用；稳 1.5 秒完整重扫一次，
-                # 两次都扫不到才判定无碎片线索，并留截图取证
+                # 实机 19:20 曾整轮扫空但页面实际有碎片行：扫描窗口撞上被遮挡的游戏窗口
+                # （抓帧不可用）；隔 1.5 秒宽区补扫一次，仍未命中才判定无碎片线索
                 self.sleep(1.5)
-                row = self._shard_row_center()
+                hits = self.ocr(match=re.compile('式神碎片'),
+                                box=self.box_of_screen(0.46, 0.34, 0.80, 0.82), threshold=0.05)
+                if hits:
+                    best = max(hits, key=lambda b: b.confidence)
+                    h = self.frame.shape[0]
+                    row = (best.y + best.height / 2) / h
             if row is None:
                 self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过",
                               screenshot=True)
