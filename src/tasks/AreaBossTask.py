@@ -139,10 +139,16 @@ class AreaBossTask(BaseBattleTask):
                 2: (0.84, 0.53, 0.90, 0.63),
                 3: (0.84, 0.75, 0.90, 0.84),
             }
+        tab = self.config["Area Boss"]
+        tab_pattern = f"^{re.escape(tab)}$"
+        # 「收藏」页签位于筛选栏底端（123/补2 实测 y≈0.90）；限定下半段可与详情页右缘
+        # 上部 y≈0.32 处的「收藏/已收藏」按钮（71/120 实测）物理隔离，避免残留在详情页时误点
+        tab_box = (self.box_of_screen(0.92, 0.78, 0.97, 0.96)
+                   if tab == "收藏" else self.B('Areaboss_Filter_Page'))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             # 筛选页已开时直点配置的页签
-            if self.ocr_and_click(self.config["Area Boss"], 0.5, time_out=2, box=self.B('Areaboss_Filter_Page')):
-                self.log_info(f"已点击「{self.config['Area Boss']}」页签")
+            if self.ocr_and_click(tab_pattern, 0.5, time_out=2, box=tab_box):
+                self.log_info(f"已点击「{tab}」页签")
             else:
                 if self.wait_click_feature('Areaboss_Filter', threshold=0.7,
                                             box=self.B('Areaboss_Filter'),
@@ -151,8 +157,8 @@ class AreaBossTask(BaseBattleTask):
                     self.info_set("步骤", "选择鬼王")
                 elif self.ocr_and_click(['筛','选'],time_out=5,box=self.B('Areaboss_Filter')):
                     self.log_info("已点击「筛选」按钮")
-                self.wait_click_ocr(match=re.compile(self.config["Area Boss"]),
-                                    box=self.B('Areaboss_Filter_Page'),
+                self.wait_click_ocr(match=re.compile(tab_pattern),
+                                    box=tab_box,
                                     time_out=3)
             self.sleep(1)
             self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模

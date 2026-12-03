@@ -4,7 +4,7 @@ import re
 import random
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 
@@ -246,7 +246,7 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     if not apply_team('personal'):
                         return bail()
-                    if not self.realmraid_battle(max_attacks=max_attacks):
+                    if not self.realmraid_battle(max_attacks=max_attacks, tickets=tickets_now):
                         # 命中每日上限按正常收尾记录，与异常提前结束区分
                         if self._daily_capped('突破'):
                             self.log_info("突破今日次数已达上限，个人阶段结束")
@@ -257,7 +257,8 @@ class RealmRaidTask(BaseBattleTask):
                     # 暂存本轮冷却标记并立即清除，函数返回前再写回供外层调用方读取
                     paused = bool(self.personal_wait_refresh)
                     self.personal_wait_refresh = False
-                self.wait_click_feature("Cancel_Old",time_out=3,
+                # 突破页右上角红叉常态可见（126/127/41 实测 0.952 首帧即中），保守缩窗减少异常页等待
+                self.wait_click_feature("Cancel_Old", time_out=1.2,
                                         threshold=0.8,
                                         box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
                                         raise_if_not_found=False)
@@ -295,7 +296,7 @@ class RealmRaidTask(BaseBattleTask):
                         # 确定全破不再来；或个人已彻底结束——不为等寮次数恢复（每5分钟+1次）拖长任务，下次任务继续
                         ryou_pending = False
                     self.ryou_may_have_work = ryou_pending
-                self.wait_click_feature("Cancel_Old", time_out=3,
+                self.wait_click_feature("Cancel_Old", time_out=1.2,
                                         threshold=0.8,
                                         box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
                                         raise_if_not_found=False)
@@ -309,7 +310,8 @@ class RealmRaidTask(BaseBattleTask):
     # （41b 个人页面板/42 寮页面板实测 1920x1080，2026-12-03 逐项核对）
     _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
     _PRESET_ENTRY_POINT = (0.955, 0.805)   # 有效入口固定坐标，避免 OCR 框偏低导致点击失效
-    _PRESET_GROUP_BOX = (0.49, 0.25, 0.60, 0.46)
+    # 左栏分组列覆盖整列（默认分组~分组7，41b 实测 y=0.285~0.705 均 conf 1.0；旧 y1=0.46 会截断分组4及以下）
+    _PRESET_GROUP_BOX = (0.49, 0.25, 0.59, 0.78)
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
 
@@ -350,9 +352,11 @@ class RealmRaidTask(BaseBattleTask):
 
     def _raid_page_visible(self, time_out=6):
         """突破页判定：页首标题模板失败时用 OCR 旁证兜底（滚动公告横幅会盖住标题，
-        41b/43 实测模板分跌到 0.48 且同框 OCR 读不到标题）。
+        41b/43/129c 实测模板分跌到 0.36~0.48 且同框 OCR 读不到标题）。
         旁证一：同框 OCR「结界突破」（非遮挡帧 conf 0.999）；
-        旁证二：右上票数 HUD「N/N」（41b 实证横幅遮挡期间仍稳定可读）。"""
+        旁证二：右上票数 HUD「N/N」（41b/129c 实证横幅遮挡期间个人页仍稳定可读）；
+        旁证三：右侧「个人」+「阴阳寮」页签组合（寮页无右上票数 HUD，43 实证横幅遮挡寮页标题时兜底，
+        10/10 突破正样本 conf 0.999~1.0，跨页零误触）。"""
         if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                              box=self.box_of_screen(0.40, 0, 0.65, 0.25),
                              raise_if_not_found=False, time_out=time_out):
@@ -364,6 +368,11 @@ class RealmRaidTask(BaseBattleTask):
         if self.ocr(match=re.compile(r'\d+\s*/\s*\d+'), box=self.box_of_screen(0.89, 0.02, 0.95, 0.10),
                     threshold=0.6):
             self.log_info("标题疑被公告横幅遮挡，票数 HUD 旁证确认在突破页")
+            return True
+        tab_hits = self.ocr(box=self.box_of_screen(0.92, 0.34, 0.99, 0.68), threshold=0.6) or []
+        tab_texts = [b.name for b in tab_hits]
+        if any('个人' in t for t in tab_texts) and any('阴阳寮' in t for t in tab_texts):
+            self.log_info("标题疑被公告横幅遮挡，右侧「个人/阴阳寮」页签旁证确认在突破页")
             return True
         return False
 
@@ -610,12 +619,18 @@ class RealmRaidTask(BaseBattleTask):
             wait_s = min(mm * 60 + ss + 15, 320)
             self.log_info(f"刷新冷却中，原地等待 {wait_s} 秒后自动刷新")
             self.sleep(wait_s)
-        # 可用（或冷却已结束）：点击刷新
-        if not self.wait_click_ocr(match=re.compile(r'刷新(?![\d:])'), box=box,
+        # 可用（或冷却已结束）：点击刷新（129b 冷却态 OCR 读作「刷新 04:59」带空格，负向前瞻须排 \s*）
+        if not self.wait_click_ocr(match=re.compile(r'刷新(?!\s*[\d:])'), box=box,
                                    raise_if_not_found=False, time_out=4, after_sleep=1.2):
             return False
-        # 确认弹窗正文也含「确定」，搜索框收紧到按钮行避免误点正文
-        self.ocr_and_click('确定', box=self.box_of_screen(0.35, 0.54, 0.70, 0.72), time_out=5)
+        # 点刷新后先弹确认弹窗，正文含「确定」（129a 实测），搜索框收紧到按钮行并精确锚定 ^确定$
+        confirmed = self.ocr_and_click('^确定$', box=self.box_of_screen(0.35, 0.54, 0.70, 0.72), time_out=5)
+        if not confirmed:
+            # 未见到确认弹窗时复核按钮是否已进入冷却倒计时，排除「未生效却误重置盘面」
+            if not self.wait_ocr(match=re.compile(r'刷新\D*\d{1,2}[:：分]'), box=box,
+                                 raise_if_not_found=False, time_out=1.5):
+                self.log_warning("点击刷新后未见到确认弹窗且未进入冷却，放弃本次刷新")
+                return False
         state.reset_board()
         state.retry = 0
         state.empty_streak = 0
@@ -639,12 +654,17 @@ class RealmRaidTask(BaseBattleTask):
             state.dg_block = True
         return res != 'capped'
 
-    def _init_raid_session(self, max_attacks):
+    def _init_raid_session(self, max_attacks, tickets=None):
         """初始化个人突破会话：校验票数、识别初始盘面与方向、上锁阵容并完成入口判级。
+        tickets 可透传外层刚读到的票数 HUD（中间仅换队不耗票），为 None 时现场读取。
         返回 _RaidSessionState；若票数不足或入口降级命中每日上限则返回 None。"""
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供外层在寮突破后回头再试
         # 核对个人页签并读取右上角票数 HUD，读不到时沿用上次票数
-        tickets_now = self._personal_tickets()
+        if tickets is not None:
+            tickets_now = tickets
+            self.tickets = tickets
+        else:
+            tickets_now = self._personal_tickets()
         if tickets_now is None:
             pass  # 读不到票数 HUD 时沿用上次票数继续
         elif tickets_now >= self.config["Tickets"]:
@@ -912,8 +932,8 @@ class RealmRaidTask(BaseBattleTask):
         self.trigger_count += 1
         self._grind_rest("结界突破")
 
-    def realmraid_battle(self, max_attacks=None):
-        state = self._init_raid_session(max_attacks)
+    def realmraid_battle(self, max_attacks=None, tickets=None):
+        state = self._init_raid_session(max_attacks, tickets=tickets)
         if state is None:
             return False
 
@@ -1005,7 +1025,7 @@ class RealmRaidTask(BaseBattleTask):
             self.sleep(0.5)
 
     # ---------- 失败标记识别与寮突破失败名单 ----------
-    # 寮突破结合当日失败名单（<配置目录>/ryou_failed.json，按 05:00 换日）与画面失败标记跳过打输过的目标；
+    # 寮突破结合当日失败名单（<配置目录>/ryou_failed.json，按 0 点换日，与游戏每日刷新一致）与画面失败标记跳过打输过的目标；
     # 个人突破复用同一失败标记模板统计重启前的历史败数，并优先跳过历史失败卡。
     _RYOU_FAIL_FEATURE = 'RealmRaid_Ryou_Fail'
     _RYOU_FAIL_BOX = (0.32, 0.16, 0.87, 0.92)       # 寮页失败标记搜索区域
@@ -1053,10 +1073,9 @@ class RealmRaidTask(BaseBattleTask):
 
     @staticmethod
     def _ryou_game_day(now=None):
-        """返回寮突破按 05:00 换日口径的游戏日字符串（YYYY-MM-DD）。
-        与基类 _game_day 语义相同，在此保留独立实现以贴合寮突破 05:00 换日的寮作息判定。"""
-        d = (now or datetime.now()) - timedelta(hours=5)
-        return f'{d.year:04d}-{d.month:02d}-{d.day:02d}'
+        """返回寮突破按 0 点换日口径的游戏日字符串（YYYY-MM-DD）。
+        阴阳师每日 0 点刷新（用户定论，与基类 _game_day 口径一致；保留 now 注入便于测试）。"""
+        return (now or datetime.now()).strftime('%Y-%m-%d')
 
     @staticmethod
     def _ryou_failed_path():
@@ -1064,7 +1083,7 @@ class RealmRaidTask(BaseBattleTask):
         return os.path.join(Config.config_folder, 'ryou_failed.json')
 
     def _ryou_failed_today(self):
-        """今天（按 05:00 换日）打输过的寮名；文件缺失/是别的日子的/损坏 → 空集。"""
+        """今天（按 0 点换日）打输过的寮名；文件缺失/是别的日子的/损坏 → 空集。"""
         try:
             with open(self._ryou_failed_path(), encoding='utf-8') as f:
                 data = json.load(f)
