@@ -7,7 +7,9 @@
 .profile_store 工厂适配），调度行/档案条/备份看到的档案就是这里的批次。
 
 存储：``configs/batch.json``，结构 ``{"version": 1, "batches": [...]}``，
-每个批次 ``{"id", "name", "items": [{"task", "profile"}, ...]}``。
+每个批次 ``{"id", "name", "items": [{"task", "profile", "interval"}, ...]}``，
+``interval`` = 该项**执行完后**等待的秒数（0 = 立即开始下一项，末项不生效），
+逐项自定义任务间隔。
 所有改动都「重读盘 → 修改 → 写回」，读侧按 (mtime_ns, size) 缓存。
 """
 
@@ -32,8 +34,16 @@ def batch_file(config_folder=None):
     return os.path.join(config_folder or Config.config_folder or "configs", "batch.json")
 
 
+def item_interval(value):
+    """批次项间隔（秒）：夹取 0~3600 的整数，非法值回退 0（立即执行下一项）。"""
+    try:
+        return max(0, min(3600, int(float(value))))
+    except (TypeError, ValueError):
+        return 0
+
+
 def default_item():
-    return {"task": "", "profile": ""}
+    return {"task": "", "profile": "", "interval": 0}
 
 
 def default_batch(name="默认批次"):
@@ -53,7 +63,8 @@ def _normalize(raw):
             if not isinstance(item, dict):
                 continue
             items.append({"task": migrate_legacy_task_names(item.get("task", "")) or "",
-                          "profile": str(item.get("profile", ""))})
+                          "profile": str(item.get("profile", "")),
+                          "interval": item_interval(item.get("interval"))})
         clean.append({"id": str(batch.get("id") or f"b{uuid.uuid4().hex[:10]}"),
                       "name": str(batch.get("name") or "未命名批次"),
                       "items": items})
@@ -160,7 +171,8 @@ def add_batch(name, items=None, config_folder=None):
             raise ValueError(f"批次「{name}」已存在")
         batch = default_batch(name)
         if items:
-            batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
+            batch["items"] = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", "")),
+                               "interval": item_interval(i.get("interval"))}
                               for i in items if isinstance(i, dict)]
         mutate_batches(lambda data: data["batches"].append(batch), config_folder)
         return batch
@@ -211,7 +223,8 @@ def delete_batch(batch_id, config_folder=None):
 
 def set_items(batch_id, items, config_folder=None):
     """整体替换批次项（顺序即执行顺序）——面板拖拽/编辑后的统一落盘入口。"""
-    clean = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", ""))}
+    clean = [{"task": str(i.get("task", "")), "profile": str(i.get("profile", "")),
+              "interval": item_interval(i.get("interval"))}
              for i in items if isinstance(i, dict) and str(i.get("task", "")).strip()]
 
     def _apply(data):

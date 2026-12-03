@@ -34,7 +34,8 @@ class BatchRunnerTask(BaseOmjTask):
   绝不拿任务当前配置蒙头跑；
 - 顺序 = 批次项顺序，没有优先级概念；某一项失败（或游戏内条件不满足）记录结果后
   **继续下一项**，最后一并汇总成功/失败数量；
-- 任务间隔（本页设置，秒）：每个任务执行完后等待指定秒数再开始下一个，等待期间可随时停止；
+- 任务间隔**逐项自定义**：编辑批次项时给每项填「间隔（秒）」，该项执行完后等待指定秒数
+  再开始下一项（默认 0=立即；末项的间隔不生效），等待期间可随时停止；
 - 项指定「配置档案」时，启动前把档案逐键写回任务配置（运行后保留，与手动应用档案一致）；
   项也可以是「一键多任务」本身（档案=另一套批次），执行链会拦截批次互套死循环；
 - 批次内容启动时直读磁盘，「一键多任务」页的修改即时生效；
@@ -51,18 +52,18 @@ class BatchRunnerTask(BaseOmjTask):
                             ("dec", "已被停止?", [
                                 ("是", [("note", "中止后续项")]),
                                 ("否", [
-                                    ("dec", "非首项且配置了任务间隔?", [
-                                        ("是", [("step", "倒计时等待（随时可停止）")]),
-                                        ("否", []),
-                                    ]),
                                     ("dec", "项指定配置档案?", [
                                         ("是", [("step", "校验档案存在后逐键写回任务配置（运行后保留）")]),
                                         ("否", []),
                                     ]),
                                     ("step", "启动子任务执行"),
                                     ("dec", "执行失败?", [
-                                        ("是", [("step", "记录该项失败，继续下一项")]),
+                                        ("是", [("step", "记录该项失败")]),
                                         ("否", [("step", "记录该项成功")]),
+                                    ]),
+                                    ("dec", "本项间隔 > 0 且还有下一项?", [
+                                        ("是", [("step", "倒计时等待（随时可停止）")]),
+                                        ("否", []),
                                     ]),
                                 ]),
                             ]),
@@ -79,15 +80,10 @@ class BatchRunnerTask(BaseOmjTask):
         self.name = "一键多任务"
         self.description = ("按「一键多任务」页编排的批次顺序逐个执行任务（每项可用不同配置档案）；"
                             "批次的新建/排序/编辑都在左侧「一键多任务」页完成，本页「配置档案」选要跑哪套")
-        # 本任务的可调参数只有「任务间隔」；批次选择由档案条承担，
-        # "_batch_id"/"_batch" 是运行选择键（框架约定 "_" 键不渲染、不进备份）
-        self.default_config = {"_batch_id": "", "_batch": "", "任务间隔": 0}
-        self.config_description.update({
-            "任务间隔": "任务间隔（秒）：每个任务执行完后等待多久再开始下一个，等待期间可随时停止；0 = 立即连续执行",
-        })
-        self.config_type.update({
-            "任务间隔": {"min": 0, "max": 3600},
-        })
+        # 本任务自身没有可调参数：批次选择 = 档案条，任务间隔 = 批次项字段（逐项自定义，
+        # 在「一键多任务」页编辑）；"_batch_id"/"_batch" 是运行选择键（框架约定 "_" 键
+        # 不渲染、不进备份）
+        self.default_config = {"_batch_id": "", "_batch": ""}
 
     def run(self):
         from src.globals import TASK_MAP
@@ -119,7 +115,6 @@ class BatchRunnerTask(BaseOmjTask):
             self.log_warning("请到「一键多任务」页修复或移除这些项后重新运行")
             return False
         self.log_info(f"开始执行批次「{batch['name']}」共 {len(items)} 项")
-        interval = self._interval_seconds()
         ok_count = 0
         fail_names = []
         for index, item in enumerate(items, start=1):
@@ -132,11 +127,6 @@ class BatchRunnerTask(BaseOmjTask):
                 self.log_warning(f"{label}: 不是可执行的任务，跳过")
                 fail_names.append(name)
                 continue
-            if index > 1 and interval > 0:
-                self._wait_interval(interval, f"[{index}/{len(items)}] {name}")
-                if not self.enabled:
-                    self.log_warning("等待间隔期间收到停止指令，中止后续项")
-                    break
             ok, note = self._run_item(name, item, batch["id"])
             if ok:
                 ok_count += 1
@@ -144,18 +134,19 @@ class BatchRunnerTask(BaseOmjTask):
             else:
                 fail_names.append(name + (f"（{note}）" if note else ""))
                 self.log_warning(f"{label} 失败，继续下一项")
+            # 本项执行完后按它自己的「间隔」等待（末项不等待；跳过的项不产生等待），
+            # 分块 sleep 保证停止指令及时生效
+            if index < len(items):
+                gap = bm.item_interval(item.get("interval"))
+                if gap > 0:
+                    self._wait_interval(gap, f"[{index + 1}/{len(items)}] {items[index].get('task', '')}")
+                    if not self.enabled:
+                        self.log_warning("等待间隔期间收到停止指令，中止后续项")
+                        break
         self.log_info(f"批次「{batch['name']}」执行完毕：成功 {ok_count} 项，失败 {len(fail_names)} 项"
                       + (f"：{'、'.join(fail_names)}" if fail_names else ""),
                       notify=True)
         return not fail_names
-
-    def _interval_seconds(self):
-        """任务间间隔（秒）：读取配置并夹取合法范围，非法值/未绑定配置回退 0（连续执行）。"""
-        try:
-            cfg = getattr(self, "config", None) or {}
-            return max(0, min(3600, int(cfg.get("任务间隔") or 0)))
-        except (TypeError, ValueError):
-            return 0
 
     def _wait_interval(self, seconds, next_label):
         """任务间等待：分块 sleep 保证停止指令及时生效，倒计时写进「步骤」状态。"""

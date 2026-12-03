@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel, CaptionLabel, CardWidget, ComboBox, FluentIcon, InfoBar,
     InfoBarPosition, ListWidget, MessageBox, MessageBoxBase, PrimaryPushButton,
-    TitleLabel, TransparentPushButton, TransparentToolButton,
+    SpinBox, TitleLabel, TransparentPushButton, TransparentToolButton,
 )
 
 from ok import Config
@@ -24,7 +24,7 @@ from src.ui.ScheduleTab import _profile_names, _prompt_name
 
 
 class _ItemEditor(MessageBoxBase):
-    """批次项编辑对话框：任务 + 配置档案。"""
+    """批次项编辑对话框：任务 + 配置档案 + 间隔（逐项自定义任务间隔）。"""
 
     def __init__(self, parent=None, item=None):
         super().__init__(parent)
@@ -65,6 +65,14 @@ class _ItemEditor(MessageBoxBase):
         self._task_combo = task_combo
         self._profile_combo = profile_combo
 
+        form.addWidget(CaptionLabel(
+            "间隔（秒）：本项执行完后等多久再开始下一项；0 = 立即；最后一项的间隔不生效"))
+        interval_spin = SpinBox()
+        interval_spin.setRange(0, 3600)
+        interval_spin.setValue(bm.item_interval((item or {}).get("interval")))
+        form.addWidget(interval_spin)
+        self._interval_spin = interval_spin
+
     def result_item(self):
         profile = self._profile_combo.currentText()
         if profile.startswith("不使用档案"):
@@ -72,7 +80,8 @@ class _ItemEditor(MessageBoxBase):
         elif profile.endswith("（已删除）"):
             profile = profile[:-len("（已删除）")]      # 保留原引用，运行前校验会拦截
         return {"task": self._task_combo.currentText(),
-                "profile": profile}
+                "profile": profile,
+                "interval": self._interval_spin.value()}
 
 
 class BatchTab(CustomTab):
@@ -128,7 +137,7 @@ class BatchTab(CustomTab):
         self.add_widget(header)
 
         self.add_widget(CaptionLabel(
-            "拖动列表项调整顺序 = 执行顺序；双击编辑任务与档案。改动即时生效。"))
+            "拖动列表项调整顺序 = 执行顺序；双击编辑任务/档案/间隔。改动即时生效。"))
 
         self._list = ListWidget()
         # QListWidget 默认纵向 Expanding，会把页面其余元素间距离撑散；锁定为跟随内容
@@ -278,6 +287,9 @@ class BatchTab(CustomTab):
                 profile = str(item.get("profile") or "").strip()
                 if profile:
                     text += f"　档案:{profile}"
+                interval = bm.item_interval(item.get("interval"))
+                if interval:
+                    text += f"　间隔:{interval}秒"
                 list_item = QListWidgetItem(text)
                 list_item.setData(Qt.ItemDataRole.UserRole, dict(item))
                 # 明确去掉可编辑标志：名称编辑走双击弹窗，拖拽只做排序

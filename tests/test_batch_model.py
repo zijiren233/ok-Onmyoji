@@ -56,6 +56,35 @@ class BatchStoreTest(unittest.TestCase):
         bm.set_items(batch["id"], items + [{"task": "  ", "profile": ""}])
         self.assertEqual(len(bm.get_batch(batch["id"])["items"]), 2)
 
+    def test_item_interval_field(self):
+        """逐项任务间隔：写入即归一（0~3600 整数）、复制与整体替换保留、旧数据读出补 0。"""
+        from src import batch_model as bm
+        batch = bm.add_batch("间隔批", items=[
+            {"task": "日常-签到", "profile": "", "interval": "120"},      # 字符串数字 → 120
+            {"task": "战斗-八岐大蛇", "profile": "", "interval": 99999},  # 越界 → 夹到 3600
+            {"task": "周常-秘闻竞速", "profile": "", "interval": "abc"},  # 非法 → 0
+            {"task": "日常-委派", "profile": ""},                         # 缺省 → 0
+        ])
+        items = bm.get_batch(batch["id"])["items"]
+        self.assertEqual([i["interval"] for i in items], [120, 3600, 0, 0])
+        # 复制批次原样保留间隔
+        dup = bm.copy_batch(batch["id"], "间隔批副本")
+        self.assertEqual([i["interval"] for i in bm.get_batch(dup["id"])["items"]],
+                         [120, 3600, 0, 0])
+        # set_items 整体替换同样归一
+        bm.set_items(batch["id"], items[:1] + [{"task": "日常-签到", "profile": "", "interval": 5}])
+        self.assertEqual([i["interval"] for i in bm.get_batch(batch["id"])["items"]], [120, 5])
+        # 旧批次项（无 interval 字段）读出自动补 0
+        import json
+        import os
+        path = bm.batch_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"batches": [{"id": "bX", "name": "旧批",
+                                    "items": [{"task": "日常-签到", "profile": ""}]}]}, f)
+        old = bm.get_batch_by_name("旧批", bm.load_batches(use_cache=False))
+        self.assertEqual(old["items"][0]["interval"], 0)
+
     def test_copy_rename_delete(self):
         from src import batch_model as bm
         batch = bm.add_batch("原批", items=[{"task": "日常-签到", "profile": "", "last_run": "x"}])
