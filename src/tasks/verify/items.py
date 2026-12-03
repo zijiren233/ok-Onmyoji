@@ -201,8 +201,10 @@ class VerifyHomeProbe(VerifyTask):
     DESC = "停在主页运行。逐个报告主页相关模板的匹配度，以及皮肤判定 home_ui（1=经典庭院 2=狐栖归处）。"
 
     def verify(self):
-        # 主判据为狐栖归处左上静态装饰 Fox_Home_Feature，动态灯笼 Fox_Home_Explore 仅作后备
-        for f in ("Fox_Home_Feature", "Fox_Home_Explore", "Home_Town", "Home_Explore", "Home_Shikigami_Chronicles",
+        # 主判据为狐栖归处左上静态装饰 Fox_Home_Feature，动态灯笼 Fox_Home_Explore 仅作后备；
+        # 经典庭院两镜头态：Home_Town/Home_Explore=焕新，Home_Town2/Home_Explore2=原始
+        for f in ("Fox_Home_Feature", "Fox_Home_Explore", "Home_Town", "Home_Explore",
+                  "Home_Town2", "Home_Explore2", "Home_Shikigami_Chronicles",
                   "Home_Team", "Home_Friend", "Home_Email", "Home_Collection", "YinYang_Lodge", "Home_Store"):
             box = self.find_one(f, threshold=0.3)
             self.log_info(f"  {f:28} {'匹配 %.2f' % box.confidence if box else '无'}")

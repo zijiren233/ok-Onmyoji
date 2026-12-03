@@ -41,10 +41,12 @@ class HomeNavMixin:
         self.config_description.update(self.COOP_INVITE_DESCRIPTION)
         self.config_type.update(self.COOP_INVITE_TYPE)
 
-    # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；经典庭院使用 Home_Town / Home_Explore
+    # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；
+    # 经典庭院使用 Home_Town / Home_Explore（焕新镜头态）与 Home_Town2 / Home_Explore2（原始镜头态）
     _HOME_STATIC_FEATURE = 'Fox_Home_Feature'
     _HOME_STATIC_THRESHOLD = 0.85
-    _HOME_PROBE_FEATURES = ['Fox_Home_Feature', 'Fox_Home_Explore', 'Home_Town', 'Home_Explore']
+    _HOME_PROBE_FEATURES = ['Fox_Home_Feature', 'Fox_Home_Explore', 'Home_Town', 'Home_Explore',
+                            'Home_Town2', 'Home_Explore2']
 
     # 被挤下线标记：进程级跨任务实例与调度重试共享去重状态（BaseOmjTask 继承此属性，勿在子类单独覆写）
     _kicked_offline = False
@@ -59,7 +61,7 @@ class HomeNavMixin:
     def into_town(self):
         """从庭院进入町中（兼容经典庭院与狐栖归处），返回是否成功触发进入操作。"""
         if self.home_ui == 1:
-            if self.wait_click_feature('Home_Town', threshold=0.8,
+            if self.wait_click_feature(['Home_Town', 'Home_Town2'], threshold=0.8,
                                        time_out=6, box=self.B('Home_Town'),
                                        raise_if_not_found=False, after_sleep=1):
                 return True
@@ -84,10 +86,11 @@ class HomeNavMixin:
     def click_explore_entrance(self, time_out=4):
         """点击庭院探索入口：按当前皮肤（home_ui）优先匹配对应特征，失败时交叉回退另一特征，返回是否点击成功。"""
         fox_box = self.box_of_screen(0.55, 0.27, 0.63, 0.44)
+        exp_box = self.B('Home_Explore')  # 焕新/原始两态探索灯笼共享同一加宽搜索框
         if getattr(self, 'home_ui', 1) == 2:
-            pairs = [('Fox_Home_Explore', fox_box), ('Home_Explore', self.B('Home_Explore'))]
+            pairs = [('Fox_Home_Explore', fox_box), ('Home_Explore', exp_box), ('Home_Explore2', exp_box)]
         else:
-            pairs = [('Home_Explore', self.B('Home_Explore')), ('Fox_Home_Explore', fox_box)]
+            pairs = [('Home_Explore', exp_box), ('Home_Explore2', exp_box), ('Fox_Home_Explore', fox_box)]
         for name, box in pairs:
             if self.wait_click_feature(name, threshold=0.7, box=box,
                                        raise_if_not_found=False, time_out=time_out, after_sleep=1):
@@ -234,7 +237,7 @@ class HomeNavMixin:
         if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.8, box=self.B('bottom')):
             self.log_info("当前场景：主页")
             return True
-        if town := self.find_feature('Home_Town', threshold=0.8, box=self.B('Home_Town')):
+        if town := self.find_feature(['Home_Town', 'Home_Town2'], threshold=0.8, box=self.B('Home_Town')):
             self.log_info("当前场景：庭院")
             return True
 
@@ -421,11 +424,12 @@ class HomeNavMixin:
                 else:
                     town1 = fox
         elif hits:
-            town = hits[0]  # Home_Town 或 Home_Explore 命中即经典庭院
+            town = hits[0]  # Home_Town/Home_Town2 或 Home_Explore/Home_Explore2 命中即经典庭院
             self.home_ui = 1
             self.log_info("识别到经典庭院")
         if town is None and town1 is None:
-            town1 = self.find_one(["Home_Town", "Home_Explore"], threshold=0.8, box=self.B('Home_Exp'))
+            town1 = self.find_one(["Home_Town", "Home_Explore", "Home_Town2", "Home_Explore2"],
+                                  threshold=0.8, box=self.B('Home_Exp'))
             if town1:
                 self.home_ui = 1
                 self.log_info("识别到经典庭院")
