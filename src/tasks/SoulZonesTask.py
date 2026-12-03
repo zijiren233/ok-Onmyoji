@@ -249,10 +249,13 @@ class SoulZonesTask(BaseTeamDungeonTask):
                                     box=self.B('Battle_Finish')):
                     return 'finish'
             return None
+        # 战斗常态宝藏弹窗/结算均不存在，post_action 节流轮询（仅未命中轮生效，命中即返）：
+        # 框架 wait_condition 无内建间隔，不加则每轮 OCR+双模板满速空转至 BattleTime+15s
         result = self.wait_until(
                 lambda: check_battle_end(),
                 time_out=self.BattleTime + 15,
                 raise_if_not_found=False,
+                post_action=lambda: self.sleep(0.3),
             )
         return result
 

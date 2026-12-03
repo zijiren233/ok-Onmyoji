@@ -120,8 +120,11 @@ class HuntTask(BaseBattleTask):
                                         box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("找不到YinYang_Shrine")
+        # 91 实拍（1920x1080）：神社日程板「狩猎战」木牌徽标实测 (0.174-0.231, 0.399-0.492)；
+        # 旧框 y0=0.49 与徽标几乎无交集，模板不完整落在搜索框内时 FeatureSet 静默返回空，
+        # 兜底必失败 → 框改为完整罩住徽标并留余量（框内实匹配 0.986、寮主页负样本 0.334）
         if not self.wait_click_feature("YinYang_Hunt", threshold=0.7,
-                                       box=self.box_of_screen(0.08, 0.49, 0.31, 0.87),
+                                       box=self.box_of_screen(0.10, 0.28, 0.31, 0.60),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("找不到YinYang_Hunt")
         if self.wait_ocr(match=re.compile("狩猎"),time_out=6,
@@ -166,7 +169,9 @@ class HuntTask(BaseBattleTask):
                                 box=self.box_of_screen(0.2, 0, 0.5, 0.43),
                                 raise_if_not_found=False,
                                 time_out=self.BattleTime,
-                                after_sleep=0.5):
+                                after_sleep=0.5,
+                                # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
+                                post_action=lambda: self.sleep(0.3)):
             self.log_info("战斗完成")
             return True
         else:

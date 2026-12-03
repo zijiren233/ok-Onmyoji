@@ -70,6 +70,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
             box=success_box,
             raise_if_not_found=False,
             time_out=self.BattleTime,
+            post_action=lambda: self.sleep(0.3),
         ):
             return False
         self.sleep(2)
@@ -80,6 +81,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
             box=success_box,
             raise_if_not_found=False,
             time_out=2,
+            post_action=lambda: self.sleep(0.3),
         ):
             self.log_info("首次结算点击未生效，补点一次")
             self.click_rect_random(target_rect)

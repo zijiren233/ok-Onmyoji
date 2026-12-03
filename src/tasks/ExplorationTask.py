@@ -698,8 +698,9 @@ class ExplorationTask(BuffBattleTask):
         """领取左下角「宝箱」入口的探索宝箱（章节场景/章节详情/世界地图入口均可领）。
         图标上的倒计时是剩余可领时间，到 0 过期消失，所以图标在即可点击领取，
         点击后自动领取并弹出奖励页面，需要关闭。"""
-        results = self.wait_ocr(match=re.compile('宝箱'), box=self.box_of_screen(0.0, 0.60, 0.30, 1.0),
-                                time_out=1, raise_if_not_found=False)
+        # 常态无宝箱：唯一调用点已保证场景打开且 ≥1 秒（scene_opened + sleep(1)），
+        # 宝箱与左下角轮换开关同层渲染，单帧即判，不再烧满 wait_ocr 等待窗
+        results = self.ocr(match=re.compile('宝箱'), box=self.box_of_screen(0.0, 0.60, 0.30, 1.0))
         if not results:
             return False
         r = results[0]

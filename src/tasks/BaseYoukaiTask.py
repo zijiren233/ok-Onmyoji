@@ -69,6 +69,8 @@ class BaseYoukaiTask(BuffBattleTask):
             raise_if_not_found=False,
             time_out=self.BattleTime,
             after_sleep=0.5,
+            # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
+            post_action=lambda: self.sleep(0.3),
         ):
             return False
         self.sleep(2)
@@ -315,6 +317,8 @@ class BaseYoukaiTask(BuffBattleTask):
                 raise_if_not_found=False,
                 time_out=self.BattleTime,
                 after_sleep=0.5,
+                # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
+                post_action=lambda: self.sleep(0.3),
             ):
                 self.log_info(f"第 {self.count} 次战斗结束，总计 {self._attack_total_text} 次战斗")
                 self.count += 1
