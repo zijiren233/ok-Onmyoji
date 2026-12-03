@@ -51,8 +51,8 @@ PAGE_ITEMS = [
      (0.05, 0, 0.25, 0.12), "主页→探索→妖气探索（金币/经验妖怪共用入口）：核对左上角页标题。"),
     ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", ["Exploration_AreaBoss"], "地域|鬼王",
      (0, 0, 1, 0.35), "主页→探索→地域鬼王：核对入口与页标题。"),
-    ("VerifyPageWanted", "WantedQuestsTask", "wanted_page", "悬赏封印页", ["WantedQuests_Feature"], None,
-     (0, 0, 1, 0.35), "主页→悬赏封印：核对页面特征。"),
+    ("VerifyPageWanted", "WantedQuestsTask", "wanted_page", "悬赏封印页", [], "悬赏|悬賞",
+     (0.43, 0.05, 0.57, 0.14), "主页→悬赏封印：核对列表页标题（2026-12-03 改版后标题为「悬賞封印」）。"),
     ("VerifyPageDuel", "DuelTask", "duel_page", "斗技页", ["Duel"], "斗技",
      (0, 0, 0.25, 0.25), "主页→町中→斗技：核对左上角「斗技」。"),
     ("VerifyPageHunt", "HuntTask", "hunt_page", "狩猎战页", [], "狩猎",
@@ -97,8 +97,8 @@ ONCE_ITEMS = [
     ("VerifyOnceGold", "GoldYoukaiTask", "金币妖怪打一场", "按正式「日常-战斗-金币妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
     ("VerifyOnceExp", "ExperienceYoukaiTask", "经验妖怪打一场", "按正式「日常-战斗-经验妖怪」任务单人模式打 1 场。消耗体力/挑战券。"),
     ("VerifyOnceDuel", "DuelTask", "斗技打一场", "按正式「周常-斗技」任务打 1 场（挑战次数为 1）。消耗斗技券。"),
-    ("VerifyOnceHunt", "HuntTask", "狩猎战打一轮", "按正式「狩猎战」任务跑一轮。"),
-    ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「地域鬼王」任务打 1 只（挑战次数为 1）。消耗体力。"),
+    ("VerifyOnceHunt", "HuntTask", "狩猎战打一轮", "按正式「日常-寮内-狩猎战」任务跑一轮。"),
+    ("VerifyOnceAreaBoss", "AreaBossTask", "地域鬼王打一只", "按正式「日常-战斗-地域鬼王」任务打 1 只（挑战次数为 1）。消耗体力。"),
 ]
 
 # ═══════════════════ 声明表：主页各入口 ═══════════════════
@@ -169,8 +169,10 @@ def _home_verify(item):
 
     def verify(self):
         self.in_home_and_back()
+        # 统一用底栏区域搜索：Home_Friend/Team/Email/Collection 不在 BOX 表里，
+        # self.B(feature) 会静默回退全屏匹配，易误点同画面其他元素
         self.check(f"点中主页「{title}」入口", self.wait_click_feature(
-            feature, threshold=0.7, box=self.B(feature), raise_if_not_found=False, time_out=6, after_sleep=1))
+            feature, threshold=0.7, box=self.B('bottom'), raise_if_not_found=False, time_out=6, after_sleep=1))
         self.sleep(1.5)
         still_home = self.find_feature(HOME_BOTTOM, threshold=0.75, box=self.B('bottom'))
         self.check(f"离开主页进入了「{title}」", not still_home, "底栏入口仍全部可见，可能没点中")

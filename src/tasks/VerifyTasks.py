@@ -21,7 +21,6 @@ from src.tasks.verify import (
     VERIFY_GROUP,
     VerifyAll,
     VerifyFavorites,
-    VerifyHomeProbe,
     VerifyMixin,
     VerifyRunner,
     VerifyTask,

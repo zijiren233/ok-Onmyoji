@@ -28,15 +28,19 @@ class VerifyMixin:
     IN_ALL = True    # 是否进「全量自检」。SAFE 之外的独立维度：纯等待类（采集器/停止响应）不进；
                      # 会改变账号状态但不动资源的步骤（如重新挂结界卡）也不进，只在你点名时跑
     ALERT = ""       # 非空 → 首次运行确认提示
+    # False = 配置级/不截图的诊断项：不注入「到达后截图」配置（从不调用 snapshot() 的项
+    # 带这个开关只会造成死配置噪音；直调 save_frame() 的采集器仍按需显式声明 True）
+    SNAPSHOT_CONFIG = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = f"{self.ICON} {VERIFY_GROUP}-{self.SECTION}-{self.TITLE}"
         self.group_name = VERIFY_GROUP
         self.description = self.DESC
-        self.default_config.update({"到达后截图": True})
-        self.config_description.update({
-            "到达后截图": "把验证时刻的画面存到 verify_shots/ 目录（重启不清空），方便发给维护者分析"})
+        if self.SNAPSHOT_CONFIG:
+            self.default_config.update({"到达后截图": True})
+            self.config_description.update({
+                "到达后截图": "把验证时刻的画面存到 verify_shots/ 目录（重启不清空），方便发给维护者分析"})
         if self.ALERT:
             self.add_first_run_alert(self.ALERT)
         self._results = []

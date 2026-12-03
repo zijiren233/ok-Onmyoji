@@ -345,6 +345,33 @@ class MigrationAndBootstrapTest(unittest.TestCase):
 class VerifyTasksTest(unittest.TestCase):
     """验证任务包与兼容层的一致性。"""
 
+    def setUp(self):
+        import json
+        self._json = json
+        self._tmp = tempfile.TemporaryDirectory()
+        from ok.util import config as ok_config
+        self._ok_config = ok_config
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        self._ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def _write(self, fname, content):
+        import os
+        path = os.path.join(self._tmp.name, fname)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return path
+
+    def _run_one(self, cls):
+        """实例化并直接跑 verify()，抓取验证期间的框架日志供断言明细文案。"""
+        t = cls(_stub_executor(), None)
+        with self.assertLogs("ok", level="INFO") as cm:
+            ok = bool(t.verify())
+        return t, ok, "\n".join(cm.output)
+
     def test_verify_package_and_compat_export_match(self):
         from src.tasks import VerifyTasks
         from src.tasks import verify
@@ -359,6 +386,155 @@ class VerifyTasksTest(unittest.TestCase):
         names = [cls.__name__ for cls in VERIFY_CLASSES]
         self.assertEqual(len(names), len(set(names)),
                          "VERIFY_CLASSES 存在重复类名")
+        titles = [cls.TITLE for cls in VERIFY_CLASSES]
+        self.assertEqual(len(titles), len(set(titles)),
+                         "VERIFY_CLASSES 存在重复 TITLE（BY_TITLE 按名索引会被后者遮蔽）")
+
+    def test_verify_unsafe_items_declared(self):
+        """消耗资源项必须显式声明退出全量自检（IN_ALL=False）并给出首次确认提示（ALERT）。
+
+        双门槛（SAFE and IN_ALL）之外再卡声明完整性：SAFE=False 却留在 IN_ALL 里只能靠
+        VerifyAll 的过滤兜底，一旦遗漏就会在全量自检里消耗用户资源。"""
+        from src.tasks.verify import RUNNABLE
+        for cls in RUNNABLE:
+            if not cls.SAFE:
+                self.assertFalse(cls.IN_ALL,
+                                 f"{cls.__name__} SAFE=False 却未显式声明 IN_ALL=False")
+                self.assertTrue(cls.ALERT, f"{cls.__name__} SAFE=False 却没有 ALERT 首次确认提示")
+
+    def test_verify_batch_config_health(self):
+        """批次自检：损坏/缺失文件、重名批次、空子批次引用、间接互套环（提案 B）。"""
+        import os
+        from src import batch_model as bm
+        from src.tasks.verify import VerifyBatchConfig
+        folder = self._tmp.name
+
+        # 文件缺失：通过且不落盘
+        _, ok, _ = self._run_one(VerifyBatchConfig)
+        self.assertTrue(ok)
+        self.assertFalse(os.path.exists(bm.batch_file(folder)))
+
+        # 损坏 JSON：失败并给出拒写保护指引
+        self._write("batch.json", "{broken")
+        _, ok, log = self._run_one(VerifyBatchConfig)
+        self.assertFalse(ok)
+        self.assertIn("拒写", log)
+
+        # 重名批次 + 空子批次引用 + 间接环 A→B→A：全部失败
+        self._write("batch.json", self._json.dumps({
+            "version": 1,
+            "batches": [
+                {"id": "b1", "name": "日常批", "items": [{"task": "一键多任务", "profile": "空批"}]},
+                {"id": "b2", "name": "空批", "items": []},
+                {"id": "b3", "name": "环A", "items": [{"task": "一键多任务", "profile": "环B"}]},
+                {"id": "b4", "name": "环B", "items": [{"task": "一键多任务", "profile": "环A"}]},
+                {"id": "b5", "name": "未命名批次", "items": []},
+                {"id": "b6", "name": "未命名批次", "items": []},
+                {"id": "b7", "name": "   ", "items": []},
+            ]}, ensure_ascii=False))
+        _, ok, log = self._run_one(VerifyBatchConfig)
+        self.assertFalse(ok)
+        self.assertIn("同名批次", log)
+        self.assertIn("为空", log)
+        self.assertIn("互套成环", log)
+        self.assertIn("名称为空", log)
+
+        # 健康批次：通过（整表重置，避免带上前面阶段的问题批次）
+        bm.save_batches({"version": 1, "batches": [
+            {"id": "b1", "name": "健康批", "items": [{"task": "日常-签到", "profile": ""}]}]},
+            config_folder=folder)
+        _, ok, _ = self._run_one(VerifyBatchConfig)
+        self.assertTrue(ok)
+
+    def test_verify_schedule_config_cross_check(self):
+        """调度自检：损坏/缺失文件、挂批次空档案、引用不存在批次（提案 C）。"""
+        import os
+        from src import batch_model as bm
+        from src import scheduler_model as sm
+        from src.tasks.verify import VerifyScheduleConfig
+        folder = self._tmp.name
+
+        # 文件缺失：通过且不落盘
+        _, ok, _ = self._run_one(VerifyScheduleConfig)
+        self.assertTrue(ok)
+        self.assertFalse(os.path.exists(sm.schedule_file(folder)))
+
+        # 损坏 JSON：失败
+        self._write("schedule.json", "{oops")
+        _, ok, _ = self._run_one(VerifyScheduleConfig)
+        self.assertFalse(ok)
+
+        # 调度行挂一键多任务：未选批次 / 引用不存在批次 / 引用空批次 → 全部失败
+        bm.save_batches({"version": 1, "batches": [
+            {"id": "b1", "name": "好批", "items": [{"task": "日常-签到", "profile": ""}]},
+            {"id": "b2", "name": "空批", "items": []}]}, config_folder=folder)
+
+        def sched_row(rid, profile):
+            return {"id": rid, "task": "一键多任务", "enabled": True, "cron": "0 8 * * *",
+                    "priority": 20, "profile": profile, "last_run": "", "next_run": "",
+                    "last_status": "", "last_message": ""}
+
+        sm.save_schedule({"version": 2, "plans": [{"id": "p1", "name": "方案", "rows": [
+            sched_row("r1", ""),
+            sched_row("r2", "不存在的批"),
+            sched_row("r3", "空批"),
+            sched_row("r4", "好批"),
+        ]}], "active_id": "p1"}, config_folder=folder)
+        _, ok, log = self._run_one(VerifyScheduleConfig)
+        self.assertFalse(ok)
+        self.assertIn("未指定要运行的批次", log)
+        self.assertIn("不存在", log)
+        self.assertIn("为空", log)
+
+        # 只留健康行：通过
+        sm.save_schedule({"version": 2, "plans": [{"id": "p1", "name": "方案", "rows": [
+            sched_row("r4", "好批")]}], "active_id": "p1"}, config_folder=folder)
+        _, ok, _ = self._run_one(VerifyScheduleConfig)
+        self.assertTrue(ok)
+
+    def test_verify_profiles_integrity(self):
+        """档案体系自检：孤儿批次目录 / 改名遗留目录 / 非法档案名 / 损坏 JSON（提案 A）。"""
+        import os
+        from src.task_profiles import task_profiles_dir
+        from src.tasks.verify import VerifyProfilesIntegrity
+        folder = self._tmp.name
+
+        # 干净目录：通过且不创建任何文件
+        _, ok, _ = self._run_one(VerifyProfilesIntegrity)
+        self.assertTrue(ok)
+        self.assertEqual(os.listdir(folder), [])
+
+        # 孤儿批次档案目录 + 改名遗留目录 + 非法名 + 损坏 JSON：全部失败
+        orphan = task_profiles_dir("一键多任务", folder)
+        os.makedirs(orphan, exist_ok=True)
+        self._write(os.path.join(orphan, "旧档.json"), "{}")
+        renamed = task_profiles_dir("战斗-魂土", folder)
+        os.makedirs(renamed, exist_ok=True)
+        self._write(os.path.join(renamed, "a.json"), "{}")
+        bad_dir = task_profiles_dir("日常-签到", folder)
+        os.makedirs(bad_dir, exist_ok=True)
+        self._write(os.path.join(bad_dir, "a+b.json"), "{}")
+        self._write(os.path.join(bad_dir, "坏档.json"), "{broken")
+        _, ok, log = self._run_one(VerifyProfilesIntegrity)
+        self.assertFalse(ok)
+        self.assertIn("旧版键值档案目录", log)
+        self.assertIn("已更名任务", log)
+        self.assertIn("档案名不合法", log)
+        self.assertIn("JSON 损坏", log)
+
+    def test_verify_configs_health(self):
+        """配置文件完整性自检：坏 JSON 必报；残留 tmp 只提示不判失败（提案 D）。"""
+        import os
+        from src.tasks.verify import VerifyConfigsHealth
+        folder = self._tmp.name
+        _, ok, _ = self._run_one(VerifyConfigsHealth)
+        self.assertTrue(ok)   # 目录不存在也通过
+        self._write("SoulZonesTask.json", "[]")           # 不是 JSON 对象 → 失败
+        self._write("schedule.abc.tmp", "{}")             # 残留临时文件 → 仅日志提示
+        _, ok, log = self._run_one(VerifyConfigsHealth)
+        self.assertFalse(ok)
+        self.assertIn("SoulZonesTask.json", log)
+        self.assertIn("残留原子写临时文件", log)
 
 
 if __name__ == "__main__":

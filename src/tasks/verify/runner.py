@@ -4,7 +4,8 @@ from ok import TaskDisabledException, communicate
 from src.tasks.verify.mixin import VerifyTask
 
 # 收藏夹/全量自检运行子项时，把这些配置从运行器同步给子项（在运行器里配一次即可）
-SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name",
+SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name", "Group Name",
+               "Swipe Mode", "到达后截图",
                "Humanize Enable", "Humanize Min", "Humanize Max")
 
 
@@ -122,8 +123,11 @@ class VerifyFavorites(VerifyRunner):
 
 class VerifyAll(VerifyRunner):
     ICON, TITLE = "📦", "全量自检（所有安全项，不含战斗）"
-    DESC = "按固定顺序运行全部安全项（诊断→主页入口→页面导航→识别→加成→摸鱼→循环→签到类步骤）并出汇总。不含战斗、消耗资源、纯等待及改动寄养状态的项。"
-    SAFE = False
+    DESC = ("按固定顺序运行全部安全项（诊断→主页入口→页面导航→识别→摸鱼→循环片段→签到类步骤）并出汇总。"
+            "不含战斗、消耗资源、纯等待、改动账号状态（加成/预设类需点名单跑）及改动寄养状态的项。")
+    # SAFE=True：本项自身不消耗任何资源（战斗/消耗类子项已由 SAFE/IN_ALL 双门槛排除）；
+    # 不在 RUNNABLE 注册表中，不存在被全量自检递归运行自己的可能
+    SAFE = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

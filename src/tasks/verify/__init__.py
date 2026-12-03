@@ -22,6 +22,7 @@ from src.tasks.verify.items import (
     VerifyCapture,
     VerifyCaptureLink,
     VerifyChapterDetail,
+    VerifyConfigsHealth,
     VerifyEnterExplore,
     VerifyEnterScene,
     VerifyHomeProbe,
@@ -38,6 +39,7 @@ from src.tasks.verify.items import (
     VerifyOcr,
     VerifyOneFight,
     VerifyOneLap,
+    VerifyProfilesIntegrity,
     VerifyRaidLevel,
     VerifyRaidOne,
     VerifyRaidPage,
@@ -69,7 +71,8 @@ for _cls in GENERATED:
 del _cls
 
 RUNNABLE = (
-    [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig, VerifyBatchConfig]
+    [VerifyCaptureLink, VerifyOcr, VerifyNotify, VerifyScheduleConfig, VerifyBatchConfig,
+     VerifyProfilesIntegrity, VerifyConfigsHealth]
     + [c for c in GENERATED if c.SECTION in ("主页入口", "页面导航")]
     + [
         VerifyBackHome, VerifyEnterExplore, VerifyChapterDetail, VerifyEnterScene,
