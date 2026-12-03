@@ -383,9 +383,9 @@ class WantedQuestsTask(BaseBattleTask):
 
             if self.trigger_count == 1:
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             res = self.Find_finish(self.BattleTime)
             if res == 2:
                 self.log_warning("战斗失败！！")

@@ -164,7 +164,7 @@ class HuntTask(BaseBattleTask):
         self.log_info("点击准备")
         self.click_rect_random((0.87, 0.73, 0.96, 0.86))
         self.log_info("检测是否为自动")
-        self.change_auto(self.green,self.GreenNum)
+        self.change_auto()
         if self.wait_click_feature('Battle_Success', threshold=0.8,
                                 box=self.box_of_screen(0.2, 0, 0.5, 0.43),
                                 raise_if_not_found=False,

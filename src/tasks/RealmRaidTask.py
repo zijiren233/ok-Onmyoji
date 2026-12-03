@@ -864,9 +864,9 @@ class RealmRaidTask(BaseBattleTask):
             state.team_ready = True
 
             self.log_info("检测是否为自动")
-            self.change_auto(self.green, self.GreenNum)
+            self.change_auto()
         else:
-            self.click_green(self.green, self.GreenNum)
+            self.click_green()
         return 'entered'
 
     def _handle_unattackable_target(self, state, target):
@@ -1263,9 +1263,9 @@ class RealmRaidTask(BaseBattleTask):
                     unlocked_by_us = True
 
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
 
             res = self.Find_finish(self.BattleTime)
             if res == 1:

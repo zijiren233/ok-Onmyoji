@@ -5,7 +5,7 @@ from ok import TriggerTask
 class AutoLoginTask(TriggerTask, BaseOmjTask):
     """后台自动登录任务：定时检测登录状态并在未登录时尝试进入游戏。"""
 
-    # 只点击不滑动，不并入「滑动方式」配置（与旧行为一致：覆写 default_config 后无滑动键）
+    # 只点击不滑动（SWIPE_CONFIG=False）：任务不声明滑动键，不并入「滑动方式」配置
     SWIPE_CONFIG = False
 
     def __init__(self, *args, **kwargs):

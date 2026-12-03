@@ -79,7 +79,6 @@ class TeamHubNavigator:
     MATCH_BANNER_PATTERN = '排[队隊]|前方约有'      # 横幅副行「前方约有0排队......」（190 conf 0.889）；
                                                   # 排队/前方约有为横幅专属文案，公告/货币数字不误触
                                                   # （155/176 负样本 audit 不命中）
-    MATCH_BANNER_TITLE_BOX = (0.28, 0.01, 0.55, 0.10)  # 横幅标题=目标项名（190「经验妖怪」conf 1.0）
     MATCH_BANNER_CLOSE_POS = (0.662, 0.075)       # 横幅 X 取消钮（190 亮 X 像素实测中心）
     MATCH_CONFIRM_BAND = (0.31, 0.50, 0.69, 0.79)  # 取消匹配确认弹窗按钮带（全游戏确认弹窗同版式口径，
                                                   # 出现才点，未实拍 NEEDS LIVE）

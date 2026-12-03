@@ -119,8 +119,6 @@ class BondlingTask(BaseBattleTask):
     SUMMON_BTN_BOX = (0.42, 0.83, 0.58, 0.94)    # 「1 鸣契」按钮框
 
     # ── 界面定位框（box_of_screen 端点坐标约定） ──
-    BANNER_BOX = (0.05, 0.20, 0.80, 0.70)     # 探索大地图「契灵之境」竖排招牌宽扫
-    #   （招牌位置随地图镜头移动，宽扫覆盖）
     EXPAND_ARROW_BOX = (0.562, 0.940, 0.580, 0.970)  # 底栏收起时的 » 展开箭头（框偏左会误点地域鬼王，取窄框）
     BONDLING_ICON_BOX = (0.75, 0.84, 0.88, 0.97)  # 底栏展开后「契灵之境」图标（模板匹配，不随镜头移动）
     EXPAND_BAR_BOX = (0.55, 0.84, 0.90, 1.0)      # 底栏展开后文字行兜底 OCR 紧框
@@ -469,9 +467,9 @@ class BondlingTask(BaseBattleTask):
                 self.Lock_team(self.LOCK_BOX)   # 上锁直进最稳
             if self.trigger_count == 1:
                 self.log_info("首战自动检测")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             res = self.Find_finish(self.BattleTime)
             self.trigger_count += 1
             if res == 2:
@@ -877,9 +875,9 @@ class BondlingTask(BaseBattleTask):
             if self.trigger_count == 1:
                 self.Lock_team(self.LOCK_BOX)   # 上锁直进
                 self.log_info("首战自动检测")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             self._plate_exhausted = False
             win = self._catch_battle_wait()
             played = self.count

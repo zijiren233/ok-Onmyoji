@@ -2,7 +2,6 @@ import re
 import time
 
 from src.tasks.BaseOmjTask import BaseOmjTask
-from src.tasks.BaseBattleTask import BaseBattleTask
 
 
 class OrchidsTask(BaseOmjTask):

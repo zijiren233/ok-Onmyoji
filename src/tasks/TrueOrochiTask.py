@@ -272,8 +272,8 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             self._round_entered = True
         self.log_info("检测是否为自动")
         # 等其他玩家就绪的间隙战斗界面可能还没亮，自动检测未确认时补一次
-        if not self.change_auto(self.green, self.GreenNum):
-            self.change_auto(self.green, self.GreenNum)
+        if not self.change_auto():
+            self.change_auto()
 
     def _wait_battle_result(self):
         """等待单场战斗结算；战斗链路未开启（挑战/准备都没点到）时不空等单场超时。"""
@@ -306,7 +306,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         if self.count == 1:
             self._first_round_switch()
         else:
-            self.click_green(self.green, self.GreenNum)
+            self.click_green()
         if not self._wait_battle_result():
             return False
         if self.count == 1:

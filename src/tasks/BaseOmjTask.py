@@ -2,9 +2,9 @@
 import random
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from ok import BaseTask, Logger, og, CannotFindException, TaskDisabledException
+from ok import BaseTask, og, TaskDisabledException
 
 from src.tasks.mixins import (
     HomeNavMixin,
@@ -154,6 +154,7 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
     # 命中「该玩法次数已达本日上限」横幅后按游戏日（0 点换日，2026-12-03 用户定论）跨实例记录，当日不再重复进入
     _DAILY_CAP_TOAST_BOX = (0.12, 0.18, 0.78, 0.42)
     _daily_capped_areas = None   # {area: 'YYYY-MM-DD'}：按玩法记录游戏日，换日自动失效
+    _stat_dict = None            # 运行统计（win/lose/timeout…）：每轮入口清零后由 _bump 懒创建
 
     @staticmethod
     def _game_day():
@@ -199,8 +200,8 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
     # ---------- 运行统计与小结 ----------
     # 汇总本轮战斗胜负、主动退战、休息/摸鱼、回主页与等待超时次数；每轮入口清零，结束时调用 log_summary。
     def _bump(self, key, n=1):
-        """运行统计计数 +n（按需懒创建字典）。"""
-        stat = getattr(self, '_stat_dict', None)
+        """运行统计计数 +n（首计懒创建字典）。"""
+        stat = self._stat_dict
         if stat is None:
             stat = self._stat_dict = {}
         stat[key] = stat.get(key, 0) + n
@@ -215,7 +216,7 @@ class BaseOmjTask(HomeNavMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
 
     def log_summary(self, started_at, title="运行小结", notify=True):
         """输出本轮运行小结：耗时、战斗结果、主动退战、人类行为及恢复/超时次数；默认推送通知。"""
-        stat = getattr(self, '_stat_dict', None) or {}
+        stat = self._stat_dict or {}
         secs = max(0.0, time.time() - started_at)
         parts = [f"用时 {int(secs // 60)} 分 {int(secs % 60):02d} 秒"]
         fights = sum(stat.get(k, 0) for k in ('win', 'lose', 'timeout_fight'))

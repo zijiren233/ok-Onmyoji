@@ -189,9 +189,9 @@ class GameEventsBattleTask(BaseBattleTask):
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             self.count += 1
 
             if res := self.wait_feature('Battle_Finish', threshold=0.7,
@@ -253,9 +253,9 @@ class GameEventsBattleTask(BaseBattleTask):
             if self.count == 0:  # 首场战斗执行自动战斗检测
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green, self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green, self.GreenNum)
+                self.click_green()
             self.count += 1
 
             if res := self.wait_feature('Soul_1', threshold=0.7,

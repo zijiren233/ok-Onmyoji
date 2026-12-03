@@ -47,7 +47,7 @@ PAGE_ITEMS = [
      (0, 0, 1, 0.35), "主页→探索→秘闻副本：核对入口与页标题。"),
     ("VerifyPageSoulZones", "SoulZonesTask", "SoulZones_page", "御魂副本页", ["Exploration_Soul"], "御魂",
      (0, 0, 1, 0.35), "主页→探索→御魂（按配置挑战层选层）：核对入口与页标题。"),
-    ("VerifyPageYoukai", "GoldYoukaiTask", "goldyoukai_page", "妖气探索页", [], "妖气|探索",
+    ("VerifyPageYoukai", "GoldYoukaiTask", "youkai_page", "妖气探索页", [], "妖气|探索",
      (0.05, 0, 0.25, 0.12), "主页→探索→妖气探索（金币/经验妖怪共用入口）：核对左上角页标题。"),
     ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", ["Exploration_AreaBoss"], "地域|鬼王",
      (0, 0, 1, 0.35), "主页→探索→地域鬼王：核对入口与页标题。"),

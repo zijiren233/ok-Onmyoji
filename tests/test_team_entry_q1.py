@@ -57,7 +57,7 @@ class Q1Primitives(FakePrimitives):
     def click_rect_random(self, rect, **kw):
         self.rect_clicks.append(rect)
 
-    def change_auto(self, green, num=0, **kw):
+    def change_auto(self, **kw):
         self.change_auto_calls += 1
 
     def Back_Home(self, **kw):

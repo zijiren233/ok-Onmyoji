@@ -138,9 +138,9 @@ class SecretTask(BaseBattleTask):
             if self.count == 1:
                 self.log_info("进入检测1")
                 self.log_info("检测是否为自动")
-                self.change_auto(self.green,self.GreenNum)
+                self.change_auto()
             else:
-                self.click_green(self.green,self.GreenNum)
+                self.click_green()
 
             res = self.secret_battle_find_finish()
             if res == 2:

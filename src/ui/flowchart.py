@@ -3,7 +3,7 @@
 
 布局采用结构化排版：顺序栈逐行排布、分支用等宽子列或纵向轨道、循环用带
 左侧导轨的围栏；导出 PNG 与屏幕绘制走同一条离屏渲染路径。
-DSL 定义与归一化见 src/ui/flow_dsl.py（本模块为保持兼容继续导出 normalize）。
+DSL 定义与归一化见 src/ui/flow_dsl.py。
 """
 import os
 import sys
@@ -13,7 +13,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter,
                            QPainterPath, QPen, QBrush)
 from PySide6.QtWidgets import QWidget
 
-from src.ui.flow_dsl import normalize  # noqa: F401（兼容旧导入路径）
+from src.ui.flow_dsl import normalize
 
 # ── 调色板（浅色 UI：节点底色淡、边框实、文字两级灰度） ──────────────────────
 PAL = {
