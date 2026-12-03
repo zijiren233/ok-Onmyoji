@@ -1,6 +1,8 @@
 import re
 import time
 
+import cv2
+import numpy as np
 from ok import communicate
 
 from src.tasks.BaseBattleTask import BaseBattleTask
@@ -176,6 +178,17 @@ class WantedQuestsTask(BaseBattleTask):
             self.sleep(1)
         return claimed
 
+    @staticmethod
+    def _sealed_stamp_mask(mat):
+        """「已封印」印章金色掩码：印章内部半透明、卡面原画会透出来（随卡变化），
+        仅保留金色描边与字符笔画参与模板匹配，屏蔽半透明内部与外围卡面
+        （先例：突破页阵容锁菱形掩码；离线复验负样本最高 0.23、跨卡面合成 1.0）。"""
+        b, g, r = (mat[:, :, i].astype(np.int16) for i in range(3))
+        gold = (r > 140) & (g > 100) & (r >= b + 40) & (g >= b + 10)
+        mask = np.zeros(mat.shape[:2], np.uint8)
+        mask[gold] = 255
+        return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
+
     def _coop_on_first_card(self):
         """第一张卡检测勾玉/好友协作任务：只推送提示不代打（模板对旧 UI 制作，对新卡面尽力而为）。"""
         box = self.box_of_screen(0.06, 0.20, 0.29, 0.80)
@@ -211,10 +224,13 @@ class WantedQuestsTask(BaseBattleTask):
 
             # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（87 号实拍，归一化高 0.319）
             # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
-            # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）
+            # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）。
+            # 印章内部半透明、卡面原画会透出来，配金色掩码只比印章描边与字符笔画
+            # （离线复验：正样本 1.0，未封印卡/列表页/可领取页负样本最高 0.23，跨卡面合成 1.0）
             slot = self.CARD_ROWS[self.count]
             if self.find_one('Wanted_Sealed', threshold=0.75,
-                             box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73)):
+                             box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
+                             mask_function=self._sealed_stamp_mask):
                 self.log_info(f"第 {self.count} 张已封印，跳过")
                 self.count += 1
                 continue
