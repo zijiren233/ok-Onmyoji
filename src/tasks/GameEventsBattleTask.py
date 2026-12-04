@@ -247,6 +247,11 @@ class GameEventsBattleTask(BaseBattleTask):
             lose_streak = 0
             first_battle = True
             while cleared < limit and lose_streak < self.MAX_LOSE_STREAK and self.enabled:
+                if self._stamina_recent():
+                    # 爬塔挑战同样耗体力（实拍 0 体力点挑战弹体力补给商城）：
+                    # 门禁已关弹窗，这里按胜场收工（cleared 即今日已胜场数）
+                    self._stamina_quit("爬塔")
+                    break
                 # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
                 # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
                 if not self.Lock_team(self.LOCK_BOX, lock=True, confirm=3):

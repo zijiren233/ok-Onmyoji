@@ -356,6 +356,11 @@ class WantedQuestsTask(BaseBattleTask):
                 self._back_to_wanted()
                 self.count += 1
                 continue
+            if self._stamina_recent():
+                # 碎片副本耗体力：门禁已关购买弹窗，收工（已打卡数保留，剩余卡下轮再打）
+                self._stamina_quit("悬赏碎片副本")
+                self._back_to_wanted()
+                break
             self.sleep(1)
             if self.config.get("Preset Enable"):
                 # 碎片副本页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；

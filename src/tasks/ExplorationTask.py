@@ -529,6 +529,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             self._explore_battle_once(3)
 
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                return self._stamina_quit("探索队长连打")
             self._boss_done = False  # 每圈重置 Boss 完成状态
             self._empty_scans = 0    # 每圈重置空扫描计数
             self.handle_coop_invite()
@@ -676,6 +678,11 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         max_laps = self.AttackNumber if laps is None else laps
         lap = 0
         while True:
+            if self._stamina_recent():
+                # 点怪弹「购买体力」已被门禁关闭；体力不足提前收圈走既有收尾
+                # （循环任务把圈耗尽当正常收圈，探索段不空转）
+                self._stamina_quit("探索")
+                break
             if laps is None:
                 if (max_laps > 0 and self.count > max_laps) or self._time_up():
                     break  # 独立任务：达场数上限（0/留空为不限）或挑战时限到达时收尾

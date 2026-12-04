@@ -138,6 +138,8 @@ class AreaBossTask(BaseBattleTask):
         tab_box = (self.box_of_screen(0.92, 0.78, 0.97, 0.96)
                    if tab == "收藏" else self.B('Areaboss_Filter_Page'))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                return self._stamina_quit("地域鬼王")
             # 筛选页已开时直点配置的页签
             if self.ocr_and_click(tab_pattern, 0.5, time_out=2, box=tab_box):
                 self.log_info(f"已点击「{tab}」页签")

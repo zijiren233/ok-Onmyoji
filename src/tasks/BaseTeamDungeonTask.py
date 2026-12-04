@@ -370,6 +370,9 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
         self.count = 1
 
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                self._stamina_quit("队长连战")
+                break
             # 全员到位才开战，任一队友缺席则收队
             if not self._wait_teammates_ready(targets):
                 self.Back_Home()
@@ -412,6 +415,9 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             self._lock_team()
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                self._stamina_quit("单人副本")
+                break
             if not self._alone_round():
                 return False
             self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
@@ -424,6 +430,9 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
         self.count = 1
         self._lock_team()
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                self._stamina_quit("队员跟随")
+                break
             if self.count == 1:
                 self._first_round_switch()
             if self.MEMBER_FIRST_ROUND_GREEN or self.count >= 2:

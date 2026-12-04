@@ -165,6 +165,7 @@ class UberBossTask(BaseBattleTask):
             if (
                     self.level >= star
                     and tickets[star] > 0
+                    and self.ap >= costs[star]
                     and self.ap + costs[star] <= 90
             ):
                 return star
@@ -285,15 +286,27 @@ class UberBossTask(BaseBattleTask):
         # 7. 重新识别体力
         self.sleep(random.uniform(3.5, 5.5))
         if self.get_ap():
+            self._ap_read_fails = 0
             self.log_info("体力识别成功")
         else:
-            self.log_warning("体力识别失败：沿用上一轮读数决策下一轮（连续失败会误选星级）")
+            # 沿用旧值决策会误选星级；连续失败 3 次由 battle 循环熔断收工
+            self._ap_read_fails = getattr(self, '_ap_read_fails', 0) + 1
+            self.log_warning(f"体力识别失败（连续 {self._ap_read_fails}/3）："
+                             f"沿用上一轮读数决策下一轮")
             self.snapshot('超鬼王-体力识别失败')
         return True
 
     def battle(self):
         # 退出条件：select_boss 返回 None（票数耗尽或无满足条件的星级）或单场战斗失败
         while True:
+            if self._stamina_recent():
+                # 召唤后体力不足弹窗已被门禁关闭；一~三星需体力、体力耗尽即收工
+                # （恢复模式打四星不耗体力不会置标记，不受影响）
+                return self._stamina_quit("超鬼王")
+            if getattr(self, '_ap_read_fails', 0) >= 3:
+                # 体力读不出来还在选星=盲打，收工交调度重试
+                self.log_warning("体力连续 3 次识别失败，结束超鬼王", notify=True, screenshot=True)
+                return False
             star = self.select_boss()
 
             if star is None:

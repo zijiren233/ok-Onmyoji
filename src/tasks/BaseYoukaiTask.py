@@ -261,6 +261,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         """建队路队长循环：建队、邀请并确认好友全部到位后开战。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                return self._stamina_quit("妖怪队长连战")
             if not self._create_team_room():
                 return False
             if not self.Invitation():
@@ -313,6 +315,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         """单人模式循环：建队后直接开战，直至达到次数或时限。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                return self._stamina_quit("妖怪单人连战")
             if not self._create_team_room(entry_delay=self.ALONE_ENTRY_DELAY):
                 return False
             self.sleep(1)
@@ -343,6 +347,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         """队员模式循环：首场等待邀请入队，随后持续跟随开战与结算。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent() and self.count > 1:
+                return self._stamina_quit("妖怪队员跟随")
             # 仅第一场战斗前需要接受队长邀请
             if self.count == 1:
                 self.log_info("等待邀请")
@@ -449,6 +455,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         语义完全不同。收队 Back_Home 退出别人的房间。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent() and self.count > 1:
+                return self._stamina_quit("妖怪匹配跟随")
             if self.count == 1 and not self._create_team_room():
                 return False
             if not self.wait_ocr(

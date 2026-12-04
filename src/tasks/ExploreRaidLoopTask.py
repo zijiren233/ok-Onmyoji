@@ -173,6 +173,11 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
                 break
 
             # 1) 探索连打阶段：首圈边界在详情页读票，满票直接收圈转突破，票不足则连续刷圈
+            if self._stamina_recent():
+                # 体力耗尽：探索段刷不动了，整轮循环收尾（等待自然恢复后由调度再跑；
+                # 不设干净收工之外的语义，防「圈数轮换收圈」判定造成空相位快速循环）
+                self._stamina_quit("探索突破循环")
+                break
             if not self._explore_phase(deadline):
                 # 探索命中每日次数上限时按正常收尾处理
                 if self._daily_capped('探索'):

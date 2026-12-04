@@ -118,6 +118,11 @@ class SecretTask(BaseBattleTask):
         self.count = 1
         self.Lock_team(self._LOCK_BOX)
         while self.count <= 10:
+            if self._stamina_recent():
+                # 体力不足：退出本层循环走既有 Back_Home 收尾（秘闻失败路径原本不回主页，
+                # 借这里统一收口），按完成计（已通关层数保留）
+                self._stamina_quit("秘闻竞速")
+                break
             # 34e 实测右列状态栏 x=0.333~0.431，顶部卡片耗时起始 y=0.196，y1 放宽至 0.16
             if self.wait_click_ocr(match=re.compile("未通关"),
                                                      box=self.box_of_screen(0.32, 0.16, 0.44, 0.89),

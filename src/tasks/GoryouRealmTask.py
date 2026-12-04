@@ -146,6 +146,8 @@ class GoryouRealmTask(BuffBattleTask):
         else:
             self.Lock_team((0.53, 0.9, 0.63, 1.0))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                return self._stamina_quit("御灵")
             if self.count >= 2:
                 # 第二场起点「挑战」前重新上锁，避免停在准备界面等人工开战
                 self.log_info("第二场起重新锁定阵容")

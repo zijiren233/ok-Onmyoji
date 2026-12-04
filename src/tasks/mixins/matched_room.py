@@ -47,6 +47,9 @@ class MatchedRoomBattleMixin:
         self.count = 1
         self._lock_team()
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                self._stamina_quit("匹配连战")
+                break
             if self.count > 1 and not self._still_in_room():
                 self.log_info("战斗结束后已不在房间，收工")
                 break

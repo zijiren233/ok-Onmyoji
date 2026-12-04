@@ -302,6 +302,48 @@ class HomeNavMixin:
         self.click_rect_random((0.12, 0.15, 0.24, 0.25), after_sleep=0.6)
         return True
 
+    # ── 体力不足统一处置（8 场景实拍 audit_out/stamina/）──
+    # 「购买体力」弹窗 7 场景逐像素一致：标题带 conf 1.000 @ (0.498,0.308)、60 勾玉购买钮
+    # (0.50,0.655) 无文字（子串点击器点不中，但也不可靠它关闭）、右上紫粉光 X 主簇
+    # (0.730,0.277)。爬塔特例是全屏「体力补给推荐」商城：大标题 (0.501,0.132) + 中央
+    # 「体力不足」toast (0.498,0.332)，右上 X 主簇 (0.9259,0.1197)。
+    STAMINA_DIALOG_CLOSE_RECT = (0.70, 0.24, 0.76, 0.32)    # 购买体力弹窗右上 X
+    STAMINA_SHOP_CLOSE_RECT = (0.912, 0.091, 0.943, 0.140)  # 体力补给商城右上 X
+    STAMINA_RECENT_WINDOW = 120                             # 耗尽标记有效窗（秒），供任务收尾判定
+
+    def _stamina_gate(self, texts):
+        """体力不足信号的统一处置（_coop_gate 第四类弹窗）：置实例级耗尽标记 + 限频推送，
+        分流关闭对应弹窗——只点右上 X，任何分支不碰 60 勾玉购买钮（购买价 60→80→100
+        逐次递增，误买代价高；upstream 与同类项目均无此门禁，本仓首创口径）。
+        标记语义=「最近 2 分钟内探测到体力耗尽」，自然恢复/吃便事后任务可正常再跑，
+        不做全天封锁。"""
+        now = time.time()
+        self._stamina_hit_at = now
+        if now - getattr(self, '_stamina_notify_at', 0.0) < 600:
+            return
+        self._stamina_notify_at = now
+        self.snapshot('体力不足')
+        self.log_warning("检测到体力不足（弹窗已自动关闭），耗体力任务将尽快收工",
+                         notify=True, screenshot=True)
+        if '购买体力' in texts:
+            self.log_info("关闭「购买体力」弹窗（只点右上 X，不碰购买按钮）")
+            self.click_rect_random(self.STAMINA_DIALOG_CLOSE_RECT, after_sleep=0.5)
+        elif '体力补给' in texts:
+            self.log_info("关闭「体力补给推荐」商城页")
+            self.click_rect_random(self.STAMINA_SHOP_CLOSE_RECT, after_sleep=0.5)
+        # 仅「体力不足」toast（无弹窗体）：置标记即可，toast 会自行消失
+
+    def _stamina_recent(self):
+        """任务侧查询：最近 STAMINA_RECENT_WINDOW 秒内探测到体力不足。"""
+        hit_at = getattr(self, '_stamina_hit_at', 0.0)
+        return bool(hit_at) and time.time() - hit_at < self.STAMINA_RECENT_WINDOW
+
+    def _stamina_quit(self, what):
+        """耗体力任务循环头的干净收尾：日志口径 + 返回 True（收工不算失败，
+        先例：探索每日上限/契灵式盘耗尽的干净收尾）。"""
+        self.log_warning(f"{what}体力不足，干净收工（体力恢复后可再跑）")
+        return True
+
     def _coop_gate(self):
         """通用弹窗拦截门禁（协作邀请、被挤下线、印记获得），挂载于点击、滑动及 OCR/找图原语。
         采用 2.0 秒节流控制检测开销，通过 _coop_busy 防重入，并支持 _coop_gate_suspend 临时挂起。"""
@@ -315,8 +357,10 @@ class HomeNavMixin:
         self._coop_last_scan = now
         self._coop_busy = True
         try:
-            # 单次宽框 OCR 覆盖三种弹窗，命中后由各自处理函数在紧凑区域复核再操作
-            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备.{0,2}登录|印记获得'),
+            # 单次宽框 OCR 覆盖四类弹窗（体力弹窗两形态的关键文本带全部落在框内：
+            # 购买体力标题 y0.28-0.34 / 体力不足 toast y0.31-0.36 / 体力补给大标题 y0.08-0.18），
+            # 命中后由各自处理函数在紧凑区域复核再操作
+            hit = self.ocr(match=re.compile('协助悬赏封印|在其他设备.{0,2}登录|印记获得|体力不足|购买体力|体力补给'),
                            box=self.box_of_screen(0.30, 0.03, 0.70, 0.55))
             if hit:
                 texts = ' '.join(t.name for t in hit)
@@ -326,6 +370,8 @@ class HomeNavMixin:
                     self._kick_check()
                 elif '印记获得' in texts:
                     self._dismiss_stamp_popup()
+                elif '购买体力' in texts or '体力不足' in texts or '体力补给' in texts:
+                    self._stamina_gate(texts)
             elif _get_kicked_offline(type(self)):
                 # 仅在截帧有效且未检测到弹窗时清除被挤下线标记，避免截帧失败时误清
                 try:

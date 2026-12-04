@@ -1,0 +1,118 @@
+"""体力不足门禁（HomeNavMixin._stamina_gate/_coop_gate 第四类弹窗）单测。
+
+用 FakePrimitives 桩复现 8 场景实拍（audit_out/stamina/）的弹窗关键文本，
+断言：购买体力弹窗只关右上 X 不碰 60 勾玉购买钮、体力补给商城关自己的 X、
+瞬时「体力不足」toast 只置标记不盲点、2 秒节流与推送限频、耗尽标记窗口语义、
+干净收尾返回 True。需 ok-script 框架环境运行（缺失时整模块跳过）：
+
+    python -m unittest discover tests
+"""
+import os
+import sys
+import time
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+OK_AVAILABLE = False
+try:
+    import ok
+    OK_AVAILABLE = True
+except ImportError:
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(fallback, "ok")):
+        sys.path.append(fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+    from src.tasks.mixins.navigation import HomeNavMixin
+    from tests.test_team_hub import _make_fake
+
+    DIALOG_X = HomeNavMixin.STAMINA_DIALOG_CLOSE_RECT
+    SHOP_X = HomeNavMixin.STAMINA_SHOP_CLOSE_RECT
+    BUY_BUTTON = (0.42, 0.60, 0.58, 0.70)   # 60 勾玉购买钮区（任何桩点击都不得落入）
+
+    def _in(point, rect):
+        return rect[0] <= point[1][0] <= rect[2] and rect[1] <= point[1][1] <= rect[3]
+
+
+@_requires_ok
+class StaminaGateTest(unittest.TestCase):
+    """体力门禁：分流关 X、永不误买、标记窗口、节流限频。"""
+
+    def _gate(self, texts):
+        task = _make_fake(HomeNavMixin)
+        task.texts = list(texts)
+        task._coop_gate()
+        return task
+
+    def test_dialog_close_clicks_x_not_buy(self):
+        """购买体力弹窗：点右上 X（量测主簇 0.730,0.277），绝不点 60 购买钮。"""
+        task = self._gate([(0.498, 0.308, '购买体力')])
+        rel = [c for c in task.clicks if c[0] == 'rel']
+        self.assertEqual(len([p for p in rel if _in(p, DIALOG_X)]), 1)
+        self.assertEqual([p for p in rel if _in(p, BUY_BUTTON)], [])
+        self.assertTrue(task._stamina_recent())
+
+    def test_shop_close_clicks_shop_x(self):
+        """爬塔体力补给商城（全屏）：关右上 X (0.9259,0.1197)，不点弹窗 X、不碰左侧购买。"""
+        task = self._gate([(0.501, 0.132, '体力补给推荐'), (0.498, 0.332, '体力不足')])
+        rel = [c for c in task.clicks if c[0] == 'rel']
+        self.assertEqual(len([p for p in rel if _in(p, SHOP_X)]), 1)
+        self.assertEqual([p for p in rel if _in(p, DIALOG_X)], [])
+        self.assertEqual([p for p in rel if _in(p, BUY_BUTTON)], [])
+        self.assertTrue(task._stamina_recent())
+
+    def test_toast_only_sets_marker_without_click(self):
+        """仅「体力不足」toast（无弹窗体）：置标记，不盲点任何位置。"""
+        task = self._gate([(0.498, 0.332, '体力不足')])
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
+        self.assertTrue(task._stamina_recent())
+
+    def test_gate_throttled_within_2s(self):
+        """门禁 2 秒节流：紧接的第二次扫描不重复动作。"""
+        task = self._gate([(0.498, 0.308, '购买体力')])
+        task._coop_gate()   # 立即第二次
+        rel = [c for c in task.clicks if c[0] == 'rel']
+        self.assertEqual(len([p for p in rel if _in(p, DIALOG_X)]), 1)
+
+    def test_notify_once_per_10min(self):
+        """推送限频：600 秒窗口内重复命中不再 snapshot/推送，但标记持续刷新。"""
+        task = self._gate([(0.498, 0.308, '购买体力')])
+        self.assertEqual(len(task.snapshots), 1)
+        task._coop_last_scan = 0.0   # 绕过 2s 节流模拟稍后再命中
+        task._coop_gate()
+        self.assertEqual(len(task.snapshots), 1)
+        self.assertTrue(task._stamina_recent())
+
+    def test_recent_window_expiry(self):
+        """耗尽标记窗口：STAMINA_RECENT_WINDOW 秒内为真，超窗为假（体力可自然恢复）。"""
+        task = _make_fake(HomeNavMixin)
+        task._stamina_hit_at = time.time() - HomeNavMixin.STAMINA_RECENT_WINDOW + 10
+        self.assertTrue(task._stamina_recent())
+        task._stamina_hit_at = time.time() - HomeNavMixin.STAMINA_RECENT_WINDOW - 10
+        self.assertFalse(task._stamina_recent())
+
+    def test_quit_returns_true_clean_finish(self):
+        """收尾口径：返回 True（收工不算失败，先例：探索每日上限）。"""
+        task = _make_fake(HomeNavMixin)
+        self.assertTrue(task._stamina_quit("御魂"))
+
+    def test_close_rects_never_overlap_buy_button(self):
+        """静态防线：两个关闭 X 矩形与 60 购买钮区零交集（量测定案）。"""
+        for rect in (DIALOG_X, SHOP_X):
+            no_overlap = (rect[2] < BUY_BUTTON[0] or rect[0] > BUY_BUTTON[2]
+                          or rect[3] < BUY_BUTTON[1] or rect[1] > BUY_BUTTON[3])
+            self.assertTrue(no_overlap, f"{rect} 与购买钮区 {BUY_BUTTON} 有交集")
+
+
+if __name__ == '__main__':
+    unittest.main()
