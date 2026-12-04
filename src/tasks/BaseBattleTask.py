@@ -842,7 +842,7 @@ class BaseBattleTask(BaseOmjTask):
             elif res := self.ocr( match=re.compile('手动'),
                                   box=self.box_of_screen(0.02, 0.88, 0.08, 0.96)):
                 self.click(res[0])
-                self.sleep(0.3)
+                self.sleep(0.6)   # 留足翻转渲染时间，减少下一轮验证窗内的冗余补点
                 self.log_info("切换为自动战斗")
                 if self.GreenNum != 0:
                     x, y = self.green[self.GreenNum]
