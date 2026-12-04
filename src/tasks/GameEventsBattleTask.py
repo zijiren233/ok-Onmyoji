@@ -12,9 +12,9 @@ class GameEventsBattleTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 场数由剩余次数与挑战次数取小值驱动，移除无效的「挑战时限」配置项
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-最新活动爬塔「罪狱试炼」（体验服实拍锚点）：庭院蓝鸟活动入口（多庭院皮肤模板联合查找）
-→ 活动主界面 → 罪狱试炼 → 锁定阵容连打，每场消耗 1 张每日票，打到剩余次数为 0 收工。
-**牌中幻境不支持**。请每日手动领取活动票、消除活动弹窗。
+最新活动爬塔「罪狱试炼」（体验服实拍锚点）：庭院蓝鸟活动入口（动态图标，单模板+圆内蒙版
+跨动画相位匹配）→ 活动主界面 → 罪狱试炼 → 锁定阵容连打，每场消耗 1 张每日票，
+打到剩余次数为 0 收工。**牌中幻境不支持**。请每日手动领取活动票、消除活动弹窗。
 ## 要点
 - **队伍预设**：配置「队伍名」后才进页内「队伍预设」面板按名选队（点卡片即出战，
   面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；不配置队伍名则
@@ -24,7 +24,7 @@ class GameEventsBattleTask(BaseBattleTask):
 - 单场约 3 分钟，战斗超时已放宽到 300 秒；锚点来自体验服实拍，正式服若改版需更新素材。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-当期爬塔"),
-        ("step", "回主页 → 庭院蓝鸟活动入口图标（多庭院皮肤模板联合查找）"),
+        ("step", "回主页 → 庭院蓝鸟活动入口图标（动态图标，单模板+圆内蒙版跨相位匹配）"),
         ("step", "活动主界面 → 点「罪狱试炼」卡片进试炼页"),
         ("dec", "配置了「队伍名」?", [
             ("是", [("step", "「队伍预设」面板选分组、按队伍名选队（点卡片即出战）",
@@ -42,9 +42,11 @@ class GameEventsBattleTask(BaseBattleTask):
     ]
 
     # 锚点均实测自体验服 1920x1080 截图
-    ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)      # 庭院蓝鸟活动入口（位置随庭院皮肤漂移：
-                                                   # GameEvents_Entry=初始皮(204)、Entry2=初始焕新皮(205)、
-                                                   # Entry3=黄昏皮(203)，三模板联合查找任一命中即进）
+    ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)      # 庭院蓝鸟活动入口。图标是循环动画（金环光效、
+                                                   # 鸟的火焰尾持续变化）：单模板 GameEvents_Entry +
+                                                   # coco 圆内蒙版（r24，只留月盘鸟本体）跨相位匹配，
+                                                   # 阈值 0.6 覆盖相位差——跨相位实测 0.725-1.000、
+                                                   # 场外样本 0.728-0.829、非目标页背景 ≤0.46
     EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)      # 活动主界面确认（左缘竖排卡名：牌中幻境
                                                    # x≈0.20-0.24 / 罪狱试炼 x≈0.16-0.20，206 实测）
     TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（206 实测）
@@ -102,13 +104,13 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_summary(t0, "活动小结")
 
     def event_page(self):
-        """庭院 → 蓝鸟活动入口图标（多皮肤模板联合查找）→ 活动主界面。"""
+        """庭院 → 蓝鸟活动入口图标（动态图标：单模板+圆内蒙版跨动画相位匹配）→ 活动主界面。"""
         self.info_set("步骤", "进活动入口")
-        apply_feature_masks(self, ("GameEvents_Entry", "GameEvents_Entry2", "GameEvents_Entry3"))
-        if not self.wait_click_feature(("GameEvents_Entry", "GameEvents_Entry2", "GameEvents_Entry3"),
-                                       threshold=0.8, box=self.box_of_screen(*self.ENTRY_ICON_BOX),
+        apply_feature_masks(self, ("GameEvents_Entry",))
+        if not self.wait_click_feature("GameEvents_Entry",
+                                       threshold=0.6, box=self.box_of_screen(*self.ENTRY_ICON_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1.5):
-            self.log_warning("找不到活动入口图标（活动可能已结束或庭院皮肤未覆盖）", screenshot=True)
+            self.log_warning("找不到活动入口图标（活动可能已结束）", screenshot=True)
             return False
         if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"),
                          box=self.box_of_screen(*self.EVENT_MAIN_BOX),
