@@ -317,6 +317,9 @@ class HomeNavMixin:
         逐次递增，误买代价高；upstream 与同类项目均无此门禁，本仓首创口径）。
         标记语义=「最近 2 分钟内探测到体力耗尽」，自然恢复/吃便事后任务可正常再跑，
         不做全天封锁。"""
+        if '购买体力' not in texts and '体力不足' not in texts:
+            # 仅「体力补给」道具名类文本（疑似无关卖货页）：不动作不置标记
+            return
         now = time.time()
         self._stamina_hit_at = now
         if now - getattr(self, '_stamina_notify_at', 0.0) < 600:
@@ -328,10 +331,13 @@ class HomeNavMixin:
         if '购买体力' in texts:
             self.log_info("关闭「购买体力」弹窗（只点右上 X，不碰购买按钮）")
             self.click_rect_random(self.STAMINA_DIALOG_CLOSE_RECT, after_sleep=0.5)
-        elif '体力补给' in texts:
+        elif '体力补给' in texts and '体力不足' in texts:
+            # 商城页要求双信号（大标题+toast 同框，实测正1）：道具名「体力补给礼壹」
+            # 等普通卖货文本单信号不触发，防在无关页面误点右上角
             self.log_info("关闭「体力补给推荐」商城页")
             self.click_rect_random(self.STAMINA_SHOP_CLOSE_RECT, after_sleep=0.5)
-        # 仅「体力不足」toast（无弹窗体）：置标记即可，toast 会自行消失
+        # 仅「体力不足」toast（无弹窗体）：置标记即可，toast 会自行消失；
+        # 仅「体力补给」单信号（疑似道具名文本）：不动作不置标记
 
     def _stamina_recent(self):
         """任务侧查询：最近 STAMINA_RECENT_WINDOW 秒内探测到体力不足。"""

@@ -77,6 +77,12 @@ class StaminaGateTest(unittest.TestCase):
         self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
         self.assertTrue(task._stamina_recent())
 
+    def test_supply_item_name_alone_is_ignored(self):
+        """仅「体力补给礼」类道具名（无 toast 同框）：不动作不置标记（防无关卖货页误点）。"""
+        task = self._gate([(0.592, 0.239, '体力补给礼壹')])
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
+        self.assertFalse(task._stamina_recent())
+
     def test_gate_throttled_within_2s(self):
         """门禁 2 秒节流：紧接的第二次扫描不重复动作。"""
         task = self._gate([(0.498, 0.308, '购买体力')])
