@@ -69,7 +69,7 @@ class TaskStringVisitor(ast.NodeVisitor):
     def _collect_dict_strings(self, node):
         if not isinstance(node, ast.Dict):
             return
-        for key, value in zip(node.keys, node.values):
+        for key, value in zip(node.keys, node.values, strict=False):
             self._add_string(key)
             self._collect_value_strings(value)
 
@@ -84,13 +84,13 @@ class TaskStringVisitor(ast.NodeVisitor):
     def _collect_config_type_strings(self, node):
         if not isinstance(node, ast.Dict):
             return
-        for key, value in zip(node.keys, node.values):
+        for key, value in zip(node.keys, node.values, strict=False):
             self._add_string(key)
             self._collect_config_type_value(value)
 
     def _collect_config_type_value(self, node):
         if isinstance(node, ast.Dict):
-            for key, value in zip(node.keys, node.values):
+            for key, value in zip(node.keys, node.values, strict=False):
                 if isinstance(key, ast.Constant) and key.value in {"options", "buttons"}:
                     self._collect_value_strings(value)
         elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
