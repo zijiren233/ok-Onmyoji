@@ -716,12 +716,20 @@ class BaseBattleTask(BaseOmjTask):
 
             if is_on:
                 if close:
-                    # 关闭后复核红牌恢复：点空时加成会整夜残留
+                    # 关闭后轮询复核红牌恢复（点空时加成会整夜残留）：0.3s 采样、
+                    # 最多 ~2.3s——固定 0.5s 单次复测在关闭动画偏慢时会过早判失败，
+                    # 重试的第二次点击会把刚关掉的加成再打开（双击翻转）
                     for attempt in range(2):
                         self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=0.5)
-                        red_after = self.calculate_color_percentage(
-                            {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
-                        if red_after >= 0.10:
+                        confirmed = False
+                        for _ in range(6):
+                            if self.calculate_color_percentage(
+                                    {"b": (0, 70), "g": (0, 75), "r": (140, 245)},
+                                    box=pill_box) >= 0.10:
+                                confirmed = True
+                                break
+                            self.sleep(0.3)
+                        if confirmed:
                             self.log_info(f"{name} 加成已关闭")
                             break
                         if attempt == 0:
@@ -742,14 +750,22 @@ class BaseBattleTask(BaseOmjTask):
                 self.log_info(f"{name} 加成本就未开启，无需关闭")
                 continue
 
-            # 未开启时点击右侧开关并复核时间牌颜色，失败重试一次
+            # 未开启时点击右侧开关并轮询复核黄牌亮起（0.3s 采样、最多 ~2.4s）：
+            # 命中即刻收工，不再固定睡 1.0-1.6s；二次点击只发生在完整轮询窗仍无
+            # 黄牌之后，避免把刚开启的加成又点关（双击翻转，与关闭侧同源）
             for attempt in range(2):
-                self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=random.uniform(1.0, 1.6))
-                red_after = self.calculate_color_percentage(
-                    {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
-                yellow_after = self.calculate_color_percentage(
-                    {"b": (0, 120), "g": (136, 215), "r": (195, 255)}, box=pill_box)
-                if yellow_after >= 0.10 and yellow_after >= red_after:
+                self.click_relative(0.68, (rel_y_top + rel_y_bot) / 2, after_sleep=0.6)
+                confirmed = False
+                for _ in range(6):
+                    yellow_after = self.calculate_color_percentage(
+                        {"b": (0, 120), "g": (136, 215), "r": (195, 255)}, box=pill_box)
+                    red_after = self.calculate_color_percentage(
+                        {"b": (0, 70), "g": (0, 75), "r": (140, 245)}, box=pill_box)
+                    if yellow_after >= 0.10 and yellow_after >= red_after:
+                        confirmed = True
+                        break
+                    self.sleep(0.3)
+                if confirmed:
                     self.log_info(f"{name} 加成已开启")
                     # 确认开启后置位，确保收尾阶段不会跳过关闭加成
                     self._buffs_may_be_on = True
