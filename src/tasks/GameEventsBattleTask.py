@@ -1,5 +1,4 @@
 import re
-import random
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
@@ -35,7 +34,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("step", "锁定阵容 → 读剩余次数（奖励预览行优先，票药丸兜底）"),
         ("loop", "战斗循环（剩余次数与挑战次数取小值）", [
             ("step", "点「挑战」→ 首场检测自动，后续绿标"),
-            ("step", "等 Battle_Finish → 随机上/下结算点击（两次保险）"),
+            ("step", "Find_finish 等结算并点掉结算画面"),
             ("step", "_grind_rest 场间短休"),
         ]),
         ("step", "Back_Home"),
@@ -43,16 +42,20 @@ class GameEventsBattleTask(BaseBattleTask):
     ]
 
     # 锚点均实测自体验服 1920x1080 截图
-    ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)      # 庭院蓝鸟活动入口（位置随庭院皮肤漂移，
-                                                   # GameEvents_Entry/Entry2/Entry3 联合查找）
-    EVENT_MAIN_BOX = (0.28, 0.26, 0.44, 0.78)      # 活动主界面确认（牌中幻境/罪狱试炼竖排卡名）
-    TRIAL_CARD_BOX = (0.30, 0.50, 0.44, 0.82)      # 主界面「罪狱试炼（战斗）」卡片
+    ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)      # 庭院蓝鸟活动入口（位置随庭院皮肤漂移：
+                                                   # GameEvents_Entry=初始皮(204)、Entry2=初始焕新皮(205)、
+                                                   # Entry3=黄昏皮(203)，三模板联合查找任一命中即进）
+    EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)      # 活动主界面确认（左缘竖排卡名：牌中幻境
+                                                   # x≈0.20-0.24 / 罪狱试炼 x≈0.16-0.20，206 实测）
+    TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（206 实测）
     TITLE_BOX = (0.10, 0.01, 0.24, 0.09)           # 试炼页标题「罪狱试炼」
     TICKET_PILL_BOX = (0.545, 0.02, 0.67, 0.09)    # 顶部每日票药丸数字（兜底计数）
     REMAIN_BOX = (0.0, 0.83, 0.60, 0.90)           # 奖励预览「剩余N次」行（主计数）
     CHALLENGE_BOX = (0.85, 0.81, 0.97, 0.95)       # 右下「挑战」按钮
     LOCK_BOX = (0.60, 0.88, 0.66, 0.99)            # 底部「阵容」锁（GameEvents_Lock/Not_Lock 判态）
     PRESET_ENTRY_BOX = (0.656, 0.77, 0.726, 0.88)  # 底部「队伍预设」图标+标签（两侧紧贴加成/协战）
+    PRESET_ENTRY_POINT = (0.685, 0.802)            # 入口徽章图标本体中心（207/209 实拍测量，
+                                                   # OCR 框含下方标签整体偏低，固定点防点空）
     PRESET_GROUP_BOX = (0.395, 0.19, 0.49, 0.68)   # 预设面板左列分组
     PRESET_NAME_BOX = (0.49, 0.19, 0.83, 0.68)     # 预设面板队伍卡片区
     PRESET_NOTE_BOX = (0.50, 0.68, 0.82, 0.76)     # 面板「必须满5人才能出战」提示（开面板判据）
@@ -144,7 +147,15 @@ class GameEventsBattleTask(BaseBattleTask):
         self.info_set("步骤", "罪狱试炼准备")
         team_name = str(self.config.get("Team Name") or "").strip()
         if team_name:
-            if not self._apply_team_preset(str(self.config.get("Group Name") or "").strip(), team_name):
+            self.info_set("步骤", "队伍预设")
+            # 本面板点卡片即出战（无独立出战按钮）：go_box=None + 面板提示文案作开启判据；
+            # 入口标签这页游戏字体 OCR 读作「人伍预设」（0.99），正则容忍队/人两读
+            if not self.switch_team_by_page_panel(
+                    team_name, str(self.config.get("Group Name") or "").strip(),
+                    entry_box=self.PRESET_ENTRY_BOX, entry_point=self.PRESET_ENTRY_POINT,
+                    group_box=self.PRESET_GROUP_BOX, name_box=self.PRESET_NAME_BOX,
+                    go_box=None, open_re=re.compile("才能出战"), open_box=self.PRESET_NOTE_BOX,
+                    entry_text="队?伍预设"):
                 self.log_warning("队伍预设替换失败，结束活动爬塔")
                 return False
         else:
@@ -165,14 +176,18 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.change_auto()
             else:
                 self.click_green()
-            if not self._wait_settlement():
+            res = self.Find_finish(self.BattleTime)
+            if res == 3:
                 self.log_warning(f"战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
                 self.snapshot('罪狱试炼-结算等待超时')
                 self.Back_Home()
                 return False
-            cleared += 1
+            cleared += 1   # 失败同样消耗一张票，按已打场数记账
+            if res == 2:
+                self.log_warning(f"第 {cleared} 场战斗失败（票已消耗），本次上限 {limit} 场")
+            else:
+                self.log_info(f"第 {cleared} 场战斗结束，本次上限 {limit} 场")
             self._grind_rest("爬塔")
-            self.log_info(f"第 {cleared} 场战斗结束，本次上限 {limit} 场")
         self.Back_Home()
         return True
 
@@ -189,79 +204,3 @@ class GameEventsBattleTask(BaseBattleTask):
             return int(hits[0].name)
         self.log_warning("「剩余N次」与票药丸数字都读不到", screenshot=True)
         return -1
-
-    def _apply_team_preset(self, group_name, team_name):
-        """「队伍预设」面板选分组、按队伍名选队（点卡片直接出战，面板无独立出战按钮）。"""
-        self.info_set("步骤", "队伍预设")
-        if not self.wait_click_ocr(match=re.compile("队伍预设"),
-                                   box=self.box_of_screen(*self.PRESET_ENTRY_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1):
-            self.log_warning("找不到「队伍预设」入口")
-            return False
-        note_box = self.box_of_screen(*self.PRESET_NOTE_BOX)
-        if not self.wait_ocr(match=re.compile("才能出战"), box=note_box,
-                             raise_if_not_found=False, time_out=4):
-            self.log_warning("队伍预设面板没有打开")
-            return False
-        if group_name:
-            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
-                                box=self.box_of_screen(*self.PRESET_GROUP_BOX),
-                                raise_if_not_found=False, time_out=2)
-            if not grp:
-                self.log_warning(f"预设面板里没有找到分组「{group_name}」")
-                return False
-            self.click_box(grp[0], after_sleep=0.8)
-        name_region = self.box_of_screen(*self.PRESET_NAME_BOX)
-        rx = re.compile(re.escape(team_name))
-        target = None
-        for page in range(4):
-            cands = [b for b in (self.ocr(match=rx, box=name_region) or []) if rx.search(b.name)]
-            if cands:
-                # 精确同名优先：搜「葛叶土」不应先命中前缀相似的「葛叶土单」
-                target = next((b for b in cands if b.name.strip() == team_name), cands[0])
-                break
-            if page < 3:
-                mid_x = (self.PRESET_NAME_BOX[0] + self.PRESET_NAME_BOX[2]) / 2
-                self._swipe(mid_x, self.PRESET_NAME_BOX[3] - 0.08, mid_x,
-                            self.PRESET_NAME_BOX[1] + 0.06, 0.4)
-                self.sleep(0.9)
-        if target is None:
-            self.log_warning(f"预设面板里没有找到队伍「{team_name}」", screenshot=True)
-            self._close_team_preset()
-            return False
-        self.click_box(target, after_sleep=1)
-        if self.wait_until(lambda: not self.ocr(match=re.compile("才能出战"), box=note_box),
-                           time_out=3, settle_time=0, raise_if_not_found=False):
-            self.log_info(f"已在队伍预设里选中「{team_name}」")
-            return True
-        self.log_warning("点了队伍卡片但面板没有收起")
-        self._close_team_preset()
-        return False
-
-    def _close_team_preset(self):
-        """收起队伍预设面板（入口图标为开关键，点一次即收）。"""
-        self.wait_click_ocr(match=re.compile("队伍预设"),
-                            box=self.box_of_screen(*self.PRESET_ENTRY_BOX),
-                            raise_if_not_found=False, time_out=2, after_sleep=0.8)
-
-    def _wait_settlement(self):
-        """等结算（Battle_Finish 图章），随机上/下点击并二次保险。"""
-        if not self.wait_feature("Battle_Finish", threshold=0.7,
-                                 box=self.box_of_screen(0.41, 0.55, 0.62, 0.88),
-                                 raise_if_not_found=False, time_out=self.BattleTime,
-                                 post_action=lambda: self.sleep(0.3)):
-            return False
-        self.sleep(2)
-        rect = random.choice(((0.34, 0.06, 0.63, 0.19), (0.24, 0.67, 0.75, 0.88)))
-        self.click_rect_random(rect)
-        self.sleep(2)
-        # 二次保险复用首次框：模板图章记录位在下半屏，窄框罩不住留位时永远查不到
-        if self.find_one("Battle_Finish", threshold=0.7,
-                         box=self.box_of_screen(0.41, 0.55, 0.62, 0.88)):
-            self.sleep(2)
-            self.click_rect_random(rect)
-            self.sleep(0.5)
-            self.log_info("结算第一次没点到，补点一次")
-        else:
-            self.log_info("结算已点到")
-        return True

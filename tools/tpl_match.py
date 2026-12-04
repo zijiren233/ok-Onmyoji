@@ -75,10 +75,10 @@ def main():
         return
     res = cv2.matchTemplate(im, tpl, cv2.TM_CCOEFF_NORMED)
     _, maxv, _, maxloc = cv2.minMaxLoc(res)
-    H, W = im.shape[:2]
     fx0 = search[0] if search else 0.0
     fy0 = search[1] if search else 0.0
-    x0, y0 = fx0 + maxloc[0] / W, fy0 + maxloc[1] / H
+    # 归一化一律相对全图（缩放后 Wf/Hf）：search 框偏移加命中像素偏移，模板尺寸同基准
+    x0, y0 = fx0 + maxloc[0] / Wf, fy0 + maxloc[1] / Hf
     x1, y1 = x0 + tw / Wf, y0 + th / Hf
     print(f"{tplp.name} ({tw}x{th}px) vs {src.name} [frame scaled x{scale:.3f}]{crop_tag}")
     print(f"  best match score={maxv:.3f} at box=({x0:.4f},{y0:.4f},{x1:.4f},{y1:.4f})  thr={thr} -> {'HIT' if maxv >= thr else 'MISS'}")

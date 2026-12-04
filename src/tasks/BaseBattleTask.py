@@ -145,7 +145,8 @@ class BaseBattleTask(BaseOmjTask):
             go_box=self._PRESET_GO_BOX)
 
     def switch_team_by_page_panel(self, team_name, group_name="", *,
-                                  entry_box, entry_point=None, group_box, name_box, go_box,
+                                  entry_box, entry_point=None, group_box, name_box, go_box=None,
+                                  open_re=None, open_box=None,
                                   confirm_box=(0.38, 0.52, 0.72, 0.72),
                                   entry_text="队伍预设", go_text="出战", max_pages=4):
         """在页面「队伍预设」面板中按名称选队并点「出战」（同时替换御魂和队伍）。
@@ -155,13 +156,21 @@ class BaseBattleTask(BaseOmjTask):
         直接点 OCR 命中框中心。选队先看当前视口，找不到先回滚到列表顶部（面板会
         记住上次滚动位置）再逐页下翻。任一步识别失败都返回 False，由调用方按失败
         收尾——绝不允许按当前阵容继续开打。
+
+        两种面板形态：go_box 传框=标准面板（选队后点「出战」）；go_box=None 时为
+        点卡片直接生效的面板（无独立出战按钮），此时必须提供 open_re/open_box
+        作为面板开启与收起的判据。
         """
+        if go_box is None and (open_re is None or open_box is None):
+            raise ValueError("go_box 为空时必须提供 open_re 与 open_box（面板开启判据）")
         if not team_name:
             return False
 
         def panel_open():
             # ocr() 无 raise_if_not_found 参数（只有 wait_ocr 有），误传会 TypeError；
             # 无命中时 ocr() 本就返回空列表，bool() 即可
+            if go_box is None:
+                return bool(self.ocr(match=open_re, box=self.box_of_screen(*open_box)))
             return bool(self.ocr(match=re.compile(f'^{go_text}$'),
                                  box=self.box_of_screen(*go_box)))
 
@@ -195,12 +204,14 @@ class BaseBattleTask(BaseOmjTask):
                 if attempt < 2:
                     self.log_info(f"点了「{entry_text}」但面板没弹出，再点一次")
             else:
+                self.log_warning(f"点了「{entry_text}」但面板没有打开", screenshot=True)
+                return False
+        if go_box is not None:
+            # go 模式再等一次出战按钮；无出战按钮面板已由 panel_open 确认开启
+            if not self.wait_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
+                                 raise_if_not_found=False, time_out=4):
                 self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）", screenshot=True)
                 return False
-        if not self.wait_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
-                             raise_if_not_found=False, time_out=4):
-            self.log_warning(f"「{entry_text}」面板没有打开（没看到「{go_text}」按钮）", screenshot=True)
-            return False
 
         if group_name:
             grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
@@ -257,6 +268,19 @@ class BaseBattleTask(BaseOmjTask):
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
                              screenshot=True)
+            close_panel()
+            return False
+
+        if go_box is None:
+            # 无出战按钮面板：点卡片即出战，以面板收起判生效；点了没反应补点一次
+            for attempt in range(2):
+                self.click_box(target, after_sleep=1)
+                if self.wait_until(lambda: not panel_open(), time_out=3, settle_time=0,
+                                   raise_if_not_found=False):
+                    self.log_info(f"已在页面「{entry_text}」里选中「{team_name}」（点卡片直接出战）")
+                    return True
+                if attempt == 0:
+                    self.log_warning("点了队伍卡片但面板没有收起，再点一次")
             close_panel()
             return False
 

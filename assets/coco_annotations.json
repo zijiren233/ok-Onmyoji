@@ -657,14 +657,14 @@
         {
             "id": 231,
             "file_name": "images/manual_GameEvents_Not_Lock.png",
-            "width": 61,
-            "height": 32
+            "width": 60,
+            "height": 60
         },
         {
             "id": 232,
             "file_name": "images/manual_GameEvents_Lock.png",
-            "width": 61,
-            "height": 32
+            "width": 60,
+            "height": 60
         }
     ],
     "annotations": [
@@ -2827,8 +2827,8 @@
             "bbox": [
                 0,
                 0,
-                61,
-                32
+                60,
+                60
             ],
             "area": 1952,
             "iscrowd": 0
@@ -2840,8 +2840,8 @@
             "bbox": [
                 0,
                 0,
-                61,
-                32
+                60,
+                60
             ],
             "area": 1952,
             "iscrowd": 0
