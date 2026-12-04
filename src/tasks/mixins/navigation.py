@@ -114,7 +114,7 @@ class HomeNavMixin:
             if self.base_scene():
                 self.logged_in = True
                 return True
-        if text := self.ocr(match=re.compile('公告'), box=self.box_of_screen(0, 0, 0.24, 0.81)):
+        if self.ocr(match=re.compile('公告'), box=self.box_of_screen(0, 0, 0.24, 0.81)):
             self.log_info("检测到公告弹窗")
             if btns := self.find_feature('Daily_New_Cancel', box=self.B('Cancel_Box'), threshold=0.7):
                 self.click(btns[0], after_sleep=0.2)
@@ -245,14 +245,14 @@ class HomeNavMixin:
         return False
 
     def base_scene(self):
-        if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.8, box=self.B('bottom')):
+        if self.find_one(self.HOME_DOCK_FEATURES, threshold=0.8, box=self.B('bottom')):
             self.log_info("当前场景：主页")
             return True
-        if town := self.find_feature(['Home_Town', 'Home_Town2'], threshold=0.8, box=self.B('Home_Town')):
+        if self.find_feature(['Home_Town', 'Home_Town2'], threshold=0.8, box=self.B('Home_Town')):
             self.log_info("当前场景：庭院")
             return True
 
-        if exploration := self.find_one(["Exploration_Delegation", "Exploration_Hero", "Exploration_Awake"],
+        if self.find_one(["Exploration_Delegation", "Exploration_Hero", "Exploration_Awake"],
                                         box=self.B('bottom')):
             self.log_info("当前场景：探索")
             return True

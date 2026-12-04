@@ -207,7 +207,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.click_green()
             self.count += 1
 
-            if res := self.wait_feature('Battle_Finish', threshold=0.7,
+            if self.wait_feature('Battle_Finish', threshold=0.7,
                                     box=self.box_of_screen(0.41, 0.55, 0.62, 0.88),
                                         raise_if_not_found=False,
                                         time_out=self.BattleTime,
@@ -222,7 +222,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.sleep(2)
                 # 二次保险复用首次框：模板图章记录位 (0.459-0.524, 0.744-0.815) 在下半屏，
                 # 旧框 (0.28,0.15,0.71,0.63) 罩不住 y≥0.744，图章留在原位时永远查不到
-                if res1 := self.find_one('Battle_Finish', threshold=0.7,
+                if self.find_one('Battle_Finish', threshold=0.7,
                                     box=self.box_of_screen(0.41, 0.55, 0.62, 0.88)):
                     self.sleep(2)
                     if random.randint(1, 2) == 1:
@@ -282,7 +282,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.click_green()
             self.count += 1
 
-            if res := self.wait_feature('Soul_1', threshold=0.7,
+            if self.wait_feature('Soul_1', threshold=0.7,
                                     box=self.box_of_screen(0.06, 0.09, 0.35, 0.38),
                                         raise_if_not_found=False,
                                         time_out=self.BattleTime,
@@ -290,7 +290,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.sleep(2)
                 self.click_rect_random((0.65, 0.76, 0.95, 0.91))
                 self.sleep(2)
-                if res1 := self.find_one('Soul_1', threshold=0.7,
+                if self.find_one('Soul_1', threshold=0.7,
                                     box=self.box_of_screen(0.06, 0.09, 0.35, 0.38)):
                     self.sleep(2)
                     self.click_rect_random((0.65, 0.76, 0.95, 0.91))

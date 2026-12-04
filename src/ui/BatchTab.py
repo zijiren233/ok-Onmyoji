@@ -20,8 +20,7 @@ from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
 from src import batch_model as bm
 from src.globals import ALL_TASK_NAMES
-from src.ui.common import (list_profile_names as _profile_names,
-                           parse_profile_combo as _parse_profile, parse_task_combo,
+from src.ui.common import (parse_profile_combo as _parse_profile, parse_task_combo,
                            populate_profile_combo, preserve_missing_task,
                            prompt_name as _prompt_name)
 

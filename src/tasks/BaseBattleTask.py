@@ -450,7 +450,7 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     self.click_rect_random((0.49, 0.89, 0.97, 0.96))
                 return True
-            if res := self.wait_feature('Battle_Finish', threshold=0.9,
+            if self.wait_feature('Battle_Finish', threshold=0.9,
                                         box=self.B('Battle_Finish'),
                                         raise_if_not_found=False, time_out=6):
                 self.sleep(0.5)

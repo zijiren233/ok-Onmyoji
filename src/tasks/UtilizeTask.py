@@ -207,7 +207,7 @@ class UtilizeTask(BaseOmjTask):
                 self.sleep(1)
                 self.click_relative(0.84,0.84,after_sleep=1)
                 if self.ocr_and_click(['确定', '确认'],box=self.box_of_screen(0.51, 0.53, 0.67, 0.67),time_out=6):
-                    self.log_info(f"确定")
+                    self.log_info("确定")
                     self.sleep(0.5)
             else:
                 self.log_info("该卡没有上四星")

@@ -208,7 +208,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
     def select_hard_mode(self):
         """在章节详情页点击左栏「困难」页签，画面仍停留在详情页。成功返回 True，否则返回 False。"""
-        if text := self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
+        if self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
             return True
         self.log_info('找不到困难')
         return False

@@ -228,7 +228,6 @@ def _write_profiles(profiles, folder):
 def _restore_schedule(bundle_schedule, config_folder=None):
     """整体替换调度数据；清残留「运行中」标记 + 生效方案启用行排期从现在重算。"""
     from src import scheduler_model as sm
-    now = datetime.datetime.now()
     for plan in (bundle_schedule or {}).get("plans", []) or []:
         for row in plan.get("rows", []) or []:
             if isinstance(row, dict) and row.get("last_status") == "running":
@@ -247,7 +246,6 @@ def import_bundle(bundle, config_folder=None, live_tasks=None):
     全局导入只写盘（引擎下次触发即用新配置，任务页重启后显示新值）。
     """
     from src import batch_model as bm
-    from src import scheduler_model as sm
     folder = _folder(config_folder)
     summary = []
     restored_tasks = 0

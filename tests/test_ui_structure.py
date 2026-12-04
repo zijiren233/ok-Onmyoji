@@ -1,0 +1,299 @@
+"""src/ui 结构网：模块可导入性、顶层符号清单冻结、可提纯逻辑的行为回归。
+
+UI 无端到端网（不启动窗口），本文件承担三道防线：
+1. 全模块导入冒烟——拆分/改名最常见的事故是 import 崩，任何模块导入失败立即暴露；
+2. AST 顶层符号清单——冻结每个 UI 模块应有哪些类/函数，拆分时丢符号/删错代码直接报错；
+3. 纯逻辑行为回归——cron 可视化模式生成、人性化时间文案、收藏存取（含 mtime 缓存）、
+   流程图文本换行，全部 duck-typing 不依赖 Qt 控件。
+
+需在 Windows 且已安装 ok-script 框架的环境运行（框架缺失时自动跳过全部用例）：
+    python -m unittest discover tests
+"""
+import ast
+import os
+import sys
+import unittest
+from datetime import datetime
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+OK_AVAILABLE = False
+try:
+    import ok  # noqa: F401
+    OK_AVAILABLE = True
+except ImportError:
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(fallback, "ok")):
+        sys.path.append(fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+# 每个模块应有的顶层符号（拆分后同步此清单：符号在哪、就冻到哪）
+UI_SYMBOLS = {
+    "MyTab.py": {"MyTab"},
+    "common.py": {"_NamePrompt", "prompt_name", "list_profile_names",
+                  "sanitize_profile_default", "populate_profile_combo",
+                  "parse_profile_combo", "preserve_missing_task", "parse_task_combo"},
+    "ScheduleTab.py": {"ScheduleTab"},
+    "BatchTab.py": {"_ItemEditor", "BatchTab"},
+    "BackupTab.py": {"BackupTab"},
+    "ProfileBar.py": {"ProfileBar"},
+    "UpdateTab.py": {"_Worker", "UpdateTab"},
+    "diagnosis_patch.py": {"install_diagnosis_patch"},
+    "favorite_patch.py": {"_reorder_rows", "install_favorite_patch"},
+    "flow_dsl.py": {"normalize"},
+    "flow_patch.py": {"install_flow_patch"},
+    "flowchart.py": {"Layout", "FlowCanvas", "render_flow_png"},
+    "flow_paint.py": {"_rr", "_capsule", "_arrow_head", "_vline", "_hline", "_arrow",
+                      "_text_at", "_paint_stack", "_paint_dec_head", "_paint_dec_compact",
+                      "_paint_node"},
+    "flow_text.py": {"_has_cjk", "_wrap", "_split_runs", "_wrap_runs", "_readme_layout"},
+    "favorites_store.py": {"load_favorites", "save_favorites",
+                           "is_favorite", "toggle_favorite", "_countable", "_favorites_path"},
+    "log_patch.py": {"install_info_row_resize", "install_log_page_patch",
+                     "install_log_patches", "install_task_log_history", "instance_log_file"},
+    "profile_patch.py": {"install_profile_patch"},
+    "schedule_format.py": {"_cron_from_mode", "_single_step", "_when_words", "_in_words"},
+    "schedule_row_editor.py": {"_RowEditor"},
+    "schedule_timeline.py": {"TimelineViewMixin"},
+    "screenshot_patch.py": {"_cleanup_folders_keep", "_cleanup_one_folder",
+                            "install_screenshot_retention_patch"},
+    "spinbox_patch.py": {"_LineEditGeometryFix", "install_spinbox_patch"},
+}
+
+
+@_requires_ok
+class UiImportSmokeTest(unittest.TestCase):
+    """src/ui 下每个模块都必须可导入（offscreen 平台，不弹窗口）。"""
+
+    def test_all_ui_modules_import(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        import importlib
+        ui_dir = os.path.join(REPO_ROOT, "src", "ui")
+        names = [f[:-3] for f in os.listdir(ui_dir) if f.endswith(".py") and f != "__init__.py"]
+        self.assertTrue(names)
+        for name in sorted(names):
+            with self.subTest(module=f"src.ui.{name}"):
+                importlib.import_module(f"src.ui.{name}")
+
+
+@_requires_ok
+class UiSymbolInventoryTest(unittest.TestCase):
+    """AST 解析每个 UI 模块的顶层 def/class，与清单逐一比对（多/少都报）。"""
+
+    def test_symbols_match_inventory(self):
+        ui_dir = os.path.join(REPO_ROOT, "src", "ui")
+        actual_files = {f for f in os.listdir(ui_dir) if f.endswith(".py")}
+        self.assertEqual(actual_files, set(UI_SYMBOLS) | {"__init__.py"} if
+                         os.path.exists(os.path.join(ui_dir, "__init__.py")) else
+                         set(UI_SYMBOLS),
+                         "src/ui 文件集与清单不一致（新增/删除模块须同步 UI_SYMBOLS）")
+        for fname, expected in UI_SYMBOLS.items():
+            path = os.path.join(ui_dir, fname)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            tops = {n.name for n in tree.body
+                    if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))}
+            self.assertEqual(tops, expected, f"{fname} 顶层符号变动")
+
+
+# ── 纯逻辑行为回归（全部 duck-typing，不依赖 Qt 控件） ───────────────────────
+
+class _FakeSpin:
+    def __init__(self, v):
+        self._v = v
+
+    def value(self):
+        return self._v
+
+
+class _FakeQTime:
+    def __init__(self, h, m):
+        self._h, self._m = h, m
+
+    def hour(self):
+        return self._h
+
+    def minute(self):
+        return self._m
+
+
+class _FakeTimeEdit:
+    def __init__(self, h, m):
+        self._t = _FakeQTime(h, m)
+
+    def time(self):
+        return self._t
+
+
+class _FakeCb:
+    def __init__(self, on):
+        self._on = on
+
+    def isChecked(self):
+        return self._on
+
+
+class _FakeFM:
+    """等宽假字体度量：每字符宽 1（CJK 也按 1），换行行为只取决于字符数。"""
+
+    def horizontalAdvance(self, s):
+        return len(str(s))
+
+
+@_requires_ok
+class ScheduleFormatTest(unittest.TestCase):
+    """cron 可视化模式生成与反推步长、人性化时间文案。"""
+
+    def test_cron_from_mode(self):
+        from src.ui.schedule_format import _cron_from_mode
+
+        w = {"step_min": _FakeSpin(30), "step_hour": _FakeSpin(3),
+             "hour_minute": _FakeSpin(15), "daily_time": _FakeTimeEdit(8, 5),
+             "dom": _FakeSpin(7), "weekdays": [_FakeCb(True), _FakeCb(False),
+                                               _FakeCb(True), _FakeCb(False),
+                                               _FakeCb(False), _FakeCb(False),
+                                               _FakeCb(False)]}
+        self.assertEqual(_cron_from_mode("每 N 分钟", w), "*/30 * * * *")
+        self.assertEqual(_cron_from_mode("每 N 小时", w), "15 */3 * * *")
+        self.assertEqual(_cron_from_mode("每天", w), "5 8 * * *")
+        self.assertEqual(_cron_from_mode("每周", w), "5 8 * * 1,3")
+        self.assertEqual(_cron_from_mode("每月", w), "5 8 7 * *")
+        self.assertIsNone(_cron_from_mode("自定义", w))
+
+    def test_single_step(self):
+        from src.ui.schedule_format import _single_step
+
+        self.assertEqual(_single_step([0, 30]), 30)
+        self.assertEqual(_single_step([0, 15, 30]), 15)
+        self.assertEqual(_single_step([0, 30, 45]), 0)   # 步长不一致
+        self.assertEqual(_single_step([30, 0]), 0)       # 递减
+        self.assertEqual(_single_step([5]), 0)           # 单元素
+        self.assertEqual(_single_step([]), 0)
+
+    def test_when_words(self):
+        from src.ui.schedule_format import _when_words
+
+        now = datetime(2026, 12, 4, 10, 0)
+        self.assertEqual(_when_words(datetime(2026, 12, 4, 12, 30), now), "今天 12:30")
+        self.assertEqual(_when_words(datetime(2026, 12, 5, 8, 0), now), "明天 08:00")
+        # 2026-12-07 是周一，间隔 3 天落在「周内」→ 周X 文案
+        self.assertEqual(_when_words(datetime(2026, 12, 7, 9, 0), now), "周一 09:00")
+        # 更远退回完整日期（sm.fmt_time 的游戏口径格式）
+        self.assertEqual(_when_words(datetime(2027, 1, 1, 9, 0), now), "2027.1.1 9:00")
+
+    def test_in_words(self):
+        from src.ui.schedule_format import _in_words
+
+        now = datetime(2026, 12, 4, 10, 0)
+        self.assertEqual(_in_words(datetime(2026, 12, 4, 10, 0, 30), now), "即将运行")
+        self.assertEqual(_in_words(datetime(2026, 12, 4, 10, 1), now), "1 分钟后")
+        self.assertEqual(_in_words(datetime(2026, 12, 4, 11, 10), now), "1 小时 10 分后")
+        self.assertEqual(_in_words(datetime(2026, 12, 4, 13, 0), now), "3 小时后")
+        self.assertEqual(_in_words(datetime(2026, 12, 6, 10, 0), now), "2 天后")
+
+
+@_requires_ok
+class FavoritesStoreTest(unittest.TestCase):
+    """收藏存取：落盘格式、mtime 缓存失效、toggle 往返、验证任务排除。"""
+
+    def setUp(self):
+        import tempfile
+        from ok.util import config as ok_config
+        self._tmp = tempfile.TemporaryDirectory()
+        self._ok_config = ok_config
+        self._old_folder = ok_config.Config.config_folder
+        ok_config.Config.config_folder = self._tmp.name
+
+    def tearDown(self):
+        self._ok_config.Config.config_folder = self._old_folder
+        self._tmp.cleanup()
+
+    def _load_store(self):
+        import importlib
+        import src.ui.favorites_store as store
+        importlib.reload(store)          # 清空模块级 mtime 缓存，目录切换后不串
+        return store
+
+    def test_roundtrip_and_cache(self):
+        store = self._load_store()
+        import json
+
+        class _Task:
+            name = "日常-签到"
+
+        self.assertEqual(store.load_favorites(), frozenset())
+        self.assertTrue(store.toggle_favorite(_Task()))
+        self.assertEqual(store.load_favorites(), frozenset({"日常-签到"}))
+        with open(os.path.join(self._tmp.name, "task_favorites.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"favorites": ["日常-签到"]})
+        self.assertTrue(store.is_favorite(_Task()))
+        self.assertFalse(store.toggle_favorite(_Task()))
+        self.assertEqual(store.load_favorites(), frozenset())
+
+    def test_countable_excludes_verify_group(self):
+        store = self._load_store()
+
+        class _Task:
+            name = "验证-签到"
+            group_name = "验证"
+
+        class _Normal:
+            name = "日常-签到"
+            group_name = "日常"
+
+        self.assertFalse(store._countable(_Task()))                  # 验证组永不可收藏
+        self.assertFalse(store._countable(_Normal()))                # 未收藏
+        store.save_favorites({"日常-签到"})
+        self.assertTrue(store._countable(_Normal()))
+        self.assertFalse(store._countable(None))
+
+
+@_requires_ok
+class FlowTextTest(unittest.TestCase):
+    """流程图文本层：粗体切分、CJK 判定、按宽换行（假度量）。"""
+
+    def test_split_runs(self):
+        from src.ui.flow_text import _split_runs
+
+        self.assertEqual(_split_runs("a**b**c"), [("a", False), ("b", True), ("c", False)])
+        self.assertEqual(_split_runs("plain"), [("plain", False)])
+        self.assertEqual(_split_runs(""), [("", False)])
+
+    def test_has_cjk(self):
+        from src.ui.flow_text import _has_cjk
+
+        self.assertTrue(_has_cjk("签到"))
+        self.assertTrue(_has_cjk("a，b"))
+        self.assertFalse(_has_cjk("plain ascii"))
+
+    def test_wrap_by_width(self):
+        from src.ui.flow_text import _wrap
+
+        fm = _FakeFM()
+        # 纯拉丁按词换行
+        self.assertEqual(_wrap("aa bb cc", fm, 5), ["aa bb", "cc"])
+        # 中文逐字填行
+        self.assertEqual(_wrap("一二三四五", fm, 3), ["一二三", "四五"])
+        # 单 token 超宽逐字下切
+        self.assertEqual(_wrap("abcdef", fm, 4), ["abcd", "ef"])
+        # 空段落保留空行
+        self.assertEqual(_wrap("x\n\ny", fm, 10), ["x", "", "y"])
+
+    def test_readme_layout_blocks(self):
+        from src.ui.flow_text import _readme_layout
+
+        fm = _FakeFM()
+        blocks = _readme_layout("## 标题\n- 列表项\n段落", fm, fm, 100)
+        self.assertEqual([b[0] for b in blocks], ["head", "item", "para"])
+
+
+if __name__ == "__main__":
+    unittest.main()

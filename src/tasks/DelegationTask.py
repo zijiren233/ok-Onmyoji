@@ -127,7 +127,7 @@ class DelegationTask(BaseOmjTask):
             self.info_set("步骤", "进入Delegation")
             return True
         else:
-            if text:=self.ocr_and_click(['式神', '委派'],1,box=self.box_of_screen(0.3293, 0.8708, 0.407, 0.9833)):
+            if self.ocr_and_click(['式神', '委派'],1,box=self.box_of_screen(0.3293, 0.8708, 0.407, 0.9833)):
                 return True
             else:
                 self.log_info('找不到式神委派')

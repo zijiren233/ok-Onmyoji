@@ -1,5 +1,4 @@
 import re
-import random
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
@@ -252,7 +251,7 @@ class DuelTask(BaseBattleTask):
                                         time_out=3,
                                         box=self.box_of_screen(0, 0, 0.2, 0.2),
                                         raise_if_not_found=False, ):
-                    self.log_info(f"进入战斗准备页面")
+                    self.log_info("进入战斗准备页面")
                     break
                 else:
                     self.click_rect_random((0.44, 0.17, 0.55, 0.27))
