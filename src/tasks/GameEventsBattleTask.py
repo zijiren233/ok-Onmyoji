@@ -13,8 +13,9 @@ class GameEventsBattleTask(BaseBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 最新活动爬塔「罪狱试炼」（体验服实拍锚点）：庭院蓝鸟活动入口（动态图标，单模板+圆内蒙版
-跨动画相位匹配）→ 活动主界面 → 罪狱试炼 → 锁定阵容连打，每场消耗 1 张每日票，
-打到剩余次数为 0 收工。**牌中幻境不支持**。请每日手动领取活动票、消除活动弹窗。
+跨动画相位匹配）→ 活动主界面 → 罪狱试炼 → 锁定阵容连打，打赢一场消耗 1 张每日票
+（战斗失败不消耗票，自动重试，连败 3 场放弃），打到剩余次数为 0 收工。
+**牌中幻境不支持**。请每日手动领取活动票、消除活动弹窗。
 ## 要点
 - **队伍预设**：配置「队伍名」后才进页内「队伍预设」面板按名选队（点卡片即出战，
   面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；不配置队伍名则
@@ -34,7 +35,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("step", "读剩余次数（奖励预览行优先，票药丸兜底）→ 每轮重锁阵容"),
         ("loop", "战斗循环（剩余次数与挑战次数取小值）", [
             ("step", "点「挑战」→ 进战确认（未生效补点）→ 首场检测自动，后续绿标"),
-            ("step", "Find_finish 等结算 + 追加屏兜底"),
+            ("step", "Find_finish 等结算 + 追加屏兜底", "失败不耗票自动重试；连败 3 场放弃收工"),
             ("step", "_grind_rest 场间短休（末场跳过）"),
         ]),
         ("step", "Back_Home"),
@@ -64,6 +65,8 @@ class GameEventsBattleTask(BaseBattleTask):
     PRESET_GROUP_BOX = (0.395, 0.19, 0.49, 0.68)   # 预设面板左列分组
     PRESET_NAME_BOX = (0.49, 0.19, 0.83, 0.68)     # 预设面板队伍卡片区
     PRESET_NOTE_BOX = (0.50, 0.68, 0.82, 0.76)     # 面板「必须满5人才能出战」提示（开面板判据）
+    MAX_LOSE_STREAK = 3                            # 连败熔断（先例：ExploreRaidLoopTask 连续失败 3 次中止）：
+                                                   # 失败不消耗票只耗时间，熔断防阵容过弱时无限空转
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -199,7 +202,9 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_info("未配置队伍名，不替换队伍，直接锁定阵容")
 
             cleared = 0
-            while cleared < limit and self.enabled:
+            lose_streak = 0
+            first_battle = True
+            while cleared < limit and lose_streak < self.MAX_LOSE_STREAK and self.enabled:
                 # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
                 # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
                 if not self.Lock_team(self.LOCK_BOX, lock=True, confirm=3):
@@ -227,9 +232,10 @@ class GameEventsBattleTask(BaseBattleTask):
                             self.log_warning("补点后挑战按钮仍未消失（可能有票不足弹窗等）", screenshot=True)
                             return cleared > 0
                     # 补点时按钮已不在 = 首次点击生效只是转场慢，继续
-                if cleared == 0:
+                if first_battle:
                     self.log_info("首场检测自动")
                     self.change_auto()
+                    first_battle = False
                 else:
                     self.click_green()
                 res = self.Find_finish(self.BattleTime)
@@ -237,16 +243,24 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.log_warning(f"战斗结算等待超时（战斗耗时上限 {self.BattleTime:g} 秒）")
                     self.snapshot('罪狱试炼-结算等待超时')
                     return False
-                cleared += 1   # 失败同样消耗一张票，按已打场数记账
+                # 战斗失败不消耗票（阴阳师通用口径，先例：RealmRaidTask「突破失败不耗突破券，
+                # 只有打赢扣 1 张」）：失败场不计入上限，自动重试；连败熔断防阵容过弱空转
                 if res == 2:
-                    self.log_warning(f"第 {cleared} 场战斗失败（票已消耗），本次上限 {limit} 场")
+                    lose_streak += 1
+                    self.log_warning(f"战斗失败（不消耗票，自动重试），连败 {lose_streak}/{self.MAX_LOSE_STREAK}")
                 else:
-                    self.log_info(f"第 {cleared} 场战斗结束，本次上限 {limit} 场")
+                    cleared += 1
+                    lose_streak = 0
+                    self.log_info(f"第 {cleared} 场战斗胜利，本次上限 {limit} 场")
                 # 结算追加屏兜底（先例：RealmRaidTask 胜利后逐屏点掉「点击屏幕继续」，
                 # 防泄漏的追加屏把下一轮挑战检测拖死、以假成功收尾）
                 self._dismiss_continue_screens(what="罪狱试炼奖励弹窗", probe_time_out=0.7)
                 if cleared < limit:   # 末场不休息（先例：ExplorationTask 收尾跳过场间停顿）
                     self._grind_rest("爬塔")
+            if lose_streak >= self.MAX_LOSE_STREAK:
+                self.log_warning(f"连败 {lose_streak} 场放弃本次爬塔（失败不消耗票，剩余次数未动，"
+                                 f"已胜 {cleared} 场）", screenshot=True)
+                return False
             return True
         finally:
             self._back_home_after_task()
