@@ -34,7 +34,7 @@ class GateTask(BaseBattleTask):
         ("start", "启动：日常-寮内-阴界之门"),
         ("step", "回主页 → 进阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态兼容）"),
         ("step", "寮活动地图点右下「阴界之门 攻打中」横幅"),
-        ("dec", "按钮位已是「已挑战」?", [
+        ("dec", "按钮位已变为「今日已挑战」?", [
             ("是", [("step", "今日已完成，直接收尾")]),
             ("否", [
                 ("dec", "开启「预设换队」?", [
@@ -69,8 +69,8 @@ class GateTask(BaseBattleTask):
     ROOM_CHALLENGE_POINT = (0.95, 0.86)            # 房间右下金色「挑战」徽记固定位（艺术字体 OCR 读不出、
                                                    # 模板也不同款，跳转成功由准备鼓出现校验兜底）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
-    ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「挑战/已挑战」状态同框检测（底部长条
-                                                   # 同时覆盖挑战按钮位与已挑战文案位）（底部长条全覆盖，
+    ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「挑战/已挑战」状态同框检测（底部长条：
+                                                   # 已挑战时按钮原位变为「今日已挑战」）（底部长条全覆盖，
                                                    # 挑战按钮位与右下徽记位两种渲染都扫到）
 
     def __init__(self, *args, **kwargs):
@@ -161,7 +161,8 @@ class GateTask(BaseBattleTask):
     def battle(self):
         """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。"""
         # 「挑战/已挑战」同框等待：可挑战时字样一出现即走挑战分支（零空等），
-        # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟
+        # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟。
+        # 已挑战时按钮原位文案是「今日已挑战」，靠 re.search 子串语义命中「已挑战」
         hit = self.wait_ocr(match=re.compile('已挑战|挑战'),
                             box=self.box_of_screen(*self.ALREADY_BOX),
                             raise_if_not_found=False, time_out=4)
