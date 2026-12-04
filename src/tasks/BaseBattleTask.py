@@ -848,20 +848,27 @@ class BaseBattleTask(BaseOmjTask):
             self._back_home_after_task()
 
     def change_auto(self):
-        """切自动战斗（绿标配置 self.GreenNum 非 0 时顺带标记集火目标）。"""
+        """切自动战斗（绿标配置 self.GreenNum 非 0 时顺带标记集火目标）。
+
+        每轮先做毫秒级胜利探针，再用单帧 OCR（不阻塞）判底栏 自动/手动——战斗在
+        检测窗内被打完（自动已开+速通队）时，胜利横幅会顶掉底栏，阻塞式轮询会
+        白烧满超时窗才轮到 Find_finish。横幅常驻直到被点击，探针每轮（~0.4s）
+        必能接住，见到即提前收工交 Find_finish 接管结算（对全部共用任务语义
+        正确：胜利=本场已按自动打完，切自动已无意义）。"""
+        bottom_box = self.box_of_screen(0.02, 0.85, 0.99, 1.0)
+
         def check():
-            if self.wait_ocr(
-                    match=re.compile('妖术|普攻|自动'),
-                    box=self.box_of_screen(0.02, 0.85, 0.99, 1.0),
-                    time_out=1
-            ):
+            if self.find_one('Battle_Success', threshold=0.9, box=self.B('Battle_Success')):
+                self.log_info("战斗已胜利，跳过自动检测")
+                return True
+            if self.ocr(match=re.compile('妖术|普攻|自动'), box=bottom_box):
                 self.log_info("当前已为自动战斗")
                 self.sleep(0.3)
                 if self.GreenNum != 0:
                     self.click_rect_random(self.green_rects[self.GreenNum], after_sleep=1)
                     return True
                 return True
-            elif res := self.ocr( match=re.compile('手动'),
+            elif res := self.ocr(match=re.compile('手动'),
                                   box=self.box_of_screen(0.02, 0.88, 0.08, 0.96)):
                 self.click(res[0])
                 self.sleep(0.6)   # 留足翻转渲染时间，减少下一轮验证窗内的冗余补点
@@ -870,7 +877,8 @@ class BaseBattleTask(BaseOmjTask):
                     self.click_rect_random(self.green_rects[self.GreenNum], after_sleep=1)
                 return False
             return False
-        if self.wait_until(check, time_out=5, settle_time=0, raise_if_not_found=False):
+        if self.wait_until(check, time_out=5, settle_time=0, raise_if_not_found=False,
+                           post_action=lambda: self.sleep(0.2)):
             return True
 
     def click_green(self):

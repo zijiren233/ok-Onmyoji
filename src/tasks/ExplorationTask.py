@@ -390,52 +390,48 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             else:
                 self.sleep(0.2)
         if target is not None:
-            self.click(target, after_sleep=0.5)
-            # 点击后 2 秒内若按钮仍在则随机补点一次（此等待与战斗开场动画重叠，不增加额外总耗时）
-            still = None
-            deadline2 = time.time() + 2
-            while time.time() < deadline2:
-                still = self.find_feature('Exploration_Battle', threshold=0.7,
-                                          box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
-                if still:
-                    break
-                self.sleep(0.1)
-            if still:
-                self.click(random.choice(still), after_sleep=0.5)
-                self.log_info("第一次没点到")
-            else:
+            self.click(target, after_sleep=0.4)
+
+            def entry_confirmed(time_out):
+                """轮询怪按钮消失（0.2s 一帧）：消失=点击生效、战斗转场已开始。
+                确认等待与开场动画重叠，不增加额外总耗时。"""
+                deadline = time.time() + time_out
+                while time.time() < deadline:
+                    if not self.find_feature('Exploration_Battle', threshold=0.7,
+                                             box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)):
+                        return True
+                    self.sleep(0.2)
+                return False
+
+            if entry_confirmed(2.0):
                 self.log_info("第一次点到")
-            # 确认怪按钮在 2 秒内消失以判定战斗真正开始；若仍在则快速失败，避免在体力不足或上限拦截时干等 BattleTime
-            entry_ok = False
-            deadline3 = time.time() + 2
-            while time.time() < deadline3:
-                if not self.find_feature('Exploration_Battle', threshold=0.7,
-                                         box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)):
-                    entry_ok = True
-                    break
-                self.sleep(0.2)
-            if not entry_ok:
-                self._entry_fail_streak += 1
-                self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
-                if self._entry_fail_streak in (3, 8, 20, 40):
-                    self.snapshot("点怪未进战斗")
-                # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」；
-                # 门禁刚关过体力弹窗（标记新鲜）时不补点——会把刚关掉的弹窗再点开，
-                # 提示也降级为 info（门禁已推送过，避免一次耗尽事件连发多条告警）
-                if self._stamina_recent():
-                    self.log_info("识别到体力不足（门禁已处置），本圈转入空扫描兜底链")
-                else:
-                    self.click(target, after_sleep=0.4)
-                    reason = self._explore_block_reason(time_out=1.5)
-                    if reason == 'cap':
-                        self._mark_daily_capped('探索')
-                    elif reason == 'stamina':
-                        self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
+            else:
+                # 首点 2 秒未生效 → 补点一次，再给同样 2 秒确认窗
+                self.click(target, after_sleep=0.4)
+                self.log_info("第一次没点到")
+                if not entry_confirmed(2.0):
+                    # 快速失败：避免在体力不足或上限拦截时干等 BattleTime
+                    self._entry_fail_streak += 1
+                    self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
+                    if self._entry_fail_streak in (3, 8, 20, 40):
+                        self.snapshot("点怪未进战斗")
+                    # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」；
+                    # 门禁刚关过体力弹窗（标记新鲜）时不补点——会把刚关掉的弹窗再点开，
+                    # 提示也降级为 info（门禁已推送过，避免一次耗尽事件连发多条告警）
+                    if self._stamina_recent():
+                        self.log_info("识别到体力不足（门禁已处置），本圈转入空扫描兜底链")
+                    else:
+                        self.click(target, after_sleep=0.4)
+                        reason = self._explore_block_reason(time_out=1.5)
+                        if reason == 'cap':
+                            self._mark_daily_capped('探索')
+                        elif reason == 'stamina':
+                            self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
+                                             notify=True, screenshot=True)
+                    if self._entry_fail_streak == 5:
+                        self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
                                          notify=True, screenshot=True)
-                if self._entry_fail_streak == 5:
-                    self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
-                                     notify=True, screenshot=True)
-                return
+                    return
             self._entry_fail_streak = 0
             self.log_info("进入战斗")
             if self.count == 1:
