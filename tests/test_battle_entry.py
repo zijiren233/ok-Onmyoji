@@ -48,7 +48,10 @@ class _Box:
 
 
 class _Clock:
-    """脚本时钟：每次 time() 返回当前值并 +step，替代真实 2s 等待窗。"""
+    """脚本时钟：每次 time() 返回当前值并 +step，替代真实 2s 等待窗。
+    一步=一轮扫描（未建模真实 OCR/取帧每轮 ~10-50ms 延迟，2s 窗约 8-10 次
+    find，与桩的 9 次吻合）；窗界边界用例见
+    test_vanish_on_last_window_scan_single_click。"""
 
     def __init__(self, step=0.2, start=1000.0):
         self.now = start
@@ -75,9 +78,13 @@ class ChangeAutoVictoryTest(unittest.TestCase):
         task.config = {"Green Enable": 0}   # GreenNum=0，跳过绿标分支
         task.features = list(features)
         task.texts = list(texts)
-        # FakePrimitives 无 click；框架真 click 处理不了 FakeBox，换记录器
-        task.click = lambda *a, **k: task.clicks.append(
-            ('click', getattr(a[0], 'name', '')))
+        # FakePrimitives 无 click；框架真 click 处理不了 FakeBox，换记录器并转发 on_click
+        def _click(*a, **k):
+            task.clicks.append(('click', getattr(a[0], 'name', '')))
+            if task.on_click:
+                task.on_click('click', a[0])
+
+        task.click = _click
         return task
 
     def test_victory_during_window_skips_detection(self):
@@ -96,6 +103,23 @@ class ChangeAutoVictoryTest(unittest.TestCase):
         """底栏读到「手动」：点击切换（真实框架会再轮询确认，桩内单轮即返回）。"""
         task = self._task(features=[], texts=[(0.05, 0.92, '手动')])
         task.change_auto()
+        self.assertIn(('click', '手动'), task.clicks)
+
+    def test_manual_then_auto_multi_round_confirms(self):
+        """多轮重试链：第一轮见「手动」点击切换，第二轮复验见「自动」确认 True。"""
+        task = self._task(features=[], texts=[(0.05, 0.92, '手动')])
+
+        def fake_wait_until(condition, **kw):
+            r = condition()          # 桩只跑两轮：首轮切手动，次轮复验
+            return r if r else condition()
+
+        task.wait_until = fake_wait_until
+
+        def _on_click(kind, key):
+            task.texts = [(0.5, 0.92, '自动')]   # 点击生效 → 底栏翻转
+
+        task.on_click = _on_click
+        self.assertTrue(task.change_auto())
         self.assertIn(('click', '手动'), task.clicks)
 
 
@@ -148,6 +172,12 @@ class ExploreEntryConfirmTest(unittest.TestCase):
         self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 2)
         self.assertEqual(len(task.find_finish_calls), 1)
         self.assertEqual(task._entry_fail_streak, 0)
+
+    def test_vanish_on_last_window_scan_single_click(self):
+        """窗1 末次扫描（第 10 次 find）才消失：仍判首点生效，单次点击（窗界锁死）。"""
+        task = self._run(present_until=9)
+        self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 1)
+        self.assertEqual(len(task.find_finish_calls), 1)
 
     def test_both_windows_timeout_fast_fail(self):
         """两窗都超时（始终在场）：3 次点击（首点+补点+失败链刷新点），计数入账。"""
