@@ -55,7 +55,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         ("dec", "身份（队长/队员/单人）?", [
             ("队长", [
                 ("title", "队长流程"),
-                ("step", "进探索 → 开加成 → 底栏「御魂」→ 御魂页点八岐大蛇"),
+                ("step", "庭院开加成 → 进探索 → 底栏「御魂」→ 御魂页点八岐大蛇"),
                 ("step", "下滑两屏 → 点所选层（拾层/悲鸣/神罚/虚无）"),
                 ("step", "组队：场景路 点「组队」→ 创建队伍 → 不公开/仅邀请",
                  "「组队入口」选大厅则改走：庭院开加成 → 底栏「组队」→ 大厅左列选御魂+所选层 → 创建队伍（不公开默认已勾，复核一遍）；"
@@ -73,7 +73,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
             ]),
             ("单人", [
                 ("title", "单人流程"),
-                ("step", "进探索 → 开加成 → 御魂 → 点所选层（同队长导航）"),
+                ("step", "庭院开加成 → 进探索 → 御魂 → 点所选层（同队长导航）"),
                 ("step", "开启预设时：选层页「队伍预设」面板按队伍名选队出战",
                  "悲鸣/神罚/虚无优先专用队伍名；换队失败 → return False；未开启预设直接走原流程"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
@@ -242,18 +242,18 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 Soul")
-            self.info_set("步骤", "进入Soul")
+            self.info_set("步骤", "进入御魂页")
         elif self.ocr_and_click(['御魂','御','魂'],1,box=self.box_of_screen(0.02, 0.86, 0.14, 0.99)):
             # 兜底框覆盖底栏「御魂」文字（48 号截图实测 x≈0.055-0.105；旧框 0.18-0.26
             # 罩在「觉醒材料」上，永远兜不住「御魂」）
             self.log_info("已点击「御魂」入口")
         else:
-            self.log_info('找不到Soul')
+            self.log_warning('找不到探索底栏「御魂」入口', screenshot=True)
             return False
 
         if not self.wait_ocr(match=re.compile("御魂"),box=self.box_of_screen(0.11,0,0.17,0.1),time_out=6):
             # 29 号截图：御魂标题在左上 (0.11-0.17, 0-0.1)；未确认页面前不盲点八岐大蛇坐标
-            self.log_warning("未确认御魂页标题，进入御魂失败")
+            self.log_warning("未确认御魂页标题，进入御魂失败", screenshot=True)
             return False
         self.click_relative(0.2,0.5,after_sleep=1)  # 29：八岐大蛇塔卡 x≈0.03-0.29，(0.2,0.5) 在卡内
         self.log_info('点击八岐大蛇')
@@ -271,7 +271,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
             if self.ocr_and_click(zone, 1, box=self.box_of_screen(0.06, 0.10, 0.17, 0.97), time_out=2):
                 self.log_info(f"寻找{zone}")
                 return True
-        self.log_warning(f"找不到{zone}")
+        self.log_warning(f"找不到{zone}", screenshot=True)
         return False
 
     def Treasure(self):

@@ -376,7 +376,7 @@ class RealmRaidTask(BaseBattleTask):
                                         box=self.B('bottom'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_info("探索 RealmRaid")
-            self.info_set("步骤", "进入RealmRaid")
+            self.info_set("步骤", "进入结界突破")
         if self._raid_page_visible():
             self.log_info("进入突破页面")
             return True

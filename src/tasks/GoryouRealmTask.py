@@ -88,7 +88,7 @@ class GoryouRealmTask(BuffBattleTask):
         self._buff_early_done = False
         self._open_buff_early()
         if not self.GoryouRealm_page():
-            self.log_warning("找不到页面")
+            self.log_warning("找不到页面", screenshot=True)
             return False
         if not self.battle():
             self.log_warning("御灵战斗失败")
