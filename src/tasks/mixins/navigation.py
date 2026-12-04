@@ -169,7 +169,9 @@ class HomeNavMixin:
         self.log_info("→ 等待游戏加载...")
         if self.wait_until(
             condition=lambda: self.base_scene(),
-            time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False
+            time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
+            # 登录等待整圈全帧 OCR 连扫，未命中轮节流（命中即返不受影响）
+            post_action=lambda: self.sleep(0.5)
         ):
             self.logged_in = True
             self.log_info("游戏启动成功")
@@ -549,7 +551,8 @@ class HomeNavMixin:
             self.restart_game()
             if self.wait_until(
                 condition=lambda: self.base_scene(),
-                time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False
+                time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
+                post_action=lambda: self.sleep(0.5)
             ):
                 self.logged_in = True
                 return True

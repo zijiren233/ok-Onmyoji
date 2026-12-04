@@ -507,6 +507,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                     time_out=600, settle_time=0,
                     pre_action=lambda: self._seek_explore_target(battle),
                     raise_if_not_found=False,
+                    post_action=lambda: self.sleep(0.5),
             ):
                 return False
             if self._handle_entry_give_up():
@@ -555,7 +556,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             self.log_info("等待邀请")
             if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
                                        box=self.B('Invitation_Confirm'),
-                                       raise_if_not_found=False, time_out=300, after_sleep=1):
+                                       raise_if_not_found=False, time_out=300, after_sleep=1,
+                                       post_action=lambda: self.sleep(0.5)):
                 self.log_info("进入组队页面")
                 if self.wait_ocr(match=_RE_ROTATION,
                                  box=self.box_of_screen(*self.ROTATION_BOX), time_out=30):
@@ -579,6 +581,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                                        time_out=600, settle_time=0,
                                        pre_action=battle_checked,
                                        raise_if_not_found=False,
+                                       post_action=lambda: self.sleep(0.5),
                                        ):
                     return False
                 if battle_failed:
@@ -707,6 +710,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                     time_out=600, settle_time=0,
                     pre_action=lambda: self._seek_explore_target(battle),
                     raise_if_not_found=False,
+                    post_action=lambda: self.sleep(0.5),
             ):
                 return False
             if self._handle_entry_give_up():

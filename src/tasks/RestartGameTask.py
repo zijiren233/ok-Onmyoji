@@ -32,7 +32,8 @@ class RestartGameTask(BaseOmjTask):
             # restart_game 只表示进程已拉起，需确认真正进入场景才算成功
             if self.wait_until(condition=lambda: self.base_scene(),
                                time_out=120, pre_action=lambda: self.log_page(),
-                               raise_if_not_found=False):
+                               raise_if_not_found=False,
+                               post_action=lambda: self.sleep(0.5)):
                 self.logged_in = True
                 self.log_info("游戏重启成功", notify=True)
                 return True

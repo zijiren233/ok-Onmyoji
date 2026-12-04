@@ -364,6 +364,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                     raise_if_not_found=False,
                     time_out=300,
                     after_sleep=1,
+                    post_action=lambda: self.sleep(0.5),
                 ):
                     self.log_warning("等待邀请超时")
                     return False
@@ -374,6 +375,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                 box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
                 raise_if_not_found=False,
                 time_out=120,
+                post_action=lambda: self.sleep(0.3),
             ):
                 self.log_info("开始战斗")
             else:

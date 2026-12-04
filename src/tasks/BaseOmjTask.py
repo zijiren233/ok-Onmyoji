@@ -125,7 +125,9 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
                 return False
             elif self.wait_until(
                 condition=lambda: self.base_scene(),
-                time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False
+                time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
+                # 登录等待期间整圈全帧 OCR 连扫（实测 ~152ms/帧）：命中即返不受影响，未命中轮节流
+                post_action=lambda: self.sleep(0.5)
             ):
                 self.logged_in = True
                 self.log_info("游戏启动成功")

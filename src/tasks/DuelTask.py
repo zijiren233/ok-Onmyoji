@@ -141,7 +141,8 @@ class DuelTask(BaseBattleTask):
                                                 box=self.box_of_screen(0.0, 0.74, 0.13, 0.99),
                                                 raise_if_not_found=False, time_out=1))
         return bool(self.wait_until(confirm_or_auto, time_out=120, settle_time=0,
-                                    raise_if_not_found=False))
+                                    raise_if_not_found=False,
+                                    post_action=lambda: self.sleep(0.3)))
 
     def _duel_find_finish(self, battle_time):
         """斗技专用结算等待（119a/119b/65 实测）：胜利结算没有通用 Battle_Success/Battle_Finish

@@ -89,7 +89,8 @@ class MatchedRoomBattleMixin:
         """等首个匹配队友入房（队友名牌出现即算，御魂房间同族框）；等不到到点后
         照常尝试开局（匹配队列可能只差自己）。"""
         box = self.box_of_screen(*self.TEAM_SLOT_BOXES[0])
-        if self.wait_ocr(box=box, time_out=self.MATCH_ROOM_READY_WAIT, raise_if_not_found=False):
+        if self.wait_ocr(box=box, time_out=self.MATCH_ROOM_READY_WAIT, raise_if_not_found=False,
+                         post_action=lambda: self.sleep(0.5)):
             self.log_info("匹配队友已入房")
             self.sleep(2)
         else:
