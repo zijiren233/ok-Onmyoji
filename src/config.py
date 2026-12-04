@@ -76,7 +76,7 @@ config = {
         }
     },
     'windows': {  # PC 端游戏配置
-        'exe': ['onmyoji.exe', 'MuMuNxDevice.exe'],
+        'exe': ['onmyoji.exe', 'MuMuNxDevice.exe', 'onmyoji_future.exe'],
         # 'hwnd_class': 'UnrealWindow',  # 窗口重名时可用于精确匹配
         'interaction': ['PostMessage'],  # 后台点击方式；前台强制方案有 Pynput/PyDirect
         # 截图后端按顺序尝试：优先 WGC，失败退回 BitBlt_RenderFull
