@@ -89,6 +89,12 @@ class GateTask(BaseBattleTask):
             "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
                                    "关=点「取消」（从第 1 轮开始打）",
         })
+        # 阴界之门单轮连战耗时较长，战斗超时默认提到 600 秒（基类默认 180 秒不够用）
+        self.default_config["BattleTime"] = 600
+        self.config_type["BattleTime"] = {"min": 60, "max": 1800}
+        self.config_description["BattleTime"] = (
+            "单轮连战的战斗超时时间，默认 600 秒；打得更慢可调大，"
+            "超时该轮按失败记账继续下一轮")
         # 每日一次连战，次数与时限记账都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
                                "Humanize Enable", "Humanize Min", "Humanize Max")
@@ -158,7 +164,7 @@ class GateTask(BaseBattleTask):
         # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟
         hit = self.wait_ocr(match=re.compile('已挑战|挑战'),
                             box=self.box_of_screen(*self.ALREADY_BOX),
-                            raise_if_not_found=False, time_out=8)
+                            raise_if_not_found=False, time_out=4)
         if not hit:
             self.log_warning("主界面没等到「挑战」或「已挑战」", screenshot=True)
             return False
