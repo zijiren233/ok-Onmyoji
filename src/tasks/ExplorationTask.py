@@ -303,7 +303,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)))
 
     def _boss_entry_gone(self, time_out=2):
-        """点 Boss 后入口消失校验：入口泡仍在=只触发了跟随未开战（Boss 会移动）。"""
+        """点 Boss 后入口消失校验：入口泡仍在=该次点击未触发开战（机理未定，快失败时留证）。"""
         deadline = time.time() + time_out
         while time.time() < deadline:
             if not self.find_feature('Exploration_Final_Battle', threshold=0.7,
@@ -317,8 +317,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
         使用与合并扫描一致的 0.7 阈值；未找到 Boss、战败或超时均返回 False，胜利并完成清扫返回 True。
         点 Boss 后校验入口消失，未消失补点一次、仍不消失快速失败交外层 600s 轮询重试
-        ——Boss 会移动，点击可能只触发跟随未开战，不校验会空烧一个 BattleTime
-        （2026-12-04 实测：入口原地未动，Find_finish 180s 超时）。
+        ——点击可能未生效未开战（Boss 不移动，具体机理待留证观察），不校验会空烧一个
+        BattleTime（2026-12-04 实测：入口原地未动，Find_finish 180s 超时）。
         """
         if not self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
