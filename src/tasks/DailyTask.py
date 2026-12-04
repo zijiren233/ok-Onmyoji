@@ -29,7 +29,7 @@ class DailyTask(BaseOmjTask):
     # 自匹配 1.000、焕新 173 = 0.741（余量 0.041 偏紧）；fox 171 = Courtyard_Sign_Slip_Fox
     # 自匹配 1.000，两模板交叉不命中）。木牌随小纸人游走，用宽框搜索；三皮观察位置均在
     # x 0.21-0.32 / y 0.62-0.76，游走边界未见素材 → 框外漏检按 NEEDS LIVE 处理（宽框已放宽）。
-    # 竖排「签」字：2026-12 复核 ppocrv6 可读出单字「签」conf 0.933（175 实拍，旧结论
+    # 竖排「签」字：ppocrv6 可读出单字「签」conf 0.933（旧结论
     # 「零读出」已过时），仍走模板主链（模板分更高更稳）。
     SIGN_SLIP_BOX = (0.15, 0.50, 0.48, 0.85)
 
@@ -81,7 +81,7 @@ class DailyTask(BaseOmjTask):
             # 旧清单图标进入的是庭院事务页：点右上「日常」页签（Sign_Daily_Button 位置）
             self.click_relative(0.92, 0.22, after_sleep=1)
         # 签页内部流程素材缺失（NEEDS LIVE）：以下「一键完成 + 弹窗清理」链为旧流程保留；
-        # 一键完成圆钮/确认弹窗/领取成功横幅均无实拍（179 实为解签弹窗，非确认弹窗，
+        # 一键完成圆钮/确认弹窗/领取成功横幅均未实测（实为解签弹窗，非确认弹窗，
         # 此前「经庭院事务链佐证」的说法不成立）
 
         # 点击一键完成
@@ -141,7 +141,7 @@ class DailyTask(BaseOmjTask):
         if not self.wait_click_feature('Daily_Sign_Success', threshold=0.7,
                                         box=self.B('Daily_Sign_Success'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
-            # OCR 兜底实际读不出「成功」（2026-12 实拍：横幅艺术字仅读出「领取」1.0）——
+            # OCR 兜底实际读不出「成功」（横幅艺术字仅读出「领取」1.0）——
             # 模板主链是唯一有效判据，兜底保留仅为防御
             self.ocr_and_click("成功", box=self.B('Daily_Sign_Success'))
 
@@ -184,9 +184,9 @@ class DailyTask(BaseOmjTask):
             self.log_info("未检测到获得奖励卷轴（奖励可能已直接发放）")
 
     def _gift_list_claim(self, card):
-        """列表层直接领取每日礼包（168 实测+用户口径）：卡自有「领取」钮 @(0.19,0.435)，
+        """列表层直接领取每日礼包：卡自有「领取」钮 @(0.19,0.435)，
         每天可点，平日领的是其他资源，攒够天数才领黑蛋（卡面小字为动态倒计时
-        「N天后领御行达摩」，168 实拍时 N=15，非固定值）；无需进详情弹窗。
+        「N天后领御行达摩」，N 非固定值）；无需进详情弹窗。
         同排另三卡按钮是价格 328/12/18，须按标题列 x 收窄防误点。
         返回 True=已点到领取；False=布局异常（标题列偏移）或没点到，回落详情弹窗兜底。"""
         b = card[0]
@@ -213,7 +213,7 @@ class DailyTask(BaseOmjTask):
             return
         # 已领取置灰态（137c 实测）：底部仍保留「免费」字样(0.998)，必须先查首档「已領取」红印
         # （OCR 实测读作「領取」0.967 /「已領取」0.808，137b 负样本不命中），命中直接跳过不点免费
-        # NEEDS LIVE：「免费」可点态无实拍——169 实拍即「免费档已領取」态（首档已有红印），
+        # NEEDS LIVE：「免费」可点态未实测——即「免费档已領取」态（首档已有红印），
         # 红印正则的真负样本缺失；最坏情形=红印漏读时点置灰「免费」（无效点击，无副作用）
         if self.ocr(match=re.compile('已?[领領]取'),
                     box=self.box_of_screen(0.18, 0.40, 0.35, 0.58)):
@@ -237,7 +237,7 @@ class DailyTask(BaseOmjTask):
             return False
 
         self.ocr_and_click('礼包', box=self.B('Gift_Store'))
-        # 右侧「日常」灯笼（137a/137b 实测：旧模板 Gift_Daily 含红点，无红点仅 0.732、选中态 0.619 漏检；
+        # 右侧「日常」灯笼（旧模板 Gift_Daily 含红点，无红点仅 0.732、选中态 0.619 漏检；
         # OCR 识别「日常」在 137a=0.881 / 137b=0.999、136 负样本不命中，以旧模板作兜底）
         if not self.wait_click_ocr(match=re.compile('日常'),
                                    box=self.box_of_screen(0.88, 0.10, 1.0, 0.70),
@@ -253,7 +253,7 @@ class DailyTask(BaseOmjTask):
         card = self.wait_ocr(match=re.compile('每日礼包'), box=card_box,
                              raise_if_not_found=False, time_out=2)
         if not card:
-            # 默认子页签未展示「每日礼包」时切顶栏「全部」（137b 实测 conf=0.999，137a 负样本无）
+            # 默认子页签未展示「每日礼包」时切顶栏「全部」（conf=0.999，137a 负样本无）
             if self.wait_click_ocr(match=re.compile('^全部$'),
                                    box=self.box_of_screen(0.08, 0.09, 0.86, 0.17),
                                    raise_if_not_found=False, time_out=2, after_sleep=1):

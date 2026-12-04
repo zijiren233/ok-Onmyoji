@@ -8,7 +8,7 @@ class HuntTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动：一场打完即收工，移除无效的「挑战时限」选项
     TEAM_SESSION = True     # 寮内狩猎战是多人玩法（带协战、全寮一起打），休息/摸鱼/抖动一律不做
     # ---------- 换队：狩猎战详情页底部「队伍预设」面板 ----------
-    # 74 号实拍（1920x1080）量取：入口在页面底部「阴阳术/队伍预设/式神录」图标行，
+    # （1920x1080）量取：入口在页面底部「阴阳术/队伍预设/式神录」图标行，
     # 面板居中弹出：左栏分组（默认分组-分组7 连续可见到 y≈0.80 且可滚动）、
     # 右侧预设卡片列、底部「出战」；与觉醒/御魂选层页同一面板布局。
     _PRESET_ENTRY_BOX = (0.55, 0.92, 0.90, 1.0)     # 底部图标行整排文字（实机 OCR 会把 协战/阴阳术/队伍预设/式神录 读成一行合并文本，窄框会切断匹配——19:36 悬赏同类教训）
@@ -16,7 +16,7 @@ class HuntTask(BaseBattleTask):
     _PRESET_GROUP_BOX = (0.465, 0.33, 0.535, 0.81)  # 面板左栏分组按钮列
     _PRESET_NAME_BOX = (0.565, 0.30, 0.665, 0.72)   # 面板右侧预设卡片名称列
     _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
-    # 详情页「挑战」按钮（74 号实拍 (0.878,0.825,0.960,0.907)）；今日打完变「已挑战」（78 号）
+    # 详情页「挑战」按钮（ (0.878,0.825,0.960,0.907)）；今日打完变「已挑战」（78 号）
     DETAIL_CHALLENGE_BOX = (0.87, 0.81, 0.97, 0.92)
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
@@ -112,7 +112,7 @@ class HuntTask(BaseBattleTask):
                                         box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("找不到YinYang_Shrine")
-        # 91 实拍（1920x1080）：神社日程板「狩猎战」木牌徽标实测 (0.174-0.231, 0.399-0.492)；
+        # （1920x1080）：神社日程板「狩猎战」木牌徽标实测 (0.174-0.231, 0.399-0.492)；
         # 旧框 y0=0.49 与徽标几乎无交集，模板不完整落在搜索框内时 FeatureSet 静默返回空，
         # 兜底必失败 → 框改为完整罩住徽标并留余量（框内实匹配 0.986、寮主页负样本 0.334）
         if not self.wait_click_feature("YinYang_Hunt", threshold=0.7,
@@ -129,7 +129,7 @@ class HuntTask(BaseBattleTask):
             return False
     def battle(self):
         self.sleep(1)
-        # 今日已挑战（78 号实拍按钮位变「已挑战」）：直接按完成收尾，不再开战
+        # 今日已挑战（按钮位变「已挑战」）：直接按完成收尾，不再开战
         if self.wait_ocr(match=re.compile('已挑战'),
                          box=self.box_of_screen(*self.DETAIL_CHALLENGE_BOX),
                          raise_if_not_found=False, time_out=2):

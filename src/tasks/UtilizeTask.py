@@ -19,7 +19,7 @@ class UtilizeTask(BaseOmjTask):
         ("dec", "结界挂卡开启?", [
             ("是", [
                 ("step", "进结界 → 收取挂卡奖励"),
-                ("step", "再进挂卡页 → 识别右盘倒计时", "结界卡还在 → OCR 剩余时间记日志 → 完成（旧 UI「位置」列已废，149-151 实测）"),
+                ("step", "再进挂卡页 → 识别右盘倒计时", "结界卡还在 → OCR 剩余时间记日志 → 完成（旧 UI「位置」列已废）"),
                 ("step", "卡已用完 → 「全部」筛选 → 按配置卡种（太鼓/斗鱼）排序"),
                 ("step", "识别「结界寄养」（上四星标记）→ 点寄养位 → 确定"),
                 ("step", "Cancel_Old 取下旧卡"),
@@ -169,9 +169,9 @@ class UtilizeTask(BaseOmjTask):
                          ):
             self.log_warning("没有进入挂卡页面")
         self.sleep(0.5)
-        # 「结界卡还在」判定：旧 UI 的「位置」列已不存在（149-151 实测全帧无该词，误判会导致
+        # 「结界卡还在」判定：旧 UI 的「位置」列已不存在（全帧无该词，误判会导致
         # 在挂的卡被重挂路径白白替换）；改识别右盘当前挂卡的剩余倒计时 HH:MM:SS
-        # （149 实测「斗鱼 20:56:57」@y≈0.38，时间文本落在下方专用提取框内）
+        # （「斗鱼 20:56:57」@y≈0.38，时间文本落在下方专用提取框内）
         if self.wait_ocr(match=re.compile(r'\d{2}:\d{2}:\d{2}'),
                          box=self.box_of_screen(0.52, 0.33, 0.82, 0.50),
                          raise_if_not_found=False, time_out=3):
@@ -190,7 +190,7 @@ class UtilizeTask(BaseOmjTask):
                                    time_out=2,
                                    box=self.box_of_screen(0.13, 0.12, 0.42, 0.22),
                                    raise_if_not_found=False, ):
-            # NEEDS LIVE：下拉展开态无实拍——该框平时与卡片列表区重叠（150 列表态框内
+            # NEEDS LIVE：下拉展开态未实测——该框平时与卡片列表区重叠（150 列表态框内
             # 全是卡片文本），依赖点「全部」后下拉确实展开于此，实机复核一次展开位置
             self.wait_click_ocr(match=re.compile(self.config["Card Rule"]),
                                 time_out=3,
@@ -199,8 +199,8 @@ class UtilizeTask(BaseOmjTask):
             self.sleep(1)
             self.click_relative(0.26, 0.32)
             self.sleep(1)
-            # 149/151 实测行主体 y≈0.83-0.87 c(0.537,0.845)：旧框 (0.44,0.7,0.54,0.78) 全偏恒空，
-            # 「点寄养位→确定」子流程不可达（2026-12 真实素材复核修复）
+            # 行主体 y≈0.83-0.87 c(0.537,0.845)：旧框 (0.44,0.7,0.54,0.78) 全偏恒空，
+            # 「点寄养位→确定」子流程不可达（实测复核修复）
             if res := self.ocr(match="结界寄养", box=self.box_of_screen(0.40, 0.79, 0.70, 0.90)):
                 self.log_info(f"OCR result: {res}")
                 self.log_info(f"找到{res}")
@@ -227,7 +227,7 @@ class UtilizeTask(BaseOmjTask):
         if not self.wait_click_feature('Kekkai_Utilize', threshold=0.7,
                                        box=self.box_of_screen(0.43, 0.36, 0.53, 0.6),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            # 140 实测该模板 0.766 余量紧（动态达摩/花瓣遮挡旗帜会掉下阈值），OCR「式神育」兜底
+            # 该模板 0.766 余量紧（动态达摩/花瓣遮挡旗帜会掉下阈值），OCR「式神育」兜底
             if not self.ocr_and_click(['式神育'], box=self.box_of_screen(0.43, 0.36, 0.53, 0.6), time_out=3):
                 self.log_warning("没有进入寄养")
                 return False

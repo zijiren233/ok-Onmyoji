@@ -29,7 +29,7 @@ def _run_ocr_direct(self):
     """诊断 OCR 后台直跑（与连接弹层 ocr_log 同款线程路径），不排 executor 队列。
 
     旧实现经 submit_call 提交到 executor：任务运行中 job 排到整场任务结束才轮到，
-    按钮禁用表现为「卡住」（2026-12-04 用户实机反馈）；「截图」按钮因走
+    按钮禁用表现为「卡住」；「截图」按钮因走
     diagnostics.capture_screenshot 的后台线程而不受影响——本补丁让 OCR 同权。"""
     import threading
 

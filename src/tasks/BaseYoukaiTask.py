@@ -16,15 +16,15 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
     - 场景=妖气探索页点副本位创建队伍（原链最稳）；
     - 大厅=庭院底栏「组队」进大厅左列选 HUB_ITEM 建队（163 两列弹窗实测：
       无副本/难度列、无「取消」钮，与御魂三列 156/159 不同版式）；
-    - 智能匹配=大厅选 HUB_ITEM 后点「自动匹配」（188/189 实测），加入别人的
-      队伍以队员身份等房主开打（114 实拍约 5 分钟自动开始），绝不邀请好友。
+    - 智能匹配=大厅选 HUB_ITEM 后点「自动匹配」，加入别人的
+      队伍以队员身份等房主开打（约 5 分钟自动开始），绝不邀请好友。
     大厅/匹配路任一步失败即结束不回落；仅队长模式生效，单人/队员不受影响。
     """
 
     # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""
     ENTRY_RECT: tuple[float, float, float, float] | None = None
-    # 组队大厅左列目标项名（188/189 实测：金币/经验妖怪均为无二级菜单项，
+    # 组队大厅左列目标项名（金币/经验妖怪均为无二级菜单项，
     # 选中标题 y 0.214 与御魂/觉醒同位）
     HUB_ITEM: str = ""
     # 运行小结标题：子类可覆盖
@@ -48,7 +48,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
     # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房；
     # 与组件默认 AUTO_MATCH_TIMEOUT、石距/年兽「匹配等待上限」默认 120 同口径）
     MATCH_WAIT_SECONDS = 120
-    # 匹配房间约 5 分钟自动开始（114 实拍 04分52秒后自动开始），留 1 分钟余量
+    # 匹配房间约 5 分钟自动开始（04分52秒后自动开始），留 1 分钟余量
     MATCH_ROOM_AUTO_START_TIMEOUT = 336
 
     def __init__(self, *args, **kwargs):
@@ -67,7 +67,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）；"
-                        "邀请面板无「最近」页签（52 实拍），选「最近」时直接按列表顺序搜",
+                        "邀请面板无「最近」页签，选「最近」时直接按列表顺序搜",
             "Preset Enable": "预设御魂：妖气组队页面没有「队伍预设」面板，协战准备界面的预设也不会替换御魂；"
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不拿错误御魂硬打",
@@ -406,7 +406,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         return self._hub_create_dialog()
 
     def _hub_create_dialog(self) -> bool:
-        """两列创建弹窗（163 实测：无副本/难度列、标题 y0.254、创建钮 (0.533,0.714)、
+        """两列创建弹窗（无副本/难度列、标题 y0.254、创建钮 (0.533,0.714)、
         无取消钮），TeamHubNavigator.create_team 的三列继承校验覆盖不了 → 本基类
         自实现：权限「不公开(仅邀请)」默认已勾（勾图标本体读不出 ✅ 前缀，蓝勾像素
         主判据），未勾补点一次并复核；点创建后等「协战队伍」房间落位（191 房间同位）。
@@ -436,7 +436,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         return True
 
     def _hub_match_room(self) -> bool:
-        """智能匹配路：点「自动匹配」（188/189 实测按钮 (0.617,0.869)）→ 回主页等匹配
+        """智能匹配路：点「自动匹配」（按钮 (0.617,0.869)）→ 回主页等匹配
         成功自动进房（190 匹配横幅），进房即别人队伍的队员。
         匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
         此处不得重复导航），返回 True=已进房间。"""
@@ -444,7 +444,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
 
     def _matched_battle_loop(self) -> bool:
         """匹配路队长循环（实为队员语义）：首轮经大厅匹配进房，之后每场等房主开打
-        （匹配房间约 5 分钟自动开始，114 实拍 04分52秒后自动开始；准备页「预设|加成」
+        （匹配房间约 5 分钟自动开始， 04分52秒后自动开始；准备页「预设|加成」
         竖签出现=开打）→ 点准备跟随 → 等独立结算。与建队路的「邀请好友+确认到位 AND」
         语义完全不同。收队 Back_Home 退出别人的房间。"""
         self.count = 1

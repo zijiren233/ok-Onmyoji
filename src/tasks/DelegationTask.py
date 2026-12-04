@@ -14,10 +14,10 @@ class DelegationTask(BaseOmjTask):
 - 派团流程：点任务 → 「召回」在=未完成跳过；「跳过」动画 → 仍派团后上滑；正常 → 一键选择 → 出发。
   派团链任一最终环节失败即结束任务（失败即败），绝不静默跳过后报成功。
 - 未配置任何委派 → 直接完成（只收不派）。
-## NEEDS LIVE（2026-12 盘点）
-委派面板内部触点无实拍：「召回/返回/跳过」判定框、确认弹窗「完成」、「顺利/达成」结算、
+## NEEDS LIVE（盘点）
+委派面板内部触点未实测：「召回/返回/跳过」判定框、确认弹窗「完成」、「顺利/达成」结算、
 「式神委派」面板入口、「一键|选择」、「出发」各框均为通用版式推断；「完成」按钮正判需
-已完成委派实拍。点任务主链与标题/任务列（138 实拍）已验证。"""
+点任务主链与标题/任务列已验证。"""
     FLOW_CHART = [
         ("start", "启动：日常-式神委派"),
         ("step", "进探索 → 底栏「式神委派」入口（模板优先，OCR 兜底）"),
@@ -188,7 +188,7 @@ class DelegationTask(BaseOmjTask):
                 self.click_relative(0.47, 0.91)
                 self.sleep(0.5)
         if self.wait_ocr(match=re.compile("式神|委派"),
-                         box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):  # 138实测标题「式神委派」右缘至~0.23，旧值0.17切掉「委派」
+                         box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):  # 标题「式神委派」右缘至~0.23，旧值0.17切掉「委派」
             self.log_info("回到式神委派页面")
         self.log_info('检查是否有已完成的委派')
         self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
@@ -212,7 +212,7 @@ class DelegationTask(BaseOmjTask):
                 self.snapshot('委派-未找到顺利达成结算')
                 self.log_warning("找不到「顺利/达成」结算")
             if not self.wait_ocr(match=re.compile("式神|委派"),time_out=6,
-                                 box=self.box_of_screen(0, 0, 0.24, 0.1),  # 与 :182/:227 同页判定统一框，138实测完整罩住「式神委派」
+                                 box=self.box_of_screen(0, 0, 0.24, 0.1),  # 与 :182/:227 同页判定统一框，完整罩住「式神委派」
                                  raise_if_not_found=False):
                 self.log_warning("没有回到式神委派")
                 return False

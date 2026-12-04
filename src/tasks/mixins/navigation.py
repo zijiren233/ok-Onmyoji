@@ -81,7 +81,7 @@ class HomeNavMixin:
             return False
         elif self.home_ui == 2:
             self.sleep(1)
-            # 搜索框罩住整个町中招牌（79 实测 (0.775-0.82, 0.44-0.56)），模板为整块木牌裁片
+            # 搜索框罩住整个町中招牌（ (0.775-0.82, 0.44-0.56)），模板为整块木牌裁片
             if hit := self.find_one('Fox_Home_Town', threshold=0.75,
                                     box=self.box_of_screen(0.74, 0.41, 0.86, 0.58)):
                 self.click_box(hit, after_sleep=1)

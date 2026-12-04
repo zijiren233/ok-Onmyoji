@@ -85,7 +85,7 @@ class SecretTask(BaseBattleTask):
                                  box=self.box_of_screen(0.40, 0.88, 0.49, 0.99),
                                  raise_if_not_found=False, time_out=2, after_sleep=1):
             self.log_info("探索 OCR 兜底点击秘闻副本")
-        # 34 实测标题「秘闻副本」(0.123,0.037,0.227,0.094)，原 x2=0.17 会截断「副本」
+        # 标题「秘闻副本」(0.123,0.037,0.227,0.094)，原 x2=0.17 会截断「副本」
         if self.wait_ocr(match=re.compile("秘闻|副本"),
                                    time_out=6,
                                    box=self.box_of_screen(0, 0, 0.25, 0.12)):
@@ -96,7 +96,7 @@ class SecretTask(BaseBattleTask):
             self._swipe(0.36, 0.3,0.37, 0.81,0.2)
             self.sleep(1)
             self.click_relative(0.22, 0.24)
-            # 34 实测「进入」(0.900,0.855,0.963,0.923)
+            # 「进入」(0.900,0.855,0.963,0.923)
             if self.wait_click_ocr(match=re.compile("进入"),
                                 box=self.box_of_screen(0.87, 0.82, 0.98, 0.95),
                                 raise_if_not_found=False,

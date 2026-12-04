@@ -260,7 +260,7 @@ class RealmRaidTask(BaseBattleTask):
                     # 暂存本轮冷却标记并立即清除，函数返回前再写回供外层调用方读取
                     paused = bool(self.personal_wait_refresh)
                     self.personal_wait_refresh = False
-                # 突破页右上角红叉常态可见（126/127/41 实测 0.952 首帧即中），保守缩窗减少异常页等待
+                # 突破页右上角红叉常态可见（0.952 首帧即中），保守缩窗减少异常页等待
                 self.wait_click_feature("Cancel_Old", time_out=1.2,
                                         threshold=0.8,
                                         box=self.box_of_screen(0.91, 0.13, 0.97, 0.23),
@@ -310,12 +310,11 @@ class RealmRaidTask(BaseBattleTask):
 
     # ---------- 换队：突破页右下角「队伍预设」面板 ----------
     # 个人页与寮页共用相同布局：入口在右下角，左栏为分组列表，右侧为可滚动预设卡片列，底部为「出战」按钮
-    # （41b 个人页面板实测 1920x1080，2026-12-03 逐项核对；寮页面板无独立实拍、几何由 43
-    # 确认弹窗同构旁证——42 号实拍未开面板，此前注释误记为 42 实测）；
+    # （个人页面板实测 1920x1080；寮页面板无独立实测、几何由确认弹窗同构旁证）；
     # 突破阵容独立锁定，须用该面板换队（出战时同时替换御魂和队伍），需停留在个人页或寮页
     _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
     _PRESET_ENTRY_POINT = (0.955, 0.805)   # 有效入口固定坐标，避免 OCR 框偏低导致点击失效
-    # 左栏分组列覆盖整列（默认分组~分组7，41b 实测 y=0.285~0.705 均 conf 1.0；旧 y1=0.46 会截断分组4及以下）
+    # 左栏分组列覆盖整列（默认分组~分组7，y=0.285~0.705 均 conf 1.0；旧 y1=0.46 会截断分组4及以下）
     _PRESET_GROUP_BOX = (0.49, 0.25, 0.59, 0.78)
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
@@ -349,7 +348,7 @@ class RealmRaidTask(BaseBattleTask):
         41b/43/129c 实测模板分跌到 0.36~0.48 且同框 OCR 读不到标题）。
         旁证一：同框 OCR「结界突破」（非遮挡帧 conf 0.999）；
         旁证二：右上票数 HUD「N/N」（41b/129c 实证横幅遮挡期间个人页仍稳定可读）；
-        旁证三：右侧「个人」+「阴阳寮」页签组合（寮页无右上票数 HUD，43 实证横幅遮挡寮页标题时兜底，
+        旁证三：右侧「个人」+「阴阳寮」页签组合（寮页无右上票数 HUD；横幅遮挡寮页标题时兜底，
         10/10 突破正样本 conf 0.999~1.0，跨页零误触）。"""
         if self.wait_feature('RealmRaid_Feature', threshold=0.7,
                              box=self.box_of_screen(0.40, 0, 0.65, 0.25),
@@ -617,7 +616,7 @@ class RealmRaidTask(BaseBattleTask):
         if not self.wait_click_ocr(match=re.compile(r'刷新(?!\s*[\d:])'), box=box,
                                    raise_if_not_found=False, time_out=4, after_sleep=1.2):
             return False
-        # 点刷新后先弹确认弹窗，正文含「确定」（129a 实测），搜索框收紧到按钮行并精确锚定 ^确定$
+        # 点刷新后先弹确认弹窗，正文含「确定」，搜索框收紧到按钮行并精确锚定 ^确定$
         confirmed = self.ocr_and_click('^确定$', box=self.box_of_screen(0.35, 0.54, 0.70, 0.72), time_out=5)
         if not confirmed:
             # 未见到确认弹窗时复核按钮是否已进入冷却倒计时，排除「未生效却误重置盘面」
@@ -905,7 +904,7 @@ class RealmRaidTask(BaseBattleTask):
         if res == 1:
             state.retry = 0
             state.refreshed_once = False
-            # 三连胜奖励弹窗打完即查（194 实拍：聚宝盆无按钮、底部同位「点击屏幕继续」、
+            # 三连胜奖励弹窗打完即查（聚宝盆无按钮、底部同位「点击屏幕继续」、
             # 背景透明露出突破页右上红 X）——不按 count 预判第几胜：败场/保级退战会让
             # count 与连胜脱钩。首探 0.7s 耐性探测封「tip 空窗竞态」（结算点掉到弹窗
             # 渲染之间 tip_gone 可能抢跑判消，弹窗泄漏会毒化下一轮盘面扫描）；耗尽自动

@@ -270,7 +270,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         每轮先走弹窗收口阶梯（获得奖励卷轴/点击屏幕继续——弹窗盖屏时纸人模板只会有
         幻影匹配），再扫纸人；点击后按同位校验是否消失，未消失补点一次（同点怪补点
         模式；若扫到的是下一个纸人则位置不同，不会误补）。超时未确认落地页 snapshot
-        留证（2026-12-04 实测弹窗遮挡曾卡到 Back_Home 兜底）。"""
+        留证（弹窗遮挡曾卡到 Back_Home 兜底）。"""
         deadline = time.time() + 15
         chest_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
         clicks = 0
@@ -297,7 +297,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
     def _explore_final_battle_probe(self):
         """Boss 单帧探测（供 600s 轮询条件用）：条件里直接跑等待型点击会以 ~3s/轮
-        满速大框模板自旋、击穿外层 0.5s 节流（2026-12-04 效率复核）；命中后由调用方
+        满速大框模板自旋、击穿外层 0.5s 节流；命中后由调用方
         进入完整战斗链。"""
         return bool(self.find_feature('Exploration_Final_Battle', threshold=0.7,
                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)))
@@ -317,8 +317,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
         使用与合并扫描一致的 0.7 阈值；未找到 Boss、战败或超时均返回 False，胜利并完成清扫返回 True。
         点 Boss 后校验入口消失，未消失补点一次、仍不消失快速失败交外层 600s 轮询重试
-        ——点击可能未生效未开战（Boss 不移动，具体机理待留证观察），不校验会空烧一个
-        BattleTime（2026-12-04 实测：入口原地未动，Find_finish 180s 超时）。
+        ——点击可能未生效未开战（Boss 不移动，具体机理待观察），不校验会空烧一个
+        BattleTime。
         """
         if not self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),

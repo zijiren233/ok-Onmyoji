@@ -12,7 +12,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
     队长结束走 Back_Home、单人结算走 Treasure 双识别。
     队长组队入口三路：场景=御魂选层页点「组队」（默认，进大厅自动预选目标，
     157/158/159 实证）；大厅=庭院底栏「组队」进大厅左列选御魂+层建队（154-156/
-    164-167 实证交互机制）；智能匹配=大厅选御魂+层后点「智能匹配」（166 实测
+    164-167 实证交互机制）；智能匹配=大厅选御魂+层后点「智能匹配」（
     按钮文案），加入别人的队伍、以队员身份等房主开打（匹配成功后不再是队长，
     邀请/等好友 AND 语义整体不适用）。
     庭院加成能力来自 BuffBattleTask 混入的 HomeBuffMixin（不再逐任务显式声明，
@@ -23,7 +23,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
 
     # 智能匹配路：匹配进房确认等待（防 auto_match 提前返回时的防御复核）
     MATCH_ROOM_ENTER_TIMEOUT = 30
-    # 匹配房间约 5 分钟自动开始（114 实拍 04分52秒后自动开始），留 1 分钟余量
+    # 匹配房间约 5 分钟自动开始（04分52秒后自动开始），留 1 分钟余量
     MATCH_ROOM_AUTO_START_TIMEOUT = 336
     # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房；
     # 与组件默认 AUTO_MATCH_TIMEOUT、石距/年兽「匹配等待上限」默认 120 同口径）
@@ -367,7 +367,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
     def _wait_matched_room_start(self):
         """匹配路等开打两段确认：先确认已进匹配房间（「协战队伍」标题出现——
         auto_match 返回成功时房间应已在，这里只做防御复核），再等标题消失=
-        房主已开打（匹配房间约 5 分钟自动开始，114 实拍 04分52秒后自动开始；
+        房主已开打（匹配房间约 5 分钟自动开始， 04分52秒后自动开始；
         战斗/准备流程中房间标题不在）。超时（含房主解散房间）留证失败收队。"""
         title_box = self.box_of_screen(*self.ROOM_TITLE_BOX)
         rx = re.compile(self.ROOM_TITLE_PATTERN)

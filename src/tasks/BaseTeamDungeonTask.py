@@ -29,7 +29,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
 
     # 子类按副本覆盖的差异参数
     LOCK_BOX: tuple[float, float, float, float] = (0.01, 0.88, 0.05, 0.95)
-    # 协战房间「+」空位逐位点击点（55 号实拍：第 1 位 c≈(0.504,0.354)、第 2 位 c≈(0.831,0.350)，
+    # 协战房间「+」空位逐位点击点（第 1 位 c≈(0.504,0.354)、第 2 位 c≈(0.831,0.350)，
     # 共用一点会把第 2 次邀请点在队友 1 头像上）
     INVITE_SLOT_POINTS: tuple[tuple[float, float], ...] = ((0.50, 0.35), (0.83, 0.35))
     INVITE_CONFIRM_BOXES: tuple[tuple[float, float, float, float], ...] = (
@@ -42,7 +42,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     )
     TEAM_WAIT_TIMEOUT: int = 30
     ALONE_INITIAL_LOCK: bool = True
-    # 队长模式结束确认弹窗的「确定」按钮区（实拍复核放宽：按钮行 y 0.55-0.66、x 0.53-0.66）
+    # 队长模式结束确认弹窗的「确定」按钮区（复核放宽：按钮行 y 0.55-0.66、x 0.53-0.66）
     EXIT_CONFIRM_BOX: tuple[float, float, float, float] = (0.53, 0.55, 0.66, 0.66)
     # 战斗界面左下技能条（妖术|普攻）——准备链的「已直接开战」判据框
     # （妖术/普攻仅战斗内存在；房间底栏「自动挑战」含「自动」二字必须避开）
@@ -70,7 +70,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）；"
-                        "邀请面板无「最近」页签（52 实拍），选「最近」时直接按列表顺序搜",
+                        "邀请面板无「最近」页签，选「最近」时直接按列表顺序搜",
             "Preset Enable": "预设换队：单人模式进副本选层页后按队伍名在「队伍预设」选队出战"
                              "（同时替换御魂和队伍），换队失败即结束任务；"
                              "队长/队员模式在任务开始时按队伍名于式神录应用御魂"
@@ -91,7 +91,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
 
     # ── 匹配/协战房间战斗链几何（55/114/193 房间同族实测 + 真蛇上游移植同框，
     #    原 BaseTeamDungeonTask/TrueOrochiTask/matched_room 三处重声明，单源化） ──
-    ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue 193 实测 0.965）
+    ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue conf 0.965）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)            # 准备页「准备」按钮（右下，上游同框）
     AUTO_READY_BOX = (0.83, 0.57, 0.99, 0.72)       # 准备页「自动准备」按钮（「准备」上方，上游同框）
 
@@ -156,7 +156,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     # 底部「出战」；面板不遮住入口行（见素材 27/31「面板打开」截图，1920x1080）。
     PANEL_ENTRY_BOX: tuple[float, float, float, float] = (0.56, 0.84, 0.66, 0.90)   # 底部「队伍预设」文字
     PANEL_ENTRY_POINT: tuple[float, float] = (0.61, 0.81)    # 入口图标中心（OCR 框偏低，点图标不点文字框）
-    # 面板左栏分组按钮列（补10 实拍：分组列连续可见到 y≈0.78 且可滚动，y1 0.47 会漏 分组5-8）
+    # 面板左栏分组按钮列（分组列连续可见到 y≈0.78 且可滚动，y1 0.47 会漏 分组5-8）
     PANEL_GROUP_BOX: tuple[float, float, float, float] = (0.315, 0.21, 0.41, 0.81)
     PANEL_NAME_BOX: tuple[float, float, float, float] = (0.43, 0.215, 0.625, 0.685) # 面板右侧预设卡片名称列
     PANEL_GO_BOX: tuple[float, float, float, float] = (0.52, 0.66, 0.625, 0.745)    # 面板底部「出战」按钮
@@ -277,7 +277,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
 
     def _exit_with_back_confirm(self, confirm_box):
         """点 Back → 确认弹窗 → Home_Button 回主页。场景退出弹窗用字是「确认」、
-        战斗内退出是「确定」（素材 60/61 实测），两字都点。"""
+        战斗内退出是「确定」，两字都点。"""
         if not self.wait_click_feature('Back', threshold=0.7,
                                        box=self.B('Back'),
                                        raise_if_not_found=False, time_out=5, after_sleep=1):

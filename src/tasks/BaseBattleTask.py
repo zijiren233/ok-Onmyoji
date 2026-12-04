@@ -296,7 +296,7 @@ class BaseBattleTask(BaseOmjTask):
             return False
         self.sleep(1)
 
-        # 38/39 实测卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
+        # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
         name_box = self.B('Home_Shikigami_Group_Name')
         group_box = self.B('Home_Shikigami_Group')
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
@@ -324,7 +324,7 @@ class BaseBattleTask(BaseOmjTask):
 
         target = search_current_view()
         if target is None:
-            # 38/39 实测右栏单屏可显示 8 个分组：按 OCR 分组名逐个切换，翻页无新分组即停
+            # 右栏单屏可显示 8 个分组：按 OCR 分组名逐个切换，翻页无新分组即停
             visited_groups = set()
             for _round in range(4):
                 gboxes = sorted(self.ocr(box=group_box) or [], key=lambda b: b.y)
@@ -352,10 +352,10 @@ class BaseBattleTask(BaseOmjTask):
         found = target is not None
         if found:
             h = self.frame.shape[0]
-            # 点击队伍卡片右侧的「应用御魂」图标（38 实测三图标 ⇅/☰/御魂↘ 最右一个 x=0.762~0.788，中心 0.775）
+            # 点击队伍卡片右侧的「应用御魂」图标（三图标 ⇅/☰/御魂↘ 最右一个 x=0.762~0.788，中心 0.775）
             self.click_relative(0.775, (target.y + target.height / 2) / h)
             self.sleep(0.5)
-            for i in range(2):  # 确认弹窗可能连续弹出两次（「即将更换…的预设御魂」取消/确定，40 实测确定框在 0.48~0.68, 0.54~0.70）
+            for i in range(2):  # 确认弹窗可能连续弹出两次（「即将更换…的预设御魂」取消/确定，确定框在 0.48~0.68, 0.54~0.70）
                 if not self.wait_click_ocr(match=re.compile('^确定$'),
                                            box=self.box_of_screen(0.48, 0.54, 0.68, 0.70),
                                            time_out=2 if i == 0 else 1,
@@ -426,7 +426,7 @@ class BaseBattleTask(BaseOmjTask):
                                   after_sleep=0.5, what="奖励弹窗",
                                   tip=None, tip_box=None, click_rect=None):
         """以「点击屏幕继续」tip 为门逐屏点掉结算追加弹窗（Bondling 奖励碗/突破三连胜
-        聚宝盆等同位第二屏，194 实拍：无按钮、点任意处关闭）。
+        聚宝盆等同位第二屏，无按钮、点任意处关闭）。
 
         probe_time_out=0 单帧探测（调用方刚确认过 tip 状态）；>0 首轮等 tip 渲染——
         结算点掉到弹窗渲染之间有空白期，tip_gone 可能抢跑（空窗竞态），耐性探测封洞。
@@ -478,7 +478,7 @@ class BaseBattleTask(BaseOmjTask):
                     self.log_info("已点击结算继续提示")
                     return True
                 # 补点只走底部：提示仍在多半是透明背景的第二屏（如突破三连胜奖励
-                # 弹窗，194 实拍）——右上区会露出宿主页的红 X 关闭钮，点中即退页
+                # 弹窗）——右上区会露出宿主页的红 X 关闭钮，点中即退页
                 self.log_info("结算提示仍在（可能有奖励弹窗等第二屏），补点一次")
                 self.sleep(0.5)
                 self.click_rect_random((0.49, 0.89, 0.97, 0.96))
@@ -537,7 +537,7 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     self.log_info("已点击结算画面")
                     return True
-            # 结算常驻文字（66/67 实测 '通关时间00:23' center (0.172,0.765)，旧框 y0=0.77 拦腰切断），单帧识别；
+            # 结算常驻文字（ '通关时间00:23' center (0.172,0.765)，旧框 y0=0.77 拦腰切断），单帧识别；
             # 奇数轮才扫（结算页停留数秒，最坏 +0.2s 识别延迟），战斗常态整场不存在结算画面，省一半 OCR 推理
             if rounds % 2 and self.ocr(match=re.compile("通关|时间"), box=self.box_of_screen(0.04, 0.71, 0.30, 0.92)):
                 self.sleep(1)

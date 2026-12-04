@@ -11,18 +11,18 @@ class CourtyardAffairTask(BaseOmjTask):
 一键完成 → 清完成链弹窗（解签/签到等）→ 领取成功 → 手动关闭庭院事务页返回主页。
 ## 要点
 - 入口为庭院里悬浮的金框清单图标（Home_Sign 旧素材），位置随小纸人游走，搜索框放宽
-  到整个庭院区；用户口径「点进去过一次后图标就没了（可能完成态隐藏）」，因此入口未出现
+  到整个庭院区；「点进去过一次后图标就没了（可能完成态隐藏）」，因此入口未出现
   时按「已进入过/已完成」保守跳过，不算失败、不误点。
-- 词条刷新：OCR 读「任务类型」行（172/177 实测 conf 0.96+），包含配置关键字即停；
-  刷新按钮 Courtyard_Refresh（172/177/178 实测 1.000，全部完成态 185 不命中），
+- 词条刷新：OCR 读「任务类型」行（conf 0.96+），包含配置关键字即停；
+  刷新按钮 Courtyard_Refresh（全部完成态不命中），
   刷到匹配或次数上限为止。
-- 一键完成可能弹确认弹窗（178 实测「取消/确认」版式）：默认按「取消」处理——保留
+- 一键完成可能弹确认弹窗（「取消/确认」版式）：默认按「取消」处理——保留
   未完成的道具类任务（如经验酒壶口径），取消后复核回到庭院事务页；可配置「确认」。
   弹窗出现条件与任务状态相关（NEEDS LIVE：无道具不足类任务时是否弹未实证）。
-- 完成链弹窗依次清理：解签（179 实测 conf 1.0）→「点击空白处关闭」（179/180 实测
+- 完成链弹窗依次清理：解签 →「点击空白处关闭」（
   conf 1.0）→ 领取成功横幅（模板 0.972）→ 右上关闭钮；领取成功后回到庭院事务页，
-  最后必须手动点左上返回箭头关闭（Back 模板 172/185 实测 0.995）并复核主页。
-- 全部完成态（185 实测）：右列「已完成」红印 OCR conf 0.98 且行内「完成」按钮消失；
+  最后必须手动点左上返回箭头关闭（Back 模板 conf 0.995）并复核主页。
+- 全部完成态：右列「已完成」红印 OCR conf 0.98 且行内「完成」按钮消失；
   识别后按游戏日（0 点换日）记账，当日不再重复进入。"""
     FLOW_CHART = [
         ("start", "启动：日常-庭院事务"),
@@ -70,7 +70,7 @@ class CourtyardAffairTask(BaseOmjTask):
     REFRESH_BOX = (0.65, 0.50, 0.82, 0.70)    # 词条刷新按钮（172/177/178 = 1.000）
     ONE_KEY_BOX = (0.80, 0.80, 1.0, 1.0)      # 右下「一键完成」圆钮（Sign_Button 0.895）
     CONFIRM_DIALOG_BOX = (0.30, 0.50, 0.72, 0.68)  # 178 确认弹窗按钮带（取消 conf 1.0）
-    CONFIRM_CANCEL_BOX = (0.33, 0.53, 0.50, 0.66)  # 弹窗左钮「取消」（178 实测中心 0.418,0.589）
+    CONFIRM_CANCEL_BOX = (0.33, 0.53, 0.50, 0.66)  # 弹窗左钮「取消」（中心 0.418,0.589）
     CONFIRM_OK_BOX = (0.50, 0.53, 0.68, 0.66)  # 弹窗右钮「确认|确定」
     CLOSE_HINT_BOX = (0.38, 0.92, 0.64, 1.0)   # 「点击空白处关闭」提示（179/180 conf 1.0）
     CLOSE_HINT_POINT = (0.501, 0.963)          # 提示文字中心 = 空白关闭点（实测 center）
@@ -111,7 +111,7 @@ class CourtyardAffairTask(BaseOmjTask):
                 self.log_warning("回主页失败")
                 return False
             if not self._open_affairs_page():
-                # 入口图标「点进去过一次后就没了」（用户口径）→ 保守跳过，不记失败
+                # 入口图标「点进去过一次后就没了」→ 保守跳过，不记失败
                 self.log_info("庭院事务入口未出现（已进入过/已完成或小纸人不在视野），跳过")
                 return True
             if not self._wait_affairs_page():
@@ -156,7 +156,7 @@ class CourtyardAffairTask(BaseOmjTask):
         return False
 
     def _close_affairs_page(self):
-        """庭院事务页需手动关闭：点左上返回箭头并复核主页（用户强调，172/185 实测）。"""
+        """庭院事务页需手动关闭：点左上返回箭头并复核主页。"""
         if not self.wait_click_feature('Back', threshold=0.7,
                                        box=self.box_of_screen(*self.BACK_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1.5):
@@ -170,7 +170,7 @@ class CourtyardAffairTask(BaseOmjTask):
 
     # ---------- 完成态 ----------
     def _is_all_complete(self):
-        """全部完成判据（185 实测双条件）：右列无「完成」按钮 且 出现「已完成」红印。
+        """全部完成判据（双条件）：右列无「完成」按钮 且 出现「已完成」红印。
         只有一者时不认定（部分完成页两者可能并存），照常走一键完成收尾。"""
         has_done_btn = bool(self.ocr(match=re.compile('^完成$'),
                                      box=self.box_of_screen(*self.ROW_DONE_BTN_BOX)))
@@ -223,7 +223,7 @@ class CourtyardAffairTask(BaseOmjTask):
             self.log_warning("一键完成按钮不在（页面状态异常）")
             return False
         self.log_info("已点击一键完成")
-        # 确认弹窗（178 实测「取消/确认」；出现条件 NEEDS LIVE——可能与存在不可完成的道具任务有关）
+        # 确认弹窗（「取消/确认」；出现条件 NEEDS LIVE——可能与存在不可完成的道具任务有关）
         if self.wait_ocr(match=re.compile('取消|确认|确定'),
                          box=self.box_of_screen(*self.CONFIRM_DIALOG_BOX),
                          raise_if_not_found=False, time_out=3):
@@ -243,7 +243,7 @@ class CourtyardAffairTask(BaseOmjTask):
 
     # ---------- 完成链弹窗 ----------
     def _clear_popups(self):
-        """清完成链各种弹窗（用户口径「完成后弹出各种东西，比如有签到」）：
+        """清完成链各种弹窗（「完成后弹出各种东西，比如有签到」）：
         解签（179）→「点击空白处关闭」→ 领取成功横幅（180）→ 右上关闭钮；
         循环出口 = 回到庭院事务页标题可见。兜底空白点取提示文字中心（页脚空白区）。"""
         for _ in range(10):
@@ -256,7 +256,7 @@ class CourtyardAffairTask(BaseOmjTask):
             if self.ocr_and_click(['空白'], box=self.box_of_screen(*self.CLOSE_HINT_BOX),
                                   time_out=1.5):
                 continue
-            # 领取成功横幅（180 实测 0.972）：横幅本身不可点，点页脚空白关闭
+            # 领取成功横幅（0.972）：横幅本身不可点，点页脚空白关闭
             if self.find_one('Daily_Sign_Success', threshold=0.7,
                              box=self.box_of_screen(*self.SUCCESS_BANNER_BOX)):
                 self.click_relative(*self.CLOSE_HINT_POINT, after_sleep=1.5)

@@ -165,14 +165,14 @@ class BondlingTask(BaseBattleTask):
     SETTINGS_MINIMAL_POS = (0.618, 0.236)
     SETTINGS_AUTO_TRACK = (0.599, 0.286, 0.616, 0.306)
     SETTINGS_AUTO_POS = (0.618, 0.296)
-    # 选择默认结契式盘：点的是每个盘子右上角的圆圈单选钮（非盘体，2026-12-03 用户口径；
+    # 选择默认结契式盘：点的是每个盘子右上角的圆圈单选钮（非盘体；
     # 圆心实测 144a/144b/144c/145 四帧一致 ≈(0.420/0.529/0.637, 0.418)，点半径 25px）
     SETTINGS_PLATE_POS = {
         "低级盘子": (0.420, 0.418),            # 百物式盘
         "中级盘子": (0.529, 0.418),            # 千咒式盘
         "高级盘子": (0.637, 0.418),            # 万象式盘
     }
-    SETTINGS_PLATE_INSUFFICIENT_BOX = (0.30, 0.27, 0.80, 0.40)  # 「XX式盘不足」toast 带（145 实测 y≈0.30-0.36）
+    SETTINGS_PLATE_INSUFFICIENT_BOX = (0.30, 0.27, 0.80, 0.40)  # 「XX式盘不足」toast 带（y≈0.30-0.36）
     SETTINGS_CONT_YES = (0.411, 0.675)         # 连续使用式盘(最多10次)至结契成功：是
     SETTINGS_CONT_NO = (0.569, 0.675)          # 连续使用式盘至结契成功：否（百物最多10次/千咒最多5次/万象无此项）
     SETTINGS_BOND_YES = (0.411, 0.805)         # 优先连接羁绊式神：是
@@ -517,7 +517,7 @@ class BondlingTask(BaseBattleTask):
             # 「挑战/开战」（102/44 实证同框文案），结契页已就地确认，不再重复等一次同信号
             # 一进结契页 fast-path：盘子为 0 且不可自动购买（未开开关或已无 + 号上限）→ 直接提前结束；
             # 开了购盘开关且可买 → 先买 1 个再配设置：结契设置选盘子要求余量 > 0，
-            # 0 个会被「式盘不足」toast 拒选（145 实拍，见 _select_default_plate）
+            # 0 个会被「式盘不足」toast 拒选（见 _select_default_plate）
             plate = self._plate_left()
             if plate == 0 and not self._can_buy_plate():
                 self.log_warning(f"{self.config['Bondling Mode']}盘子已用完且不可自动购买（未开启或已达上限），提前结束结契")
@@ -582,9 +582,9 @@ class BondlingTask(BaseBattleTask):
     def _select_default_plate(self, mode):
         """选择默认结契式盘（点右上角圆圈），并复核真的选中了：
         - 已选中（圆圈蓝勾）直接返回 True，不重复点击；
-        - 点击后若弹「XX式盘不足」toast（对应盘子数量为 0 时游戏拒选、原选中不变——145 实拍）
+        - 点击后若弹「XX式盘不足」toast（对应盘子数量为 0 时游戏拒选、原选中不变）
           或复核圆圈仍非蓝勾 → 返回 False。调用方必须按失败收尾，
-          严禁带着旧盘子静默开打（2026-12-03 用户指出缺失）。"""
+          严禁带着旧盘子静默开打。"""
         pos = self.SETTINGS_PLATE_POS.get(mode)
         if pos is None:
             return True
@@ -716,7 +716,7 @@ class BondlingTask(BaseBattleTask):
         slot = self.BALL_SLOTS[idx]
         self.click_rect_random((slot[0] - 0.03, slot[1] - 0.03, slot[0] + 0.03, slot[1] + 0.03),
                                after_sleep=1.2)
-        # 双信号单帧轮询替代串行两问（探查页无「挑战/开战」、结契页无「鸣契」，102/44 实证零文案交叉）：
+        # 双信号单帧轮询替代串行两问（探查页无「挑战/开战」、结契页无「鸣契」，零文案交叉）：
         # 空槽原 _ensure_catch_ui 烧满 4s 后才读鸣契弹窗，现两信号同帧判，~1.5s 内落分支
         summon_open = False
         deadline = time.time() + 4

@@ -52,7 +52,7 @@ PAGE_ITEMS = [
     ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", ["Exploration_AreaBoss"], "地域|鬼王",
      (0, 0, 1, 0.35), "主页→探索→地域鬼王：核对入口与页标题。"),
     ("VerifyPageWanted", "WantedQuestsTask", "wanted_page", "悬赏封印页", [], "悬赏|悬賞",
-     (0.43, 0.05, 0.57, 0.14), "主页→悬赏封印：核对列表页标题（2026-12-03 改版后标题为「悬賞封印」）。"),
+     (0.43, 0.05, 0.57, 0.14), "主页→悬赏封印：核对列表页标题（改版后标题为「悬賞封印」）。"),
     ("VerifyPageDuel", "DuelTask", "duel_page", "斗技页", ["Duel"], "斗技",
      (0, 0, 0.25, 0.25), "主页→町中→斗技：核对左上角「斗技」。"),
     ("VerifyPageHunt", "HuntTask", "hunt_page", "狩猎战页", [], "狩猎",

@@ -4,18 +4,18 @@
 - 大厅左列「石距」项选中态（186/192）：右面板石距立绘+暂无队伍哦+消耗x30，底行
   刷新(0.392)/自动匹配(0.541)/创建队伍(0.685)/设置+自动轮换(0.869) 四钮位，
   「创建队伍」可用=石距可主动建队；左列项/标题 OCR conf 全 1.0；
-- 「自动轮换」开关（186 关闭态 / 192 开启态像素实拍）：旋钮色块 (0.806,0.854)-
+- 「自动轮换」开关（关闭态/开启态像素实测）：旋钮色块 (0.806,0.854)-
   (0.832,0.892) 白/蓝占比签名与探索 56 开(white 0.215)/58 关(white 0.0) 同族——
-  开启态 white>0.15 或 blue>0.27，关闭态两者皆低；用户实测：未配置轮换式神时
+  开启态 white>0.15 或 blue>0.27，关闭态两者皆低；未配置轮换式神时
   开启失败不影响流程 → 失败容忍只告警不中断；
-- 匹配横幅（190 主页实拍）：顶部横幅带 (0.28,0.01,0.71,0.17)，副行「前方约有0排队」
+- 匹配横幅（190 ）：顶部横幅带 (0.28,0.01,0.71,0.17)，副行「前方约有0排队」
   conf 0.889、X 取消钮 (0.662,0.075)；点「自动匹配」后游戏自动回主页等横幅；
 - 石距协战房间（193）：「协战队伍」标题/「+」空位 (0.508,0.352)(0.838,0.352)/
   底部 权限不公开+等级1—60 目标妖气首领石距+右下「挑战」——房间骨架与御魂
   （55）/经验妖怪（114）同族，「挑战」按钮模板 Challenge_Featrue 跨房间实测
-  0.965-0.997（193/191/114）；石距=妖气首领（193 底部目标行实拍）。
+  0.965-0.997）；石距=妖气首领。
 
-NEEDS LIVE（无实拍、如实标注，详见 README）：
+NEEDS LIVE（如实标注，详见 README）：
 - 石距创建队伍弹窗（大厅路）三列预选版式（156/159 同族假设，判据=选中行文字）；
 - 石距匹配横幅版式（190 只实证经验妖怪横幅，判据复用排队文案框）；
 - 房间邀请确认框/成员名牌、准备页「准备/自动准备」按钮（沿用御魂/真蛇同族框）；
@@ -37,7 +37,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
       → 进房直接开打（无邀请）；
     - 组队入口（Team Entry，键名与御魂「组队入口」同键）：大厅（默认，TeamHubNavigator
       全链实证）/场景（石距=妖气首领走妖气探索遭遇，112/113 同族，
-      遭遇无实拍 NEEDS LIVE）；自动匹配是大厅页机制，两种入口配置下都走大厅路；
+      遭遇未实测 NEEDS LIVE）；自动匹配是大厅页机制，两种入口配置下都走大厅路；
     - 自动轮换（Auto Rotation）：大厅石距页「自动轮换」开关（186/192），失败容忍；
     - 石距必须多人（用户机制口径）：单人模式不可用，不提供该选项；
     - 匹配房间战斗循环（_matched_room_battle）：等队友 → 点房间「挑战」（队长位）
@@ -53,15 +53,15 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     # 创建队伍路等全部队友到位的单个等待上限（README 口径 60 秒；基类默认 30 偏短）
     TEAM_WAIT_TIMEOUT = 60
 
-    # ── 石距页面几何（186/187/190/192/193 实测） ──
+    # ── 石距页面几何 ──
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
     ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0 / 192 开 white 0.217）
     SCENE_TITLE_BOX = (0.11, 0.0, 0.17, 0.1)        # 妖气探索页标题（BaseYoukaiTask 同框）
-    SCENE_ENTRY_BOX = (0.02, 0.15, 0.72, 0.97)      # 妖气探索页遭遇项搜索区（112 实拍 石距副本
+    SCENE_ENTRY_BOX = (0.02, 0.15, 0.72, 0.97)      # 妖气探索页遭遇项搜索区（ 石距副本
                                                     # c(0.527,0.245)/愤怒的石距 c(0.534,0.612) 均在框内；
                                                     # 仅「点卡→弹窗」后段为 113 同族推断）
-    # 113 实测勾章中心 (0.327,0.593)：旧 x0=0.3457 切掉勾章 → OCR 无 ✅ 前缀 → 复核恒 False，
-    # 场景路建队必败（2026-12 真实素材复核修复）；x0 放宽 + 蓝勾像素兜底双保险
+    # 勾章中心 (0.327,0.593)：旧 x0=0.3457 切掉勾章 → OCR 无 ✅ 前缀 → 复核恒 False，
+    # 场景路建队必败（实测复核修复）；x0 放宽 + 蓝勾像素兜底双保险
     SCENE_PRIVATE_BOX = (0.30, 0.5653, 0.5074, 0.6243)  # 创建队伍弹窗「不公开(仅邀请)」（113 同族）
     SCENE_PRIVATE_CHECK_PATCH = (0.318, 0.575, 0.345, 0.615)  # 113 蓝勾色块（实测 blue 0.508>0.30 阈）
     SCENE_CREATE_CLICK = (0.51, 0.71)               # 弹窗「创建」按钮（113：12 创建钮中心）
@@ -79,7 +79,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 - 组队方式=自动匹配：大厅选中石距 → 点「自动匹配」→ 自动回主页等顶部匹配横幅
   （190）→ 匹配成功自动进房开打；等待超时（默认 120 秒）自动点横幅 X 取消收工。
 - 组队入口可选 大厅（默认，实证最稳）/场景：场景路走妖气探索页找石距
-  遭遇项建队（遭遇项无实拍，未遭遇时按失败结束）；自动匹配只在大厅页有按钮，
+  遭遇项建队（遭遇项未实测，未遭遇时按失败结束）；自动匹配只在大厅页有按钮，
   该配置仅对创建队伍路生效。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程；仅大厅路生效。
@@ -261,7 +261,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     def _toggle_hub_rotation(self):
         """大厅石距页「自动轮换」开关：未开启时点一次并复核。开启失败只告警不中断
-        （用户实测：未配置轮换式神时开启失败不影响流程）。状态判据=旋钮色块白/蓝
+        （未配置轮换式神时开启失败不影响流程）。状态判据=旋钮色块白/蓝
         占比（186 关闭态 white 0.0 / 192 开启态 white 0.217 blue 0.348，与探索
         56 开/58 关同签名）；跨皮余量未复核 NEEDS LIVE。"""
         if self._hub_rotation_on():
@@ -278,7 +278,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         return False
 
     def _hub_rotation_on(self):
-        """旋钮状态像素判定：按钮在位才判定（OCR conf 0.99 实测位），开=白>0.15
+        """旋钮状态像素判定：按钮在位才判定（OCR conf 0.99），开=白>0.15
         或 蓝>0.27（186/192/56/58 四帧量测），关=两者皆低。"""
         if not self.ocr(match=re.compile('自动轮换'), box=self.box_of_screen(*self.ROTATION_BTN_BOX)):
             return False
@@ -299,7 +299,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     def _sekiji_scene_room(self):
         """场景路：进探索 → 妖气探索 → OCR 找石距遭遇项 → 创建队伍弹窗（113 同族）
-        → 进房。112 实拍有 石距副本/愤怒的石距 两张遭遇卡且正则命中；「点卡→弹窗→
+        → 进房。有 石距副本/愤怒的石距 两张遭遇卡且正则命中；「点卡→弹窗→
         进房」后段为 113 同族推断（NEEDS LIVE）：入口以 OCR 命中为准、命中不了按
         失败结束（宁缺毋滥，绝不盲点）。"""
         self.into_explore()
@@ -319,7 +319,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
             self.snapshot('石距-妖气探索页未见遭遇')
             self.log_warning("妖气探索页未见石距遭遇（可能尚未遭遇）")
             return False
-        # 创建队伍弹窗（113 同族）：「不公开(仅邀请)」默认已勾（113 实拍蓝勾），
+        # 创建队伍弹窗（113 同族）：「不公开(仅邀请)」默认已勾（蓝勾），
         # 未勾才补点，防已勾时误点反选
         if not self._scene_private_confirmed():
             self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(*self.SCENE_PRIVATE_BOX),
@@ -339,8 +339,8 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     def _scene_private_confirmed(self):
         """113 弹窗「不公开(仅邀请)」已勾复核：OCR ✅/☑/√ 前缀（与大厅弹窗同判据，
-        156/159 实测 ✅ conf 0.982 同族）+ 蓝勾像素兜底——113 勾章在文字行左缘外侧，
-        窄框 OCR 读不出 ✅ 前缀（2026-12 实拍复核）。"""
+        ✅ conf 0.982 同族）+ 蓝勾像素兜底——113 勾章在文字行左缘外侧，
+        窄框 OCR 读不出 ✅ 前缀）。"""
         hits = self.ocr(match=re.compile('不公开|仅邀请'),
                         box=self.box_of_screen(*self.SCENE_PRIVATE_BOX)) or []
         if any('✅' in (b.name or '') or '☑' in (b.name or '') or '√' in (b.name or '') for b in hits):

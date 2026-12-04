@@ -113,7 +113,7 @@ class DuelTask(BaseBattleTask):
         return -1
 
     def _dismiss_passive_popup(self):
-        """点「战」后可能弹「部分被动阴阳术已卸下，是否一键装备？」（115 实拍）：按用户口径
+        """点「战」后可能弹「部分被动阴阳术已卸下，是否一键装备？」：按既定口径
         点「忽略」不一键装备（忽略按钮实测中心 (0.411,0.607) conf 1.0）；未弹出静默跳过。"""
         if self.wait_ocr(match=re.compile('一键装备|被动阴阳术'),
                          box=self.box_of_screen(0.30, 0.34, 0.70, 0.52),
@@ -127,7 +127,7 @@ class DuelTask(BaseBattleTask):
 
     def _wait_confirm_then_battle(self):
         """点「战」后到开战的过渡等待（33b 匹配 → 118 进攻阵容确认 → 战斗内）：
-        轮询中出现「确定」鼓（118 实测 (0.919,0.835) conf 1.0；大厅战/练鼓与匹配页均无「确定」，
+        轮询中出现「确定」鼓（ (0.919,0.835) conf 1.0；大厅战/练鼓与匹配页均无「确定」，
         33/33b 负样本实测）即点击确认开战；左下「自动战斗」徽标出现（已开战）即点击并返回 True。
         超时（120s）返回 False，由调用方按原语义告警继续。"""
         def confirm_or_auto():
@@ -147,10 +147,10 @@ class DuelTask(BaseBattleTask):
                                     post_action=lambda: self.sleep(0.3)))
 
     def _duel_find_finish(self, battle_time):
-        """斗技专用结算等待（119a/119b/65 实测）：胜利结算没有通用 Battle_Success/Battle_Finish
+        """斗技专用结算等待：胜利结算没有通用 Battle_Success/Battle_Finish
         模板形态（tpl_match MISS 0.251/0.338），改用右上横幅 OCR「胜利|失败」判胜负
         （119a 胜利 conf 0.993 / 65 失败 conf 0.798），失败画面保留 Battle_Failure 模板兜底
-        （65 实测 HIT 0.998）；「点击屏幕继续」逐屏点掉（119a→119b 胜场奖励弹窗同款提示），
+        （HIT 0.998）；「点击屏幕继续」逐屏点掉（119a→119b 胜场奖励弹窗同款提示），
         全部点净才算结束。返回 1 胜 / 2 负 / 3 超时，与 Find_finish 语义一致。"""
         result = 1
         seen = False
@@ -269,7 +269,7 @@ class DuelTask(BaseBattleTask):
                 else:
                     self.log_info("未识别到段位")
             self.sleep(1)
-            # start 鼓：33 实拍该位读「练」conf 0.999（非「战」）——下游链（匹配→对方选择→
+            # start 鼓：该位读「练」conf 0.999（非「战」）——下游链（匹配→对方选择→
             # 胜利→胜场奖励）端到端实证可跑通；该鼓是否计段位 NEEDS LIVE，实机确认一次
             self.click_rect_random((0.92, 0.81, 0.95, 0.88))
             self._dismiss_passive_popup()

@@ -29,8 +29,8 @@ class TrueOrochiTask(BaseTeamDungeonTask):
     DETAIL_ATTACK_BOX = (0.74, 0.64, 0.85, 0.86)  # 真蛇详情页右下「挑战」模板搜索框（兼详情页落点确认）
     # 进入确认弹窗「确定」按钮行窄框（全游戏确认弹窗同版式，按钮行 y 0.55-0.66 承重窄框勿扩）
     ENTER_CONFIRM_BOX = (0.53, 0.55, 0.66, 0.66)
-    CREATE_DIALOG_BOX = (0.61, 0.67, 0.78, 0.74)  # 创建队伍弹窗「不公开（仅邀请）」选项（54/159 号实测）
-    CREATE_CLICK = (0.68, 0.80)                   # 创建队伍弹窗「创建」按钮（54/159 号实测）
+    CREATE_DIALOG_BOX = (0.61, 0.67, 0.78, 0.74)  # 创建队伍弹窗「不公开（仅邀请）」选项
+    CREATE_CLICK = (0.68, 0.80)                   # 创建队伍弹窗「创建」按钮
     # 房间「挑战」/准备页/技能条四框已单源到 BaseTeamDungeonTask（本类原为移植起点）
 
     TEAM_WAIT_TIMEOUT = 60   # 等队友到位 60s（README 口径；SoulZones 同值可证覆写是有意为之）

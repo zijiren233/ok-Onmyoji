@@ -108,7 +108,7 @@ class AreaBossTask(BaseBattleTask):
         
 
     def _boss_daily_cap_toast(self, time_out=2.5):
-        """挑战后探测「每日最多挑战1个鬼王」上限 toast（71 号实拍双 toast 叠现），
+        """挑战后探测「每日最多挑战1个鬼王」上限 toast（双 toast 叠现），
         命中=今日次数用尽，按正常完成收尾（按钮仍可见但不会再开局）。"""
         return bool(self.wait_ocr(match=re.compile('每日最多挑战'),
                                   box=self.box_of_screen(0.38, 0.29, 0.82, 0.68),
@@ -118,7 +118,7 @@ class AreaBossTask(BaseBattleTask):
         self.log_info("进入battle")
         self.count = 1
         self.trigger_count = 1  # 任务实例跨次启动复用，不重置会在第二次运行首战越界
-        # 悬赏页签顶部多出「每日悬赏奖励0/1」横条且卡片无底部条件栏，三行「挑战」按钮 Y 坐标与热门/收藏不同（补2 vs 补1/补3 实测）
+        # 悬赏页签顶部多出「每日悬赏奖励0/1」横条且卡片无底部条件栏，三行「挑战」按钮 Y 坐标与热门/收藏不同（补2 vs 补1/补3）
         if self.config["Area Boss"] == "悬赏":
             group_rows = {
                 1: (0.84, 0.38, 0.90, 0.48),
@@ -133,8 +133,8 @@ class AreaBossTask(BaseBattleTask):
             }
         tab = self.config["Area Boss"]
         tab_pattern = f"^{re.escape(tab)}$"
-        # 「收藏」页签位于筛选栏底端（123/补2 实测 y≈0.90）；限定下半段可与详情页右缘
-        # 上部 y≈0.32 处的「收藏/已收藏」按钮（71/120 实测）物理隔离，避免残留在详情页时误点
+        # 「收藏」页签位于筛选栏底端（y≈0.90）；限定下半段可与详情页右缘
+        # 上部 y≈0.32 处的「收藏/已收藏」按钮物理隔离，避免残留在详情页时误点
         tab_box = (self.box_of_screen(0.92, 0.78, 0.97, 0.96)
                    if tab == "收藏" else self.B('Areaboss_Filter_Page'))
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
@@ -203,7 +203,7 @@ class AreaBossTask(BaseBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
 
-            # 胜利后收尾：66→67→68 实测链路是 胜利→奖励掉落→回详情页，无「开启礼包」弹窗；
+            # 胜利后收尾：66→67→68 链路是 胜利→奖励掉落→回详情页，无「开启礼包」弹窗；
             # 弹窗出现（部分账号有日常弹窗）则顺手关掉，绝不再把「无弹窗」当失败——
             # 旧逻辑会导致打完一场即判负，三鬼王轮换成死代码
             self.wait_click_feature('Daily_New_Cancel', threshold=0.7,

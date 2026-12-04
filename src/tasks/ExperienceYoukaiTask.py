@@ -9,7 +9,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     # 运行小结标题
     SUMMARY_TITLE = "经验妖怪小结"
 
-    # 组队大厅左列目标项（188/189 实测：经验妖怪与金币妖怪同为无二级菜单项，
+    # 组队大厅左列目标项（经验妖怪与金币妖怪同为无二级菜单项，
     # 选中标题 y 0.214 与御魂/觉醒同位）；入口分流/两列弹窗/匹配路骨架见 BaseYoukaiTask
     HUB_ITEM = "经验妖怪"
 

@@ -11,9 +11,9 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
     基类默认参数（锁区域、邀请框、队友等待 30s、结束走 in_home_and_back 等）即觉醒流程，
     无需再覆写。
     队长组队入口双路：场景=觉醒选层页点「组队」（默认，基类 leader_page 原链）；
-    大厅=庭院底栏「组队」进大厅左列选属性塔项+层建队（165 实测：觉醒在左列按属性
+    大厅=庭院底栏「组队」进大厅左列选属性塔项+层建队（觉醒在左列按属性
     分项「觉醒业火轮/风转符/水灵鲤/天雷鼓」，各有层列二级；右下创建队伍 165 同位）。
-    大厅路无「智能匹配」：165 实测觉醒页底部只有 刷新/创建队伍，无匹配按钮。
+    大厅路无「智能匹配」：觉醒页底部只有 刷新/创建队伍，无匹配按钮。
     加成在任务开头于庭院开（BuffBattleTask 混入的 HomeBuffMixin 场景自适应入口；
     显式声明 HomeBuffMixin 会与基类 MRO 冲突，故不在此列出），探索路径不再碰加成。
     """
@@ -23,7 +23,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
     # 运行小结标题
     SUMMARY_TITLE = "觉醒小结"
 
-    # 大厅左列属性塔项与「Awake」配置值的映射（165 实测四项，各有层列二级）
+    # 大厅左列属性塔项与「Awake」配置值的映射（四项，各有层列二级）
     AWAKE_HUB_ITEMS = {
         "火": "觉醒业火轮",
         "风": "觉醒风转符",
@@ -41,7 +41,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
 - 队长「组队入口」可选：场景（默认）=觉醒选层页点「组队」；大厅=回庭院底栏点
   「组队」进组队大厅左列选属性塔（火=觉醒业火轮/风=觉醒风转符/水=觉醒水灵鲤/
   雷=觉醒天雷鼓）+所选层建队（不公开默认已勾，复核一遍）。觉醒大厅项无「智能匹配」
-  （165 实测底部只有 刷新/创建队伍）。大厅路任一步失败即结束不回落，遇到问题请改回
+  （底部只有 刷新/创建队伍）。大厅路任一步失败即结束不回落，遇到问题请改回
   场景；仅队长模式生效，单人/队员模式不受影响。注意：大厅路选「壹层」时目标在二级
   层列的可见范围之外会直接失败（二级列滚动暂不支持，拾层实测可见）。
 - 开战前扫「协战|队伍」确认在准备页；首场后处理默认队伍确认弹窗。
@@ -155,7 +155,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
             # 25 号截图：觉醒之塔标题在左上 (0.11-0.17, 0-0.1)；未确认页面前禁止盲点属性坐标
             self.log_warning("未确认觉醒之塔页标题，进入觉醒失败")
             return False
-        # 属性四宫格 y≈0.34 一线固定位：2026-12 实测（25 号亮带）火 0.094-0.242 /
+        # 属性四宫格 y≈0.34 一线固定位：火 0.094-0.242 /
         # 风 0.325-0.483 / 水 0.565-0.717 / 雷 0.804-0.950，四点全落对应面板、边距≥0.024
         if self.config["Awake"] == "火":
             self.click_relative(0.15,0.34)
@@ -206,7 +206,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
         （场景入口、单人、队员）保持原觉醒选层页导航。大厅路任一步失败即 False，
         不回落场景路（失败即败口径；此时仍在庭院/大厅，由基类统一收尾）。建队
         成功后置 _hub_room_ready，leader_page 据此跳过场景建队链直接交给
-        invitation()。觉醒大厅项无「智能匹配」按钮（165 实测），不提供第三路。"""
+        invitation()。觉醒大厅项无「智能匹配」按钮，不提供第三路。"""
         if self.config["UserStatus"] == "队长" and self.config.get("Team Entry") == "大厅":
             if self.open_buff(self.config.get("Buff Enable", [])):
                 self.log_info("open buff")

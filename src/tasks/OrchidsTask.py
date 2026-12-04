@@ -114,7 +114,7 @@ class OrchidsTask(BaseOmjTask):
             self.log_warning("找不到最近页面")
             return False
         if not self.ocr_and_click(self.config["Friend 1"], 1,
-                                  box=self.box_of_screen(0.16, 0.22, 0.35, 0.82)):  # 142实测 x1=0.28 会切掉长好友名末尾
+                                  box=self.box_of_screen(0.16, 0.22, 0.35, 0.82)):  # x1=0.28 会切掉长好友名末尾
             self.log_warning("找不到好友")
             return False
         if not self.wait_click_feature('Orchids', threshold=0.7,

@@ -10,7 +10,7 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 class WantedQuestsTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动（按悬赏清单），移除无效的「挑战时限」选项
-    # ── 几何（80-87 号实拍，2026-12-03 悬赏封印改版后 UI）──
+    # ── 几何（悬赏封印改版后 UI）──
     # 列表四张卡的点击横带
     CARD_ROWS = {
         1: (0.07, 0.30, 0.28, 0.60),
@@ -18,11 +18,11 @@ class WantedQuestsTask(BaseBattleTask):
         3: (0.52, 0.30, 0.70, 0.60),
         4: (0.73, 0.30, 0.91, 0.60),
     }
-    # 目标详情页线索行几何（81/82 实拍）：类型标签列 x 0.501-0.582，行 y 中心
+    # 目标详情页线索行几何：类型标签列 x 0.501-0.582，行 y 中心
     # 0.417/0.523/0.629/0.732（行距 0.105），「前往」列 x 0.826-0.901——扫描框见 _shard_row_center
-    # ── 碎片副本页「队伍预设」面板（83/84 号实拍，与 74 狩猎详情页同族骨架只量偏移）──
+    # ── 碎片副本页「队伍预设」面板（与 74 狩猎详情页同族骨架只量偏移）──
     # 入口搜索框必须罩住整行合并标签（实机 OCR 把「阴阳术队伍预设式神录」读成一行
-    # conf 1.00，窄框会从中间切断导致正则匹配不到——19:36 实测教训）
+    # conf 1.00，窄框会从中间切断导致正则匹配不到）
     _PRESET_ENTRY_BOX = (0.60, 0.92, 0.88, 1.0)     # 底部图标行整排文字
     _PRESET_ENTRY_POINT = (0.742, 0.90)             # 入口图标中心（OCR 框偏低，点图标不点文字框）
     _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
@@ -102,14 +102,14 @@ class WantedQuestsTask(BaseBattleTask):
         finally:
             self.log_summary(t0, "悬赏小结")
     def wanted_page(self):
-        """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（80 号实拍 (0.447,0.064,0.554,0.129)）。"""
+        """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（ (0.447,0.064,0.554,0.129)）。"""
         # 合并双模板同帧扫描，避免仅 Wanted2 态时先空等 Wanted 3 秒超时
         if self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7,
                                    box=self.box_of_screen(0.15, 0.17, 0.27, 0.6),
                                    raise_if_not_found=False, time_out=3):
             self.log_info('点击悬赏封印')
         # 框架 wait_click_feature 默认 after_sleep=0，旧固定 sleep(1) 是纯加时：
-        # 列表页标题由紧随的 wait_ocr 3s 窗口等待出现（80 号实拍标题框），过渡帧多扫一次无害
+        # 列表页标题由紧随的 wait_ocr 3s 窗口等待出现（标题框），过渡帧多扫一次无害
         if not self.wait_ocr(match=re.compile('悬赏|悬賞'),
                              box=self.box_of_screen(0.43, 0.05, 0.57, 0.14),
                              raise_if_not_found=False, time_out=3):
@@ -119,7 +119,7 @@ class WantedQuestsTask(BaseBattleTask):
         return True
 
     def close_target_page(self):
-        """关闭目标详情页回列表页：右上角粉色 X（90 号实拍 (0.905,0.155,0.955,0.215)，
+        """关闭目标详情页回列表页：右上角粉色 X（ (0.905,0.155,0.955,0.215)，
         与 81 号 (0.91,0.10,0.96,0.15) 两个位置轮换点）；以详情标题（悬赏目标/自己击败，
         协作卡是后者）消失为关闭判据——列表页与详情页顶部都有「悬赏封印」标题，
         不能用它判定（曾误判已关闭）。"""
@@ -134,7 +134,7 @@ class WantedQuestsTask(BaseBattleTask):
         self.log_warning("关闭目标详情后未回到列表页")
         return False
 
-    # 详情页线索类型词（81/82 实测四类 + 勾协）：类型列读出任一即证明页面渲染完成
+    # 详情页线索类型词（四类 + 勾协）：类型列读出任一即证明页面渲染完成
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
     # 详情页标题：普通卡=「悬赏目标：击败N个X」；协作卡=「自己击败XXX」（无悬赏目标，
     # 21:42 实机——开卡判据与关闭判据都要带它）
@@ -142,7 +142,7 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _shard_row_center(self):
         """目标详情页找「式神碎片」类型行，返回 (行 y 中心或 None, 结论是否可判定)。
-        类型列 (0.49,0.36,0.62,0.79) 单帧 OCR 一次读出全部行标签（81/82 实测各标签
+        类型列 (0.49,0.36,0.62,0.79) 单帧 OCR 一次读出全部行标签（各标签
         独立成行无合并，~0.3s，替代旧逐行 4×0.6s 轮询）；读到其它线索类型词
         （探索/秘闻等）即证明页面渲染完成——此时无「式神碎片」是确定结论，
         立即返回不再空转重试（21:38 实机无碎片卡曾空转 7 秒）。一个词都没读到
@@ -198,7 +198,7 @@ class WantedQuestsTask(BaseBattleTask):
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
 
     def _coop_card_intercept(self, index):
-        """协作卡闸口（每张卡都查，2026-12-03 用户口径）：
+        """协作卡闸口（每张卡都查）：
         - 卡面读出「好友击败/自己击败」进度文案＝协作已开始（已接受邀请），
           剩余的自己击败部分与普通卡同构，**照常代打**返回 False；
         - 勾协模板命中但读不到进度文案＝协作还没开始邀请人，代打也无法完成，
@@ -260,7 +260,7 @@ class WantedQuestsTask(BaseBattleTask):
         scrolls = 0             # 已右翻次数（列表横滑不止 4 张卡，91/92 实机）
 
         while True:
-            # 本屏 4 张处理完：右缘有 » 箭头（Wanted_Page_Next，91 号实拍
+            # 本屏 4 张处理完：右缘有 » 箭头（Wanted_Page_Next，
             # (0.903-0.947, 0.489-0.543)，只在还有更多卡时出现，末屏消失）就点击
             # 右翻继续扫新屏——已打过的卡翻回来会变已封印被预判快进跳过；
             # 没箭头或翻页次数到顶（防滚死）才收尾
@@ -276,7 +276,7 @@ class WantedQuestsTask(BaseBattleTask):
             # 进度已满的卡先领奖励（领取后会变成已封印，不会再占点击）
             self._claim_ready()
 
-            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（90 号灰白卡面实拍裁整框，
+            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（灰白卡面实测裁整框，
             # 归一化高 0.341；常规已封印 0.915-1.000，147 槽1 带「感谢好友」遮挡 0.719，
             # 槽内未封印负样本最高 0.166，故阈值取 0.62 兼顾协作已封印遮挡态）
             # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
@@ -324,7 +324,7 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 点该行「前往」：OCR 定位按钮本体点其中心（90 号实拍按钮 x 0.826-0.901、行中心
+            # 点该行「前往」：OCR 定位按钮本体点其中心（按钮 x 0.826-0.901、行中心
             # 与常量偏差 ~0.01，固定矩形随机点约两成概率落到按钮外/「推荐」标签上点空）；
             # 以章节页「式神碎片」入口出现为点击生效判据，未进则重新定位再点，最多 3 次
             entry = None

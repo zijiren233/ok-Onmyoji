@@ -10,9 +10,9 @@ class MailTask(BaseOmjTask):
 邮箱一键领取全部邮件奖励：主页右上邮件入口 → 邮箱页点左下「一键领取」木牌 →
 确认弹窗「确定」→ 关「获得奖励」卷轴 → 循环直到木牌消失（已领态）→ 关闭邮箱。
 ## 要点
-- 无未领邮件时「一键领取」木牌不显示（181 有 / 184 实测模板 0.466 不命中），
+- 无未领邮件时「一键领取」木牌不显示（有未领邮件态才显示；已领态 0.466 不命中），
   进入即未见木牌按已领态直接关闭，不算失败。
-- 领取后弹「全部领取」确认弹窗（182 实测「确定」conf 1.0），按「确定」后出现
+- 领取后弹「全部领取」确认弹窗（「确定」conf 1.0），按「确定」后出现
   「获得奖励」卷轴（183 conf 1.0），点左上空白关闭（与礼包屋同口径）。
 - 「一键领取 → 弹窗」的出现条件与邮件数量相关（NEEDS LIVE：是否恒弹未实证）。
 - 邮件列表层点击单封邮件条目直接领取的交互未经素材证实，未实现（NEEDS LIVE）；
@@ -33,7 +33,7 @@ class MailTask(BaseOmjTask):
                 ("step", "无未领邮件（184 已领态），直接关闭"),
             ]),
         ]),
-        ("step", "点右上 X 关闭邮箱（Mail_Close 181/184 实测 1.000）"),
+        ("step", "点右上 X 关闭邮箱（Mail_Close conf 1.000）"),
         ("step", "复核回主页"),
         ("end", "结束"),
     ]
@@ -98,7 +98,7 @@ class MailTask(BaseOmjTask):
 
     # ---------- 领取 ----------
     def _claim_sign_visible(self):
-        """「一键领取」木牌在 = 有未领邮件（181 实测 0.996；184 已领态 0.466 不命中）。
+        """「一键领取」木牌在 = 有未领邮件（有未领邮件态 0.996；已领态 0.466 不命中）。
         模板为主，OCR「一键」兜底（181 conf 0.995，184 负样本不命中）。"""
         if self.find_one('Email_Finish', threshold=0.7,
                          box=self.box_of_screen(*self.CLAIM_SIGN_BOX)):
@@ -117,7 +117,7 @@ class MailTask(BaseOmjTask):
                                            raise_if_not_found=False, time_out=4, after_sleep=1.5):
                 self.log_warning("点击一键领取木牌失败")
                 return False
-            # 「全部领取」确认弹窗（182 实测「确定」conf 1.0；出现条件 NEEDS LIVE）
+            # 「全部领取」确认弹窗（「确定」conf 1.0；出现条件 NEEDS LIVE）
             if self.wait_ocr(match=re.compile('确定'),
                              box=self.box_of_screen(*self.DIALOG_OK_BOX),
                              raise_if_not_found=False, time_out=4):
@@ -126,7 +126,7 @@ class MailTask(BaseOmjTask):
                 self.log_info("全部领取弹窗按「确定」")
             else:
                 self.log_info("未弹全部领取确认框（可能直接领取）")
-            # 「获得奖励」卷轴（183 实测 conf 1.0）：点左上空白关闭，复核关闭成功
+            # 「获得奖励」卷轴（conf 1.0）：点左上空白关闭，复核关闭成功
             if self.wait_ocr(match=re.compile('获得奖励'),
                              box=self.box_of_screen(*self.REWARD_SCROLL_BOX),
                              raise_if_not_found=False, time_out=6):
