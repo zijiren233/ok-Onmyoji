@@ -65,7 +65,8 @@ class GateTask(BaseBattleTask):
     ROOM_CHALLENGE_POINT = (0.95, 0.86)            # 房间右下金色「挑战」徽记固定位（艺术字体 OCR 读不出、
                                                    # 模板也不同款，跳转成功由准备鼓出现校验兜底）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
-    ALREADY_BOX = (0.20, 0.78, 0.55, 0.96)         # 主界面「已挑战」灰态文案
+    ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「已挑战」灰态文案（底部长条全覆盖，
+                                                   # 挑战按钮位与右下徽记位两种渲染都扫到）
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
