@@ -443,12 +443,11 @@ class BaseBattleTask(BaseOmjTask):
                 if tip_gone():
                     self.log_info("已点击结算继续提示")
                     return True
-                self.log_info("首次未点中结算继续提示，补点一次")
+                # 补点只走底部：提示仍在多半是透明背景的第二屏（如突破三连胜奖励
+                # 弹窗，194 实拍）——右上区会露出宿主页的红 X 关闭钮，点中即退页
+                self.log_info("结算提示仍在（可能有奖励弹窗等第二屏），补点一次")
                 self.sleep(0.5)
-                if random.randint(1, 2) == 1:
-                    self.click_rect_random((0.68, 0.1, 0.97, 0.19))
-                else:
-                    self.click_rect_random((0.49, 0.89, 0.97, 0.96))
+                self.click_rect_random((0.49, 0.89, 0.97, 0.96))
                 return True
             if self.wait_feature('Battle_Finish', threshold=0.9,
                                         box=self.B('Battle_Finish'),

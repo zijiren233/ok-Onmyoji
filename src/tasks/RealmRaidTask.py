@@ -905,13 +905,19 @@ class RealmRaidTask(BaseBattleTask):
         if res == 1:
             state.retry = 0
             state.refreshed_once = False
-            if self.count % 3 == 0:
-                # 每 3 胜单帧检测可能出现的勾玉结算界面，命中则点击关闭
-                self.log_info(f"方向={'正' if self.forward else '倒'}，第 {self.count} 个挑战，出现了勾玉结算")
-                if hit := self.find_one('Battle_Finish', threshold=0.7,
-                                        box=self.box_of_screen(0.39, 0.57, 0.62, 0.88)):
-                    self.sleep(1)
-                    self.click(hit, after_sleep=1)
+            # 三连胜奖励弹窗打完即查（194 实拍：聚宝盆无按钮、底部同位「点击屏幕继续」、
+            # 背景透明露出突破页右上红 X）——不按 count 预判第几胜：败场/保级退战会让
+            # count 与连胜脱钩，%3 门控只在零败局时恰好对齐（2026-12-04 实机日志实证）。
+            # 复用 BondlingTask 奖励碗同款收尾：tip 在场才点右下安全区（弹窗层全屏吃
+            # 点击；该区落在盘面上是「刷新」钮，故必须以 tip 为门），最多三轮逐屏点掉；
+            # 普通胜在 Find_finish 已确认 tip 消失，此处单帧探空即返回，几乎零开销
+            tip = re.compile('点击屏幕继续')
+            cont_box = self.box_of_screen(0.35, 0.88, 0.65, 1.0)
+            for _ in range(3):
+                if not self.ocr(match=tip, box=cont_box):
+                    break
+                self.log_info(f"方向={'正' if self.forward else '倒'}，第 {self.count} 个挑战，三连胜奖励弹窗待关，补点")
+                self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.5)
         return 'done'
 
     def _advance_raid_turn(self, state):

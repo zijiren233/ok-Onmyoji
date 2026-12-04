@@ -17,8 +17,59 @@ _patched = False
 _TOAST_MAX = 160
 
 
+class _DirectOcrJob:
+    """后台直跑 OCR 的 job 壳：future 承载 RunResult，复用 _on_ocr_done 的 toast 路径。"""
+
+    def __init__(self):
+        import concurrent.futures
+        self.future = concurrent.futures.Future()
+
+
+def _run_ocr_direct(self):
+    """诊断 OCR 后台直跑（与连接弹层 ocr_log 同款线程路径），不排 executor 队列。
+
+    旧实现经 submit_call 提交到 executor：任务运行中 job 排到整场任务结束才轮到，
+    按钮禁用表现为「卡住」（2026-12-04 用户实机反馈）；「截图」按钮因走
+    diagnostics.capture_screenshot 的后台线程而不受影响——本补丁让 OCR 同权。"""
+    import threading
+
+    from ok import og
+    from ok.core.code_runner import RunResult
+    from ok.ui.qt.kit.feedback import show_toast
+
+    tasks = og.executor.get_all_tasks()
+    if not tasks:
+        return
+    owner = getattr(og.executor, 'exclusive_owner', None)
+    if owner:
+        show_toast(self, f'执行器被 {owner} 独占，OCR 暂不可用', 'OCR', tone='danger')
+        return
+    if og.executor.paused:
+        show_toast(self, '请先启动后再 OCR', 'OCR', tone='danger')
+        return
+    task = tasks[0]
+    self.ocr_button.setEnabled(False)
+    job = _DirectOcrJob()
+
+    def run():
+        result = RunResult()
+        try:
+            result.raw = task.ocr(log=True, screenshot=True)
+            if result.raw is not None:
+                result.value = repr(result.raw)
+        except Exception:
+            import traceback
+            result.error = traceback.format_exc()
+        job.future.set_result(result)
+        # 跨线程 emit 走 Qt 队列连接，_on_ocr_done 回到 GUI 线程执行
+        self.ocr_done.emit(job, None)
+
+    threading.Thread(target=run, name='DiagnosisOcr', daemon=True).start()
+
+
 def install_diagnosis_patch():
-    """给 DiagnosisPage 的截图查看器加「复制路径」按钮。重复安装幂等。"""
+    """给 DiagnosisPage 的截图查看器加「复制路径」按钮，并把 OCR 换成后台直跑。
+    重复安装幂等。"""
     global _patched
     if _patched:
         return
@@ -74,5 +125,6 @@ def install_diagnosis_patch():
 
     page_cls.__init__ = _init_with_copy_button
     page_cls._show_selection = _show_selection_with_copy_state
+    page_cls.run_ocr = _run_ocr_direct
     _patched = True
-    logger.info('诊断页「复制路径」按钮已启用')
+    logger.info('诊断页「复制路径」按钮与 OCR 直跑已启用')

@@ -46,7 +46,7 @@ UI_SYMBOLS = {
     "BackupTab.py": {"BackupTab"},
     "ProfileBar.py": {"ProfileBar"},
     "UpdateTab.py": {"_Worker", "UpdateTab"},
-    "diagnosis_patch.py": {"install_diagnosis_patch"},
+    "diagnosis_patch.py": {"_DirectOcrJob", "_run_ocr_direct", "install_diagnosis_patch"},
     "favorite_patch.py": {"_reorder_rows", "install_favorite_patch"},
     "flow_dsl.py": {"normalize"},
     "flow_patch.py": {"install_flow_patch"},
