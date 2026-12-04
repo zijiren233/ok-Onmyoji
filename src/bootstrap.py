@@ -4,7 +4,8 @@ ok-script 是外部框架，本应用对它的少量定制都以运行时补丁�
 main.py（正常启动）与 main_debug.py（调试模式）共用这份装配逻辑。
 
 补丁分两层，安装顺序固定：
-- 框架层：日志过滤、窗口闪烁容差、多开日志分目录、多窗口设备枚举；
+- 框架层：日志过滤、窗口闪烁容差、后台模式守卫（require_bg 校验 + 最小化指引）、
+  多开日志分目录、多窗口设备枚举；
 - UI 层：src/ui 下各 *_patch 模块（数字框行编辑区 → 配置档案 → 收藏 → 流程图 →
   日志 → 诊断页复制路径 → 截图保留），顺序敏感：flow_patch 会在「流程」页签短路
   profile_patch 的页签钩子，调整顺序前先阅读 src/ui/flow_patch.py 与
@@ -151,6 +152,84 @@ def install_config_migration():
     migrate_packed_task_configs(configs_dir)
 
 
+# require_bg 校验灰名单（框架 capture_methods/interaction_methods 的类名，随框架升级需复核）：
+# 截图侧吃不掉遮挡、交互侧会占用真实键鼠或抢前台的，都不满足「边用电脑边挂机」
+BACKGROUND_UNSAFE_CAPTURES = {
+    'ForegroundBitBltCaptureMethod': '仅前台截屏，窗口不在前台就取不到帧',
+    'BitBltCaptureMethod': 'GetWindowDC 直拷，被遮挡时取到旧帧',
+}
+BACKGROUND_UNSAFE_INTERACTIONS = {
+    'PynputInteraction': '占用真实鼠标键盘',
+    'PyDirectInteraction': '占用真实鼠标键盘',
+    'ForegroundPostMessageInteraction': '强制窗口到前台才能点击',
+    'GenshinInteraction': '短暂屏蔽输入并移动真实光标',
+}
+
+
+def background_support_warnings(capture_name, interaction_name):
+    """按后端类名产出 require_bg 告警 (kind, name, message) 列表；达标返回空。"""
+    out = []
+    reason = BACKGROUND_UNSAFE_CAPTURES.get(capture_name or '')
+    if reason:
+        out.append(('capture', capture_name,
+                    f'截图方式 {capture_name} 不满足后台运行（{reason}），'
+                    f'建议在连接设置改回「Windows Graphics Capture」'))
+    reason = BACKGROUND_UNSAFE_INTERACTIONS.get(interaction_name or '')
+    if reason:
+        out.append(('interaction', interaction_name,
+                    f'交互方式 {interaction_name} 不满足后台运行（{reason}），'
+                    f'建议在连接设置改回「PostMessage」'))
+    return out
+
+
+def _warn_require_bg(dm, warned):
+    """对已连接的设备管理器做 require_bg 校验，每 (kind, name) 只告警一次。"""
+    if not getattr(dm, 'windows_capture_config', None) or \
+            not dm.windows_capture_config.get('require_bg', True):
+        return
+    for kind, name, msg in background_support_warnings(
+            type(getattr(dm, 'capture_method', None)).__name__,
+            type(getattr(dm, 'interaction', None)).__name__):
+        if (kind, name) not in warned:
+            warned.add((kind, name))
+            logger.warning(msg)
+
+
+def install_background_guard():
+    """把 require_bg 声明（config['windows']）落成真校验，并本地化「最小化暂停」通知。
+
+    连接/重连完成后检查当前截图与交互后端的后台能力，不达标只告警不阻断（可能是有意
+    选择；ADB/Nemu IPC/浏览器等设备的后端类不在 PC 灰名单内，不会误报）；框架
+    「最小化即暂停」的英文通知换成本地化指引——遮挡不影响挂机（WGC 后台截图），
+    只有最小化会停帧。require_bg 配为 False 可整体跳过校验。"""
+    from ok.device.DeviceManager import DeviceManager
+    from ok import communicate
+
+    original_do_start = DeviceManager.do_start
+    warned = set()
+
+    def do_start_check_bg(self, notify=True):
+        result = original_do_start(self, notify)
+        try:
+            _warn_require_bg(self, warned)
+        except Exception as e:
+            logger.debug(f"require_bg 校验失败（忽略）: {e}")
+        return result
+
+    DeviceManager.do_start = do_start_check_bg
+
+    original_emit = communicate.notification.emit
+    minimized_en = 'Paused because game window is minimized or out of screen!'
+
+    def emit_localized(message, *args, **kwargs):
+        if message == minimized_en:
+            message = ('已暂停：游戏窗口被最小化或移出屏幕。遮挡窗口不影响挂机（WGC 后台截图），'
+                       '只有最小化会停帧——把游戏窗口摆在屏幕内（可以被其他窗口盖住）即自动恢复')
+        return original_emit(message, *args, **kwargs)
+
+    communicate.notification.emit = emit_localized
+
+
 def main(debug=False):
     """装配全部补丁并启动应用。debug=True 时开启框架调试模式。"""
     install_log_filter()
@@ -162,6 +241,10 @@ def main(debug=False):
         install_window_flicker_fix()
     except Exception as e:
         logger.warning(f"窗口闪烁容差补丁安装失败: {e}")
+    try:
+        install_background_guard()
+    except Exception as e:
+        logger.warning(f"后台模式守卫补丁安装失败: {e}")
     install_ui_patches()
     try:
         install_per_instance_log()
