@@ -31,7 +31,7 @@ class GameEventsBattleTask(BaseBattleTask):
                      "失败直接结束任务")]),
             ("否", [("step", "不替换队伍")]),
         ]),
-        ("step", "锁定阵容 → 读剩余次数（奖励预览行优先，票药丸兜底）"),
+        ("step", "读剩余次数（奖励预览行优先，票药丸兜底）→ 每轮重锁阵容"),
         ("loop", "战斗循环（剩余次数与挑战次数取小值）", [
             ("step", "点「挑战」→ 进战确认（未生效补点）→ 首场检测自动，后续绿标"),
             ("step", "Find_finish 等结算 + 追加屏兜底"),
@@ -132,6 +132,10 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_warning("点击后入口图标仍在（点击未生效），补点一次")
                 if not self.wait_click_feature("GameEvents_Entry", threshold=0.55, box=entry_box,
                                                raise_if_not_found=False, time_out=3, after_sleep=2):
+                    # 补点找不到入口多为转场刚生效（图标已消失），复核主界面防误判早退
+                    if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
+                                     raise_if_not_found=False, time_out=2):
+                        break
                     self.log_warning("补点时找不到活动入口图标", screenshot=True)
                     return False
             else:
@@ -198,7 +202,8 @@ class GameEventsBattleTask(BaseBattleTask):
             while cleared < limit and self.enabled:
                 # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
                 # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
-                self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
+                if not self.Lock_team(self.LOCK_BOX, lock=True, confirm=3):
+                    self.log_warning("未能确认阵容已锁定（可能停在准备界面），本轮按原状继续")
                 if not self.wait_click_ocr(match=re.compile("挑战"),
                                            box=self.box_of_screen(*self.CHALLENGE_BOX),
                                            raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -229,7 +234,7 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.click_green()
                 res = self.Find_finish(self.BattleTime)
                 if res == 3:
-                    self.log_warning(f"战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
+                    self.log_warning(f"战斗结算等待超时（战斗耗时上限 {self.BattleTime:g} 秒）")
                     self.snapshot('罪狱试炼-结算等待超时')
                     return False
                 cleared += 1   # 失败同样消耗一张票，按已打场数记账

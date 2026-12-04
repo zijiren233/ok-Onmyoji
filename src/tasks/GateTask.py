@@ -12,7 +12,7 @@ class GateTask(BaseBattleTask):
 
     流程：庭院 → 阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态落位兼容）→ 寮活动地图
     点右下「阴界之门 攻打中」横幅 → 主界面（可选队伍预设出战）→ 挑战 → 轮数确认弹窗
-    （确定=从寮进度轮开打 / 取消=从第 1 轮，配置 Start From Progress 默认确定）→
+    （确定=从寮进度轮开打 / 取消=从第 1 轮，配置「从寮进度开始」默认确定）→
     协战队伍房间 → 点右下挑战 → 标准准备页 → 准备连战，直到主界面标题回归即收工。
     连战轮数由寮进度决定（消灭轮数上限 70），不预判不计数，页面状态驱动。
     """
@@ -26,7 +26,7 @@ class GateTask(BaseBattleTask):
 - **预设换队**：开启后在主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），
   换队失败即结束任务；该场景没有阵容锁定功能，预设出战后进挑战手动点准备。
 - **轮数确认弹窗**：点挑战后游戏会问「是否要从 N 轮战斗开始进行挑战？」——
-  「Start From Progress」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始打）。
+  「从寮进度开始」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始打）。
 - **目标轮数**：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），
   打完该轮（含）即收工；0=不限制。开打前开始轮数读不到时，从弹窗文案兜底解析，
   再读不到则放弃本次限制照常打满。
@@ -104,7 +104,7 @@ class GateTask(BaseBattleTask):
         self.config_type["BattleTime"] = {"min": 60, "max": 1800}
         self.config_description["BattleTime"] = (
             "单轮连战的战斗超时时间，默认 900 秒；打得更慢可调大，"
-            "超时该轮按失败记账继续下一轮")
+            "超时该轮留证按失败记账并尽快结束本次连战")
         # 每日一次连战，次数与时限记账都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
                                "Humanize Enable", "Humanize Min", "Humanize Max")
@@ -117,12 +117,9 @@ class GateTask(BaseBattleTask):
 
             if not self.gate_page():
                 self.log_warning("没有进入阴界之门页面")
-                self.Back_Home()
+                self._back_home_after_task()
                 return False
-            if self.battle():
-                self.Back_Home()
-                return True
-            return False
+            return self.battle()
         finally:
             self.log_summary(t0, "阴界之门小结")
 
@@ -169,74 +166,83 @@ class GateTask(BaseBattleTask):
         return False
 
     def battle(self):
-        """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。"""
-        # 「挑战/已挑战」同框等待：可挑战时字样一出现即走挑战分支（零空等），
-        # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟。
-        # 已挑战时按钮原位文案是「今日已挑战」，靠 re.search 子串语义命中「已挑战」
-        hit = self.wait_ocr(match=re.compile('已挑战|挑战'),
-                            box=self.box_of_screen(*self.ALREADY_BOX),
-                            raise_if_not_found=False, time_out=4)
-        if not hit:
-            self.log_warning("主界面没等到「挑战」或「已挑战」", screenshot=True)
-            return False
-        if '已挑战' in hit[0].name:
-            self.log_info("今日阴界之门已挑战，无需再打")
-            return True
-        self.info_set("步骤", "主界面准备")
-        # 目标轮数按绝对轮数计：开始轮数（主界面药丸，弹窗文案兜底）+ 本次打完的轮数；
-        # 取消开打则从第 1 轮起算。开始轮数读不到时告警放弃限制（每日一次，中断代价更高）
-        target = int(self.config.get("Target Round") or 0)
-        start_round = self._read_start_round() if target else None
-        if target and start_round is None:
-            self.log_warning("开了目标轮数但没读到「开始轮数」，稍后从轮数弹窗兜底解析", screenshot=True)
-        elif target and start_round is not None and start_round >= target:
-            self.log_info(f"开始轮数 {start_round} 已到目标轮数 {target}，无需开打")
-            return True
-        if self.config.get("Preset Enable"):
-            team_name = self._preset_team_name()
-            if not team_name:
-                self.log_warning("开启了预设换队但未填队伍名，结束阴界之门")
+        """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。
+        所有退出路径统一回主页收尾（_back_home_after_task：挤下线守卫+停止打断补试）。"""
+        try:
+            # 「挑战/已挑战」同框等待：可挑战时字样一出现即走挑战分支（零空等），
+            # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟。
+            # 已挑战时按钮原位文案是「今日已挑战」，靠 re.search 子串语义命中「已挑战」
+            hit = self.wait_ocr(match=re.compile('已挑战|挑战'),
+                                box=self.box_of_screen(*self.ALREADY_BOX),
+                                raise_if_not_found=False, time_out=4)
+            if not hit:
+                self.log_warning("主界面没等到「挑战」或「已挑战」", screenshot=True)
                 return False
-            if not self.switch_team_by_page_panel(
-                    team_name,
-                    entry_box=self.PRESET_ENTRY_BOX,
-                    entry_point=self.PRESET_ENTRY_POINT,
-                    group_box=(0.02, 0.26, 0.12, 0.42),
-                    name_box=(0.13, 0.25, 0.45, 0.72),
-                    go_box=(0.23, 0.70, 0.33, 0.79)):
-                self.log_warning("阴界之门「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
-                return False
-        if not self.wait_click_ocr(match=re.compile('挑战'), box=self.box_of_screen(*self.MAIN_CHALLENGE_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1):
-            self.log_warning("找不到主界面「挑战」按钮", screenshot=True)
-            return False
-        # 轮数确认弹窗（寮进度>1 时出现）：按配置点 确定/取消，两者都会进组队
-        hit = self.wait_ocr(match=re.compile('战斗开始进行挑战'), box=self.box_of_screen(*self.POPUP_TEXT_BOX),
-                            raise_if_not_found=False, time_out=3)
-        if hit:
-            if target and start_round is None:
-                m = re.search(r'从\s*(\d+)\s*轮', hit[0].name)
-                if m:
-                    start_round = int(m.group())
-                    self.log_info(f"从弹窗文案兜底解析到开始轮数 {start_round}")
-            if self.config.get("Start From Progress"):
-                self.log_info("轮数确认：点「确定」（从寮进度轮开打）")
-                self.wait_click_ocr(match=re.compile('确定'), box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                    raise_if_not_found=False, time_out=3, after_sleep=1)
+            if any('已挑战' in h.name for h in hit):
+                self.log_info("今日阴界之门已挑战，无需再打")
+                return True
+            self.info_set("步骤", "主界面准备")
+            # 目标轮数按绝对轮数计：开始轮数（主界面药丸，弹窗文案兜底）+ 本次打完的轮数。
+            # 「从寮进度开始」关=点取消，必从第 1 轮起算（无弹窗时寮进度本身就是第 1 轮），
+            # 不读药丸也不按药丸预检——否则寮进度读数 ≥ 目标会误判「无需开打」整天空过
+            target = int(self.config.get("Target Round") or 0)
+            start_from_progress = bool(self.config.get("Start From Progress"))
+            if not target:
+                start_round = None
+            elif start_from_progress:
+                start_round = self._read_start_round()
+                if start_round is None:
+                    self.log_warning("开了目标轮数但没读到「开始轮数」，稍后从轮数弹窗兜底解析", screenshot=True)
+                elif start_round >= target:
+                    self.log_info(f"开始轮数 {start_round} 已到目标轮数 {target}，无需开打")
+                    return True
             else:
-                self.log_info("轮数确认：点「取消」（从第 1 轮开始）")
-                self.wait_click_ocr(match=re.compile('取消'), box=self.box_of_screen(*self.POPUP_CANCEL_BOX),
-                                    raise_if_not_found=False, time_out=3, after_sleep=1)
-                if target:
-                    start_round = 1
-        # 协战队伍房间 → 点右下挑战徽记（固定位点击，靠准备鼓出现验证跳转成功）
-        if not self.wait_ocr(match=re.compile('协战队伍'), box=self.box_of_screen(*self.ROOM_TITLE_BOX),
-                             raise_if_not_found=False, time_out=8):
-            self.log_warning("没进到协战队伍房间", screenshot=True)
-            return False
-        self.log_info("协战队伍房间就位，点挑战进入准备")
-        self.click_relative(*self.ROOM_CHALLENGE_POINT, after_sleep=2)
-        return self._ready_loop(target, start_round)
+                start_round = 1
+            if self.config.get("Preset Enable"):
+                team_name = self._preset_team_name()
+                if not team_name:
+                    self.log_warning("开启了预设换队但未填队伍名，结束阴界之门")
+                    return False
+                if not self.switch_team_by_page_panel(
+                        team_name,
+                        entry_box=self.PRESET_ENTRY_BOX,
+                        entry_point=self.PRESET_ENTRY_POINT,
+                        group_box=(0.02, 0.26, 0.12, 0.42),
+                        name_box=(0.13, 0.25, 0.45, 0.72),
+                        go_box=(0.23, 0.70, 0.33, 0.79)):
+                    self.log_warning("阴界之门「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
+                    return False
+            if not self.wait_click_ocr(match=re.compile('挑战'), box=self.box_of_screen(*self.MAIN_CHALLENGE_BOX),
+                                       raise_if_not_found=False, time_out=4, after_sleep=1):
+                self.log_warning("找不到主界面「挑战」按钮", screenshot=True)
+                return False
+            # 轮数确认弹窗（寮进度>1 时出现）：按配置点 确定/取消，两者都会进组队
+            hit = self.wait_ocr(match=re.compile('战斗开始进行挑战'), box=self.box_of_screen(*self.POPUP_TEXT_BOX),
+                                raise_if_not_found=False, time_out=3)
+            if hit:
+                if target and start_from_progress and start_round is None:
+                    m = re.search(r'从\s*第?\s*(\d+)\s*轮', hit[0].name)
+                    if m:
+                        start_round = int(m.group(1))
+                        self.log_info(f"从弹窗文案兜底解析到开始轮数 {start_round}")
+                if start_from_progress:
+                    self.log_info("轮数确认：点「确定」（从寮进度轮开打）")
+                    self.wait_click_ocr(match=re.compile('确定'), box=self.box_of_screen(*self.POPUP_OK_BOX),
+                                        raise_if_not_found=False, time_out=3, after_sleep=1)
+                else:
+                    self.log_info("轮数确认：点「取消」（从第 1 轮开始）")
+                    self.wait_click_ocr(match=re.compile('取消'), box=self.box_of_screen(*self.POPUP_CANCEL_BOX),
+                                        raise_if_not_found=False, time_out=3, after_sleep=1)
+            # 协战队伍房间 → 点右下挑战徽记（固定位点击，靠准备鼓出现验证跳转成功）
+            if not self.wait_ocr(match=re.compile('协战队伍'), box=self.box_of_screen(*self.ROOM_TITLE_BOX),
+                                 raise_if_not_found=False, time_out=8):
+                self.log_warning("没进到协战队伍房间", screenshot=True)
+                return False
+            self.log_info("协战队伍房间就位，点挑战进入准备")
+            self.click_relative(*self.ROOM_CHALLENGE_POINT, after_sleep=2)
+            return self._ready_loop(target, start_round)
+        finally:
+            self._back_home_after_task()
 
     def _ready_loop(self, target=0, start_round=None):
         """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算），主界面标题回归即收工；

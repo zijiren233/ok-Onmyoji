@@ -44,7 +44,7 @@ def _load_segmentations(coco_path):
                     if not name or not seg:
                         continue
                     data[name] = (a.get("bbox") or [0, 0, 0, 0], seg)
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 logger.warning(f"coco segmentation 解析失败（跳过蒙版）: {coco_path}: {e}")
         _cache.clear()
         _cache["sig"] = sig
@@ -53,14 +53,21 @@ def _load_segmentations(coco_path):
 
 
 def _rasterize(bbox, segmentation, shape):
+    """标注坐标 → 模板尺寸蒙版：先减 bbox 偏移，再按 (模板尺寸/bbox尺寸) 重投影。
+
+    模板在 FeatureSet 里会按参考分辨率→当前帧分辨率缩放（非 1080p 帧时
+    feat.mat 尺寸 ≠ 标注 bbox 尺寸），不重投影会静默错位。"""
     mask = np.zeros((shape[0], shape[1]), np.uint8)
     bx, by = float(bbox[0]), float(bbox[1])
+    bw = float(bbox[2]) if len(bbox) > 2 and float(bbox[2]) > 0 else 1.0
+    bh = float(bbox[3]) if len(bbox) > 3 and float(bbox[3]) > 0 else 1.0
+    sx, sy = shape[1] / bw, shape[0] / bh
     for poly in segmentation:
         if not isinstance(poly, (list, tuple)) or len(poly) < 6:
             continue  # RLE 等非多边形格式不支持
         pts = np.array(poly, np.float32).reshape(-1, 2)
-        pts[:, 0] -= bx
-        pts[:, 1] -= by
+        pts[:, 0] = (pts[:, 0] - bx) * sx
+        pts[:, 1] = (pts[:, 1] - by) * sy
         cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 255)
     return mask
 
@@ -74,6 +81,11 @@ def apply_feature_masks(task, names):
     fs = getattr(task.executor, "feature_set", None)
     if fs is None:
         return
+    # 先对齐尺寸基线：FeatureSet 在帧尺寸变化时会清空特征字典，若挂蒙版时
+    # 尺寸基线还是旧的，随后首次匹配即重建字典、蒙版静默丢失
+    frame = getattr(task, "frame", None)
+    if frame is not None:
+        fs.check_size(frame)
     coco = (task.executor.config.get("template_matching", {}) or {}).get("coco_feature_json")
     if not coco:
         return
