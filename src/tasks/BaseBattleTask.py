@@ -232,7 +232,7 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         self.click_box(target, after_sleep=0.6)
-        for attempt in range(2):
+        for _ in range(2):
             if not self.wait_click_ocr(match=re.compile(f'^{go_text}$'), box=self.box_of_screen(*go_box),
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
                 self.log_warning(f"点中预设卡片后找不到「{go_text}」按钮")

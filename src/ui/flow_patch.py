@@ -121,7 +121,7 @@ def install_flow_patch():
         if not has:
             return
         try:
-            page, fit = _build_page(self, task, items or [], readme or '')
+            page, _ = _build_page(self, task, items or [], readme or '')
         except Exception as e:
             # 坏 DSL 或渲染异常不能中断 show_task（主窗口启动路径直接调用它）
             logger.warning(f'流程页构建失败：{e}')

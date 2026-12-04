@@ -17,7 +17,7 @@ sys.path.insert(0, REPO_ROOT)
 
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -504,7 +504,7 @@ class HomeBuffMixinTest(unittest.TestCase):
 
         def on_click(kind, key):
             if key == '加成':
-                for cx, cy, t in [(0.462, 0.212, '觉醒副本掉落额外的觉醒材料'),
+                for _x, _y, t in [(0.462, 0.212, '觉醒副本掉落额外的觉醒材料'),
                                   (0.46, 0.305, '八岐大蛇掉落额外的御魂材料'),
                                   (0.459, 0.4, '战斗胜利获得的金币增加50%'),
                                   (0.463, 0.494, '战斗胜利获得的金币增加100%'),

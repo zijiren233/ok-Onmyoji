@@ -1,0 +1,23 @@
+name: Lint
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ruff.toml 即门禁规则；版本与本地基线一致，规则演进需同步升级
+      - uses: astral-sh/ruff-action@v3
+        with:
+          version: '0.17.6'
+      - name: ruff check
+        run: ruff check . --output-format=github

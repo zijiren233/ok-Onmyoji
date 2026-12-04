@@ -11,7 +11,7 @@ sys.path.insert(0, REPO_ROOT)
 # 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -28,7 +28,7 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
 
-    from ok.util import config as ok_config  # noqa: E402
+    from ok.util import config as ok_config
 
 # 2026-12-03=周四、12-04=周五、12-11=周五、12-13=周日（isoweekday 4/5/5/7）
 
@@ -134,15 +134,6 @@ class ExpandTest(unittest.TestCase):
         monday = datetime(2026, 12, 7).date()
         week = [monday + timedelta(days=i) for i in range(7)]
         self.assertEqual([r["id"] for r in sm.daily_rows(rows, week)], ["a", "d"])
-
-    def test_week_expand(self):
-        from src import scheduler_model as sm
-        rows = self._rows()
-        monday = datetime(2026, 12, 7).date()
-        week = sm.expand_week(rows, monday)
-        self.assertEqual(len(week), 7)
-        friday = datetime(2026, 12, 11).date()
-        self.assertEqual(len(week[friday]), 50)
 
 
 @_requires_ok
@@ -295,7 +286,6 @@ class StoreTest(unittest.TestCase):
 
     def test_mutate_refuses_to_overwrite_corrupt_file(self):
         """schedule.json 损坏时 mutate 必须抛错拒绝写回，绝不能用空表覆盖用户数据。"""
-        import json
         import os
         from src import scheduler_model as sm
         path = sm.schedule_file()

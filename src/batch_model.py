@@ -42,10 +42,6 @@ def item_interval(value):
         return 0
 
 
-def default_item():
-    return {"task": "", "profile": "", "interval": 0}
-
-
 def default_batch(name="默认批次"):
     return {"id": f"b{uuid.uuid4().hex[:10]}", "name": name, "items": []}
 

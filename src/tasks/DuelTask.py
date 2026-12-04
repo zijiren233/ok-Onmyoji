@@ -249,7 +249,7 @@ class DuelTask(BaseBattleTask):
                 break
             if target_idx == 0 and self.AttackNumber > 0 and self.count > self.AttackNumber:
                 break
-            for i in range(3):
+            for _ in range(3):
                 if self.wait_ocr(match=re.compile("斗技"),
                                         time_out=3,
                                         box=self.box_of_screen(0, 0, 0.2, 0.2),

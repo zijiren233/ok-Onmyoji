@@ -11,7 +11,7 @@ sys.path.insert(0, REPO_ROOT)
 # 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -28,8 +28,8 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
 
-    from ok.util import config as ok_config  # noqa: E402
-    from ok.util.file import read_json_file, write_json_file  # noqa: E402
+    from ok.util import config as ok_config
+    from ok.util.file import read_json_file, write_json_file
 
 
 @_requires_ok

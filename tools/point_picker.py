@@ -32,30 +32,6 @@ def to_relative(x, y):
     return round(x / BASE_WIDTH, 2), round(y / BASE_HEIGHT, 2)
 
 
-def format_output():
-    """根据已标记的点输出格式化结果。"""
-    if not clicked_points:
-        return
-    pts = clicked_points[:]
-    if len(pts) == 1:
-        x, y = pts[0]
-        rx, ry = to_relative(x, y)
-        print(f"\n>>> 点: ({x}, {y})  |  相对: ({rx}, {ry})")
-    elif len(pts) >= 2:
-        # 取最后两个点组成矩形
-        x1, y1 = pts[-2]
-        x2, y2 = pts[-1]
-        if x1 > x2:
-            x1, x2 = x2, x1
-        if y1 > y2:
-            y1, y2 = y2, y1
-        rx1, ry1 = to_relative(x1, y1)
-        rx2, ry2 = to_relative(x2, y2)
-        print(f"\n>>> 矩形: ({x1}, {y1}, {x2}, {y2})")
-        print(f"    相对: ({rx1}, {ry1}, {rx2}, {ry2})")
-        print(f"    宽×高: {x2 - x1} × {y2 - y1}")
-
-
 def draw_overlay(img, scale):
     """在图像副本上绘制标记。"""
     overlay = img.copy()
@@ -137,7 +113,7 @@ def main():
         print(f"文件不存在: {img_path}")
         sys.exit(1)
 
-    global BASE_WIDTH, BASE_HEIGHT
+    global BASE_WIDTH, BASE_HEIGHT, current_rect, temp_point
 
     img = cv2.imread(img_path)
     if img is None:
@@ -148,6 +124,8 @@ def main():
     BASE_WIDTH, BASE_HEIGHT = w, h
     # 高、宽双约束缩放：竖图限高 900，宽图限宽 1500，避免窗口超出屏幕
     scale = min(1.0, 900 / h, 1500 / w)
+    img_resized = cv2.resize(img, (int(w * scale), int(h * scale))) if scale < 1.0 else img
+    display_w, display_h = img_resized.shape[1], img_resized.shape[0]
 
     window_name = f"Coordinate Picker — {os.path.basename(img_path)}  [{w}×{h}]  scale={scale:.2f}"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)

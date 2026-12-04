@@ -64,9 +64,6 @@ class GameEventsBattleTask(BaseBattleTask):
         self.description = "当期活动爬塔，请每日手动领取活动票并消除弹窗，不支持普通票，支持长短线体力战斗"
         self.count = 0
 
-
-        self.isap = True
-
         self.ap_tickets = 0
         self.general_tickets = 0
 

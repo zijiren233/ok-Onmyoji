@@ -19,7 +19,7 @@ sys.path.insert(0, REPO_ROOT)
 # 导致 unittest 收集阶段直接失败
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -33,7 +33,7 @@ except ImportError:
         pass
 
 if OK_AVAILABLE:
-    from src.config import config  # noqa: E402
+    from src.config import config
 else:
     config = None  # 框架缺失时 src.config（依赖 ok）也无法导入，占位避免收集期报错
 
@@ -596,9 +596,7 @@ class VerifyTasksTest(unittest.TestCase):
 
     def test_verify_configs_health(self):
         """配置文件完整性自检：坏 JSON 必报；残留 tmp 只提示不判失败（提案 D）。"""
-        import os
         from src.tasks.verify import VerifyConfigsHealth
-        folder = self._tmp.name
         _, ok, _ = self._run_one(VerifyConfigsHealth)
         self.assertTrue(ok)   # 目录不存在也通过
         self._write("SoulZonesTask.json", "[]")           # 不是 JSON 对象 → 失败

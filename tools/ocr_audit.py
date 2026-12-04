@@ -112,7 +112,8 @@ def main():
     ap.add_argument('--site-packages', default='')
     args = ap.parse_args()
     _bootstrap(args.site_packages)
-    spec = json.loads(io.open(args.spec, encoding='utf-8').read())
+    with io.open(args.spec, encoding='utf-8') as f:
+        spec = json.loads(f.read())
     results = []
     for c in spec['checks']:
         r = run_check(c)

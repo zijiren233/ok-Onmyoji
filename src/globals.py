@@ -213,6 +213,7 @@ def migrate_packed_task_configs(configs_dir):
 class Globals(QObject):
 
     def __init__(self, exit_event):
+        # exit_event 为框架按 config['my_class'] 反射构造时的契约参数（本实现未消费）
         super().__init__()
         self.logged_in = False       # 是否已进入游戏
         self.onetime_failed = False  # 手动任务运行失败（「自动恢复」TriggerTask 消费；默认关闭）

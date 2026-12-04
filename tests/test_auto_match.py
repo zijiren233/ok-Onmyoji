@@ -17,7 +17,7 @@ sys.path.insert(0, REPO_ROOT)
 
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -34,7 +34,7 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
     import numpy as np
-    from tests.test_team_hub import FakeBox, FakeFrame, FakePrimitives, _make_fake
+    from tests.test_team_hub import FakeBox, FakeFrame, _make_fake
 
     from src.tasks.mixins.team_hub import TeamHubNavigator
     from src.tasks.NianBeastTask import NianBeastTask

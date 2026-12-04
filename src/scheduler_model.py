@@ -574,15 +574,6 @@ def expand_day(rows, day, max_per_row=200):
     return out
 
 
-def expand_week(rows, monday):
-    """按周展开：返回 {date: [(datetime, row)]}（monday 为该周周一日期）。"""
-    result = {}
-    for offset in range(7):
-        day = monday + timedelta(days=offset)
-        result[day] = expand_day(rows, day)
-    return result
-
-
 def daily_rows(rows, week_dates):
     """「每天固定」行：在给出的全部日期里每天都有触发的启用行（按行声明序返回）。"""
     if not week_dates:

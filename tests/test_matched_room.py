@@ -16,7 +16,7 @@ sys.path.insert(0, REPO_ROOT)
 
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),

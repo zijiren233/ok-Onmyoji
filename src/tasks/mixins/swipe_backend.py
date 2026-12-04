@@ -47,9 +47,12 @@ class SwipeBackendMixin:
 
     def _swipe(self, x: float, y: float, to_x: float, to_y: float, duration: float):
         h, w = self.frame.shape[:2]
+
+        def clamp(v):
+            return min(max(v, 0.0), 0.999)
+
         # 起终点加入随机偏差并钳位到 [0, 1)，避免边界坐标算出负像素或越界
         jx, jy = 0.015, 0.02
-        clamp = lambda v: min(max(v, 0.0), 0.999)
         x = clamp(x + random.uniform(-jx, jx))
         y = clamp(y + random.uniform(-jy, jy))
         to_x = clamp(to_x + random.uniform(-jx, jx))

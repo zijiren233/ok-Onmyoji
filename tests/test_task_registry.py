@@ -20,7 +20,7 @@ sys.path.insert(0, REPO_ROOT)
 
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -68,7 +68,6 @@ class TaskRegistryNameTest(unittest.TestCase):
     """TASK_MAP 键名 == 实例 self.name（迁移别名键白名单排除）。"""
 
     def test_every_map_key_matches_task_name(self):
-        mismatch = []
         for key, cls in TASK_MAP.items():
             if key in _TASK_NAME_RENAMES:
                 continue  # 旧名别名按设计解析到新任务，不要求同名

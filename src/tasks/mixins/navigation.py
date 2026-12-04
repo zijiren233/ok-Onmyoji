@@ -18,7 +18,7 @@ def _set_kicked_offline(cls, value: bool):
     HomeNavMixin._kicked_offline = value
     for base in cls.__mro__:
         if '_kicked_offline' in base.__dict__:
-            setattr(base, '_kicked_offline', value)
+            base._kicked_offline = value
 
 
 class HomeNavMixin:

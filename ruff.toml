@@ -1,0 +1,33 @@
+# ruff 静态检查门禁（本地与 CI 统一跑 `ruff check .`）。
+# 原则：只纳入口以证明「错误类」规则的 gate；风格类（行长/导入排序/函数内懒导入等）
+# 属本仓库既定风格，不纳入。基线清零后 CI 红即新问题。
+
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = [
+    "E7",      # pycodestyle 比较类（E711 None 比较 / E712 / E731 lambda 赋值 / E741 等）
+    "E9",      # 语法 / 运行时错误（E902/E999）
+    "W605",    # 无效转义序列（正则串常见隐患）
+    "F",       # pyflakes：未定义名 / 未用导入 / 未用变量 / f-string 占位缺失
+    "B",       # bugbear 常见 bug 模式
+    "PLE",     # pylint error 级
+    "PIE794",  # 类字段重复定义（后者静默覆盖前者）
+    "RUF100",  # 无效 noqa 指令（防 noqa 随规则演进腐化）
+]
+ignore = [
+    # 刻意惯用法（非 bug）：
+    # 1) verify 项在同迭代内同步调用的行级闭包（verify/items.py 的 fail()）；
+    # 2) wait_until/wait_ocr 轮询 lambda 本就要求读到循环变量的最新值（晚绑定即目的）。
+    "B023",
+    # Qt 信号连接惯用法：lambda 默认参数在 connect 时固化行数据（`lambda _, rid=row.get("id"):`），
+    # 正是规避信号晚绑定的标准写法。
+    "B008",
+]
+
+[lint.per-file-ignores]
+# 动态导出面静态证明不了：__all__ 含 `*[c.__name__ ...]` 运行期展开
+"src/tasks/verify/__init__.py" = ["PLE0604"]
+# 纯重出口垫片：__all__ = list(_verify.__all__) 运行期展开，导入按文档即「被使用」
+"src/tasks/VerifyTasks.py" = ["F401"]

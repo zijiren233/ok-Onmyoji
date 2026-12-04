@@ -58,7 +58,7 @@ def main():
     im = cv2.cvtColor(np.array(Image.open(src).convert("RGB")), cv2.COLOR_RGB2BGR)
     # parse source resolution from template name, e.g. _2560x1440_
     m = re.search(r"_(\d+)x(\d+)_", tplp.name)
-    src_w, src_h = (int(m.group(1)), int(m.group(2))) if m else (2560, 1440)
+    _, src_h = (int(m.group(1)), int(m.group(2))) if m else (2560, 1440)
     scale = src_h / im.shape[0]
     if abs(scale - 1.0) > 0.01:
         im = cv2.resize(im, (int(im.shape[1] * scale), int(im.shape[0] * scale)), interpolation=cv2.INTER_CUBIC)

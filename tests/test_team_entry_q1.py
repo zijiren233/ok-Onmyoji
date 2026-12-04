@@ -20,7 +20,7 @@ sys.path.insert(0, REPO_ROOT)
 
 OK_AVAILABLE = False
 try:
-    import ok  # noqa: F401
+    import ok
     OK_AVAILABLE = True
 except ImportError:
     fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
@@ -47,7 +47,7 @@ if OK_AVAILABLE:
     from src.tasks.mixins.home_buff import HomeBuffMixin
     from src.tasks.mixins.team_hub import TeamHubNavigator
 
-    from tests.test_team_hub import FakeFrame, FakePrimitives, _hub_page_state, set_title
+    from tests.test_team_hub import FakeFrame, FakePrimitives
 
 
 class Q1Primitives(FakePrimitives):

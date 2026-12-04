@@ -45,6 +45,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     # 队长模式结束确认弹窗的「确定」按钮区（实拍复核放宽：按钮行 y 0.55-0.66、x 0.53-0.66）
     EXIT_CONFIRM_BOX: tuple[float, float, float, float] = (0.53, 0.55, 0.66, 0.66)
     # 战斗界面左下技能条（妖术|普攻）——准备链的「已直接开战」判据框
+    # （妖术/普攻仅战斗内存在；房间底栏「自动挑战」含「自动」二字必须避开）
     BATTLE_UI_BOX: tuple[float, float, float, float] = (0.02, 0.85, 0.99, 1.0)
     LEADER_EXIT_HOME_AND_BACK: bool = True
     MEMBER_FIRST_ROUND_GREEN: bool = True
@@ -93,8 +94,6 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue 193 实测 0.965）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)            # 准备页「准备」按钮（右下，上游同框）
     AUTO_READY_BOX = (0.83, 0.57, 0.99, 0.72)       # 准备页「自动准备」按钮（「准备」上方，上游同框）
-    # 战斗界面左下技能条（妖术/普攻仅战斗内存在；房间底栏「自动挑战」含自动二字必须避开）
-    BATTLE_UI_BOX = (0.02, 0.85, 0.99, 1.0)
 
     # ---------- 任务入口 ----------
 

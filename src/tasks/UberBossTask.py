@@ -68,8 +68,6 @@ class UberBossTask(BaseBattleTask):
         self.two = 0
         self.three = 0
         self.four = 0
-        self.five = 0
-        self.six = 0
         self.level = 0
         self.battle_mode = "consume"
     def run(self):
@@ -86,7 +84,8 @@ class UberBossTask(BaseBattleTask):
                 except (TypeError, ValueError):
                     tickets.append(0)
             tickets += [0] * (6 - len(tickets))
-            self.one, self.two, self.three, self.four, self.five, self.six = tickets
+            # 五/六星暂不支持自动挑战（见 Level 描述），票数只取前四档
+            self.one, self.two, self.three, self.four = tickets[:4]
             self._warn_preset_panel_pending("超鬼王")
 
             if not self.page():
