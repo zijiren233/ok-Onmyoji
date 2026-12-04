@@ -242,7 +242,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             return None
         return 'boss' if any(b.name == 'Exploration_Final_Battle' for b in boxes) else 'monster'
 
-    _SWEEP_CLICK_CAP = 8   # 清扫纸人点击次数上限（仅防无限等待兜底；纸人逐个出现，数量不预判）
+    _SWEEP_CLICK_CAP = 5   # 清扫纸人点击次数上限（仅防无限等待兜底；纸人逐个出现，数量不预判）
 
     def _dismiss_sweep_popups(self):
         """清扫奖励过程的弹窗收口阶梯（先于纸人扫描：弹窗盖屏时纸人模板只会有幻影匹配）。
