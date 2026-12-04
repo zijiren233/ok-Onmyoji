@@ -15,7 +15,8 @@ class GameEventsBattleTask(BaseBattleTask):
 最新活动爬塔「罪狱试炼」（体验服实拍锚点）：庭院蓝鸟活动入口（动态图标，单模板+圆内蒙版
 跨动画相位匹配）→ 活动主界面 → 罪狱试炼 → 锁定阵容连打，打赢一场消耗 1 张每日票
 （战斗失败不消耗票，自动重试，连败 3 场放弃），打到剩余次数为 0 收工。
-**牌中幻境不支持**。请每日手动领取活动票、消除活动弹窗。
+每日首次进入会自动领取归席补给（获得奖励弹窗自动点掉、补给页自动关闭），无需手动领票。
+**牌中幻境不支持**。请消除活动弹窗。
 ## 要点
 - **队伍预设**：配置「队伍名」后才进页内「队伍预设」面板按名选队（点卡片即出战，
   面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；不配置队伍名则
@@ -26,6 +27,7 @@ class GameEventsBattleTask(BaseBattleTask):
     FLOW_CHART = [
         ("start", "启动：活动-战斗-当期爬塔"),
         ("step", "回主页 → 庭院蓝鸟活动入口图标（动态图标，单模板+圆内蒙版跨相位匹配）"),
+        ("step", "每日首进自动领票：获得奖励弹窗点掉 → 归席补给页关 X（平日零动作）"),
         ("step", "活动主界面 → 点「罪狱试炼」卡片进试炼页"),
         ("dec", "配置了「队伍名」?", [
             ("是", [("step", "「队伍预设」面板选分组、按队伍名选队（点卡片即出战）",
@@ -65,13 +67,20 @@ class GameEventsBattleTask(BaseBattleTask):
     PRESET_GROUP_BOX = (0.395, 0.19, 0.49, 0.68)   # 预设面板左列分组
     PRESET_NAME_BOX = (0.49, 0.19, 0.83, 0.68)     # 预设面板队伍卡片区
     PRESET_NOTE_BOX = (0.50, 0.68, 0.82, 0.76)     # 面板「必须满5人才能出战」提示（开面板判据）
+    # ── 每日首进自动领票（归席补给，00-01-46/00-02-27 实拍）──
+    CLAIM_REWARD_BOX = (0.38, 0.26, 0.62, 0.42)    # 「获得奖励」结算弹窗标题带（conf 0.999；弹窗无按钮，
+                                                   # 点击弹窗内空白处即收，先例：全游戏获得奖励弹窗点空白继续）
+    CLAIM_REWARD_CLICK = (0.42, 0.57, 0.58, 0.63)  # 弹窗内下方空白条（避开奖励图标列，点击确认领取）
+    SUPPLY_TITLE_BOX = (0.06, 0.24, 0.44, 0.48)    # 「归席补给」页大标题（conf 0.999，领完奖励停在该页）
+    SUPPLY_CLOSE_RECT = (0.82, 0.15, 0.88, 0.24)   # 该页右上角紫粉光 X（粉光主簇 center 0.856,0.197，
+                                                   # 与购买体力弹窗 X 同素材系，勿混用两套坐标）
     MAX_LOSE_STREAK = 3                            # 连败熔断（先例：ExploreRaidLoopTask 连续失败 3 次中止）：
                                                    # 失败不消耗票只耗时间，熔断防阵容过弱时无限空转
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "活动-战斗-当期爬塔"
-        self.description = "最新活动爬塔（罪狱试炼），请每日手动领取活动票并消除弹窗；牌中幻境不支持"
+        self.description = "最新活动爬塔（罪狱试炼），每日首进自动领归席补给票；牌中幻境不支持"
         # 场数上限：与奖励预览「剩余N次」取小值；0=不限制，按剩余次数打满
         self.default_config["AttackNumber"] = 0
         self.config_description["AttackNumber"] = (
@@ -147,12 +156,42 @@ class GameEventsBattleTask(BaseBattleTask):
             else:
                 self.log_warning("补点后入口图标仍未消失，快速失败", screenshot=True)
                 return False
+        # 每日首次进活动会自动领票（归席补给）：获得奖励弹窗 → 归席补给页顶在活动首页前，
+        # 收掉才见主界面；平日两处锚点零命中零点击。不收尾则下方主界面确认必然超时失败
+        self._dismiss_daily_entry_claim()
         if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
                          raise_if_not_found=False, time_out=6):
             self.log_info("进入活动主界面")
             return True
         self.log_warning("点了活动入口但没等到活动主界面", screenshot=True)
         return False
+
+    def _dismiss_daily_entry_claim(self):
+        """每日首进活动的自动领票收尾：点掉「获得奖励」结算弹窗 → 关「归席补给」页右上 X，
+        回到活动首页。只在对应锚点出现时动作（职责留在本任务：navigation 的
+        _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，但那是印记弹窗的职责，
+        活动入场副作用不上提共享层）。失败不抛——下方主界面确认会兜底留证，
+        调度重试一次（领票态当日只出现一次，重试即常态路径）。"""
+        if self.wait_ocr(match=re.compile('获得奖励'),
+                         box=self.box_of_screen(*self.CLAIM_REWARD_BOX),
+                         raise_if_not_found=False, time_out=1.5):
+            self.log_info("每日首次进活动，领取归席补给奖励")
+            for _ in range(2):
+                if not self.ocr(match=re.compile('获得奖励'),
+                                box=self.box_of_screen(*self.CLAIM_REWARD_BOX)):
+                    break
+                self.click_rect_random(self.CLAIM_REWARD_CLICK, after_sleep=1)
+        if not self.wait_ocr(match=re.compile('归席补给'),
+                             box=self.box_of_screen(*self.SUPPLY_TITLE_BOX),
+                             raise_if_not_found=False, time_out=2):
+            return
+        self.log_info("关闭归席补给页回活动首页")
+        for _ in range(2):
+            self.click_rect_random(self.SUPPLY_CLOSE_RECT, after_sleep=1)
+            if not self.ocr(match=re.compile('归席补给'),
+                            box=self.box_of_screen(*self.SUPPLY_TITLE_BOX)):
+                return
+        self.log_warning("归席补给页 X 补点一次后仍未关闭", screenshot=True)
 
     def trial_page(self):
         """活动主界面 → 点「罪狱试炼」卡片 → 试炼页（标题确认）。"""
