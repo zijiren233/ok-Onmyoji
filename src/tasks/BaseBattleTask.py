@@ -537,6 +537,12 @@ class BaseBattleTask(BaseOmjTask):
             2  战斗失败
             3  超时
         """
+        if self._stamina_recent():
+            # 挑战点击刚被体力弹窗挡下（门禁已关弹窗、循环头下一轮会干净收工）：
+            # 战斗根本没开始，不空等单场超时（先触发场景的实际落点在战斗等待内，
+            # 循环头检查要等本轮结束才轮到），按超时语义快速返回交调用方收场
+            self.log_warning("体力不足拦截：本轮挑战未生效，跳过结算等待")
+            return 3
         result = 1
         tip = re.compile("点击|屏幕|继续")   # 模糊匹配仅作「提示存在性」判据；
         tip_box = self.box_of_screen(*self.CONTINUE_TIP_BOX)

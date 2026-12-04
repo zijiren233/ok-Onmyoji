@@ -91,13 +91,18 @@ class StaminaGateTest(unittest.TestCase):
         self.assertEqual(len([p for p in rel if _in(p, DIALOG_X)]), 1)
 
     def test_notify_once_per_10min(self):
-        """推送限频：600 秒窗口内重复命中不再 snapshot/推送，但标记持续刷新。"""
+        """推送限频：600 秒窗口内重复命中不再 snapshot/推送，但标记持续刷新，
+        且关 X 动作不受限频影响（每个新弹窗都必须被关掉）。"""
         task = self._gate([(0.498, 0.308, '购买体力')])
         self.assertEqual(len(task.snapshots), 1)
         task._coop_last_scan = 0.0   # 绕过 2s 节流模拟稍后再命中
         task._coop_gate()
         self.assertEqual(len(task.snapshots), 1)
         self.assertTrue(task._stamina_recent())
+        rect = HomeNavMixin.STAMINA_DIALOG_CLOSE_RECT
+        x_clicks = [p for p in task.clicks if p[0] == 'rel'
+                    and rect[0] <= p[1][0] <= rect[2] and rect[1] <= p[1][1] <= rect[3]]
+        self.assertEqual(len(x_clicks), 2)  # 限频只吞推送不吞点击：两个弹窗各关一次
 
     def test_recent_window_expiry(self):
         """耗尽标记窗口：STAMINA_RECENT_WINDOW 秒内为真，超窗为假（体力可自然恢复）。"""
@@ -118,6 +123,53 @@ class StaminaGateTest(unittest.TestCase):
             no_overlap = (rect[2] < BUY_BUTTON[0] or rect[0] > BUY_BUTTON[2]
                           or rect[3] < BUY_BUTTON[1] or rect[1] > BUY_BUTTON[3])
             self.assertTrue(no_overlap, f"{rect} 与购买钮区 {BUY_BUTTON} 有交集")
+
+
+class _FakeGlobalConfig:
+    """get_config 可编程桩：table=None 模拟组未注册（框架抛 RuntimeError）。"""
+
+    def __init__(self, table):
+        self._table = table
+
+    def get_config(self, option):
+        if self._table is None:
+            raise RuntimeError(f'Can not find global config {option}')
+        return self._table
+
+
+@_requires_ok
+class CoopActionFallbackTest(unittest.TestCase):
+    """协作邀请处理方式的读取链：全局组命中 / 异常回退 / 非法值兜底（默认接受）。"""
+
+    def _task(self, global_table=None, with_executor=True, task_config=None):
+        task = _make_fake(HomeNavMixin)
+        if with_executor:
+            task.executor = type('StubExecutor', (),
+                                 {'global_config': _FakeGlobalConfig(global_table)})()
+            # 桩补框架的读取方法（Task.get_global_config 同构），不复写 _coop_action 分支
+            task.get_global_config = lambda option, _e=task.executor: _e.global_config.get_config(option)
+        task.config = dict(task_config or {})
+        return task
+
+    def test_global_hit(self):
+        task = self._task(global_table={'Coop Invite': '拒绝'})
+        self.assertEqual(task._coop_action(), '拒绝')
+
+    def test_global_missing_falls_back_to_default(self):
+        task = self._task(global_table=None)   # RuntimeError 路径
+        self.assertEqual(task._coop_action(), '接受')
+
+    def test_no_executor_falls_back_to_task_config(self):
+        task = self._task(with_executor=False, task_config={'Coop Invite': '拒绝'})   # AttributeError 路径
+        self.assertEqual(task._coop_action(), '拒绝')
+
+    def test_task_config_fallback_default_accept(self):
+        task = self._task(with_executor=False)
+        self.assertEqual(task._coop_action(), '接受')
+
+    def test_invalid_value_defaults_to_accept(self):
+        task = self._task(global_table={'Coop Invite': '随便填'})
+        self.assertEqual(task._coop_action(), '接受')
 
 
 if __name__ == '__main__':

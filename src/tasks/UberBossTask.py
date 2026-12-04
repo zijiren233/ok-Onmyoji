@@ -87,6 +87,9 @@ class UberBossTask(BaseBattleTask):
             tickets += [0] * (6 - len(tickets))
             # 五/六星暂不支持自动挑战（见 Level 描述），票数只取前四档
             self.one, self.two, self.three, self.four = tickets[:4]
+            # 读数连败熔断计数跨 run 重置（实例被调度器复用，残留会让后续每轮
+            # 首迭代就瞬间失败且永无清零机会，先例：HeroTask._no_challenge）
+            self._ap_read_fails = 0
             self._warn_preset_panel_pending("超鬼王")
 
             if not self.page():

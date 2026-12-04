@@ -456,7 +456,10 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent() and self.count > 1:
-                return self._stamina_quit("妖怪匹配跟随")
+                # 匹配路正常耗尽的唯一出口是 Back_Home 退出别人的房间（下方循环后），
+                # 体力收工必须走同款出口，否则停在陌生人房间
+                self._stamina_quit("妖怪匹配跟随")
+                break
             if self.count == 1 and not self._create_team_room():
                 return False
             if not self.wait_ocr(

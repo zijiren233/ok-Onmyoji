@@ -251,13 +251,15 @@ class HomeNavMixin:
 
     def _coop_action(self):
         """协作邀请处理方式：全局配置（src/config.py「协作邀请」组）优先，
-        全局组缺失（异常装配/测试桩）时回退任务配置，再回退默认接受。"""
+        全局组缺失（异常装配/测试桩）时回退任务配置，再回退默认接受；
+        非法值一律兜底为接受（单源校验，调用方不再重复判）。"""
         action = None
         try:
             action = (self.get_global_config('Coop Invite') or {}).get('Coop Invite')
         except (RuntimeError, AttributeError):
             pass  # 全局组未注册 / executor 无 global_config（测试桩）
-        return str(action or self.config.get("Coop Invite") or "接受").strip()
+        action = str(action or self.config.get("Coop Invite") or "接受").strip()
+        return action if action in ("接受", "拒绝") else "接受"
 
     def handle_coop_invite(self):
         """检测「协助悬赏封印」协作邀请弹窗，按全局配置自动接受（默认）或拒绝，命中返回 True。"""
@@ -266,8 +268,6 @@ class HomeNavMixin:
                              raise_if_not_found=False, time_out=0.4):
             return False
         action = self._coop_action()
-        if action not in ("接受", "拒绝"):
-            action = "接受"
         self.log_info(f"检测到协助悬赏封印邀请，自动{action}")
         if self.wait_click_ocr(match=re.compile(action),
                                box=self.box_of_screen(0.60, 0.58, 0.88, 0.92),
@@ -322,12 +322,8 @@ class HomeNavMixin:
             return
         now = time.time()
         self._stamina_hit_at = now
-        if now - getattr(self, '_stamina_notify_at', 0.0) < 600:
-            return
-        self._stamina_notify_at = now
-        self.snapshot('体力不足')
-        self.log_warning("检测到体力不足（弹窗已自动关闭），耗体力任务将尽快收工",
-                         notify=True, screenshot=True)
+        # 关弹窗必须在限频判断之前：600s 窗内后续弹窗也要关掉，
+        # 限频只约束留证/推送（先前版本 early-return 连点击一起吞，第二个弹窗永不关闭）
         if '购买体力' in texts:
             self.log_info("关闭「购买体力」弹窗（只点右上 X，不碰购买按钮）")
             self.click_rect_random(self.STAMINA_DIALOG_CLOSE_RECT, after_sleep=0.5)
@@ -336,8 +332,14 @@ class HomeNavMixin:
             # 等普通卖货文本单信号不触发，防在无关页面误点右上角
             self.log_info("关闭「体力补给推荐」商城页")
             self.click_rect_random(self.STAMINA_SHOP_CLOSE_RECT, after_sleep=0.5)
-        # 仅「体力不足」toast（无弹窗体）：置标记即可，toast 会自行消失；
-        # 仅「体力补给」单信号（疑似道具名文本）：不动作不置标记
+        # 仅「体力不足」toast（无弹窗体）：置标记即可，toast 会自行消失
+        if now - getattr(self, '_stamina_notify_at', 0.0) < 600:
+            return
+        self._stamina_notify_at = now
+        self.snapshot('体力不足')
+        # 推送为每任务实例各一条（实例间不共享计数）：每个任务的体力收工对用户都是有效信息
+        self.log_warning("检测到体力不足（弹窗已自动关闭），耗体力任务将尽快收工",
+                         notify=True, screenshot=True)
 
     def _stamina_recent(self):
         """任务侧查询：最近 STAMINA_RECENT_WINDOW 秒内探测到体力不足。"""
@@ -561,19 +563,23 @@ class HomeNavMixin:
                 self.log_warning("收尾回主页补试也被打断，不再重试")
 
     def Back_Home(self):
-        """返回主页：依次尝试主页按钮、返回按钮与循环消弹窗，失败后等待重连或重启游戏，返回是否成功。"""
+        """返回主页：依次尝试主页按钮（连点两次防死点击）、返回按钮与循环消弹窗，
+        失败后等待重连或重启游戏，返回是否成功。"""
         self.log_info('开始返回主页')
         # 记录回主页次数并缓存当前帧留证
         self._bump('home')
         self.remember_frame()
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
-            self.click_rect_random(btns[0])
-            self.log_info('点击主页按钮')
-            # 先消除退出确认弹窗再探测主页，避免弹窗遮挡导致主页探测超时
-            self._dismiss_exit_confirm()
-            if self.In_Home():
-                return True
-            self._dismiss_exit_confirm()  # 探测失败时再兜底一次确认弹窗
+            # 主页按钮连点两次（转场/首帧会吞 PostMessage 点击，实机偶发「点了没反应」，
+            # 第二发落定后生效）；每发后消确认弹窗再探测主页
+            for _ in range(2):
+                self.click_rect_random(btns[0])
+                self.log_info('点击主页按钮')
+                self._dismiss_exit_confirm()
+                if self.In_Home():
+                    return True
+                self._dismiss_exit_confirm()
+                self.sleep(0.6)
         self.sleep(0.3)
         if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
             self.click_rect_random(btns[0])
@@ -625,7 +631,8 @@ class HomeNavMixin:
         cancel_box = self.box_of_screen(0.5, 0, 1, 0.5)
 
         def try_back():
-            # 合并扫描新旧弹窗关闭按钮
+            # 合并扫描新旧弹窗关闭按钮；主页按钮优先于返回按钮（与 Back_Home 顶层
+            # 口径一致：页面同时有两钮时一步直达主页，不逐级返回）
             if btns := self.find_feature(['Daily_New_Cancel', 'Cancel_Old'],
                                          box=cancel_box, threshold=0.8):
                 self.click_rect_random(btns[0])
@@ -633,13 +640,12 @@ class HomeNavMixin:
                 return
             elif self._dismiss_exit_confirm(time_out=1):
                 return
-            elif btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
-                self.click_rect_random(btns[0])
-                self.log_info('点击返回按钮')
-                return
             elif btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
                 self.click_rect_random(btns[0])
                 self.log_info('点击主页按钮')
+            elif btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
+                self.click_rect_random(btns[0])
+                self.log_info('点击返回按钮')
             else:
                 # 兜底点击左上空白处，处理可能的战斗失败结算界面
                 self.click_relative(0.2, 0.2, after_sleep=0.1)

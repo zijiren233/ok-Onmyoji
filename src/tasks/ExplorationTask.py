@@ -391,14 +391,19 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                 self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
                 if self._entry_fail_streak in (3, 8, 20, 40):
                     self.snapshot("点怪未进战斗")
-                # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」
-                self.click(target, after_sleep=0.4)
-                reason = self._explore_block_reason(time_out=1.5)
-                if reason == 'cap':
-                    self._mark_daily_capped('探索')
-                elif reason == 'stamina':
-                    self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
-                                     notify=True, screenshot=True)
+                # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」；
+                # 门禁刚关过体力弹窗（标记新鲜）时不补点——会把刚关掉的弹窗再点开，
+                # 提示也降级为 info（门禁已推送过，避免一次耗尽事件连发多条告警）
+                if self._stamina_recent():
+                    self.log_info("识别到体力不足（门禁已处置），本圈转入空扫描兜底链")
+                else:
+                    self.click(target, after_sleep=0.4)
+                    reason = self._explore_block_reason(time_out=1.5)
+                    if reason == 'cap':
+                        self._mark_daily_capped('探索')
+                    elif reason == 'stamina':
+                        self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
+                                         notify=True, screenshot=True)
                 if self._entry_fail_streak == 5:
                     self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
                                      notify=True, screenshot=True)
@@ -496,6 +501,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             return False
         if self._daily_capped('探索'):
             self.log_info("探索今日次数已达上限，本阶段结束")
+        elif self._stamina_recent():
+            self.log_info("体力不足（门禁已处置），本阶段提前收工")
         else:
             self.log_warning("连续点怪未进战斗，本阶段提前结束")
         return True
@@ -530,7 +537,10 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent():
-                return self._stamina_quit("探索队长连打")
+                # break 落到循环后的既有收尾段（关「取消」弹窗 + Back_Home），
+                # 与 Alone_battle 同款；直接 return 会跳过收尾停在章节页
+                self._stamina_quit("探索队长连打")
+                break
             self._boss_done = False  # 每圈重置 Boss 完成状态
             self._empty_scans = 0    # 每圈重置空扫描计数
             self.handle_coop_invite()

@@ -200,6 +200,9 @@ class GameEventsBattleTask(BaseBattleTask):
         卡片仍在=首帧点击未生效，补点一次（先例：event_page 转场补点）；
         卡片已消失=转场渲染慢，加等一轮标题。"""
         self.info_set("步骤", "进罪狱试炼")
+        # 转场正常仅 1.5s（用户口径）；确认命中发生在页面刚渲染的帧（领票流程刚结束
+        # 更甚），立即点击偶发被吞（00:39 实测），隔一拍再点
+        self.sleep(1)
         card_box = self.box_of_screen(*self.TRIAL_CARD_BOX)
         if not self.wait_click_ocr(match=re.compile("罪狱试炼"), box=card_box,
                                    raise_if_not_found=False, time_out=5, after_sleep=1.5):
