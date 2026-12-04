@@ -152,8 +152,9 @@ class BaseBattleTask(BaseOmjTask):
 
         需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字）时传固定 entry_point
         （OCR 框偏低会点空）；入口在底部图标行等整体可点区域时可不传 entry_point，
-        直接点 OCR 命中框中心。任一步识别失败都返回 False，由调用方按失败收尾——
-        绝不允许按当前阵容继续开打。
+        直接点 OCR 命中框中心。选队先看当前视口，找不到先回滚到列表顶部（面板会
+        记住上次滚动位置）再逐页下翻。任一步识别失败都返回 False，由调用方按失败
+        收尾——绝不允许按当前阵容继续开打。
         """
         if not team_name:
             return False
@@ -213,18 +214,46 @@ class BaseBattleTask(BaseOmjTask):
 
         rx = re.compile(re.escape(team_name))
         name_region = self.box_of_screen(*name_box)
-        target = None
-        for page in range(max_pages):
+        mid_x = (name_box[0] + name_box[2]) / 2
+
+        def scan_visible():
             cands = [b for b in (self.ocr(match=rx, box=name_region) or [])
                      if re.search(rx, b.name)]
-            if cands:
-                # 精确同名优先：搜「葛叶土」不应先命中前缀相似的「葛叶土单」
-                target = next((b for b in cands if b.name.strip() == team_name), cands[0])
-                break
-            if page < max_pages - 1:                 # 卡片列表上翻一页（手指上滑），停稳后再认
-                mid_x = (name_box[0] + name_box[2]) / 2
-                self._swipe(mid_x, name_box[3] - 0.08, mid_x, name_box[1] + 0.06, 0.4)
-                self.sleep(0.9)
+            if not cands:
+                return None
+            # 精确同名优先：搜「葛叶土」不应先命中前缀相似的「葛叶土单」
+            return next((b for b in cands if b.name.strip() == team_name), cands[0])
+
+        def page_texts():
+            # 当前视口全部文本，用于翻页前后对比（内容不变 = 触底/到顶）
+            return tuple(b.name for b in (self.ocr(box=name_region) or []))
+
+        def swipe(scroll_down):
+            # True：手指上滑，视口向列表尾部移动；False：反向回滚
+            y_near_bottom, y_near_top = name_box[3] - 0.08, name_box[1] + 0.06
+            y0, y1 = (y_near_bottom, y_near_top) if scroll_down else (y_near_top, y_near_bottom)
+            self._swipe(mid_x, y0, mid_x, y1, 0.4)
+            self.sleep(0.9)
+
+        target = scan_visible()
+        if target is None:
+            # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
+            # 否则位于当前视口上方的队伍永远扫不到。回滚以画面文本不再变化判到顶。
+            seen = page_texts()
+            for _ in range(max_pages):
+                swipe(scroll_down=False)
+                now = page_texts()
+                target = scan_visible()
+                if target is not None or now == seen:
+                    break
+                seen = now
+        if target is None:
+            for page in range(max_pages):
+                target = scan_visible()
+                if target is not None:
+                    break
+                if page < max_pages - 1:         # 逐页下翻，停稳后再认
+                    swipe(scroll_down=True)
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
                              screenshot=True)
