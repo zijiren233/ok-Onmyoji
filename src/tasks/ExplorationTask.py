@@ -83,6 +83,13 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
     ]
     # 章节场景左下角「自动轮换」文字的 OCR 搜索框（适当放宽范围以保证小字稳定识别且不误匹配非场景页面）
     ROTATION_BOX = (0.06, 0.88, 0.24, 0.99)
+    # 困难选中态红横幅判定（203/204 双态实拍，第十四批素材）：选中态左栏出现亮红笔刷
+    # 横幅，未选中无红色（普通行选中横幅为同款资产、位于本框上方 y≈0.31-0.37 不干扰）。
+    # 亮红像素占比实测选中 ≈0.32、未选中 =0.000（双帧 ×1080p/900p/720p），阈值 0.08
+    # 两侧留量；红横幅为跨章节 UI 常量资产，跨章余量待更多章节实跑复核
+    HARD_TAB_RECT = (0.0135, 0.4352, 0.1349, 0.4870)
+    HARD_TAB_RED = {"b": (0, 110), "g": (0, 110), "r": (150, 255)}
+    HARD_TAB_RED_RATIO = 0.08
     # 连续「点怪后按钮仍在（战斗未开始）」计数：达阈值触发留证/推送并放弃本阶段，成功进战即清零
     _entry_fail_streak = 0
 
@@ -199,11 +206,32 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         self.click_box(hit[0], after_sleep=0.5)
         return True
 
+    def _hard_tab_selected(self):
+        """左栏「困难」页签是否已选中：选中态红横幅的亮红像素占比判定（HARD_TAB_* 常量）。"""
+        ratio = self.calculate_color_percentage(
+            self.HARD_TAB_RED, box=self.box_of_screen(*self.HARD_TAB_RECT))
+        return ratio >= self.HARD_TAB_RED_RATIO
+
     def select_hard_mode(self):
-        """在章节详情页点击左栏「困难」页签，画面仍停留在详情页。成功返回 True，否则返回 False。"""
-        if self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
+        """在章节详情页确保左栏选中「困难」：已选中（红横幅命中）直接跳过点击；
+        未选中则点击页签并复验选中态——点击被吞会静默停在普通难度打普通 28（无状态
+        校验时的真实事故面），不生效补点一次，仍不生效按失败结束交调度重试。
+        成功返回 True，否则返回 False。"""
+        if self._hard_tab_selected():
+            self.log_info('困难已选中，跳过点击')
             return True
-        self.log_info('找不到困难')
+        if not self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
+            self.log_info('找不到困难')
+            return False
+        if self.wait_until(self._hard_tab_selected, time_out=3, settle_time=0,
+                           raise_if_not_found=False):
+            return True
+        self.log_warning('点击困难后未见选中态，补点一次')
+        if (self.ocr_and_click(['困难'], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51))
+                and self.wait_until(self._hard_tab_selected, time_out=3, settle_time=0,
+                                    raise_if_not_found=False)):
+            return True
+        self.log_warning('困难选中态复验失败（可能停留在普通难度）', screenshot=True)
         return False
 
     def Leader_page(self):
