@@ -444,6 +444,30 @@ class HomeNavMixin:
         return bool(self.wait_until(self._find_home_features, time_out=time_out, settle_time=0,
                                    raise_if_not_found=False))
 
+    def _classify_home_hits(self, hits):
+        """主页探测命中分类：返回 (town, town1)。
+
+        town=庭院正常显示（狐栖归处静态装饰、标准位灯笼或经典庭院任一命中）；
+        town1=仅灯笼命中且中心在标准位外（疑似视角偏移，也可能只是瞬帧假命中，
+        走 reset 恢复前须复测确认）。"""
+        town = town1 = None
+        fox_feature = next((b for b in hits if b.name == self._HOME_STATIC_FEATURE), None) if hits else None
+        fox = next((b for b in hits if b.name == 'Fox_Home_Explore'), None) if hits else None
+        if fox_feature is not None or fox is not None:
+            if fox_feature is not None:
+                town = fox_feature  # 静态装饰可见即庭院正常显示
+            else:
+                # 仅灯笼命中时按中心位置区分标准位（town）与偏位/遮挡（town1，走 reset 恢复）
+                w, h = self.frame.shape[1], self.frame.shape[0]
+                cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
+                if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
+                    town = fox
+                else:
+                    town1 = fox
+        elif hits:
+            town = hits[0]  # Home_Town/Home_Town2 或 Home_Explore/Home_Explore2 命中即经典庭院
+        return town, town1
+
     def in_home_and_back(self):
         if self.In_Home():
             self.log_info("在主页")
@@ -477,26 +501,10 @@ class HomeNavMixin:
         self.log_info("寻找町中")
         # 以狐栖归处静态装饰 Fox_Home_Feature 与经典庭院特征做单次全屏多模板扫描，首帧命中即返回
         hits = self.wait_until(self._find_home_features, time_out=3, settle_time=0, raise_if_not_found=False)
-        town = town1 = None
-        fox_feature = next((b for b in hits if b.name == self._HOME_STATIC_FEATURE), None) if hits else None
-        fox = next((b for b in hits if b.name == 'Fox_Home_Explore'), None) if hits else None
-        if fox_feature is not None or fox is not None:
-            self.home_ui = 2
-            self.log_info("识别到狐栖归处庭院")
-            if fox_feature is not None:
-                town = fox_feature  # 静态装饰可见即庭院正常显示
-            else:
-                # 仅灯笼命中时按中心位置区分标准位（town）与偏位/遮挡（town1，走 reset 恢复）
-                w, h = self.frame.shape[1], self.frame.shape[0]
-                cx, cy = (fox.x + fox.width / 2) / w, (fox.y + fox.height / 2) / h
-                if 0.55 <= cx <= 0.63 and 0.27 <= cy <= 0.44:
-                    town = fox
-                else:
-                    town1 = fox
-        elif hits:
-            town = hits[0]  # Home_Town/Home_Town2 或 Home_Explore/Home_Explore2 命中即经典庭院
-            self.home_ui = 1
-            self.log_info("识别到经典庭院")
+        town, town1 = self._classify_home_hits(hits)
+        if town is not None or town1 is not None:
+            self.home_ui = 2 if (town or town1).name.startswith('Fox_') else 1
+            self.log_info("识别到狐栖归处庭院" if self.home_ui == 2 else "识别到经典庭院")
         if town is None and town1 is None:
             town1 = self.find_one(["Home_Town", "Home_Explore", "Home_Town2", "Home_Explore2"],
                                   threshold=0.8, box=self.B('Home_Exp'))
@@ -504,6 +512,20 @@ class HomeNavMixin:
                 self.home_ui = 1
                 self.log_info("识别到经典庭院")
         home = self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom'))
+
+        if town is None and home is not None:
+            # 瞬帧防护：底栏图标只出现在主页，可见却无正常庭院特征（缺失或灯笼偏位），
+            # 多为连接后首帧部分渲染的假命中（实拍 01:24:08：灯笼偏位假命中+静态装饰未
+            # 过阈 → 误走 reset 白绕一趟阴阳寮，0.6s 后的帧即恢复正常）。隔一拍复测一次，
+            # 恢复正常位按常规分支走；连续两帧仍偏位/缺失才是真偏位，仍走 reset 恢复。
+            # 只挂在「底栏可见」时：In_Home 也被 Back_Home_loop 高频负探测，不能给
+            # 非主页场景加固定开销
+            self.sleep(0.6)
+            re_town, re_town1 = self._classify_home_hits(self._find_home_features())
+            if re_town is not None or re_town1 is not None:
+                town, town1 = re_town, re_town1
+                self.home_ui = 2 if (town or town1).name.startswith('Fox_') else 1
+                self.log_info("复测后识别到庭院")
 
         if town and home:
             self.log_info("主页")

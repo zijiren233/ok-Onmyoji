@@ -95,7 +95,10 @@ class InstallBackgroundGuardTest(unittest.TestCase):
         self.assertIsNot(signal.emit, self._orig_emit)
 
         got = []
-        sink = lambda message, *a: got.append(message)   # emit 派发全部位置参数，只收 message
+
+        def sink(message, *a):
+            got.append(message)   # emit 派发全部位置参数，只收 message
+
         signal.connect(sink)
         try:
             # 英文最小化通知 → 本地化指引
