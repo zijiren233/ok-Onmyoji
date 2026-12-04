@@ -29,7 +29,8 @@ class DailyTask(BaseOmjTask):
     # 自匹配 1.000、焕新 173 = 0.741（余量 0.041 偏紧）；fox 171 = Courtyard_Sign_Slip_Fox
     # 自匹配 1.000，两模板交叉不命中）。木牌随小纸人游走，用宽框搜索；三皮观察位置均在
     # x 0.21-0.32 / y 0.62-0.76，游走边界未见素材 → 框外漏检按 NEEDS LIVE 处理（宽框已放宽）。
-    # 竖排「签」字 OCR 零读出（同「已封印」印章案例），必须走模板。
+    # 竖排「签」字：2026-12 复核 ppocrv6 可读出单字「签」conf 0.933（175 实拍，旧结论
+    # 「零读出」已过时），仍走模板主链（模板分更高更稳）。
     SIGN_SLIP_BOX = (0.15, 0.50, 0.48, 0.85)
 
     def __init__(self, *args, **kwargs):
@@ -79,8 +80,9 @@ class DailyTask(BaseOmjTask):
         if entry == 'Home_Sign':
             # 旧清单图标进入的是庭院事务页：点右上「日常」页签（Sign_Daily_Button 位置）
             self.click_relative(0.92, 0.22, after_sleep=1)
-        # 签页内部流程素材缺失（NEEDS LIVE）：以下「一键完成 + 弹窗清理」链为旧流程保留，
-        # 经庭院事务链素材佐证（Sign_Button=一键完成圆钮 0.895 / 确认弹窗 / 领取成功横幅 0.972）
+        # 签页内部流程素材缺失（NEEDS LIVE）：以下「一键完成 + 弹窗清理」链为旧流程保留；
+        # 一键完成圆钮/确认弹窗/领取成功横幅均无实拍（179 实为解签弹窗，非确认弹窗，
+        # 此前「经庭院事务链佐证」的说法不成立）
 
         # 点击一键完成
         if self.wait_click_feature('Sign_Button', threshold=0.7,
@@ -139,6 +141,8 @@ class DailyTask(BaseOmjTask):
         if not self.wait_click_feature('Daily_Sign_Success', threshold=0.7,
                                         box=self.B('Daily_Sign_Success'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
+            # OCR 兜底实际读不出「成功」（2026-12 实拍：横幅艺术字仅读出「领取」1.0）——
+            # 模板主链是唯一有效判据，兜底保留仅为防御
             self.ocr_and_click("成功", box=self.B('Daily_Sign_Success'))
 
         # 返回主页
@@ -209,6 +213,8 @@ class DailyTask(BaseOmjTask):
             return
         # 已领取置灰态（137c 实测）：底部仍保留「免费」字样(0.998)，必须先查首档「已領取」红印
         # （OCR 实测读作「領取」0.967 /「已領取」0.808，137b 负样本不命中），命中直接跳过不点免费
+        # NEEDS LIVE：「免费」可点态无实拍——169 名为未领取态、实拍首档已有红印，红印正则的
+        # 真负样本缺失；最坏情形=红印漏读时点置灰「免费」（无效点击，无副作用）
         if self.ocr(match=re.compile('已?[领領]取'),
                     box=self.box_of_screen(0.18, 0.40, 0.35, 0.58)):
             self.log_info("每日礼包免费档已领取，跳过")

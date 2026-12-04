@@ -155,7 +155,8 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
             # 25 号截图：觉醒之塔标题在左上 (0.11-0.17, 0-0.1)；未确认页面前禁止盲点属性坐标
             self.log_warning("未确认觉醒之塔页标题，进入觉醒失败")
             return False
-        # 属性四宫格 y≈0.34 一线固定位（25 号截图同版式；未逐项量测，NEEDS LIVE 校准）
+        # 属性四宫格 y≈0.34 一线固定位：2026-12 实测（25 号亮带）火 0.094-0.242 /
+        # 风 0.325-0.483 / 水 0.565-0.717 / 雷 0.804-0.950，四点全落对应面板、边距≥0.024
         if self.config["Awake"] == "火":
             self.click_relative(0.15,0.34)
             self.sleep(1)

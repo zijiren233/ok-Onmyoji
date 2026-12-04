@@ -354,6 +354,10 @@ class BondlingTask(BaseBattleTask):
         → 确认地域图打开 → 点目标地域旁边的岛屿地面 → 探查界面（以「探查」按钮可见为准）。"""
         area = self.CLASS_AREA.get(self.config["Bondling Class"], "平安京")
         for attempt in range(2):
+            if attempt and self.wait_ocr(match=re.compile(area),
+                                         box=self.box_of_screen(*self.AREA_BOXES[area]),
+                                         raise_if_not_found=False, time_out=1):
+                break  # 二次迭代先查招牌：首击可能已进地域页（103 态底栏被暗幕，「地域」必读不到）
             if not self.wait_ocr(match=re.compile('地域'),
                                  box=self.box_of_screen(*self.AREA_BTN_BOX),
                                  raise_if_not_found=False, time_out=4 if attempt == 0 else 2):

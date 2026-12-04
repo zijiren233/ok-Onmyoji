@@ -190,6 +190,8 @@ class UtilizeTask(BaseOmjTask):
                                    time_out=2,
                                    box=self.box_of_screen(0.13, 0.12, 0.42, 0.22),
                                    raise_if_not_found=False, ):
+            # NEEDS LIVE：下拉展开态无实拍——该框平时与卡片列表区重叠（150 列表态框内
+            # 全是卡片文本），依赖点「全部」后下拉确实展开于此，实机复核一次展开位置
             self.wait_click_ocr(match=re.compile(self.config["Card Rule"]),
                                 time_out=3,
                                 box=self.box_of_screen(0.28, 0.21, 0.41, 0.61),
@@ -197,7 +199,9 @@ class UtilizeTask(BaseOmjTask):
             self.sleep(1)
             self.click_relative(0.26, 0.32)
             self.sleep(1)
-            if res := self.ocr(match="结界寄养", box=self.box_of_screen(0.44, 0.7, 0.54, 0.78)):
+            # 149/151 实测行主体 y≈0.83-0.87 c(0.537,0.845)：旧框 (0.44,0.7,0.54,0.78) 全偏恒空，
+            # 「点寄养位→确定」子流程不可达（2026-12 真实素材复核修复）
+            if res := self.ocr(match="结界寄养", box=self.box_of_screen(0.40, 0.79, 0.70, 0.90)):
                 self.log_info(f"OCR result: {res}")
                 self.log_info(f"找到{res}")
                 self.sleep(1)

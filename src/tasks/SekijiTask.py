@@ -57,10 +57,13 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
     ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0 / 192 开 white 0.217）
     SCENE_TITLE_BOX = (0.11, 0.0, 0.17, 0.1)        # 妖气探索页标题（BaseYoukaiTask 同框）
-    SCENE_ENTRY_BOX = (0.02, 0.15, 0.72, 0.97)      # 妖气探索页遭遇项搜索区（112/113 卡片列同族；
-                                                    # 石距遭遇项无实拍，OCR 命中才点，宁缺毋滥）
-    SCENE_PRIVATE_BOX = (0.3457, 0.5653, 0.5074, 0.6243)  # 创建队伍弹窗「不公开(仅邀请)」（113 同族，
-                                                    # BaseYoukaiTask 同框）
+    SCENE_ENTRY_BOX = (0.02, 0.15, 0.72, 0.97)      # 妖气探索页遭遇项搜索区（112 实拍 石距副本
+                                                    # c(0.527,0.245)/愤怒的石距 c(0.534,0.612) 均在框内；
+                                                    # 仅「点卡→弹窗」后段为 113 同族推断）
+    # 113 实测勾章中心 (0.327,0.593)：旧 x0=0.3457 切掉勾章 → OCR 无 ✅ 前缀 → 复核恒 False，
+    # 场景路建队必败（2026-12 真实素材复核修复）；x0 放宽 + 蓝勾像素兜底双保险
+    SCENE_PRIVATE_BOX = (0.30, 0.5653, 0.5074, 0.6243)  # 创建队伍弹窗「不公开(仅邀请)」（113 同族）
+    SCENE_PRIVATE_CHECK_PATCH = (0.318, 0.575, 0.345, 0.615)  # 113 蓝勾色块（实测 blue 0.508>0.30 阈）
     SCENE_CREATE_CLICK = (0.51, 0.71)               # 弹窗「创建」按钮（113：12 创建钮中心）
     # 匹配房间战斗链常量（房间挑战/准备页/等队友窗口）见 MatchedRoomBattleMixin
 
@@ -295,7 +298,8 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     def _sekiji_scene_room(self):
         """场景路：进探索 → 妖气探索 → OCR 找石距遭遇项 → 创建队伍弹窗（113 同族）
-        → 进房。石距遭遇项无实拍（NEEDS LIVE）：入口以 OCR 命中为准、命中不了按
+        → 进房。112 实拍有 石距副本/愤怒的石距 两张遭遇卡且正则命中；「点卡→弹窗→
+        进房」后段为 113 同族推断（NEEDS LIVE）：入口以 OCR 命中为准、命中不了按
         失败结束（宁缺毋滥，绝不盲点）。"""
         self.into_explore()
         self.info_set("步骤", "进入探索页面")
@@ -334,7 +338,10 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     def _scene_private_confirmed(self):
         """113 弹窗「不公开(仅邀请)」已勾复核：OCR ✅/☑/√ 前缀（与大厅弹窗同判据，
-        156/159 实测 ✅ conf 0.982 同族）。"""
+        156/159 实测 ✅ conf 0.982 同族）+ 蓝勾像素兜底——113 勾章在文字行左缘外侧，
+        窄框 OCR 读不出 ✅ 前缀（2026-12 实拍复核）。"""
         hits = self.ocr(match=re.compile('不公开|仅邀请'),
                         box=self.box_of_screen(*self.SCENE_PRIVATE_BOX)) or []
-        return any('✅' in (b.name or '') or '☑' in (b.name or '') or '√' in (b.name or '') for b in hits)
+        if any('✅' in (b.name or '') or '☑' in (b.name or '') or '√' in (b.name or '') for b in hits):
+            return True
+        return self._blue_patch_checked(self.SCENE_PRIVATE_CHECK_PATCH)

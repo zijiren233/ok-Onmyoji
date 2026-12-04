@@ -267,7 +267,9 @@ class DuelTask(BaseBattleTask):
                 else:
                     self.log_info("未识别到段位")
             self.sleep(1)
-            self.click_rect_random((0.92, 0.81, 0.95, 0.88)) #start
+            # start 鼓：33 实拍该位读「练」conf 0.999（非「战」）——下游链（匹配→对方选择→
+            # 胜利→胜场奖励）端到端实证可跑通；该鼓是否计段位 NEEDS LIVE，实机确认一次
+            self.click_rect_random((0.92, 0.81, 0.95, 0.88))
             self._dismiss_passive_popup()
             if not self.wait_click_feature('Duel_Auto_Choose', threshold=0.8,
                                            time_out=6, box=self.box_of_screen(0.0, 0.13, 0.08, 0.27),

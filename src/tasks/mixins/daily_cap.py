@@ -13,6 +13,8 @@ class DailyCapMixin:
 
     纯机制 Mixin（不声明配置）；依赖框架 wait_ocr/box_of_screen/log_warning
     （notify+screenshot）。
+    NEEDS LIVE：「本日上限|次数已达」toast 无正样本实拍（71 号是鬼王专属
+    「每日最多挑战1个鬼王」toast，不匹配本判据），探测框为通用横幅推断。
     """
 
     _DAILY_CAP_TOAST_BOX = (0.12, 0.18, 0.78, 0.42)

@@ -69,7 +69,8 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
-            "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）",
+            "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）；"
+                        "邀请面板无「最近」页签（52 实拍），选「最近」时直接按列表顺序搜",
             "Preset Enable": "预设换队：单人模式进副本选层页后按队伍名在「队伍预设」选队出战"
                              "（同时替换御魂和队伍），换队失败即结束任务；"
                              "队长/队员模式在任务开始时按队伍名于式神录应用御魂"
@@ -203,7 +204,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
         """队长模式确认准备页后点击开战；第二场起先重新上锁。"""
         if self.wait_ocr(match=re.compile("协战|队伍"), box=self.box_of_screen(0.03, 0.02, 0.22, 0.14),
                          raise_if_not_found=False, time_out=6):
-            self.log_info("进入战斗准备页面")
+            self.log_info("已回到协战房间")
             self.sleep(1)
             if self.count >= 2:
                 # 第二场起重新上锁，否则停在准备界面等人工开战
