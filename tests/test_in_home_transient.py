@@ -106,6 +106,13 @@ class InHomeTransientTest(unittest.TestCase):
         self.assertEqual(task.probe_calls, 1)
         self.assertEqual(task.reset_calls, [])
 
+    def test_no_features_with_dock_falls_to_reset(self):
+        """两帧庭院特征全缺失 + 底栏在：复测仍无 → 落 elif home 分支走 reset。"""
+        task = self._task([[]])
+        self.assertTrue(task.In_Home())
+        self.assertEqual(len(task.reset_calls), 1)
+        self.assertEqual(task.probe_calls, 2)
+
 
 if __name__ == '__main__':
     unittest.main()
