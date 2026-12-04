@@ -442,26 +442,37 @@ class BaseBattleTask(BaseOmjTask):
         self.sleep(rest)
         self.humanize_done()
 
-    def Lock_team(self, confirm_box: tuple, lock: bool = True):
+    def Lock_team(self, confirm_box: tuple, lock: bool = True, confirm: float = 0):
         """切换战斗准备界面的阵容锁：锁定=点挑战直接开打；解锁=出现准备界面（可换预设）。
-        所有调用方只在需要改变当前状态时传入 lock，识别不到图标时按原状继续。"""
+        所有调用方只在需要改变当前状态时传入 lock，识别不到图标时按原状继续。
+        confirm>0：点击后等锁图标真翻到目标态再返回，超时未翻转补点（防截图滞后把
+        同一次锁定连点两次翻转回去——爬塔实测定位）；0=旧语义点了即返回。"""
         LOCK_NAMES = ["Soul_Lock", "Lock", "Areaboss_Lock", "RealmRaid_Lock","Secret_Lock","Challenge_Lock"]
         NOT_LOCK_NAMES = ["Soul_Not_Lock", "Not_Lock", "Areaboss_Not_Lock", "RealmRaid_Not_Lock","Secret_Not_Lock","Challenge_Not_Lock"]
-        if res := self.find_one(LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
-            if lock:
-                self.log_info("检测到阵容已锁定")
-                return True
-            self.click(res)
-            self.log_info("已解锁阵容")
-            return False
-        elif res := self.find_one(NOT_LOCK_NAMES, threshold=0.8, box=self.box_of_screen(*confirm_box)):
-            if lock:
+        box = self.box_of_screen(*confirm_box)
+        for _attempt in range(3):
+            if res := self.find_one(LOCK_NAMES, threshold=0.8, box=box):
+                if lock:
+                    self.log_info("检测到阵容已锁定")
+                    return True
+                self.click(res)
+                self.log_info("已解锁阵容")
+                return False
+            if res := self.find_one(NOT_LOCK_NAMES, threshold=0.8, box=box):
+                if not lock:
+                    self.log_info("保持解锁阵容")
+                    return False
                 self.click(res)
                 self.log_info("已锁定阵容")
-                return True
-            self.log_info("保持解锁阵容")
+                if confirm <= 0:
+                    return True
+                if self.wait_until(lambda: self.find_one(LOCK_NAMES, threshold=0.8, box=box),
+                                   time_out=confirm, settle_time=0, raise_if_not_found=False):
+                    return True
+                self.log_warning("点了阵容锁但没翻到已锁态，再试一次")
+                continue
+            self.log_warning("无法识别阵容锁定状态")
             return False
-        self.log_warning("无法识别阵容锁定状态")
         return False
 
     def _resolve_preset(self):

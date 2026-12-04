@@ -165,12 +165,13 @@ class GameEventsBattleTask(BaseBattleTask):
                 return False
         else:
             self.log_info("未配置队伍名，不替换队伍，直接锁定阵容")
-        self.Lock_team(self.LOCK_BOX, lock=True)
+        self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
 
         cleared = 0
         while cleared < limit and self.enabled:
-            # 每场重新确认锁：页面回位后锁可能被游戏重置，已锁时为空操作
-            self.Lock_team(self.LOCK_BOX, lock=True)
+            # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
+            # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
+            self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
             if not self.wait_click_ocr(match=re.compile("挑战"),
                                        box=self.box_of_screen(*self.CHALLENGE_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
