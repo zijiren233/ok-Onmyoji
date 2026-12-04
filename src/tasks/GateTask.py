@@ -89,11 +89,11 @@ class GateTask(BaseBattleTask):
             "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
                                    "关=点「取消」（从第 1 轮开始打）",
         })
-        # 阴界之门单轮连战耗时较长，战斗超时默认提到 600 秒（基类默认 180 秒不够用）
-        self.default_config["BattleTime"] = 600
+        # 阴界之门单轮连战耗时较长，战斗超时默认提到 900 秒（基类默认 180 秒不够用）
+        self.default_config["BattleTime"] = 900
         self.config_type["BattleTime"] = {"min": 60, "max": 1800}
         self.config_description["BattleTime"] = (
-            "单轮连战的战斗超时时间，默认 600 秒；打得更慢可调大，"
+            "单轮连战的战斗超时时间，默认 900 秒；打得更慢可调大，"
             "超时该轮按失败记账继续下一轮")
         # 每日一次连战，次数与时限记账都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
