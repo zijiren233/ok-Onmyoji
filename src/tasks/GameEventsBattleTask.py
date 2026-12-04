@@ -93,10 +93,10 @@ class GameEventsBattleTask(BaseBattleTask):
         try:
             self.in_home_and_back()
             if not self.event_page():
-                self.Back_Home()
+                self._back_home_after_task()
                 return False
             if not self.trial_page():
-                self.Back_Home()
+                self._back_home_after_task()
                 return False
             if not self.battle():
                 return False
