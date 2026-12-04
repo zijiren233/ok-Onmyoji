@@ -242,29 +242,53 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             return None
         return 'boss' if any(b.name == 'Exploration_Final_Battle' for b in boxes) else 'monster'
 
+    def _dismiss_sweep_popups(self):
+        """清扫奖励过程的弹窗收口阶梯（先于纸人扫描：弹窗盖屏时纸人模板只会有幻影匹配）。
+        「获得奖励」卷轴点左上空白关闭；「点击屏幕继续」结算复用 BaseBattleTask 共享收口。
+        返回 True 表示本轮处理过弹窗（含共享收口判失败时的留证），应继续循环。"""
+        if self.ocr(match=_RE_REWARD_SCROLL,
+                    box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
+            self.log_info("关闭获得奖励卷轴")
+            self.click_relative(0.2, 0.2, after_sleep=0.5)
+            return True
+        if self.ocr(match=self.CONTINUE_TIP_RE,
+                    box=self.box_of_screen(*self.CONTINUE_TIP_BOX)):
+            # max_rounds=1：非阻塞单帧收口一次；耗尽未关时共享实现自带告警+snapshot
+            self._dismiss_continue_screens(max_rounds=1, after_sleep=0.8, what="清扫结算")
+            return True
+        return False
+
     def _claim_sweep_chests(self):
         """Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
-        谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航。"""
+        谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航。
+
+        点击后校验纸人消失，未消失补点一次（同点怪补点模式）；计数只按确认消失推进，
+        防止弹窗幻影烧完 4 次额度（2026-12-04 实测 3 个纸人被点 4 次，卡到 Back_Home 兜底）。
+        超时未确认落地页时 snapshot 留证。"""
         chest_count = 0
         deadline = time.time() + 8
+        landing_seen = False
+        chest_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
         while time.time() < deadline and chest_count < 4:
-            chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7,
-                                  box=self.box_of_screen(0.16, 0.22, 1.0, 0.88))
+            if self._dismiss_sweep_popups():
+                continue
+            chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box)
             if chest:
-                chest_count += 1
-                self.log_info(f"点击小纸人清扫奖励（第 {chest_count} 个）")
+                self.log_info(f"点击小纸人清扫奖励（第 {chest_count + 1} 个）")
                 self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+                if self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box):
+                    self.log_info("小纸人未消失，补点一次")
+                    self.click(chest, after_sleep=random.uniform(0.8, 1.4))
+                if not self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box):
+                    chest_count += 1
                 continue
             if self.ocr(match=_RE_EXPLORE_LANDING,
                         box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
+                landing_seen = True
                 break
-            # 掉落或清扫奖励弹出的「获得奖励」卷轴会遮挡后续流程，点击左上空白区关闭（避免点中心触发物品详情）
-            if self.ocr(match=_RE_REWARD_SCROLL,
-                        box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                self.log_info("关闭获得奖励卷轴")
-                self.click_relative(0.2, 0.2, after_sleep=0.5)
-                continue
             self.sleep(0.4)
+        if not landing_seen:
+            self.snapshot("清扫奖励超时未确认落地页")
 
     def _explore_final_battle_probe(self):
         """Boss 单帧探测（供 600s 轮询条件用）：条件里直接跑等待型点击会以 ~3s/轮
@@ -382,11 +406,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         if chest:
             self.log_info("清扫残留小纸人奖励")
             self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-            # 点击宝箱可能弹出「获得奖励」卷轴，点左上空白区关闭
-            if self.ocr(match=_RE_REWARD_SCROLL,
-                        box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-                self.click_relative(0.2, 0.2, after_sleep=0.5)
-                self.log_info("关闭获得奖励卷轴")
+            # 点击纸人可能弹出「获得奖励」卷轴或「点击屏幕继续」结算，统一走收口阶梯
+            self._dismiss_sweep_popups()
             return None
         if self.ocr(match=_RE_EXPLORE_LANDING,
                     box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
