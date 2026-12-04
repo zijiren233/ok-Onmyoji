@@ -161,7 +161,10 @@ class GameEventsBattleTask(BaseBattleTask):
 
     def battle(self):
         """读剩余次数 → （可选）队伍预设 → 锁阵容循环连打。
-        所有退出路径统一回主页收尾（提前收工/票读不到/预设失败/暂停停止均不留页）。"""
+        所有退出路径统一回主页收尾（提前收工/票读不到/预设失败/停止均不留页）。
+        注意暂停是框架级冻结：暂停期间 run() 原地挂起、收尾不执行，恢复后流程
+        继续并在退出时走本收尾。用 _back_home_after_task 而非裸 Back_Home：
+        含被挤下线守卫 + 停止打断导航补试（先例：RealmRaidTask）。"""
         try:
             tickets = self._read_remaining()
             cap = self.AttackNumber
@@ -241,7 +244,7 @@ class GameEventsBattleTask(BaseBattleTask):
                     self._grind_rest("爬塔")
             return True
         finally:
-            self.Back_Home()
+            self._back_home_after_task()
 
     def _read_remaining(self):
         """剩余次数：奖励预览「剩余N次」优先，票药丸数字兜底；读不到返回 -1。"""
