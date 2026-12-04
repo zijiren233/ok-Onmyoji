@@ -9,7 +9,7 @@ _REMAIN_RE = re.compile(r'剩余\d+次')
 
 
 class GameEventsBattleTask(BaseBattleTask):
-    COUNT_DRIVEN = False   # 场数由剩余次数与挑战次数取小值驱动，移除无效的「挑战时限」配置项
+    COUNT_DRIVEN = False   # 场数由剩余次数与最多场数取小值驱动，移除无效的「挑战时限」配置项
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 最新活动爬塔「罪狱试炼」（体验服实拍锚点）：庭院蓝鸟活动入口（动态图标，单模板+圆内蒙版
@@ -23,6 +23,8 @@ class GameEventsBattleTask(BaseBattleTask):
   不替换队伍，直接锁定当前阵容开打。
 - **次数判定**：奖励预览「剩余N次」优先、顶部票药丸数字兜底；「最多场数」配置
   与剩余次数取小值。两处都读不到且未配置次数时留证结束任务，不盲目硬打。
+- **体力不足**：挑战被游戏体力不足提示挡下时，门禁自动关弹窗并按已胜场数干净
+  收工（不算失败，体力恢复后可再跑）。
 - 单场约 3 分钟，战斗超时已放宽到 300 秒；锚点来自体验服实拍，正式服若改版需更新素材。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-当期爬塔"),
@@ -38,6 +40,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("loop", "战斗循环（剩余次数与最多场数取小值）", [
             ("step", "点「挑战」→ 进战确认（未生效补点）→ 首场检测自动，后续绿标"),
             ("step", "Find_finish 等结算 + 追加屏兜底", "失败不耗票自动重试；连败 3 场放弃收工"),
+            ("step", "体力不足弹窗被门禁拦截 → 关弹窗按已胜场数干净收工（恢复后可再跑）"),
             ("step", "_grind_rest 场间短休（末场跳过）"),
         ]),
         ("step", "Back_Home（收尾守卫：挤下线跳过/停止补试）"),
@@ -84,7 +87,7 @@ class GameEventsBattleTask(BaseBattleTask):
         # 场数上限：与奖励预览「剩余N次」取小值；0=不限制，按剩余次数打满
         self.default_config["AttackNumber"] = 0
         self.config_description["AttackNumber"] = (
-            "本次最多打多少场，与剩余次数取小值；0=不限制，按剩余次数打满")
+            "本次最多场数，与剩余次数取小值；0=不限制，按剩余次数打满")
         # 单场实测约 3 分钟，超时放宽避免误判
         self.default_config["BattleTime"] = 300
         self.config_description["BattleTime"] = (
@@ -229,8 +232,6 @@ class GameEventsBattleTask(BaseBattleTask):
             return True
         self.log_warning("点了罪狱试炼但没等到页面标题", screenshot=True)
         return False
-        self.log_info("进入罪狱试炼")
-        return True
 
     def battle(self):
         """读剩余次数 → （可选）队伍预设 → 锁阵容循环连打。
@@ -283,7 +284,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 if not self.wait_click_ocr(match=re.compile("挑战"),
                                            box=self.box_of_screen(*self.CHALLENGE_BOX),
                                            raise_if_not_found=False, time_out=6, after_sleep=1):
-                    self.log_warning("找不到「挑战」按钮（票打完或入口异常）", screenshot=True)
+                    self.log_warning("找不到「挑战」按钮（入口异常或识别抖动）", screenshot=True)
                     return cleared > 0
 
                 def challenge_gone(time_out):
@@ -300,7 +301,7 @@ class GameEventsBattleTask(BaseBattleTask):
                                            box=self.box_of_screen(*self.CHALLENGE_BOX),
                                            raise_if_not_found=False, time_out=1, after_sleep=1):
                         if not challenge_gone(3):
-                            self.log_warning("补点后挑战按钮仍未消失（可能有票不足弹窗等）", screenshot=True)
+                            self.log_warning("补点后挑战按钮仍未消失（点击未生效或识别异常）", screenshot=True)
                             return cleared > 0
                     # 补点时按钮已不在 = 首次点击生效只是转场慢，继续
                 if first_battle:
@@ -311,6 +312,12 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.click_green()
                 res = self.Find_finish(self.BattleTime)
                 if res == 3:
+                    if self._stamina_recent():
+                        # 体力不足拦截：Find_finish 快败到这里（战斗根本没开始，
+                        # 弹窗已被门禁关闭），按已胜场数干净收工（先例：超鬼王
+                        # 零胜场 _stamina_quit），不算失败——体力恢复后可再跑
+                        self._stamina_quit("爬塔")
+                        break
                     # Find_finish 超时已通用留证（snapshot「战斗结束超时」），这里只补
                     # 任务口径日志，不重复留证
                     self.log_warning(f"战斗结算等待超时（战斗耗时上限 {self.BattleTime:g} 秒）")

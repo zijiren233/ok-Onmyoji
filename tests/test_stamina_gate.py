@@ -3,7 +3,8 @@
 用 FakePrimitives 桩复现 8 场景实拍（audit_out/stamina/）的弹窗关键文本，
 断言：购买体力弹窗只关右上 X 不碰 60 勾玉购买钮、体力补给商城关自己的 X、
 瞬时「体力不足」toast 只置标记不盲点、2 秒节流与推送限频、耗尽标记窗口语义、
-干净收尾返回 True。需 ok-script 框架环境运行（缺失时整模块跳过）：
+干净收尾返回 True；含爬塔战斗循环 res==3 收场接线（体力标记=干净收工 True，
+无标记=真超时 False）。需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
 """
@@ -33,8 +34,9 @@ except ImportError:
 _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 if OK_AVAILABLE:
+    from src.tasks.GameEventsBattleTask import GameEventsBattleTask
     from src.tasks.mixins.navigation import HomeNavMixin
-    from tests.test_team_hub import _make_fake
+    from tests.test_team_hub import FakePrimitives, _make_fake
 
     DIALOG_X = HomeNavMixin.STAMINA_DIALOG_CLOSE_RECT
     SHOP_X = HomeNavMixin.STAMINA_SHOP_CLOSE_RECT
@@ -170,6 +172,58 @@ class CoopActionFallbackTest(unittest.TestCase):
     def test_invalid_value_defaults_to_accept(self):
         task = self._task(global_table={'Coop Invite': '随便填'})
         self.assertEqual(task._coop_action(), '接受')
+
+
+@_requires_ok
+class TowerRes3StaminaBranchTest(unittest.TestCase):
+    """爬塔战斗循环对 Find_finish 快败（res==3）的两种收场：体力标记=干净收工 True
+    （不谎报超时、不算失败，先例：超鬼王零胜场 _stamina_quit），无标记=真超时 False。"""
+
+    def _task(self, mark_at_find):
+        # FakePrimitives.__init__ 要赋值 self.frame，而框架 Task.frame/enabled 均为
+        # 只读 property（ok/task/task.py:552/:1243）：子类用普通类属性遮蔽 frame，
+        # enabled 直接置后备字段 _enabled
+        class FakeTower(FakePrimitives, GameEventsBattleTask):
+            frame = None
+
+        task = FakeTower()
+        task.config = {"AttackNumber": 0, "Team Name": ""}   # 不限场数、不换队伍
+        task._enabled = True
+        task.texts = [(0.91, 0.88, '挑战')]                  # CHALLENGE_BOX 内
+        task.results = [3]
+        task.quit_calls = []
+        task.homes = []
+        task._read_remaining = lambda: 5                     # 有票，走战斗循环
+        task.Lock_team = lambda *a, **k: True
+
+        def _find_finish(bt):
+            # 复现真实时序：门禁在点挑战后的 OCR 轮询中置标记，Find_finish 入口快败
+            if mark_at_find:
+                task._stamina_hit_at = time.time()
+            return task.results.pop(0)
+
+        task.Find_finish = _find_finish
+        task.change_auto = lambda: None
+        task._grind_rest = lambda *a, **k: None
+        task._back_home_after_task = lambda: task.homes.append(1)
+        task._stamina_quit = lambda what: task.quit_calls.append(what)
+        task.on_click = lambda kind, key: task.texts.remove(
+            next(t for t in task.texts if t[2] == '挑战'))   # 点中挑战=按钮消失进战
+        return task
+
+    def test_res3_with_stamina_marker_finishes_clean(self):
+        """0 体力点挑战 → 门禁置标记 → Find_finish 快败 res==3：干净收工 True。"""
+        task = self._task(mark_at_find=True)
+        self.assertTrue(task.battle())
+        self.assertEqual(task.quit_calls, ["爬塔"])
+        self.assertEqual(task.homes, [1])   # finally 统一回主页
+
+    def test_res3_without_marker_is_timeout_failure(self):
+        """无体力标记的 res==3 仍是真超时失败 False（守卫不误吞超时语义）。"""
+        task = self._task(mark_at_find=False)
+        self.assertFalse(task.battle())
+        self.assertEqual(task.quit_calls, [])
+        self.assertEqual(task.homes, [1])
 
 
 if __name__ == '__main__':
