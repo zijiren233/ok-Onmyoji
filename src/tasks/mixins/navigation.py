@@ -29,25 +29,13 @@ class HomeNavMixin:
     wait_click_feature/find_one/wait_until/click_rect_random/box_of_screen/sleep/
     info_set/log_*/B/adb_shell/executor/frame，HumanizeMixin 的 remember_frame/
     dump_evidence（留证）与 StatsMixin 的 _bump（导航计数），BaseOmjTask 代理属性
-    logged_in/home_ui/config；协战邀请门禁配置经 _init_coop_invite_config 并入。
+    logged_in/home_ui/config；协战邀请处理方式读全局配置（src/config.py「协作邀请」组，
+    handle_coop_invite 内带回退）。
     """
 
     HOME_DOCK_FEATURES = ["Home_Store", "Home_Shikigami_Chronicles", "YinYang_Lodge"]
-
-    # 协助悬赏封印邀请弹窗的处理方式：会在探索图/突破页遇到该弹窗的任务声明此配置
-    COOP_INVITE_DEFAULTS = {'Coop Invite': '接受'}
-    COOP_INVITE_DESCRIPTION = {
-        'Coop Invite': '协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）',
-    }
-    COOP_INVITE_TYPE = {
-        'Coop Invite': {'type': 'drop_down', 'options': ['接受', '拒绝']},
-    }
-
-    def _init_coop_invite_config(self):
-        """把协战邀请处理方式配置并入任务配置；遇到该弹窗的任务在 __init__ 调用。"""
-        self.default_config.update(self.COOP_INVITE_DEFAULTS)
-        self.config_description.update(self.COOP_INVITE_DESCRIPTION)
-        self.config_type.update(self.COOP_INVITE_TYPE)
+    # 底栏收起时的卷轴手柄矩形随机点击口径（旧固定点 (0.94, 0.89)，team_hub.open_hub 同款复用）
+    DOCK_HANDLE_RECT = (0.928, 0.878, 0.952, 0.902)
 
     # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；
     # 经典庭院使用 Home_Town / Home_Explore（焕新镜头态）与 Home_Town2 / Home_Explore2（原始镜头态）
@@ -214,8 +202,9 @@ class HomeNavMixin:
     def unexpected_error(self):
         """检测意外弹窗并处理。返回 True 表示已处理，False 表示无需处理。
 
-        「正在连接」时等待 10 秒后原地复查（while 循环，最多重试 _CONNECTING_MAX_RETRIES 次，
-        超限告警后返回 False 交由调用方继续正常恢复流程），其余弹窗命中即处理。"""
+        「正在连接」时等待约 10 秒（8~12 秒随机）后原地复查（while 循环，最多重试
+        _CONNECTING_MAX_RETRIES 次，超限告警后返回 False 交由调用方继续正常恢复流程），
+        其余弹窗命中即处理。"""
         retries = 0
         while text := self.ocr(
             match=re.compile('正在连接|断开|重新连接|其他设备'),
@@ -229,7 +218,7 @@ class HomeNavMixin:
                 if retries > self._CONNECTING_MAX_RETRIES:
                     self.log_warning(f"「正在连接」已等待 {self._CONNECTING_MAX_RETRIES} 次，交由正常恢复流程处理")
                     return False
-                self.log_info("网络问题，等待10秒后重试...")
+                self.log_info("网络问题，等待约 10 秒后重试...")
                 self.sleep(random.uniform(8, 12))
                 continue
 
@@ -260,13 +249,23 @@ class HomeNavMixin:
         else:
             return False
 
+    def _coop_action(self):
+        """协作邀请处理方式：全局配置（src/config.py「协作邀请」组）优先，
+        全局组缺失（异常装配/测试桩）时回退任务配置，再回退默认接受。"""
+        action = None
+        try:
+            action = (self.get_global_config('Coop Invite') or {}).get('Coop Invite')
+        except (RuntimeError, AttributeError):
+            pass  # 全局组未注册 / executor 无 global_config（测试桩）
+        return str(action or self.config.get("Coop Invite") or "接受").strip()
+
     def handle_coop_invite(self):
-        """检测「协助悬赏封印」协作邀请弹窗，按配置自动接受（默认）或拒绝，命中返回 True。"""
+        """检测「协助悬赏封印」协作邀请弹窗，按全局配置自动接受（默认）或拒绝，命中返回 True。"""
         if not self.wait_ocr(match=re.compile('协助悬赏封印'),
                              box=self.box_of_screen(0.40, 0.03, 0.65, 0.15),
                              raise_if_not_found=False, time_out=0.4):
             return False
-        action = str(self.config.get("Coop Invite") or "接受").strip()
+        action = self._coop_action()
         if action not in ("接受", "拒绝"):
             action = "接受"
         self.log_info(f"检测到协助悬赏封印邀请，自动{action}")
@@ -459,7 +458,7 @@ class HomeNavMixin:
             self.log_info("卷轴没有打开")
             self.sleep(0.5)
             # 点击右下角卷轴手柄展开底栏菜单，供底栏特征判定主页
-            self.click_rect_random((0.928, 0.878, 0.952, 0.902), after_sleep=1)
+            self.click_rect_random(self.DOCK_HANDLE_RECT, after_sleep=1)
             if self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
                 return True
         elif town1 and home:
@@ -468,7 +467,7 @@ class HomeNavMixin:
         elif town1 and (not home):
             self.log_info("卷轴没有打开，且视角偏位")
             self.sleep(0.5)
-            self.click_rect_random((0.928, 0.878, 0.952, 0.902), after_sleep=1)  # 点击右下角卷轴手柄展开底栏
+            self.click_rect_random(self.DOCK_HANDLE_RECT, after_sleep=1)  # 点击右下角卷轴手柄展开底栏
             if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
                 if self.reset():
                     return True

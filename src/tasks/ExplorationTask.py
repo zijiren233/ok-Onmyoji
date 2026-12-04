@@ -119,8 +119,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             },
         })
         # 探索队伍由游戏内「自动轮换」管理，点怪进战也没有准备界面，「预设换队」不成立（不声明相关配置）
-        # 探索图里会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
-        self._init_coop_invite_config()
+        # 探索图里会遇到协助悬赏邀请弹窗：处理方式走全局配置（src/config.py「协作邀请」组）
 
     # 小结名走 SUMMARY_TITLE（run() 统一由 BuffBattleTask 提供；_humanize_reset 在入口重置圈间休息时钟）
     SUMMARY_TITLE = "探索小结"

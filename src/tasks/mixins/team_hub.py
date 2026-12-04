@@ -48,6 +48,8 @@ NEEDS LIVE（如实标注）：
 import re
 import time
 
+from src.tasks.mixins.navigation import HomeNavMixin
+
 
 class TeamHubNavigator:
     """组队大厅通用能力：open_hub / select_target / scroll_column / create_team / auto_match。
@@ -60,7 +62,8 @@ class TeamHubNavigator:
     # ── 庭院底栏「组队」入口 ──
     DOCK_TEAM_BOX = (0.32, 0.88, 0.42, 0.99)      # OCR 框：组队文字（中心 0.356,0.931 conf 0.998）
     DOCK_TEAM_TPL_BOX = (0.28, 0.80, 0.42, 1.0)   # Home_Team 模板搜索框（裁片落位 0.325-0.380 框内命中）
-    DOCK_HANDLE_POS = (0.94, 0.89)                # 底栏收起时的卷轴手柄（navigation.In_Home 同款先例）
+    DOCK_HANDLE_POS = (0.94, 0.89)                # 底栏收起时的卷轴手柄（navigation.In_Home 同款先例；
+                                                  # 量测记录保留，点击已改走 HomeNavMixin.DOCK_HANDLE_RECT）
     # ── 大厅页 ──
     HUB_TITLE_BOX = (0.03, 0.02, 0.20, 0.12)      # 页顶「组队」标题（0.102,0.059 conf 1.0）
     # 「创建队伍」按钮随底行按钮数变位：全部/御魂/年兽三钮位 (0.837,0.868)（155/158/166/187），
@@ -79,7 +82,8 @@ class TeamHubNavigator:
     MATCH_BANNER_PATTERN = '排[队隊]|前方约有'      # 横幅副行「前方约有0排队......」（190 conf 0.889）；
                                                   # 排队/前方约有为横幅专属文案，公告/货币数字不误触
                                                   # （155/176 负样本 audit 不命中）
-    MATCH_BANNER_CLOSE_POS = (0.662, 0.075)       # 横幅 X 取消钮（190 亮 X 像素实测中心）
+    MATCH_BANNER_CLOSE_POS = (0.662, 0.075)       # 横幅 X 取消钮（190 亮 X 像素实测中心；量测记录保留，
+                                                  # 点击已改走下方 MATCH_BANNER_CLOSE_RECT）
     MATCH_BANNER_CLOSE_RECT = (0.652, 0.065, 0.672, 0.085)  # 同钮的矩形随机点击口径
     MATCH_CONFIRM_BAND = (0.31, 0.50, 0.69, 0.79)  # 取消匹配确认弹窗按钮带（全游戏确认弹窗同版式口径，
                                                   # 出现才点，未实测 NEEDS LIVE）
@@ -114,7 +118,8 @@ class TeamHubNavigator:
         touched = False
         for attempt in range(3):
             if attempt == 1 and not touched:
-                self.click_relative(*self.DOCK_HANDLE_POS, after_sleep=1)
+                # 复用 HomeNavMixin 的手柄矩形随机口径（类限定引用，不依赖混入方的 MRO）
+                self.click_rect_random(HomeNavMixin.DOCK_HANDLE_RECT, after_sleep=1)
             if self.wait_click_feature('Home_Team', threshold=0.8,
                                        box=self.box_of_screen(*self.DOCK_TEAM_TPL_BOX),
                                        raise_if_not_found=False, time_out=1.5, after_sleep=1.5):

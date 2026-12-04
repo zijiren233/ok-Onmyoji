@@ -34,6 +34,16 @@ character_config = ConfigOption('角色信息', {
     '角色': '',
 }, description='当前控制哪个角色，所有任务共用。设置一次即可。')
 
+# 协助悬赏封印邀请弹窗（好友邀请协战）的处理方式：探索图/突破页等任意挂机页面都可能
+# 弹出，按任务各自声明会出现配置多真源与漏配，收为全局设置一次，所有任务共用
+coop_invite_config = ConfigOption('协作邀请', {
+    'Coop Invite': '接受',
+}, config_description={
+    'Coop Invite': '协助悬赏封印邀请弹窗：自动接受或拒绝（每次点击/滑动前自动检测）',
+}, config_type={
+    'Coop Invite': {'type': 'drop_down', 'options': ['接受', '拒绝']},
+}, description='好友协助悬赏封印的邀请弹窗如何处理，全局设置一次，所有任务共用')
+
 
 def make_bottom_right_black(frame):
     """把截图右下角涂黑，用于遮挡游戏 UID 等干扰识别的区域。
@@ -61,7 +71,7 @@ config = {
     'use_gui': True,
     'config_folder': f'configs{_instance_suffix}',  # 多开时各自使用 configs/instance_N
     'instance_id': _instance_id,  # 多开实例编号，用于日志等分目录
-    'global_configs': [character_config],
+    'global_configs': [character_config, coop_invite_config],
     # 'screenshot_processor': make_bottom_right_black,  # 需要遮挡右下角 UID 时启用
     'gui_icon': 'icons/icon.png',
     'wait_until_before_delay': 0,

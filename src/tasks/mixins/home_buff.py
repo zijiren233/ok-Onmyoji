@@ -33,7 +33,8 @@ class HomeBuffMixin:
     # 庭院「加成」灯笼（154/170/174/176 四帧实测：OCR conf 1.0 同位 (0.295,0.076)）
     HOME_BUFF_ICON_BOX = (0.26, 0.01, 0.36, 0.15)
     HOME_BUFF_ICON_TPL_BOX = (0.24, 0.01, 0.38, 0.17)  # Home_Buff 裁片搜索框（tpl_match 实测框内命中）
-    HOME_BUFF_ICON_POS = (0.302, 0.075)                # 图标中心（庭院 (0.302,0.075) ≠ 探索 (0.335,0.059)）
+    HOME_BUFF_ICON_POS = (0.302, 0.075)                # 图标中心（庭院 (0.302,0.075) ≠ 探索 (0.335,0.059)；
+                                                       # 量测记录保留，兜底点击已改走 _close_buff_panel 的矩形口径）
     # 面板行区与时间牌/旋钮 x：与探索 open_buff 同框同点（64 vs 170/174/176 同版式实证）
     HOME_BUFF_PANEL_BOX = (0.29, 0.18, 0.72, 0.85)
 

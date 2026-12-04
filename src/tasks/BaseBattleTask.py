@@ -18,6 +18,7 @@ class BaseBattleTask(BaseOmjTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # 绿标固定点表：仅作量测记录/矩形中心参考保留，点击一律走下方 green_rects
         self.green = {
             1: (0.1, 0.75),
             2: (0.3, 0.67),
@@ -26,7 +27,8 @@ class BaseBattleTask(BaseOmjTask):
             5: (0.79, 0.75),
             6: (0.44, 0.85),
         }
-        # 绿标矩形随机口径（幅度参照 DuelTask.green_rects 先例）：战场目标会移动，
+        # 绿标矩形随机口径：x 半宽 ±0.02、y 半高 ±0.04（DuelTask 先例 x 半宽 ±0.01，
+        # 本表槽位最近间距 ≥0.07，放宽一倍经全量核互不相交）；战场目标会移动，
         # 每场固定坐标高斯散布太窄，改矩形随机落点
         self.green_rects = {
             1: (0.08, 0.71, 0.12, 0.79),
@@ -83,9 +85,12 @@ class BaseBattleTask(BaseOmjTask):
     @property
     def GreenNum(self):
         try:
-            return int(self.config.get("Green Enable") or 0)
+            n = int(self.config.get("Green Enable") or 0)
         except (TypeError, ValueError):
             return 0  # 留空或未声明（不做绿标的任务）视为不绿标
+        # 手编 config.json 可绕过 UI 的 min/max 钳制（框架 verify_config 只查类型不查范围，
+        # 已核），越界号位会在 green_rects[GreenNum] 处 KeyError 中断战斗，就地钳回有效域
+        return n if 0 <= n <= len(self.green_rects) else 0
 
     @property
     def _attack_total_text(self):

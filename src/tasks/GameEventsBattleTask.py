@@ -20,7 +20,7 @@ class GameEventsBattleTask(BaseBattleTask):
 - **队伍预设**：配置「队伍名」后才进页内「队伍预设」面板按名选队（点卡片即出战，
   面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；不配置队伍名则
   不替换队伍，直接锁定当前阵容开打。
-- **次数判定**：奖励预览「剩余N次」优先、顶部票药丸数字兜底；「挑战次数」配置
+- **次数判定**：奖励预览「剩余N次」优先、顶部票药丸数字兜底；「最多场数」配置
   与剩余次数取小值。两处都读不到且未配置次数时留证结束任务，不盲目硬打。
 - 单场约 3 分钟，战斗超时已放宽到 300 秒；锚点来自体验服实拍，正式服若改版需更新素材。"""
     FLOW_CHART = [
@@ -33,12 +33,12 @@ class GameEventsBattleTask(BaseBattleTask):
             ("否", [("step", "不替换队伍")]),
         ]),
         ("step", "读剩余次数（奖励预览行优先，票药丸兜底）→ 每轮重锁阵容"),
-        ("loop", "战斗循环（剩余次数与挑战次数取小值）", [
+        ("loop", "战斗循环（剩余次数与最多场数取小值）", [
             ("step", "点「挑战」→ 进战确认（未生效补点）→ 首场检测自动，后续绿标"),
             ("step", "Find_finish 等结算 + 追加屏兜底", "失败不耗票自动重试；连败 3 场放弃收工"),
             ("step", "_grind_rest 场间短休（末场跳过）"),
         ]),
-        ("step", "Back_Home"),
+        ("step", "Back_Home（收尾守卫：挤下线跳过/停止补试）"),
         ("end", "结束"),
     ]
 
@@ -79,7 +79,7 @@ class GameEventsBattleTask(BaseBattleTask):
         # 单场实测约 3 分钟，超时放宽避免误判
         self.default_config["BattleTime"] = 300
         self.config_description["BattleTime"] = (
-            "单场战斗的超时时间，默认 300 秒；打得更慢可调大，超时按该场失败记账并结束任务")
+            "单场战斗的超时时间，默认 300 秒；打得更慢可调大，超时按该场超时记账并结束任务")
         self.default_config.update({
             "Group Name": "",
             "Team Name": "",
@@ -93,18 +93,21 @@ class GameEventsBattleTask(BaseBattleTask):
     def run(self):
         self._humanize_reset()
         t0 = time.time()
+        entered_battle = False
         try:
             self.in_home_and_back()
             if not self.event_page():
-                self._back_home_after_task()
                 return False
             if not self.trial_page():
-                self._back_home_after_task()
                 return False
-            if not self.battle():
-                return False
-            return True
+            entered_battle = True
+            return self.battle()
         finally:
+            # 入口/试炼页段的任何退出（含停止的 TaskDisabledException 从原语穿透）统一回主页；
+            # battle 段有自己的 try/finally 收尾，置位后跳过避免二次回主页
+            # （全主体包裹先例：RealmRaidTask.run）
+            if not entered_battle:
+                self._back_home_after_task()
             self.log_summary(t0, "活动小结")
 
     def event_page(self):
@@ -208,7 +211,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
                 # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
                 if not self.Lock_team(self.LOCK_BOX, lock=True, confirm=3):
-                    self.log_warning("未能确认阵容已锁定（可能停在准备界面），本轮按原状继续")
+                    self.log_warning("未能确认阵容已锁定（锁图标识别不到或点击未翻转），本轮按原状继续")
                 if not self.wait_click_ocr(match=re.compile("挑战"),
                                            box=self.box_of_screen(*self.CHALLENGE_BOX),
                                            raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -240,8 +243,9 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.click_green()
                 res = self.Find_finish(self.BattleTime)
                 if res == 3:
+                    # Find_finish 超时已通用留证（snapshot「战斗结束超时」），这里只补
+                    # 任务口径日志，不重复留证
                     self.log_warning(f"战斗结算等待超时（战斗耗时上限 {self.BattleTime:g} 秒）")
-                    self.snapshot('罪狱试炼-结算等待超时')
                     return False
                 # 战斗失败不消耗票（阴阳师通用口径，先例：RealmRaidTask「突破失败不耗突破券，
                 # 只有打赢扣 1 张」）：失败场不计入上限，自动重试；连败熔断防阵容过弱空转

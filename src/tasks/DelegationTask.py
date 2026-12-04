@@ -186,7 +186,9 @@ class DelegationTask(BaseOmjTask):
     def Finish_delegation(self):
         def click():
             for _ in range(3):
-                self.click_rect_random((0.44, 0.88, 0.50, 0.94))
+                # after_sleep=0 保旧节奏（click_rect_random 默认 1s 会把三点连击拖慢约 3 倍），
+                # 节奏由下方 sleep(random.uniform) 给出
+                self.click_rect_random((0.44, 0.88, 0.50, 0.94), after_sleep=0)
                 self.sleep(random.uniform(0.4, 0.7))
         if self.wait_ocr(match=re.compile("式神|委派"),
                          box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):  # 标题「式神委派」右缘至~0.23，旧值0.17切掉「委派」

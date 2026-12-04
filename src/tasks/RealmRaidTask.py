@@ -166,8 +166,7 @@ class RealmRaidTask(BaseBattleTask):
         })
         # 突破由票数与每日次数上限驱动，次数/时限不适用
         self._drop_config_keys("AttackNumber", "Time Limit")
-        # 突破页会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
-        self._init_coop_invite_config()
+        # 突破页会遇到协助悬赏邀请弹窗：处理方式走全局配置（src/config.py「协作邀请」组）
 
     def run(self):
         self._humanize_reset()  # 每次任务启动在入口重置休息计时

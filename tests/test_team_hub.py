@@ -34,6 +34,7 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
     from src.tasks.mixins.home_buff import HomeBuffMixin
+    from src.tasks.mixins.navigation import HomeNavMixin
     from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
@@ -352,10 +353,12 @@ class TeamHubOpenHubTest(unittest.TestCase):
 
     def test_handle_expand_only_when_chains_missed(self):
         """双链全落空→点卷轴手柄展开再试；已点中但页验失败→不得再盲点手柄。"""
+        rel_clicks = []
         task = _make_fake(TeamHubNavigator)
 
         def on_click(kind, key):
             if kind == 'rel':
+                rel_clicks.append(key)
                 task.add_text(0.356, 0.931, '组队')  # 手柄展开后底栏出现组队
             elif kind == 'ocr' and key == '组队':
                 task.add_text(0.102, 0.059, '组队')  # 155 页顶标题
@@ -363,12 +366,18 @@ class TeamHubOpenHubTest(unittest.TestCase):
 
         task.on_click = on_click
         self.assertTrue(task.open_hub())
-        self.assertIn(('rel', (0.94, 0.89)), task.clicks)
+        # 落点断言用矩形界内口径（同 test_auto_match），不钉死桩的中心实现
+        rect = HomeNavMixin.DOCK_HANDLE_RECT
+        self.assertEqual(len([p for p in rel_clicks
+                              if rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]]), 1)
 
+        touched_rel = []
         touched = _make_fake(TeamHubNavigator)
+        touched.on_click = lambda kind, key: touched_rel.append(key) if kind == 'rel' else None
         touched.add_text(0.356, 0.931, '组队')  # 链能点中但页验元素永不出现
         self.assertFalse(touched.open_hub())
-        self.assertNotIn(('rel', (0.94, 0.89)), touched.clicks)
+        self.assertEqual([p for p in touched_rel
+                          if rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]], [])
         self.assertTrue(any('庭院底栏进不去' in s for s in touched.snapshots))
 
 

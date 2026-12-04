@@ -127,7 +127,8 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         self.config_type.update({
             "Green Enable": {"min": 0, "max": 7},
         })
-        # 战斗内 7 个单位位（6 式神 + 阴阳师）：上游坐标仅作起点，NEEDS LIVE 校准
+        # 战斗内 7 个单位位（6 式神 + 阴阳师）：上游坐标仅作起点，NEEDS LIVE 校准；
+        # green 固定点表仅作量测记录/矩形中心参考保留，点击一律走下方 green_rects
         self.green = {
             1: (0.19, 0.62),
             2: (0.26, 0.77),
@@ -137,7 +138,8 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             6: (0.75, 0.54),
             7: (0.48, 0.84),   # 7 = 阴阳师
         }
-        # 绿标矩形随机口径（幅度参照 DuelTask.green_rects 先例；上游坐标 NEEDS LIVE 校准）
+        # 绿标矩形随机口径（x 半宽 ±0.02、y 半高 ±0.04，DuelTask 先例 x ±0.01 放宽一倍；
+        # 上游坐标 NEEDS LIVE 校准）
         self.green_rects = {
             1: (0.17, 0.58, 0.21, 0.66),
             2: (0.24, 0.73, 0.28, 0.81),

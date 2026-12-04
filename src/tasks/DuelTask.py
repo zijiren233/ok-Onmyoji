@@ -69,7 +69,7 @@ class DuelTask(BaseBattleTask):
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字），留空不应用",
         })
 
-        # 斗技战斗位与通用位不同：change_auto 的绿标（Green Enable>0 时）走这张表
+        # 斗技战斗位与通用位不同：green 固定点表仅作量测记录/矩形中心参考保留
         self.green = {
             1: (0.25, 0.60),
             2: (0.39, 0.545),
@@ -78,7 +78,7 @@ class DuelTask(BaseBattleTask):
             5: (0.79, 0.615),
             6: (0.52, 0.71),
         }
-        # 绿标按钮矩形区域 (x1, y1, x2, y2)，供点击用
+        # 绿标按钮矩形区域 (x1, y1, x2, y2)：change_auto 的绿标（Green Enable>0 时）点击落点
         self.green_rects = {
             1: (0.24, 0.56, 0.26, 0.64),
             2: (0.38, 0.52, 0.40, 0.57),

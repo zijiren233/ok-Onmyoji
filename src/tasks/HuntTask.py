@@ -65,6 +65,7 @@ class HuntTask(BaseBattleTask):
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
                                "Humanize Enable", "Humanize Min", "Humanize Max")
+        # 绿标固定点表：仅作量测记录/矩形中心参考保留，点击一律走下方 green_rects
         self.green = {
             1: (0.04, 0.59),
             2: (0.23, 0.43),
@@ -73,7 +74,7 @@ class HuntTask(BaseBattleTask):
             5: (0.44, 0.92),
             6: (0.2, 0.71),
         }
-        # 绿标矩形随机口径（幅度参照 DuelTask.green_rects 先例）
+        # 绿标矩形随机口径（x 半宽 ±0.02、y 半高 ±0.04，DuelTask 先例 x ±0.01 放宽一倍）
         self.green_rects = {
             1: (0.02, 0.55, 0.06, 0.63),
             2: (0.21, 0.39, 0.25, 0.47),
