@@ -153,7 +153,7 @@ class SecretTask(BaseBattleTask):
             self.count += 1
         self.sleep(1)
         # 34e 实测左上蓝底返回箭头 x=0.018~0.071, y=0.025~0.102（中心 0.045, 0.063）；原 x=0 点偏到屏幕最左缘
-        self.click_relative(0.045, 0.063, after_sleep=1)
+        self.click_rect_random((0.035, 0.053, 0.055, 0.073), after_sleep=1)
         if self.Back_Home():
             return True
         else:

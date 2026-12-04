@@ -134,7 +134,7 @@ class DailyTask(BaseOmjTask):
                                            box=self.B('Daily_New_Cancel'),
                                            raise_if_not_found=False, time_out=6):
                 self.log_warning("找不到万花关闭")
-                self.click_relative(0.947, 0.153, after_sleep=1)  # 实测关闭钮中心，旧点 (0.9,0.09) 会点空
+                self.click_rect_random((0.937, 0.143, 0.957, 0.163), after_sleep=1)  # 实测关闭钮中心±0.01，旧点 (0.9,0.09) 会点空
 
         # 签到成功
         if not self.wait_click_feature('Daily_Sign_Success', threshold=0.7,

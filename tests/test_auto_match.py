@@ -146,7 +146,10 @@ class AutoMatchTest(unittest.TestCase):
 
         task = self._task(hook=hook)
         self.assertFalse(task.auto_match('石距', wait=0.3))
-        self.assertEqual(len([p for p in x_clicks if p == (0.662, 0.075)]), 2)  # 首点+复核补点
+        # 首点+复核补点：落点为横幅 X 按钮（MATCH_BANNER_CLOSE_RECT）内随机点
+        rect = TeamHubNavigator.MATCH_BANNER_CLOSE_RECT
+        self.assertEqual(len([p for p in x_clicks
+                              if rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]]), 2)
         self.assertTrue(any('取消后横幅仍在' in s for s in task.snapshots))
 
     def test_banner_vanishes_without_room_fails_after_grace(self):

@@ -239,7 +239,7 @@ class GateTask(BaseBattleTask):
                 self.log_warning("没进到协战队伍房间", screenshot=True)
                 return False
             self.log_info("协战队伍房间就位，点挑战进入准备")
-            self.click_relative(*self.ROOM_CHALLENGE_POINT, after_sleep=2)
+            self.click_rect_random((0.93, 0.84, 0.97, 0.88), after_sleep=2)
             return self._ready_loop(target, start_round)
         finally:
             self._back_home_after_task()

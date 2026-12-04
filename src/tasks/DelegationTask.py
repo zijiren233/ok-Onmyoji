@@ -1,3 +1,4 @@
+import random
 import re
 import time
 
@@ -185,8 +186,8 @@ class DelegationTask(BaseOmjTask):
     def Finish_delegation(self):
         def click():
             for _ in range(3):
-                self.click_relative(0.47, 0.91)
-                self.sleep(0.5)
+                self.click_rect_random((0.44, 0.88, 0.50, 0.94))
+                self.sleep(random.uniform(0.4, 0.7))
         if self.wait_ocr(match=re.compile("式神|委派"),
                          box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):  # 标题「式神委派」右缘至~0.23，旧值0.17切掉「委派」
             self.log_info("回到式神委派页面")

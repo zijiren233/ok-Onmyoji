@@ -1,4 +1,5 @@
 """主页导航、登录重启与弹窗门禁 Mixin：提供场景识别、返回主页、断线恢复及通用弹窗拦截。"""
+import random
 import re
 import time
 
@@ -122,7 +123,7 @@ class HomeNavMixin:
         if self.ocr(match=re.compile('下载'),
                     box=self.box_of_screen(0.37, 0.87, 0.63, 0.96)):
             self.log_info("检测到正在下载")
-            self.sleep(5)
+            self.sleep(random.uniform(4, 6))
         if self.ocr(match=re.compile('切换'), box=self.box_of_screen(0.38, 0.69, 0.62, 0.77)):
             self.click_relative(0.5, 0.83)
             self.sleep(3)
@@ -204,7 +205,7 @@ class HomeNavMixin:
                 f'monkey -p {pkg} -c android.intent.category.LAUNCHER 1',
                 timeout=10,
             )
-            self.sleep(10)
+            self.sleep(random.uniform(8, 12))
         except Exception as e:
             self.log_error(f"启动游戏失败: {e}")
             return False
@@ -229,7 +230,7 @@ class HomeNavMixin:
                     self.log_warning(f"「正在连接」已等待 {self._CONNECTING_MAX_RETRIES} 次，交由正常恢复流程处理")
                     return False
                 self.log_info("网络问题，等待10秒后重试...")
-                self.sleep(10)
+                self.sleep(random.uniform(8, 12))
                 continue
 
             if re.search('断开|重新连接', msg):
@@ -458,7 +459,7 @@ class HomeNavMixin:
             self.log_info("卷轴没有打开")
             self.sleep(0.5)
             # 点击右下角卷轴手柄展开底栏菜单，供底栏特征判定主页
-            self.click_relative(0.94, 0.89, after_sleep=1)
+            self.click_rect_random((0.928, 0.878, 0.952, 0.902), after_sleep=1)
             if self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
                 return True
         elif town1 and home:
@@ -467,7 +468,7 @@ class HomeNavMixin:
         elif town1 and (not home):
             self.log_info("卷轴没有打开，且视角偏位")
             self.sleep(0.5)
-            self.click_relative(0.94, 0.89, after_sleep=1)  # 点击右下角卷轴手柄展开底栏
+            self.click_rect_random((0.928, 0.878, 0.952, 0.902), after_sleep=1)  # 点击右下角卷轴手柄展开底栏
             if home := self.find_one(self.HOME_DOCK_FEATURES, threshold=0.75, box=self.B('bottom')):
                 if self.reset():
                     return True

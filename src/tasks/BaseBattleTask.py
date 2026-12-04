@@ -26,6 +26,16 @@ class BaseBattleTask(BaseOmjTask):
             5: (0.79, 0.75),
             6: (0.44, 0.85),
         }
+        # 绿标矩形随机口径（幅度参照 DuelTask.green_rects 先例）：战场目标会移动，
+        # 每场固定坐标高斯散布太窄，改矩形随机落点
+        self.green_rects = {
+            1: (0.08, 0.71, 0.12, 0.79),
+            2: (0.28, 0.63, 0.32, 0.71),
+            3: (0.43, 0.58, 0.47, 0.66),
+            4: (0.59, 0.67, 0.63, 0.75),
+            5: (0.77, 0.71, 0.81, 0.79),
+            6: (0.42, 0.81, 0.46, 0.89),
+        }
         self.trigger_count = 1  # 累计启动次数
         self.count = 1  # 本轮战斗次数
 
@@ -835,8 +845,7 @@ class BaseBattleTask(BaseOmjTask):
                 self.log_info("当前已为自动战斗")
                 self.sleep(0.3)
                 if self.GreenNum != 0:
-                    x, y = self.green[self.GreenNum]
-                    self.click_relative(x, y, after_sleep=1)
+                    self.click_rect_random(self.green_rects[self.GreenNum], after_sleep=1)
                     return True
                 return True
             elif res := self.ocr( match=re.compile('手动'),
@@ -845,8 +854,7 @@ class BaseBattleTask(BaseOmjTask):
                 self.sleep(0.6)   # 留足翻转渲染时间，减少下一轮验证窗内的冗余补点
                 self.log_info("切换为自动战斗")
                 if self.GreenNum != 0:
-                    x, y = self.green[self.GreenNum]
-                    self.click_relative(x, y, after_sleep=1)
+                    self.click_rect_random(self.green_rects[self.GreenNum], after_sleep=1)
                 return False
             return False
         if self.wait_until(check, time_out=5, settle_time=0, raise_if_not_found=False):
@@ -863,8 +871,8 @@ class BaseBattleTask(BaseOmjTask):
                 time_out=8
         ):
             self.sleep(0.3)
-            x, y = self.green[self.GreenNum]
-            self.log_info(f"点击绿标 ({x}, {y})")
-            self.click_relative(x, y, after_sleep=1)
+            rect = self.green_rects[self.GreenNum]
+            self.log_info(f"点击绿标 {rect}")
+            self.click_rect_random(rect, after_sleep=1)
             return True
         return False

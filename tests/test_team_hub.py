@@ -132,6 +132,11 @@ class FakePrimitives:
         if self.on_click:
             self.on_click('rel', (x, y))
 
+    def click_rect_random(self, rect, margin=0.1, after_sleep=1, **kw):
+        # 真实实现是在矩形内 uniform 取点后走 click_relative；桩取矩形中心（确定性）
+        x1, y1, x2, y2 = rect
+        self.click_relative((x1 + x2) / 2, (y1 + y2) / 2, after_sleep=after_sleep)
+
     def _swipe(self, x, y, to_x, to_y, duration):
         self.swipes += 1
         if getattr(self, 'on_swipe', None):

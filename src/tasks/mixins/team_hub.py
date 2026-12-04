@@ -80,6 +80,7 @@ class TeamHubNavigator:
                                                   # 排队/前方约有为横幅专属文案，公告/货币数字不误触
                                                   # （155/176 负样本 audit 不命中）
     MATCH_BANNER_CLOSE_POS = (0.662, 0.075)       # 横幅 X 取消钮（190 亮 X 像素实测中心）
+    MATCH_BANNER_CLOSE_RECT = (0.652, 0.065, 0.672, 0.085)  # 同钮的矩形随机点击口径
     MATCH_CONFIRM_BAND = (0.31, 0.50, 0.69, 0.79)  # 取消匹配确认弹窗按钮带（全游戏确认弹窗同版式口径，
                                                   # 出现才点，未实测 NEEDS LIVE）
     BANNER_APPEAR_WAIT = 15                       # 点匹配后等横幅出现/直接进房的时间（秒）
@@ -288,7 +289,7 @@ class TeamHubNavigator:
 
     def _cancel_match(self):
         """点匹配横幅 X 取消匹配，容错确认弹窗并复核横幅消失。"""
-        self.click_relative(*self.MATCH_BANNER_CLOSE_POS, after_sleep=1)
+        self.click_rect_random(self.MATCH_BANNER_CLOSE_RECT, after_sleep=1)
         # 全游戏确认弹窗同版式（§1 定论）：出现「确定/确认」才点，未弹直接过（NEEDS LIVE）
         if self.ocr_and_click(['确定', '确认'], box=self.box_of_screen(*self.MATCH_CONFIRM_BAND),
                               time_out=2, after_sleep=0.8):
@@ -298,7 +299,7 @@ class TeamHubNavigator:
                            time_out=3, settle_time=0, raise_if_not_found=False):
             self.log_info('已取消匹配（横幅消失）')
             return False
-        self.click_relative(*self.MATCH_BANNER_CLOSE_POS, after_sleep=1)
+        self.click_rect_random(self.MATCH_BANNER_CLOSE_RECT, after_sleep=1)
         if not self.ocr(match=re.compile(self.MATCH_BANNER_PATTERN),
                         box=self.box_of_screen(*self.MATCH_BANNER_BOX)):
             self.log_info('补点一次后取消匹配（横幅消失）')

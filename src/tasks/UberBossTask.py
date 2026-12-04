@@ -1,3 +1,4 @@
+import random
 import re
 import time
 
@@ -282,7 +283,7 @@ class UberBossTask(BaseBattleTask):
         self.log_info(f"{star}星鬼王战斗结束，剩余票数：{remaining}")
 
         # 7. 重新识别体力
-        self.sleep(4)
+        self.sleep(random.uniform(3.5, 5.5))
         if self.get_ap():
             self.log_info("体力识别成功")
         else:

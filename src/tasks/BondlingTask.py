@@ -331,8 +331,10 @@ class BondlingTask(BaseBattleTask):
                 cx = int(getattr(b, 'x', 0) + getattr(b, 'width', 0) * frac)
                 cy = int(getattr(b, 'y', 0) + getattr(b, 'height', 0) * 0.5)
                 if cx > 0 and cy > 0:
-                    # 传 name：框架对带 name 的点击输出日志，便于排查
-                    self.click(cx, max(1, cy - 25), after_sleep=1.5, name="契灵之境入口(OCR偏移)")
+                    # 传 name：框架对带 name 的点击输出日志，便于排查；
+                    # 走 click_relative 让拟人层加落点抖动（像素直点没有坐标偏移）
+                    self.click_relative(cx / self.width, max(1, cy - 25) / self.height,
+                                        after_sleep=1.5, name="契灵之境入口(OCR偏移)")
                 else:
                     self.click_box(b, after_sleep=1.5)
         return self._bondling_ui_confirm()

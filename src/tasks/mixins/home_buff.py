@@ -73,7 +73,7 @@ class HomeBuffMixin:
         for _attempt in range(2):
             if not self._click_buff_icon():
                 # 灯笼双链都点不中：退回图标实测中心盲点（三皮同位 (0.302,0.075)）
-                self.click_relative(*self.HOME_BUFF_ICON_POS, after_sleep=0.8)
+                self.click_rect_random((0.292, 0.065, 0.312, 0.085), after_sleep=0.8)
             if self.wait_until(_rows_gone, time_out=1, settle_time=0, raise_if_not_found=False):
                 return True
             self.log_info("加成面板还没收起，再点一次")
