@@ -33,9 +33,9 @@ class GameEventsBattleTask(BaseBattleTask):
         ]),
         ("step", "锁定阵容 → 读剩余次数（奖励预览行优先，票药丸兜底）"),
         ("loop", "战斗循环（剩余次数与挑战次数取小值）", [
-            ("step", "点「挑战」→ 首场检测自动，后续绿标"),
-            ("step", "Find_finish 等结算并点掉结算画面"),
-            ("step", "_grind_rest 场间短休"),
+            ("step", "点「挑战」→ 进战确认（未生效补点）→ 首场检测自动，后续绿标"),
+            ("step", "Find_finish 等结算 + 追加屏兜底"),
+            ("step", "_grind_rest 场间短休（末场跳过）"),
         ]),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -105,17 +105,40 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_summary(t0, "活动小结")
 
     def event_page(self):
-        """庭院 → 蓝鸟活动入口图标（动态图标：单模板+圆内蒙版跨动画相位匹配）→ 活动主界面。"""
+        """庭院 → 蓝鸟活动入口图标 → 活动主界面。点击后有约 4s 转场动画：
+        以「入口图标消失或主界面文案出现」判转场生效（先例：ExplorationTask._boss_entry_gone），
+        未生效补点一次，再失败留证快速失败交调度重试。"""
         self.info_set("步骤", "进活动入口")
         apply_feature_masks(self, ("GameEvents_Entry",))
-        if not self.wait_click_feature("GameEvents_Entry",
-                                       threshold=0.55, box=self.box_of_screen(*self.ENTRY_ICON_BOX),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1.5):
+        entry_box = self.box_of_screen(*self.ENTRY_ICON_BOX)
+        main_box = self.box_of_screen(*self.EVENT_MAIN_BOX)
+        if not self.wait_click_feature("GameEvents_Entry", threshold=0.55, box=entry_box,
+                                       raise_if_not_found=False, time_out=6, after_sleep=2):
             self.log_warning("找不到活动入口图标（活动可能已结束）", screenshot=True)
             return False
-        if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"),
-                         box=self.box_of_screen(*self.EVENT_MAIN_BOX),
-                         raise_if_not_found=False, time_out=5):
+
+        def transition_done():
+            # 主界面文案先出现即提前收口（防止转场暗化帧造成模板假消失误判）
+            if self.ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box):
+                return True
+            return not self.find_one("GameEvents_Entry", threshold=0.55, box=entry_box)
+
+        for attempt in range(2):
+            if self.wait_until(transition_done, time_out=5, settle_time=0,
+                               raise_if_not_found=False,
+                               post_action=lambda: self.sleep(0.3)):
+                break
+            if attempt == 0:
+                self.log_warning("点击后入口图标仍在（点击未生效），补点一次")
+                if not self.wait_click_feature("GameEvents_Entry", threshold=0.55, box=entry_box,
+                                               raise_if_not_found=False, time_out=3, after_sleep=2):
+                    self.log_warning("补点时找不到活动入口图标", screenshot=True)
+                    return False
+            else:
+                self.log_warning("补点后入口图标仍未消失，快速失败", screenshot=True)
+                return False
+        if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
+                         raise_if_not_found=False, time_out=6):
             self.log_info("进入活动主界面")
             return True
         self.log_warning("点了活动入口但没等到活动主界面", screenshot=True)
@@ -137,65 +160,88 @@ class GameEventsBattleTask(BaseBattleTask):
         return True
 
     def battle(self):
-        """读剩余次数 → （可选）队伍预设 → 锁阵容循环连打。"""
-        tickets = self._read_remaining()
-        cap = self.AttackNumber
-        if tickets < 0 and cap <= 0:
-            self.log_warning("剩余次数没读到且未配置挑战次数，结束任务", screenshot=True)
-            return False
-        if tickets == 0:
-            self.log_info("剩余次数为 0，今日已完成")
+        """读剩余次数 → （可选）队伍预设 → 锁阵容循环连打。
+        所有退出路径统一回主页收尾（提前收工/票读不到/预设失败/暂停停止均不留页）。"""
+        try:
+            tickets = self._read_remaining()
+            cap = self.AttackNumber
+            if tickets < 0 and cap <= 0:
+                self.log_warning("剩余次数没读到且未配置挑战次数，结束任务", screenshot=True)
+                return False
+            if tickets == 0:
+                self.log_info("剩余次数为 0，今日已完成")
+                return True
+            limit = min(x for x in (tickets, cap) if x > 0)
+            self.log_info(f"剩余次数 {tickets if tickets >= 0 else '未知'}，本次最多打 {limit} 场")
+
+            self.info_set("步骤", "罪狱试炼准备")
+            team_name = str(self.config.get("Team Name") or "").strip()
+            if team_name:
+                self.info_set("步骤", "队伍预设")
+                # 本面板点卡片即出战（无独立出战按钮）：go_box=None + 面板提示文案作开启判据；
+                # 入口标签这页游戏字体 OCR 读作「人伍预设」（0.99），正则容忍队/人两读
+                if not self.switch_team_by_page_panel(
+                        team_name, str(self.config.get("Group Name") or "").strip(),
+                        entry_box=self.PRESET_ENTRY_BOX, entry_point=self.PRESET_ENTRY_POINT,
+                        group_box=self.PRESET_GROUP_BOX, name_box=self.PRESET_NAME_BOX,
+                        go_box=None, open_re=re.compile("才能出战"), open_box=self.PRESET_NOTE_BOX,
+                        entry_text="队?伍预设"):
+                    self.log_warning("队伍预设替换失败，结束活动爬塔")
+                    return False
+            else:
+                self.log_info("未配置队伍名，不替换队伍，直接锁定阵容")
+
+            cleared = 0
+            while cleared < limit and self.enabled:
+                # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
+                # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
+                self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
+                if not self.wait_click_ocr(match=re.compile("挑战"),
+                                           box=self.box_of_screen(*self.CHALLENGE_BOX),
+                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+                    self.log_warning("找不到「挑战」按钮（票打完或入口异常）", screenshot=True)
+                    return cleared > 0
+
+                def challenge_gone(time_out):
+                    # 进战确认（先例：ExplorationTask 点怪/Boss 后入口消失校验）：按钮消失=已进战
+                    return self.wait_until(
+                        lambda: not self.ocr(match=re.compile("挑战"),
+                                             box=self.box_of_screen(*self.CHALLENGE_BOX)),
+                        time_out=time_out, settle_time=0, raise_if_not_found=False,
+                        post_action=lambda: self.sleep(0.3))
+
+                if not challenge_gone(3):
+                    self.log_warning("点挑战后按钮未消失（点击未生效），补点一次")
+                    if self.wait_click_ocr(match=re.compile("挑战"),
+                                           box=self.box_of_screen(*self.CHALLENGE_BOX),
+                                           raise_if_not_found=False, time_out=1, after_sleep=1):
+                        if not challenge_gone(3):
+                            self.log_warning("补点后挑战按钮仍未消失（可能有票不足弹窗等）", screenshot=True)
+                            return cleared > 0
+                    # 补点时按钮已不在 = 首次点击生效只是转场慢，继续
+                if cleared == 0:
+                    self.log_info("首场检测自动")
+                    self.change_auto()
+                else:
+                    self.click_green()
+                res = self.Find_finish(self.BattleTime)
+                if res == 3:
+                    self.log_warning(f"战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
+                    self.snapshot('罪狱试炼-结算等待超时')
+                    return False
+                cleared += 1   # 失败同样消耗一张票，按已打场数记账
+                if res == 2:
+                    self.log_warning(f"第 {cleared} 场战斗失败（票已消耗），本次上限 {limit} 场")
+                else:
+                    self.log_info(f"第 {cleared} 场战斗结束，本次上限 {limit} 场")
+                # 结算追加屏兜底（先例：RealmRaidTask 胜利后逐屏点掉「点击屏幕继续」，
+                # 防泄漏的追加屏把下一轮挑战检测拖死、以假成功收尾）
+                self._dismiss_continue_screens(what="罪狱试炼奖励弹窗", probe_time_out=0.7)
+                if cleared < limit:   # 末场不休息（先例：ExplorationTask 收尾跳过场间停顿）
+                    self._grind_rest("爬塔")
             return True
-        limit = min(x for x in (tickets, cap) if x > 0)
-        self.log_info(f"剩余次数 {tickets if tickets >= 0 else '未知'}，本次最多打 {limit} 场")
-
-        self.info_set("步骤", "罪狱试炼准备")
-        team_name = str(self.config.get("Team Name") or "").strip()
-        if team_name:
-            self.info_set("步骤", "队伍预设")
-            # 本面板点卡片即出战（无独立出战按钮）：go_box=None + 面板提示文案作开启判据；
-            # 入口标签这页游戏字体 OCR 读作「人伍预设」（0.99），正则容忍队/人两读
-            if not self.switch_team_by_page_panel(
-                    team_name, str(self.config.get("Group Name") or "").strip(),
-                    entry_box=self.PRESET_ENTRY_BOX, entry_point=self.PRESET_ENTRY_POINT,
-                    group_box=self.PRESET_GROUP_BOX, name_box=self.PRESET_NAME_BOX,
-                    go_box=None, open_re=re.compile("才能出战"), open_box=self.PRESET_NOTE_BOX,
-                    entry_text="队?伍预设"):
-                self.log_warning("队伍预设替换失败，结束活动爬塔")
-                return False
-        else:
-            self.log_info("未配置队伍名，不替换队伍，直接锁定阵容")
-        self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
-
-        cleared = 0
-        while cleared < limit and self.enabled:
-            # 游戏每场战斗后把锁重置回未锁态（210 实拍实测），每轮确认重锁；
-            # confirm=3 等真翻到已锁态，防止帧滞后把同一次锁定连点两次
-            self.Lock_team(self.LOCK_BOX, lock=True, confirm=3)
-            if not self.wait_click_ocr(match=re.compile("挑战"),
-                                       box=self.box_of_screen(*self.CHALLENGE_BOX),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_warning("找不到「挑战」按钮（票打完或入口异常）", screenshot=True)
-                return cleared > 0
-            if cleared == 0:
-                self.log_info("首场检测自动")
-                self.change_auto()
-            else:
-                self.click_green()
-            res = self.Find_finish(self.BattleTime)
-            if res == 3:
-                self.log_warning(f"战斗结算等待超时（BattleTime={self.BattleTime:g}s）")
-                self.snapshot('罪狱试炼-结算等待超时')
-                self.Back_Home()
-                return False
-            cleared += 1   # 失败同样消耗一张票，按已打场数记账
-            if res == 2:
-                self.log_warning(f"第 {cleared} 场战斗失败（票已消耗），本次上限 {limit} 场")
-            else:
-                self.log_info(f"第 {cleared} 场战斗结束，本次上限 {limit} 场")
-            self._grind_rest("爬塔")
-        self.Back_Home()
-        return True
+        finally:
+            self.Back_Home()
 
     def _read_remaining(self):
         """剩余次数：奖励预览「剩余N次」优先，票药丸数字兜底；读不到返回 -1。"""
