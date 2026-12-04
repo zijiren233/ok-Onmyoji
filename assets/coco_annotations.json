@@ -621,8 +621,8 @@
         {
             "id": 225,
             "file_name": "images/manual_Courtyard_Sign_Slip_Fox.png",
-            "width": 72,
-            "height": 82
+            "width": 80,
+            "height": 98
         },
         {
             "id": 226,
@@ -2563,10 +2563,10 @@
             "bbox": [
                 0,
                 0,
-                72,
-                82
+                80,
+                98
             ],
-            "area": 5904,
+            "area": 7840,
             "iscrowd": 0
         },
         {
