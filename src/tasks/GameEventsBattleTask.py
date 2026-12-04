@@ -43,10 +43,11 @@ class GameEventsBattleTask(BaseBattleTask):
 
     # 锚点均实测自体验服 1920x1080 截图
     ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)      # 庭院蓝鸟活动入口。图标是循环动画（金环光效、
-                                                   # 鸟的火焰尾持续变化）：单模板 GameEvents_Entry +
-                                                   # coco 圆内蒙版（r24，只留月盘鸟本体）跨相位匹配，
-                                                   # 阈值 0.6 覆盖相位差——跨相位实测 0.725-1.000、
-                                                   # 场外样本 0.728-0.829、非目标页背景 ≤0.46
+                                                   # 鸟的火焰尾持续变化）：模板按 ok_tasks「fox版本
+                                                   # 活动入口」构图重切——月盘本体撑满 80x80@(680,277)，
+                                                   # coco segmentation 蒙版=内切圆（撑满模板的圆），
+                                                   # 阈值 0.55 覆盖相位差：跨相位实测 0.611-1.000、
+                                                   # 非目标页背景 ≤0.36
     EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)      # 活动主界面确认（左缘竖排卡名：牌中幻境
                                                    # x≈0.20-0.24 / 罪狱试炼 x≈0.16-0.20，206 实测）
     TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（206 实测）
@@ -108,7 +109,7 @@ class GameEventsBattleTask(BaseBattleTask):
         self.info_set("步骤", "进活动入口")
         apply_feature_masks(self, ("GameEvents_Entry",))
         if not self.wait_click_feature("GameEvents_Entry",
-                                       threshold=0.6, box=self.box_of_screen(*self.ENTRY_ICON_BOX),
+                                       threshold=0.55, box=self.box_of_screen(*self.ENTRY_ICON_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1.5):
             self.log_warning("找不到活动入口图标（活动可能已结束）", screenshot=True)
             return False
