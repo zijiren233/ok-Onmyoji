@@ -2,10 +2,11 @@ import re
 import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.mixins.invite import FriendInviterMixin
 from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
-class BaseYoukaiTask(TeamHubNavigator, BuffBattleTask):
+class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
     """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
 
     open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）

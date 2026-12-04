@@ -267,23 +267,14 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             return False
         return self.dungeon_page()
 
-    def _alone_round(self):
-        """单人模式单场：首场先进真蛇房间（详情页「挑战」→ 确认 → 创建队伍弹窗），
-        再点房间「挑战」→ 首场准备/自动准备/检测自动，后续场靠「自动准备」续场。"""
+    def _enter_solo_battle(self):
+        """真蛇单人进场钩子：首场先进真蛇房间（详情页「挑战」→ 确认 → 创建队伍弹窗），
+        随后点房间「挑战」；每轮重置战斗链路标记供快速失败。其余链路（首场检测自动/
+        后续绿标/结算/首场弹窗）复用基类单人骨架，后续场靠「自动准备」续场。"""
         if self.count == 1 and not self.leader_page():
             return False
         self._round_entered = False
-        if not self._click_room_challenge():
-            return False
-        if self.count == 1:
-            self._first_round_switch()
-        else:
-            self.click_green()
-        if not self._wait_battle_result():
-            return False
-        if self.count == 1:
-            self._alone_first_settle()
-        return True
+        return self._click_room_challenge()
 
     def _alone_first_settle(self):
         """真蛇单人没有队友，首场结算后没有队长邀请弹窗，无需处理。"""

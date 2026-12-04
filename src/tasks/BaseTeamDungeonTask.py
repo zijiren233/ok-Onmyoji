@@ -2,9 +2,10 @@ import re
 import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.mixins.invite import FriendInviterMixin
 
 
-class BaseTeamDungeonTask(BuffBattleTask):
+class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     """组队副本基类（觉醒之塔与御魂八岐大蛇共用）：队长/单人/队员三分支与战斗循环骨架。
 
     open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
@@ -215,14 +216,10 @@ class BaseTeamDungeonTask(BuffBattleTask):
         """队员模式首场结算后的额外弹窗处理，默认无。"""
 
     def _alone_round(self):
-        """单人模式单场战斗：点挑战 → 战斗 → 结算，失败返回 False。"""
-        if self.count >= 2:
-            # 第二场起重新上锁，否则停在准备界面等人工开战
-            self._lock_team()
-        if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.88, 0.8, 0.98, 0.96),
-                               raise_if_not_found=False, time_out=6):
-            self.log_info("进入挑战")
-
+        """单人模式单场战斗：进场（钩子）→ 首场检测自动/后续绿标 → 结算 →
+        首场结算弹窗（钩子），失败返回 False。"""
+        if not self._enter_solo_battle():
+            return False
         if self.count == 1:
             self._first_round_switch()
         else:
@@ -232,6 +229,17 @@ class BaseTeamDungeonTask(BuffBattleTask):
             return False
         if self.count == 1:
             self._alone_first_settle()
+        return True
+
+    def _enter_solo_battle(self):
+        """进入单人单场战斗的前置钩子：默认第二场起重新上锁后点副本「挑战」按钮
+        （点不中只告警不阻断，结算线兜底）；子类覆写实现其它进场方式（如真蛇先进房间）。"""
+        if self.count >= 2:
+            # 第二场起重新上锁，否则停在准备界面等人工开战
+            self._lock_team()
+        if self.wait_click_ocr(match=re.compile("挑战"), box=self.box_of_screen(0.88, 0.8, 0.98, 0.96),
+                               raise_if_not_found=False, time_out=6):
+            self.log_info("进入挑战")
         return True
 
     def _alone_first_settle(self):

@@ -70,16 +70,6 @@ class AreaBossTask(BaseBattleTask):
             },
         })
 
-    def switch_team_by_page_preset(self, team_name, group_name=""):
-        """在地域鬼王详情页右侧「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。
-        可选先按 group_name 切分组，再翻页查找 team_name；任一步失败返回 False，由调用方按失败收尾。
-        不传 entry_point：点击用 OCR 命中框中心，自适应已通关/未通关两种详情页的入口漂移。"""
-        return self.switch_team_by_page_panel(
-            team_name, group_name,
-            entry_box=self._PRESET_ENTRY_BOX,
-            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
-            go_box=self._PRESET_GO_BOX)
-
     def run(self):
         self._humanize_reset()
         t0 = time.time()

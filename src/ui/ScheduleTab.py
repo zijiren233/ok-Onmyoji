@@ -1166,9 +1166,9 @@ class ScheduleTab(CustomTab):
             "引擎状态：运行中（按计划自动执行）" if on
             else "引擎状态：已停止（到「任务」页开启「计划任务引擎」才会执行）")
         self._update_next_strip(now)
-        # 方案列表/生效方案变化（备份导入等）→ 同步顶部下拉框
+        # 方案列表/生效方案变化（备份导入等）→ 同步顶部下拉框（签名含方案名：重命名也要刷新下拉）
         data = sm.load_schedule()
-        plan_sig = (tuple(p["id"] for p in data["plans"]), data["active_id"])
+        plan_sig = (tuple((p["id"], p.get("name")) for p in data["plans"]), data["active_id"])
         if plan_sig != self._plan_sig:
             self._plan_sig = plan_sig
             self._reload_plans()

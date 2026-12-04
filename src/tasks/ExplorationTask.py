@@ -3,6 +3,7 @@ import random
 import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
+from src.tasks.mixins.invite import FriendInviterMixin
 
 # 高频 OCR 目标词预编译：循环/轮询内复用，避免每圈重复 compile（行为不变）
 _RE_EXPLORE_LANDING = re.compile('探索|二十八')  # 章节落地页（详情页右下角「探索」/大地图「第二十八章」）
@@ -10,7 +11,7 @@ _RE_REWARD_SCROLL = re.compile('获得奖励')       # 掉落/清扫奖励卷轴
 _RE_ROTATION = re.compile('轮换')                # 章节场景左下角「自动轮换」
 
 
-class ExplorationTask(BuffBattleTask):
+class ExplorationTask(FriendInviterMixin, BuffBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 困难二十八章探索：队长组队带好友打、队员跟随进战、单人不组队三种模式；场内自动找怪

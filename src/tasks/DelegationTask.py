@@ -11,7 +11,8 @@ class DelegationTask(BaseOmjTask):
 勾选的委派任务（鸟之羽/寻找耳环/猫老大/接送弥助/奇怪的痕迹/弥助的画/以鱼为礼）逐个派团。
 ## 要点
 - 收尾点 OCR 命中的「完成」按钮 + 最多 6 轮防死循环。
-- 派团流程：点任务 → 「召回」在=未完成跳过；「跳过」动画 → 上滑；正常 → 一键选择 → 出发。
+- 派团流程：点任务 → 「召回」在=未完成跳过；「跳过」动画 → 仍派团后上滑；正常 → 一键选择 → 出发。
+  派团链任一最终环节失败即结束任务（失败即败），绝不静默跳过后报成功。
 - 未配置任何委派 → 直接完成（只收不派）。"""
     FLOW_CHART = [
         ("start", "启动：日常-式神委派"),
@@ -150,28 +151,31 @@ class DelegationTask(BaseOmjTask):
 
         for r in results:
             translation = r.name
-            if not self.ocr_and_click(translation, 1, box=self.B("Delegation")):
-                self.log_info(f'找不到委派任务: {translation}')
-            else:
-                self.info_set("委派", f"已点击 {translation}")
-                if self.wait_ocr(match=re.compile("召回"), box=self.box_of_screen(0.73, 0.35, 0.93, 0.53),
-                                 threshold=0.8, time_out=3, raise_if_not_found=False):
-                    self.log_info('找到还未完成的任务')
-                    if self.wait_click_ocr(match=re.compile("返回"),
+            # 直接点 OCR 命中框：同框二次 OCR 会因逐帧抖动漏检（原实现漏检即静默跳过）
+            self.click_box(r, after_sleep=1)
+            self.log_info(f'点击委派任务: {translation}')
+            self.info_set("委派", f"已点击 {translation}")
+            if self.wait_ocr(match=re.compile("召回"), box=self.box_of_screen(0.73, 0.35, 0.93, 0.53),
+                             threshold=0.8, time_out=3, raise_if_not_found=False):
+                self.log_info('找到还未完成的任务')
+                if self.wait_click_ocr(match=re.compile("返回"),
                                         time_out=3,
                                         box=self.box_of_screen(0.73, 0.35, 0.93, 0.7)):
-                        self.log_info("返回")
-                    else:
-                        self.click_relative(0.78,0.62)
-                elif self.wait_click_ocr(match=re.compile("跳过"),
-                                        time_out=3,
-                                        box=self.box_of_screen(0.5, 0.7, 0.61, 0.79)):
-                    self.Delegation()
-                    self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
-                elif self.Delegation():
-                        self.log_info("没有跳过")
+                    self.log_info("返回")
                 else:
+                    self.click_relative(0.78, 0.62)
+            elif self.wait_click_ocr(match=re.compile("跳过"),
+                                    time_out=3,
+                                    box=self.box_of_screen(0.5, 0.7, 0.61, 0.79)):
+                # 跳过动画后仍需完成派团（委派入口→一键选择→出发）；失败即败
+                if not self.Delegation():
                     return False
+                self._swipe(0.85, 0.80, 0.85, 0.30, 0.5)
+            elif self.Delegation():
+                self.log_info("没有跳过")
+            else:
+                self.snapshot('委派-点任务后无预期响应')
+                return False
         return True
 
     def Finish_delegation(self):
@@ -201,6 +205,7 @@ class DelegationTask(BaseOmjTask):
 
             if not self.ocr_and_click(['顺利', "达成"], 1,
                                         box=self.box_of_screen(0.26, 0.05, 0.8, 0.29), raise_if_not_found=False):
+                self.snapshot('委派-未找到顺利达成结算')
                 self.log_warning("找不到「顺利/达成」结算")
             if not self.wait_ocr(match=re.compile("式神|委派"),time_out=6,
                                  box=self.box_of_screen(0, 0, 0.24, 0.1),  # 与 :182/:227 同页判定统一框，138实测完整罩住「式神委派」
@@ -211,21 +216,32 @@ class DelegationTask(BaseOmjTask):
         return True
 
     def Delegation(self):
+        """委派面板派团：委派入口 → 一键选择 → 出发 → 回式神委派页。入口/一键缺失
+        只告警续试（可能已在面板内），最终以「出发」+回页判定成败；任一最终环节
+        失败返回 False 并留证（调用方失败即败），绝不静默假成功。"""
         if not self.wait_click_ocr(match=re.compile("委派|式神"),
                                time_out=3,
-                               box=self.box_of_screen(0.73, 0.35, 0.93, 0.53),):
-            self.log_warning('找不到式神委派')
+                               box=self.box_of_screen(0.73, 0.35, 0.93, 0.53),
+                               raise_if_not_found=False):
+            self.log_warning('找不到式神委派入口（可能已在面板内），继续后续步骤')
         if not self.wait_click_ocr(match=re.compile("一键|选择"),
                                time_out=3,
-                               box=self.box_of_screen(0.85, 0.59, 0.98, 0.88),):
-            self.log_warning('找不到一键')
+                               box=self.box_of_screen(0.85, 0.59, 0.98, 0.88),
+                               raise_if_not_found=False):
+            self.log_warning('找不到一键选择（可能已选好式神），继续后续步骤')
         if self.wait_click_ocr(match=re.compile("出发"),
                                time_out=3,
-                               box=self.box_of_screen(0.85, 0.59, 0.98, 0.88),):
-            self.log_warning('找到出发')
+                               box=self.box_of_screen(0.85, 0.59, 0.98, 0.88),
+                               raise_if_not_found=False):
+            self.log_info('已点击出发')
             if self.wait_ocr(match=re.compile("式神|委派"),
-                                    box=self.box_of_screen(0, 0, 0.24, 0.1), time_out=6):
+                             box=self.box_of_screen(0, 0, 0.24, 0.1),
+                             raise_if_not_found=False, time_out=6):
                 self.log_info("回到式神委派页面")
                 return True
-        else:
+            self.snapshot('委派-出发后未回委派页')
+            self.log_warning('出发后未回到式神委派页')
             return False
+        self.snapshot('委派-派团面板未完成')
+        self.log_warning('找不到出发按钮')
+        return False

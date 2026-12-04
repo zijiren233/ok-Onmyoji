@@ -105,17 +105,6 @@ class HeroTask(BuffBattleTask):
         self.Back_Home()
         return True
 
-    def switch_team_by_page_preset(self, team_name, group_name=""):
-        """在英杰副本详情页右下角「队伍预设」面板按名称选队并点「出战」（需停留在详情页）。
-        可选先按 group_name 切分组，再翻页查找 team_name；返回 False 表示未找到目标或面板未响应
-        （调用方按失败收尾，不允许按当前阵容继续开打）。"""
-        return self.switch_team_by_page_panel(
-            team_name, group_name,
-            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
-            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
-            go_box=self._PRESET_GO_BOX)
-
-
     def hero_page(self):
         self.into_explore()
 

@@ -74,14 +74,6 @@ class HuntTask(BaseBattleTask):
             6: (0.2, 0.71),
         }
 
-    def switch_team_by_page_preset(self, team_name, group_name=""):
-        """在狩猎战详情页底部「队伍预设」面板按名称选队并点「出战」（同时替换御魂和队伍）。"""
-        return self.switch_team_by_page_panel(
-            team_name, group_name,
-            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
-            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
-            go_box=self._PRESET_GO_BOX)
-
     def run(self):
         self._humanize_reset()
         t0 = time.time()

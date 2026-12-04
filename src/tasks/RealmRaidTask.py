@@ -309,23 +309,14 @@ class RealmRaidTask(BaseBattleTask):
 
     # ---------- 换队：突破页右下角「队伍预设」面板 ----------
     # 个人页与寮页共用相同布局：入口在右下角，左栏为分组列表，右侧为可滚动预设卡片列，底部为「出战」按钮
-    # （41b 个人页面板/42 寮页面板实测 1920x1080，2026-12-03 逐项核对）
+    # （41b 个人页面板/42 寮页面板实测 1920x1080，2026-12-03 逐项核对）；
+    # 突破阵容独立锁定，须用该面板换队（出战时同时替换御魂和队伍），需停留在个人页或寮页
     _PRESET_ENTRY_BOX = (0.90, 0.79, 1.00, 0.85)
     _PRESET_ENTRY_POINT = (0.955, 0.805)   # 有效入口固定坐标，避免 OCR 框偏低导致点击失效
     # 左栏分组列覆盖整列（默认分组~分组7，41b 实测 y=0.285~0.705 均 conf 1.0；旧 y1=0.46 会截断分组4及以下）
     _PRESET_GROUP_BOX = (0.49, 0.25, 0.59, 0.78)
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
-
-    def switch_team_by_page_preset(self, team_name, group_name=""):
-        """在突破页右下角「队伍预设」面板中按名称选队并点击「出战」（需停留在个人页或寮页）。
-        突破阵容独立锁定，需通过该面板切换；可选先按 group_name 切分组，再滚动查找 team_name。
-        返回 True 表示选队出战成功，False 表示未找到目标或面板未响应（调用方按失败收尾）。"""
-        return self.switch_team_by_page_panel(
-            team_name, group_name,
-            entry_box=self._PRESET_ENTRY_BOX, entry_point=self._PRESET_ENTRY_POINT,
-            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
-            go_box=self._PRESET_GO_BOX)
 
     def _apply_raid_team(self, spec, page):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。

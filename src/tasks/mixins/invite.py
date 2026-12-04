@@ -1,0 +1,44 @@
+"""好友邀请 Mixin（FriendInviterMixin）：协战队伍「邀请好友」的查找/选人/确认链。
+
+从 BaseBattleTask 下沉：只有组队类任务（组队副本/妖气/探索队员）使用邀请，
+战斗基类不再携带。依赖框架原语 wait_click_ocr/ocr_and_click/click_relative/
+box_of_screen/log_warning（ raise_if_not_found 缺省即 False，显式标注口径）。
+"""
+import re
+
+
+class FriendInviterMixin:
+    """协战队伍邀请好友能力：按「寻找队友」页签优先级逐页查找、选人并确认入队。"""
+
+    # 邀请页签默认优先级（调用方以 FindMode 配置指定 first）
+    FINDMODE_TABS = ["最近", "好友", "跨区", "寮友"]
+
+    def _invite_tabs(self, base_tabs=None, first=None):
+        """返回按优先搜索重排后的标签页列表。"""
+        if base_tabs is None:
+            base_tabs = list(self.FINDMODE_TABS)
+        tabs = list(base_tabs)
+        if first is None:
+            first = tabs[0]
+        if first in tabs:
+            tabs.remove(first)
+            tabs.insert(0, first)
+        return tabs
+
+    def _invite_one(self, f: str, invite_xy: tuple, confirm_box: tuple, findmode, base_tabs=None) -> bool:
+        """邀请单个好友：invite_xy=(x,y) 邀请按钮位置，confirm_box 确认区域；
+        逐页签查找，整体最多重试 3 次。"""
+        for attempt in range(3):
+            self.click_relative(*invite_xy, after_sleep=1)
+            for tab in self._invite_tabs(base_tabs, findmode):
+                if self.wait_click_ocr(match=re.compile(tab), box=self.box_of_screen(0.25, 0.09, 0.62, 0.22),
+                                       time_out=6, raise_if_not_found=False):
+                    if self.ocr_and_click(f, time_out=3, box=self.box_of_screen(0.26, 0.24, 0.74, 0.75)):
+                        self.click_relative(0.60, 0.79, after_sleep=1)
+                        self.log_info('已选择受邀好友')
+                        if self.wait_click_ocr(match=re.compile(f),
+                                               time_out=20,
+                                               box=self.box_of_screen(*confirm_box)):
+                            return True
+            self.log_warning(f"第 {attempt + 1} 次邀请 {f} 失败")
+        return False

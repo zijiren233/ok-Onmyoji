@@ -131,6 +131,19 @@ class BaseBattleTask(BaseOmjTask):
     # 2) 式神录预设应用（斗技/妖气组队/秘闻等）：这些场景的战斗准备界面预设不会替换
     #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
 
+    def switch_team_by_page_preset(self, team_name, group_name=""):
+        """页面级「队伍预设」面板换队的统一入口：按本任务声明的 _PRESET_* 几何常量
+        打开面板选队出战（同时替换御魂和队伍），任一步失败返回 False，由调用方按失败
+        收尾。入口默认用 _PRESET_ENTRY_POINT 固定点（OCR 框偏低会点空的场景）；未声明
+        该常量的任务（如鬼王详情页已通关/未通关两态入口漂移）改点 OCR 命中框中心
+        自适应。几何实测与面板版式说明见各任务的 _PRESET_* 注释块。"""
+        return self.switch_team_by_page_panel(
+            team_name, group_name,
+            entry_box=self._PRESET_ENTRY_BOX,
+            entry_point=getattr(self, "_PRESET_ENTRY_POINT", None),
+            group_box=self._PRESET_GROUP_BOX, name_box=self._PRESET_NAME_BOX,
+            go_box=self._PRESET_GO_BOX)
+
     def switch_team_by_page_panel(self, team_name, group_name="", *,
                                   entry_box, entry_point=None, group_box, name_box, go_box,
                                   confirm_box=(0.38, 0.52, 0.72, 0.72),
@@ -757,33 +770,4 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"点击绿标 ({x}, {y})")
             self.click_relative(x, y, after_sleep=1)
             return True
-        return False
-
-    def _invite_tabs(self, base_tabs=None, first=None):
-        """返回按优先搜索重排后的标签页列表。"""
-        if base_tabs is None:
-            base_tabs = ["最近", "好友", "跨区", "寮友"]
-        tabs = list(base_tabs)
-        if first is None:
-            first = tabs[0]
-        if first in tabs:
-            tabs.remove(first)
-            tabs.insert(0, first)
-        return tabs
-
-    def _invite_one(self, f: str, invite_xy: tuple, confirm_box: tuple,findmode,base_tabs = None) -> bool:
-        """邀请单个好友：invite_xy=(x,y) 邀请按钮位置，confirm_box 确认区域。"""
-        for attempt in range(3):
-            self.click_relative(*invite_xy, after_sleep=1)
-            for tab in self._invite_tabs(base_tabs,findmode):
-                if self.wait_click_ocr(match=re.compile(tab), box=self.box_of_screen(0.25, 0.09, 0.62, 0.22),
-                                       time_out=6, raise_if_not_found=False):
-                    if self.ocr_and_click(f, time_out=3, box=self.box_of_screen(0.26, 0.24, 0.74, 0.75)):
-                        self.click_relative(0.60, 0.79, after_sleep=1)
-                        self.log_info('已选择受邀好友')
-                        if self.wait_click_ocr(match=re.compile(f),
-                                               time_out=20,
-                                               box=self.box_of_screen(*confirm_box)):
-                            return True
-            self.log_warning(f"第 {attempt + 1} 次邀请 {f} 失败")
         return False
