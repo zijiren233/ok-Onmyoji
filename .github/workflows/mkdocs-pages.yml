@@ -1,9 +1,9 @@
 name: Deploy MkDocs to Pages
 
+# 仅手动触发：仓库尚未启用 GitHub Pages（settings/pages），push 自动部署会在
+# 最后一步 deploy-pages 404 必红；启用 Pages 后可改回 push 触发。
 on:
-  push:
-    branches:
-      - full-fixed
+  workflow_dispatch:
 
 permissions:
   contents: read
