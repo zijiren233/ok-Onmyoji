@@ -242,8 +242,6 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             return None
         return 'boss' if any(b.name == 'Exploration_Final_Battle' for b in boxes) else 'monster'
 
-    _SWEEP_CLICK_CAP = 5   # 清扫纸人点击次数上限（仅防无限等待兜底；纸人逐个出现，数量不预判）
-
     def _dismiss_sweep_popups(self):
         """清扫奖励过程的弹窗收口阶梯（先于纸人扫描：弹窗盖屏时纸人模板只会有幻影匹配）。
         「获得奖励」卷轴点左上空白关闭；「点击屏幕继续」结算复用 BaseBattleTask 共享收口。
@@ -264,23 +262,20 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         """Boss 战后领取小纸人清扫奖励。
 
         小纸人逐个出现（点完一个才出下一个），不预判数量；点击最后一个后场景自动
-        退出到落地页（探索/二十八），以落地页可见为唯一终止条件。点击次数上限
-        _SWEEP_CLICK_CAP 仅为防无限等待的兜底（实际数量不判断，日志按「次」计）。
+        退出到落地页（探索/二十八），以落地页可见为唯一终止条件，15s 时限兜底。
 
         每轮先走弹窗收口阶梯（获得奖励卷轴/点击屏幕继续——弹窗盖屏时纸人模板只会有
         幻影匹配），再扫纸人；点击后按同位校验是否消失，未消失补点一次（同点怪补点
         模式；若扫到的是下一个纸人则位置不同，不会误补）。超时未确认落地页 snapshot
         留证（2026-12-04 实测弹窗遮挡曾卡到 Back_Home 兜底）。"""
-        deadline = time.time() + 60
+        deadline = time.time() + 15
         chest_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
-        clicks = 0
-        while time.time() < deadline and clicks < self._SWEEP_CLICK_CAP and self.enabled:
+        while time.time() < deadline and self.enabled:
             if self._dismiss_sweep_popups():
                 continue
             chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box)
             if chest:
-                clicks += 1
-                self.log_info(f"点击小纸人清扫奖励（第 {clicks} 次）")
+                self.log_info("点击小纸人清扫奖励")
                 self.click(chest, after_sleep=random.uniform(0.8, 1.4))
                 still = self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box)
                 if still and abs(still.x - chest.x) <= chest.width and abs(still.y - chest.y) <= chest.height:
