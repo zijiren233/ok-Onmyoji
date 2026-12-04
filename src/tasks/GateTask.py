@@ -57,7 +57,11 @@ class GateTask(BaseBattleTask):
     MAP_BANNER_BOX = (0.85, 0.80, 1.0, 1.0)        # 寮活动地图右下「阴界之门 攻打中」横幅
     MAIN_TITLE_BOX = (0.38, 0.03, 0.60, 0.16)      # 主界面标题「阴界之门」
     MAIN_CHALLENGE_BOX = (0.25, 0.81, 0.36, 0.90)  # 主界面「挑战」
-    PRESET_ENTRY_BOX = (0.08, 0.86, 0.20, 0.94)    # 主界面「队伍预设」入口
+    PRESET_ENTRY_BOX = (0.095, 0.80, 0.163, 0.93)  # 主界面「队伍预设」入口标签（框紧贴该标签，
+                                                   # 排除右侧相邻的「式神录」，宽框会把两个标签
+                                                   # 读成一块导致点中点落进式神录）
+    PRESET_ENTRY_POINT = (0.130, 0.858)            # 「队伍预设」图标中心（点击固定走这里，
+                                                   # 标签文字只是可见性校验，标签本身未必可点）
     POPUP_TEXT_BOX = (0.30, 0.38, 0.70, 0.48)      # 轮数确认弹窗正文
     POPUP_OK_BOX = (0.52, 0.55, 0.66, 0.66)        # 弹窗「确定」
     POPUP_CANCEL_BOX = (0.34, 0.55, 0.48, 0.66)    # 弹窗「取消」
@@ -163,8 +167,9 @@ class GateTask(BaseBattleTask):
             if not self.switch_team_by_page_panel(
                     team_name,
                     entry_box=self.PRESET_ENTRY_BOX,
+                    entry_point=self.PRESET_ENTRY_POINT,
                     group_box=(0.02, 0.26, 0.12, 0.42),
-                    name_box=(0.13, 0.25, 0.66, 0.72),
+                    name_box=(0.13, 0.25, 0.45, 0.72),
                     go_box=(0.23, 0.70, 0.33, 0.79)):
                 self.log_warning("阴界之门「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
                 return False
