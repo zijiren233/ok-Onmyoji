@@ -141,9 +141,9 @@ class GateTask(BaseBattleTask):
             return False
         banner = self.ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAP_BANNER_BOX))
         if banner:
-            self.click_box(banner[0], after_sleep=1.5)
+            self.click_box(banner[0], after_sleep=0.5)
         else:
-            self.click_relative(0.95, 0.88, after_sleep=1.5)
+            self.click_relative(0.95, 0.88, after_sleep=0.5)
         if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
                          raise_if_not_found=False, time_out=6):
             self.log_info("进入阴界之门主界面")
@@ -153,9 +153,9 @@ class GateTask(BaseBattleTask):
 
     def battle(self):
         """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。"""
-        # 「已挑战」灰态文案 OCR 兜底判定（宽框全量匹配，不依赖样式）
-        if self.wait_ocr(match=re.compile('已挑战'), box=self.box_of_screen(*self.ALREADY_BOX),
-                         raise_if_not_found=False, time_out=2):
+        # 「已挑战」灰态文案单次扫描兜底判定：文案在已确认落位的主界面上是静态的，
+        # 用 wait_ocr 等待会让未挑战的常态路径每次都烧满超时才得出不存在
+        if self.ocr(match=re.compile('已挑战'), box=self.box_of_screen(*self.ALREADY_BOX)):
             self.log_info("今日阴界之门已挑战，无需再打")
             return True
         self.info_set("步骤", "主界面准备")
