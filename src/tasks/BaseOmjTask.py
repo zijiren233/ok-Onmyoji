@@ -50,6 +50,14 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
             self._init_swipe_config()
         super().after_init(executor, scene)
 
+    def info_set(self, key, value):
+        # 「步骤」值加时刻前缀：信息页里 Log/Warning/Error 的滚动历史已由
+        # src/ui/log_patch.py 打 [HH:MM:SS]，自定义键的当前值原本无时间信息，
+        # 出问题时对不上日志时间线
+        if key == '步骤' and isinstance(value, str) and value:
+            value = f"[{time.strftime('%H:%M:%S')}] {value}"
+        super().info_set(key, value)
+
     # ---------- 全局对象属性代理 ----------
     @property
     def home_ui(self):

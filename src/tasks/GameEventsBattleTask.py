@@ -194,17 +194,38 @@ class GameEventsBattleTask(BaseBattleTask):
         self.log_warning("归席补给页 X 补点一次后仍未关闭", screenshot=True)
 
     def trial_page(self):
-        """活动主界面 → 点「罪狱试炼」卡片 → 试炼页（标题确认）。"""
+        """活动主界面 → 点「罪狱试炼」卡片 → 试炼页（标题确认）。
+        标题没等到时分两种情形处置（00:39 实测偶发：主界面确认通过后 0.8s 就点了
+        卡片，游戏侧忙于领票后的首日加载，7.7s 未完成转场）：
+        卡片仍在=首帧点击未生效，补点一次（先例：event_page 转场补点）；
+        卡片已消失=转场渲染慢，加等一轮标题。"""
         self.info_set("步骤", "进罪狱试炼")
-        if not self.wait_click_ocr(match=re.compile("罪狱试炼"),
-                                   box=self.box_of_screen(*self.TRIAL_CARD_BOX),
+        card_box = self.box_of_screen(*self.TRIAL_CARD_BOX)
+        if not self.wait_click_ocr(match=re.compile("罪狱试炼"), box=card_box,
                                    raise_if_not_found=False, time_out=5, after_sleep=1.5):
             self.log_warning("找不到「罪狱试炼」入口卡片", screenshot=True)
             return False
-        if not self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.TITLE_BOX),
-                             raise_if_not_found=False, time_out=6):
-            self.log_warning("点了罪狱试炼但没等到页面标题", screenshot=True)
-            return False
+
+        def _title_seen(time_out):
+            return self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.TITLE_BOX),
+                                 raise_if_not_found=False, time_out=time_out)
+
+        if _title_seen(6):
+            self.log_info("进入罪狱试炼")
+            return True
+        if self.ocr(match=re.compile("罪狱试炼"), box=card_box):
+            self.log_warning("点罪狱试炼后卡片仍在（点击未生效），补点一次")
+            if not self.wait_click_ocr(match=re.compile("罪狱试炼"), box=card_box,
+                                       raise_if_not_found=False, time_out=2, after_sleep=1.5):
+                self.log_warning("补点时找不到「罪狱试炼」入口卡片", screenshot=True)
+                return False
+        else:
+            self.log_info("卡片已消失（转场渲染中），加等页面标题")
+        if _title_seen(6):
+            self.log_info("进入罪狱试炼")
+            return True
+        self.log_warning("点了罪狱试炼但没等到页面标题", screenshot=True)
+        return False
         self.log_info("进入罪狱试炼")
         return True
 
