@@ -63,7 +63,8 @@ class HuntTask(BaseBattleTask):
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
         })
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
-        self._drop_config_keys("AttackNumber", "Humanize Enable", "Humanize Min", "Humanize Max")
+        self._drop_config_keys("AttackNumber", "Time Limit",
+                               "Humanize Enable", "Humanize Min", "Humanize Max")
         self.green = {
             1: (0.04, 0.59),
             2: (0.23, 0.43),

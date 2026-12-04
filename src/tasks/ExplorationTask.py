@@ -122,14 +122,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         # 探索图里会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
         self._init_coop_invite_config()
 
-    def run(self):
-        self._humanize_reset()  # 界面启动直接走 run()，在入口重置圈间休息时钟
-        t0 = time.time()
-        try:
-            return self._run_impl()
-        finally:
-            self.close_buff_after_task()
-            self.log_summary(t0, "探索小结")
+    # 小结名走 SUMMARY_TITLE（run() 统一由 BuffBattleTask 提供；_humanize_reset 在入口重置圈间休息时钟）
+    SUMMARY_TITLE = "探索小结"
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -271,6 +265,13 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                 self.click_relative(0.2, 0.2, after_sleep=0.5)
                 continue
             self.sleep(0.4)
+
+    def _explore_final_battle_probe(self):
+        """Boss 单帧探测（供 600s 轮询条件用）：条件里直接跑等待型点击会以 ~3s/轮
+        满速大框模板自旋、击穿外层 0.5s 节流（2026-12-04 效率复核）；命中后由调用方
+        进入完整战斗链。"""
+        return bool(self.find_feature('Exploration_Final_Battle', threshold=0.7,
+                                      box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)))
 
     def _explore_final_battle(self):
         """点击并完成 Boss 战，结算后领取小纸人清扫奖励（三模式共用）。
@@ -489,7 +490,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                 if self.wait_ocr(match=re.compile(self.config["Friend 1"]),
                                  time_out=30,
                                  raise_if_not_found=False,
-                                 box=self.box_of_screen(0.73, 0.09, 0.94, 0.24)):
+                                 box=self.box_of_screen(0.73, 0.09, 0.94, 0.24),
+                                 post_action=lambda: self.sleep(0.5)):
                     self.sleep(1)
                     self.log_info("队友进入战斗")
             self.click_relative(0.95,0.90,after_sleep=0.5)
@@ -560,7 +562,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                                        post_action=lambda: self.sleep(0.5)):
                 self.log_info("进入组队页面")
                 if self.wait_ocr(match=_RE_ROTATION,
-                                 box=self.box_of_screen(*self.ROTATION_BOX), time_out=30):
+                                 box=self.box_of_screen(*self.ROTATION_BOX), time_out=30,
+                                 post_action=lambda: self.sleep(0.3)):
                     self.log_info("进入战斗页面")
                 if self.count == 1:
                     self._ensure_auto_rotation()
@@ -577,7 +580,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                     if not battle():
                         battle_failed = True
 
-                if not self.wait_until(lambda: battle_failed or bool(self._explore_final_battle()),
+                if not self.wait_until(lambda: battle_failed or (
+                        self._explore_final_battle_probe() and bool(self._explore_final_battle())),
                                        time_out=600, settle_time=0,
                                        pre_action=battle_checked,
                                        raise_if_not_found=False,

@@ -73,7 +73,8 @@ class OrchidsTask(BaseOmjTask):
                 self.log_info("等待邀请")
                 if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
                                            box=self.B('Invitation_Confirm'),
-                                           raise_if_not_found=False, time_out=30, after_sleep=1):
+                                           raise_if_not_found=False, time_out=30, after_sleep=1,
+                                           post_action=lambda: self.sleep(0.5)):
                     self.log_info("完成邀请")
                     return True
                 self.log_warning("等待对方接受超时")
@@ -81,7 +82,8 @@ class OrchidsTask(BaseOmjTask):
             else:
                 if self.wait_click_feature('Invitation_Confirm', threshold=0.7,
                                            box=self.B('Invitation_Confirm'),
-                                           raise_if_not_found=False, time_out=30, after_sleep=1):
+                                           raise_if_not_found=False, time_out=30, after_sleep=1,
+                                           post_action=lambda: self.sleep(0.5)):
                     if self.Orchids():
                         self.log_info("完成邀请")
                         return True

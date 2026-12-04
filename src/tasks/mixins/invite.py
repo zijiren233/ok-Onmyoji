@@ -27,6 +27,10 @@ class FriendInviterMixin:
             tabs.insert(0, first)
         return tabs
 
+    def _invite_targets(self):
+        """返回已填写的非空好友名，避免空字符串被正则误匹配（组队/妖气两基类同款收口）。"""
+        return [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]
+
     def _invite_one(self, f: str, invite_xy: tuple, confirm_box: tuple, findmode, base_tabs=None) -> bool:
         """邀请单个好友：invite_xy=(x,y) 邀请按钮位置，confirm_box 确认区域；
         逐页签查找，整体最多重试 3 次。"""
@@ -40,7 +44,8 @@ class FriendInviterMixin:
                         self.log_info('已选择受邀好友')
                         if self.wait_click_ocr(match=re.compile(f),
                                                time_out=20,
-                                               box=self.box_of_screen(*confirm_box)):
+                                               box=self.box_of_screen(*confirm_box),
+                                               post_action=lambda: self.sleep(0.5)):
                             return True
             self.log_warning(f"第 {attempt + 1} 次邀请 {f} 失败")
         return False

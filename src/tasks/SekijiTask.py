@@ -140,8 +140,9 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         self.description = ("石距（妖气首领）组队挂机：创建队伍邀请好友或自动匹配路人，"
                             "大厅/场景双入口，支持自动轮换开关（周五-周日自动为疯狂石距）")
         # 石距必须多人：单人模式不可用，用「组队方式」替代基类「队伍角色」；也没有
-        # 单人模式的「队伍预设」面板换队，分组名键无消费者一并裁掉
-        self._drop_config_keys("UserStatus", "Group Name")
+        # 单人模式的「队伍预设」面板换队，分组名键无消费者一并裁掉；多人玩法 Humanize
+        # 恒禁用（humanize_allowed），间隔旋钮一并裁掉（对齐 HuntTask 口径）
+        self._drop_config_keys("UserStatus", "Group Name", "Humanize Min", "Humanize Max")
         self.default_config.update({
             "Team Mode": "创建队伍",
             "Team Entry": "大厅",

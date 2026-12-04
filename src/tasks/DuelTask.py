@@ -131,14 +131,17 @@ class DuelTask(BaseBattleTask):
         33/33b 负样本实测）即点击确认开战；左下「自动战斗」徽标出现（已开战）即点击并返回 True。
         超时（120s）返回 False，由调用方按原语义告警继续。"""
         def confirm_or_auto():
-            if self.wait_click_ocr(match=re.compile('^确定$'),
-                                   box=self.box_of_screen(0.87, 0.78, 0.99, 0.98),
-                                   raise_if_not_found=False, time_out=1, after_sleep=0.8):
+            # 单帧探测：内层 wait(1s)×2 会把外层 0.3s 节流击穿到 ~87% 满速占空比
+            if hit := self.ocr(match=re.compile('^确定$'),
+                               box=self.box_of_screen(0.87, 0.78, 0.99, 0.98)):
+                self.click_box(hit[0], after_sleep=0.8)
                 self.log_info("已点确定鼓确认进攻阵容")
                 return False
-            return bool(self.wait_click_feature('Duel_Auto_Battle', threshold=0.8,
-                                                box=self.box_of_screen(0.0, 0.74, 0.13, 0.99),
-                                                raise_if_not_found=False, time_out=1))
+            if auto := self.find_one('Duel_Auto_Battle', threshold=0.8,
+                                     box=self.box_of_screen(0.0, 0.74, 0.13, 0.99)):
+                self.click(auto, after_sleep=0.8)
+                return True
+            return False
         return bool(self.wait_until(confirm_or_auto, time_out=120, settle_time=0,
                                     raise_if_not_found=False,
                                     post_action=lambda: self.sleep(0.3)))
@@ -161,7 +164,7 @@ class DuelTask(BaseBattleTask):
             if hits := self.ocr(match=banner_re, box=banner_box):
                 result = 2 if any('失败' in h.name for h in hits) else 1
                 seen = True
-            if self.wait_ocr(match=tip_re, box=tip_box, raise_if_not_found=False, time_out=0.8):
+            if self.ocr(match=tip_re, box=tip_box):   # 单帧：内层 wait(0.8) 会击穿外层 0.2s 节流
                 seen = True
                 self.sleep(0.5)
                 self.click_rect_random((0.49, 0.89, 0.97, 0.96))

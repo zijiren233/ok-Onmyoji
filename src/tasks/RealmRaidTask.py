@@ -162,9 +162,10 @@ class RealmRaidTask(BaseBattleTask):
         })
         self.config_type.update({
             "Raid Level": {"min": 0, "max": 60},
+            "Tickets": {"min": 0, "max": 30},
         })
         # 突破由票数与每日次数上限驱动，次数/时限不适用
-        self._drop_config_keys("AttackNumber")
+        self._drop_config_keys("AttackNumber", "Time Limit")
         # 突破页会遇到协助悬赏邀请弹窗（Swipe Mode / Evidence Shots 由 mixin 层统一声明）
         self._init_coop_invite_config()
 
@@ -339,8 +340,7 @@ class RealmRaidTask(BaseBattleTask):
                              time_out=6)
         if not text:
             return None
-        nums = re.findall(r'\d+', text[0].name)
-        self.tickets = int(nums[0]) if nums else 0
+        self.tickets = self._first_int(text[0].name, 0)
         self.log_info(f"剩余挑战票数：{self.tickets}")
         return self.tickets
 
@@ -907,17 +907,11 @@ class RealmRaidTask(BaseBattleTask):
             state.refreshed_once = False
             # 三连胜奖励弹窗打完即查（194 实拍：聚宝盆无按钮、底部同位「点击屏幕继续」、
             # 背景透明露出突破页右上红 X）——不按 count 预判第几胜：败场/保级退战会让
-            # count 与连胜脱钩，%3 门控只在零败局时恰好对齐（2026-12-04 实机日志实证）。
-            # 复用 BondlingTask 奖励碗同款收尾：tip 在场才点右下安全区（弹窗层全屏吃
-            # 点击；该区落在盘面上是「刷新」钮，故必须以 tip 为门），最多三轮逐屏点掉；
-            # 普通胜在 Find_finish 已确认 tip 消失，此处单帧探空即返回，几乎零开销
-            tip = re.compile('点击屏幕继续')
-            cont_box = self.box_of_screen(0.35, 0.88, 0.65, 1.0)
-            for _ in range(3):
-                if not self.ocr(match=tip, box=cont_box):
-                    break
-                self.log_info(f"方向={'正' if self.forward else '倒'}，第 {self.count} 个挑战，三连胜奖励弹窗待关，补点")
-                self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.5)
+            # count 与连胜脱钩。首探 0.7s 耐性探测封「tip 空窗竞态」（结算点掉到弹窗
+            # 渲染之间 tip_gone 可能抢跑判消，弹窗泄漏会毒化下一轮盘面扫描）；耗尽自动
+            # 告警+留证（helper 内置）。普通胜多付 ~0.7s，换确定无泄漏
+            self._dismiss_continue_screens(
+                what=f"三连胜奖励弹窗(第{self.count}个)", probe_time_out=0.7)
         return 'done'
 
     def _advance_raid_turn(self, state):

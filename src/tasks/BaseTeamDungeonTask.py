@@ -1,5 +1,4 @@
 import re
-import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 from src.tasks.mixins.invite import FriendInviterMixin
@@ -89,20 +88,18 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             },
         })
 
+    # ── 匹配/协战房间战斗链几何（55/114/193 房间同族实测 + 真蛇上游移植同框，
+    #    原 BaseTeamDungeonTask/TrueOrochiTask/matched_room 三处重声明，单源化） ──
+    ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue 193 实测 0.965）
+    READY_BOX = (0.84, 0.71, 0.99, 0.97)            # 准备页「准备」按钮（右下，上游同框）
+    AUTO_READY_BOX = (0.83, 0.57, 0.99, 0.72)       # 准备页「自动准备」按钮（「准备」上方，上游同框）
+    # 战斗界面左下技能条（妖术/普攻仅战斗内存在；房间底栏「自动挑战」含自动二字必须避开）
+    BATTLE_UI_BOX = (0.02, 0.85, 0.99, 1.0)
+
     # ---------- 任务入口 ----------
 
-    # 运行小结标题：子类可覆盖以显示玩法名（魂土/觉醒/业原火等）
+    # 运行小结标题：子类可覆盖以显示玩法名（魂土/觉醒/业原火等）；run() 统一由 BuffBattleTask 提供
     SUMMARY_TITLE = "组队小结"
-
-    def run(self):
-        self._humanize_reset()
-        t0 = time.time()
-        try:
-            return self._run_impl()
-        finally:
-            # 无论正常完成还是中途失败退出，统一关闭加成
-            self.close_buff_after_task()
-            self.log_summary(t0, self.SUMMARY_TITLE)
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -323,10 +320,6 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             self.log_info("未找到「自动准备」（可能已开启或直接开战）")
         return True
 
-    def _invite_targets(self):
-        """返回已填写的非空好友名，避免空字符串误匹配任意好友。"""
-        return [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]
-
     # ---------- 队长流程 ----------
 
     def leader_page(self):
@@ -364,7 +357,8 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
         for i, _ in enumerate(targets):
             self.log_info(f"等待队友{i + 1}")
             box = self.box_of_screen(*self.TEAM_SLOT_BOXES[i])
-            if not self.wait_ocr(box=box, time_out=self.TEAM_WAIT_TIMEOUT, raise_if_not_found=False):
+            if not self.wait_ocr(box=box, time_out=self.TEAM_WAIT_TIMEOUT, raise_if_not_found=False,
+                                 post_action=lambda: self.sleep(0.3)):
                 self.log_info(f"队友{i + 1}不在了")
                 return False
             self.log_info(f"队友{i + 1}进入队伍")

@@ -83,8 +83,10 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
         self.description = ("年兽（春节限定活动玩法）自动匹配挂机：大厅选年兽等系统匹配"
                             "路人进房开打，无法主动创建队伍")
         # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；无单人模式也就没有
-        # 「队伍预设」面板换队，分组名键无消费者一并裁掉
-        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode", "Group Name")
+        # 「队伍预设」面板换队，分组名键无消费者一并裁掉；多人玩法 Humanize 恒禁用，
+        # 间隔旋钮一并裁掉（对齐 HuntTask 口径）
+        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode", "Group Name",
+                               "Humanize Min", "Humanize Max")
         self.default_config.update({
             "Match Wait": 120,
         })

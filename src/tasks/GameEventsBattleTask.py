@@ -94,8 +94,12 @@ class GameEventsBattleTask(BaseBattleTask):
             "Instant Team": "刹那试炼专用的式神录预设名称，开启预设御魂时必填，"
                             "留空视为未配置、任务直接结束",
         })
+        self.config_type.update({
+            "ApTickets": {"min": 0, "max": 999},
+            "GeneralTickets": {"min": 0, "max": 999},
+        })
         # 场数由两段的票数存量驱动，挑战次数与时限不适用
-        self._drop_config_keys("AttackNumber")
+        self._drop_config_keys("AttackNumber", "Time Limit")
 
     def run(self):
         self._humanize_reset()
@@ -131,7 +135,7 @@ class GameEventsBattleTask(BaseBattleTask):
                          box=self.box_of_screen(0.01, 0.02, 0.27, 0.12),
                          raise_if_not_found=False):
             self.sleep(2)
-        self.sleep(3)
+        self.sleep(1)   # 页签加载余量：后续 wait_ocr(战斗|古迹|演武) 本就能等加载，无需固定 3s
         if self.config["ApMode"]:
             if not self.wait_ocr(match=re.compile("战斗|古迹|演武"),
                                  time_out=3,
@@ -178,8 +182,7 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_info(f"体力爬塔票数{self.ap_tickets}")
         else:
             if text := self.ocr(threshold=0.8, box=self.box_of_screen(0.6, 0.01, 0.68, 0.1)):
-                nums = re.findall(r'\d+', text[0].name)
-                self.ap_tickets = int(nums[0]) if nums else 0
+                self.ap_tickets = self._first_int(text[0].name, 0)
                 self.log_info(f"体力爬塔票数{self.ap_tickets}")
         self.Lock_team((0.61, 0.88, 0.66, 0.99))
 
@@ -253,8 +256,7 @@ class GameEventsBattleTask(BaseBattleTask):
         else:
             # x0 0.88：旧框宽仅 0.06 实证会切掉首位数字（63 号页同位读成「.2万+」取错值）
             if text := self.ocr(threshold=0.8,box=self.box_of_screen(0.88, 0.02, 0.97, 0.1)):
-                nums = re.findall(r'\d+', text[0].name)
-                self.general_tickets = int(nums[0]) if nums else 0
+                self.general_tickets = self._first_int(text[0].name, 0)
                 self.log_info(f"长线爬塔票数原文：{text[0].name} → {self.general_tickets}")
         self.Lock_team((0.57, 0.89, 0.62, 0.96))
 

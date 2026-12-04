@@ -401,12 +401,6 @@ class BondlingTask(BaseBattleTask):
 
     # ---------- 资源计数（读取失败返回 None，调用方按保守策略处理） ----------
 
-    @staticmethod
-    def _first_int(text):
-        """从 OCR 文本里取第一个整数；读不到返回 None。"""
-        nums = re.findall(r'\d+', text or '')
-        return int(nums[0]) if nums else None
-
     def _plate_left(self):
         mode = self.config["Bondling Mode"]
         box = self.PLATE_BOXES.get(mode)
@@ -919,8 +913,8 @@ class BondlingTask(BaseBattleTask):
 
         def check():
             nonlocal win, again_left
-            hits = self.wait_ocr(match=self.CAP_RESULT_RE, box=result_box,
-                                 raise_if_not_found=False, time_out=1)
+            # 单帧探测：内层等待会把外层 wait_until 的 0.2s 节流击穿到 ~83% 满速占空比
+            hits = self.ocr(match=self.CAP_RESULT_RE, box=result_box)
             text = ''.join(b.name for b in (hits or []))
             if any(k in text for k in ('结契成功', '捕获成功', '升至10级解锁', '升至20级解锁', '联结成功')):
                 win = True
@@ -961,16 +955,12 @@ class BondlingTask(BaseBattleTask):
             # 成功与失败收尾拆分，避免无效空等：
             # - 成功：展示页已点 → 等「结契成功」横幅主动点掉 → 等奖励碗「点击屏幕继续」点掉
             # - 失败：「放弃结契」已点 → 直接等奖励碗「点击屏幕继续」点掉（不再扫横幅）
-            cont_box = self.box_of_screen(0.35, 0.88, 0.65, 1.0)
             if win:
                 if self.wait_ocr(match=re.compile('结契成功|捕获成功'), box=result_box,
                                  raise_if_not_found=False, time_out=3):
                     self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.4)
-            for _ in range(3):
-                if not self.wait_ocr(match=re.compile('点击屏幕继续'), box=cont_box,
-                                     raise_if_not_found=False, time_out=2.5):
-                    break
-                self.click_rect_random((0.72, 0.82, 0.88, 0.92), after_sleep=0.5)
+            # 奖励碗逐屏收尾走基类共享实现（首轮 2.5s 耐性探测，收不到即超时兜底）
+            self._dismiss_continue_screens(max_rounds=3, probe_time_out=2.5, what="奖励碗")
             return win
         self.log_warning("结契战斗结束超时（可能无盘子卡在选盘界面，尝试左上角退出）")
         self._bump('timeout_fight')

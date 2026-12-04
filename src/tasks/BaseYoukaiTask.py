@@ -1,5 +1,4 @@
 import re
-import time
 
 from src.tasks.BuffBattleTask import BuffBattleTask
 from src.tasks.mixins.invite import FriendInviterMixin
@@ -131,16 +130,6 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             self.log_info("首次结算点击未生效，补点一次")
         return True
 
-    def run(self):
-        self._humanize_reset()
-        t0 = time.time()
-        try:
-            return self._run_impl()
-        finally:
-            # 无论正常完成还是中途失败退出，统一关闭加成
-            self.close_buff_after_task()
-            self.log_summary(t0, self.SUMMARY_TITLE)
-
     def _run_impl(self):
         self.in_home_and_back()
         self.count = 1
@@ -205,10 +194,6 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             self.log_info("进入妖气探索")
             return True
         return False
-
-    def _invite_targets(self) -> list[str]:
-        """返回已填写的非空好友名，避免空字符串被正则误匹配。"""
-        return [f for f in (self.config["Friend 1"], self.config["Friend 2"]) if f]
 
     def Invitation(self):
         """依次邀请已配置的好友进入协战队伍。"""
@@ -291,7 +276,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                     if i == 0
                     else self.box_of_screen(0.42, 0.17, 0.61, 0.32)
                 )
-                if not self.ocr_and_click(friend, time_out=30, box=slot_box):
+                if not self.ocr_and_click(friend, time_out=30, box=slot_box,
+                                          post_action=lambda: self.sleep(0.4)):
                     all_ready = False
                     break
 
@@ -307,6 +293,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                 box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
                 raise_if_not_found=False,
                 time_out=60,
+                post_action=lambda: self.sleep(0.3),
             ):
                 self.sleep(2)
                 self.click_relative(0.91, 0.79)
@@ -335,6 +322,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                 box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
                 raise_if_not_found=False,
                 time_out=60,
+                post_action=lambda: self.sleep(0.3),
             ):
                 self.sleep(2)
                 self.log_info("检测到预设")
@@ -468,6 +456,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                 box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
                 raise_if_not_found=False,
                 time_out=self.MATCH_ROOM_AUTO_START_TIMEOUT,
+                post_action=lambda: self.sleep(0.3),   # 5 分钟级等待必须节流（同 Member_battle 口径）
             ):
                 self.log_warning("等待房主开打超时")
                 self.snapshot(f'{self.HUB_ITEM}-匹配房间未开打')

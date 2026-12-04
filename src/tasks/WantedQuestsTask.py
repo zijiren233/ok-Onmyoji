@@ -73,8 +73,8 @@ class WantedQuestsTask(BaseBattleTask):
         self.name = "日常-悬赏封印"
         self.description = ("自动完成悬赏封印；已开始的协作（卡面有好友击败/自己击败进度文案）照常代打，"
                             "还没开始邀请好友的协作不代打，仅推送提示")
-        # 悬赏按 4 张悬赏卡固定打完，次数不由配置驱动；预设换队可选（碎片副本页面板）
-        self._drop_config_keys("AttackNumber")
+        # 悬赏按 4 张悬赏卡固定打完，次数/时限不由配置驱动；预设换队可选（碎片副本页面板）
+        self._drop_config_keys("AttackNumber", "Time Limit")
         self.default_config.update({
             "Preset Enable": False,
             "Team Name": "",

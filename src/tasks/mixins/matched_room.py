@@ -31,11 +31,8 @@ class MatchedRoomBattleMixin:
     TeamHubNavigator（房间标题判据），见模块文档依赖清单。
     """
 
-    # ── 匹配房间战斗链（55/114/193 房间同族 + 真蛇移植起点） ──
-    ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue 193 实测 0.965）
-    READY_BOX = (0.84, 0.71, 0.99, 0.97)            # 准备页「准备」（真蛇同框移植起点）
-    AUTO_READY_BOX = (0.83, 0.57, 0.99, 0.72)       # 准备页「自动准备」（真蛇同框移植起点）
-    BATTLE_UI_BOX = (0.02, 0.85, 0.99, 1.0)         # 战斗界面左下技能条（妖术|普攻）
+    # ── 匹配房间战斗链（ROOM_CHALLENGE/READY/AUTO_READY/BATTLE_UI 四框已单源到
+    #    BaseTeamDungeonTask：55/114/193 房间同族实测 + 真蛇上游移植同框） ──
     MATCH_ROOM_READY_WAIT = 60                      # 等首个匹配队友入房的窗口（秒）
     MATCH_READY_WAIT = 120                          # 等准备页/战斗界面出现的窗口（秒）
     # 本轮战斗链路是否已开启（点中房间「挑战」/准备页/战斗界面），未开启时

@@ -541,7 +541,8 @@ class HomeNavMixin:
             self.log_warning("无法回到主页，可能出现未知错误，尝试重启")
         if self.wait_until(
             condition=lambda: self.base_scene(),
-            time_out=60, pre_action=lambda: self.log_page(), raise_if_not_found=False
+            time_out=60, pre_action=lambda: self.log_page(), raise_if_not_found=False,
+            post_action=lambda: self.sleep(0.5)
         ):
             self.logged_in = True
             self.log_info("游戏启动成功")

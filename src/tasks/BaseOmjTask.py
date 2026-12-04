@@ -26,6 +26,12 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
     # 引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 False 裁掉
     SWIPE_CONFIG = True
 
+    @staticmethod
+    def _first_int(text, default=None):
+        """从 OCR 文本里取第一个整数；读不到返回 default（调用方按保守策略传 0/None）。"""
+        nums = re.findall(r'\d+', text or '')
+        return int(nums[0]) if nums else default
+
     def _drop_config_keys(self, *keys):
         """裁剪本任务用不到的继承配置键（默认值/描述/类型三处同步移除）。
 
@@ -170,14 +176,16 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
 
     # ---------- 通用定位与点击工具 ----------
     def ocr_and_click(self, match, sleep: float = 0.5, time_out: float = 6, box=None,
-                      random_click: bool = True, raise_if_not_found=False) -> bool:
+                      random_click: bool = True, raise_if_not_found=False,
+                      post_action=None) -> bool:
         """在指定区域 OCR 模糊匹配文字并点击，命中返回 True，否则返回 False。
         match 可为 str 或 list[str]（合并为单个正则一次扫描）；random_click=True 时在识别框内随机点击。
-        raise_if_not_found=True 时未命中会透传框架异常。"""
+        raise_if_not_found=True 时未命中会透传框架异常；post_action 透传给内部 wait_ocr 做轮询节流。"""
         if isinstance(match, str):
             match = [match]
         results = self.wait_ocr(match=re.compile('|'.join(match)), box=box, threshold=0.7,
-                                time_out=time_out, raise_if_not_found=raise_if_not_found)
+                                time_out=time_out, raise_if_not_found=raise_if_not_found,
+                                post_action=post_action)
         if results:
             r = results[0]
             if random_click:

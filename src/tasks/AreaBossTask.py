@@ -53,6 +53,8 @@ class AreaBossTask(BaseBattleTask):
 
         self.default_config.update({
             "Area Boss": "悬赏",
+            # 每日三只鬼王 1→2→3 轮换（README/流程图承诺），默认打满一轮
+            "AttackNumber": 3,
             "Preset Enable": False,
             "Team Name": "",
             "Group Name": "",

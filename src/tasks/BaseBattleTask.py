@@ -43,7 +43,7 @@ class BaseBattleTask(BaseOmjTask):
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
         })
         self.config_type.update({
-            "AttackNumber": {"min": 0, "max": 99999},
+            "AttackNumber": {"min": 0, "max": 9999},
             "Time Limit": {"min": 0, "max": 1440},
             "BattleTime": {"min": 10, "max": 1800},
             "Green Enable": {"min": 0, "max": 6},
@@ -416,6 +416,40 @@ class BaseBattleTask(BaseOmjTask):
         name = str(self.config.get("Team Name") or "").strip()
         return ('name', name) if name else None
 
+    # 「点击屏幕继续」追加屏（奖励碗/三连胜聚宝盆等）的统一收尾判据与动作区。
+    # 门控必须用全词匹配——点击区落在突破盘面上是「刷新」钮，模糊备选词会抬误开门风险
+    CONTINUE_TIP_RE = re.compile('点击屏幕继续')
+    CONTINUE_TIP_BOX = (0.34, 0.87, 0.67, 1)       # 底部 tip 条带（与 Find_finish 的 tip_box 同框）
+    CONTINUE_TAP_RECT = (0.72, 0.82, 0.88, 0.92)   # tip 在场时的盲点区（弹窗层全屏吃点击）
+
+    def _dismiss_continue_screens(self, max_rounds=3, probe_time_out=0.0,
+                                  after_sleep=0.5, what="奖励弹窗",
+                                  tip=None, tip_box=None, click_rect=None):
+        """以「点击屏幕继续」tip 为门逐屏点掉结算追加弹窗（Bondling 奖励碗/突破三连胜
+        聚宝盆等同位第二屏，194 实拍：无按钮、点任意处关闭）。
+
+        probe_time_out=0 单帧探测（调用方刚确认过 tip 状态）；>0 首轮等 tip 渲染——
+        结算点掉到弹窗渲染之间有空白期，tip_gone 可能抢跑（空窗竞态），耐性探测封洞。
+        返回 False 表示耗尽且 tip 仍在（已 log_warning + snapshot 留证）。"""
+        tip = tip or self.CONTINUE_TIP_RE
+        box = self.box_of_screen(*(tip_box or self.CONTINUE_TIP_BOX))
+        rect = click_rect or self.CONTINUE_TAP_RECT
+        for i in range(max_rounds):
+            if probe_time_out > 0 and i == 0:
+                hit = self.wait_ocr(match=tip, box=box, raise_if_not_found=False,
+                                    time_out=probe_time_out)
+            else:
+                hit = self.ocr(match=tip, box=box)
+            if not hit:
+                return True
+            self.log_info(f"{what}待关，第 {i + 1}/{max_rounds} 次补点")
+            self.click_rect_random(rect, after_sleep=after_sleep)
+        if self.ocr(match=tip, box=box):   # 耗尽再复核一帧，防渲染延迟误报
+            self.log_warning(f"{what}连续 {max_rounds} 轮未点掉，tip 仍在", notify=True)
+            self.snapshot(f"{what}-未关")
+            return False
+        return True
+
     def Find_finish(self, battle_time):
         """等待战斗结束并处理结算画面。
 
@@ -425,8 +459,8 @@ class BaseBattleTask(BaseOmjTask):
             3  超时
         """
         result = 1
-        tip = re.compile("点击|屏幕|继续")
-        tip_box = self.box_of_screen(0.34, 0.87, 0.67, 1)
+        tip = re.compile("点击|屏幕|继续")   # 模糊匹配仅作「提示存在性」判据；
+        tip_box = self.box_of_screen(*self.CONTINUE_TIP_BOX)
 
         def tip_gone():
             """等待结算面板的「点击屏幕继续」提示消失，连续稳定不可见即返回真值。"""

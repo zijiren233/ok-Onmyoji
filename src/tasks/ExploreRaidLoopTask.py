@@ -84,6 +84,10 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "战斗-困28突破循环"
+        self.config_type.update({
+            "Loop Minutes": {"min": 1, "max": 1440},
+            "Tickets": {"min": 0, "max": 30},   # 突破券上限 30，超过永不满足转突破条件
+        })
         self.default_config.update({
             "Loop Minutes": 60,
             "Tickets": 27,  # 覆盖默认门槛：接近满票再转突破

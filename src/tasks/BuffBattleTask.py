@@ -1,3 +1,5 @@
+import time
+
 from src.tasks.BaseBattleTask import BaseBattleTask
 from src.tasks.mixins.home_buff import HomeBuffMixin
 
@@ -16,6 +18,20 @@ class BuffBattleTask(HomeBuffMixin, BaseBattleTask):
     # buff 主页化的「已提前开启」标记：_open_buff_early 成功后置 True，同一段加成生效期
     # 内幂等跳过重复开面板；每段收尾 close_buff_after_task 关加成后由调用方复位。
     _buff_early_done = False
+
+    # 运行小结标题：子类覆盖以显示玩法名（探索/英杰/御灵/组队/妖气等）
+    SUMMARY_TITLE = "战斗小结"
+
+    def run(self):
+        """统一任务入口：重置拟人化时钟 → 执行子流程 → 收尾关加成 + 运行小结。"""
+        self._humanize_reset()
+        t0 = time.time()
+        try:
+            return self._run_impl()
+        finally:
+            # 无论正常完成还是中途失败退出，统一关闭加成
+            self.close_buff_after_task()
+            self.log_summary(t0, self.SUMMARY_TITLE)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,5 +1,4 @@
 import re
-import time
 from src.tasks.BuffBattleTask import BuffBattleTask
 
 class GoryouRealmTask(BuffBattleTask):
@@ -56,14 +55,8 @@ class GoryouRealmTask(BuffBattleTask):
                 "options": ["神龙", "白藏主", "黑豹","孔雀"],
             },
         })
-    def run(self):
-        self._humanize_reset()
-        t0 = time.time()
-        try:
-            return self._run_impl()
-        finally:
-            self.close_buff_after_task()
-            self.log_summary(t0, "御灵小结")
+    # 小结名走 SUMMARY_TITLE（run() 统一由 BuffBattleTask 提供）
+    SUMMARY_TITLE = "御灵小结"
 
     # ---------- 换队：御灵页「队伍预设」面板 ----------
     # 入口在页面底部「阴阳术/队伍预设/式神录」图标行；面板居中弹出：左栏分组、

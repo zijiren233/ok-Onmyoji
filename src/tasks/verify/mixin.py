@@ -152,6 +152,7 @@ class VerifyTask(VerifyMixin, ExploreRaidLoopTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config.update({"Loop Minutes": 10})   # 验证默认 10 分钟（循环任务默认 60）
+        self.config_type.update({"Loop Minutes": {"min": 1, "max": 1440}})
 
     # ---------- 加成读态（验证专用，不改任何开关）----------
     def _read_buffs(self):

@@ -332,6 +332,7 @@ class VerifyBuffToggle(_VerifyBuffCloseBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config.update({"往返次数": 2})
+        self.config_type.update({"往返次数": {"min": 1, "max": 50}})
         self.config_description.update({"往返次数": "开启→关闭 往返几轮"})
 
     def verify(self):
@@ -681,7 +682,7 @@ class VerifyRaidOne(VerifyTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config.update({"Tickets": 1})     # 门槛降到 1：有票就打
-        self.config_description.update({"Tickets": "（本验证项固定门槛 1：有票就打）"})
+        self.config_description.update({"Tickets": "突破券门槛（默认 1：有票就打）"})
 
     def verify(self):
         self.in_home_and_back()
@@ -1147,6 +1148,8 @@ class VerifyCapture(VerifyMixin, BaseOmjTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.default_config.update({"采集秒数": 60, "变化灵敏度": 3})
+        self.config_type.update({"采集秒数": {"min": 5, "max": 3600},
+                                 "变化灵敏度": {"min": 0, "max": 255}})
         self.config_description.update({"采集秒数": "采集多长时间", "变化灵敏度": "画面平均变化超过多少（0~255）算一帧新的，越小越灵敏"})
 
     def verify(self):

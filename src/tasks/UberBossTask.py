@@ -57,12 +57,12 @@ class UberBossTask(BaseBattleTask):
         self.config_type.update({"Level": {"min": 1, "max": 6}})
         self.config_description.update({
             "Ap Tickets": "当前持有的鬼王票数量，按一星到六星依次填写 6 个数字，缺失的星级填 0（5/6 星暂不支持自动挑战，填了也不会消耗）",
-            "Level": "自动打多少星以下的鬼王",
+            "Level": "自动打 1~N 星的鬼王（含 N 星；5/6 星暂不支持自动挑战）",
             "Preset Enable": "预设换队：超鬼王挑战的「队伍预设」选队出战会同时替换御魂和队伍。"
                              "面板自动选队接入中：开启后暂按当前阵容继续（换队未生效）",
         })
-        # 超鬼王由票数存量与星级驱动：次数、绿标都不适用；面板换队未接入，队伍名/分组名先不上界面
-        self._drop_config_keys("AttackNumber", "Team Name", "Group Name", "Green Enable")
+        # 超鬼王由票数存量与星级驱动：次数、时限、绿标都不适用；面板换队未接入，队伍名/分组名先不上界面
+        self._drop_config_keys("AttackNumber", "Time Limit", "Team Name", "Group Name", "Green Enable")
         self.ap = 0
         self.one = 0
         self.two = 0
@@ -109,8 +109,7 @@ class UberBossTask(BaseBattleTask):
 
         if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.84, 0.01, 0.97, 0.1),
                                  time_out=6):
-            nums = re.findall(r'\d+', text[0].name)
-            self.ap = int(nums[0]) if nums else 0
+            self.ap = self._first_int(text[0].name, 0)
             self.log_info(f"当前体力值为：{self.ap}")
             return True
         else:

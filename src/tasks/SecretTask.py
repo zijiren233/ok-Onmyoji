@@ -38,8 +38,8 @@ class SecretTask(BaseBattleTask):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # 秘闻按「未通关」逐层打，不由次数驱动
-        self._drop_config_keys("AttackNumber")
+        # 秘闻按「未通关」逐层打，不由次数/时限驱动
+        self._drop_config_keys("AttackNumber", "Time Limit")
         self.name = "周常-秘闻竞速"
         self.description = "自动通关秘闻副本竞速：逐层挑战「未通关」章节直到全部通关，配置一套稳定通关的阵容即可"
 

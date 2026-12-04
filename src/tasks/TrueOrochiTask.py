@@ -31,11 +31,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
     ENTER_CONFIRM_BOX = (0.53, 0.55, 0.66, 0.66)
     CREATE_DIALOG_BOX = (0.61, 0.67, 0.78, 0.74)  # 创建队伍弹窗「不公开（仅邀请）」选项（54/159 号实测）
     CREATE_CLICK = (0.68, 0.80)                   # 创建队伍弹窗「创建」按钮（54/159 号实测）
-    ROOM_CHALLENGE_BOX = (0.89, 0.78, 1, 1)       # 协战房间右下「挑战」（55 号房间同位）
-    READY_BOX = (0.84, 0.71, 0.99, 0.97)          # 准备页「准备」按钮（右下，上游同框）
-    AUTO_READY_BOX = (0.83, 0.57, 0.99, 0.72)     # 准备页「自动准备」按钮（「准备」上方，上游同框）
-    # 战斗界面左下技能条（妖术/普攻仅战斗内存在；房间底栏「自动挑战」含自动二字必须避开）
-    BATTLE_UI_BOX = (0.02, 0.85, 0.99, 1.0)
+    # 房间「挑战」/准备页/技能条四框已单源到 BaseTeamDungeonTask（本类原为移植起点）
 
     TEAM_WAIT_TIMEOUT = 60   # 等队友到位 60s（README 口径；SoulZones 同值可证覆写是有意为之）
     MEMBER_READY_WAIT = 300   # 队员等队长点「挑战」后准备页/战斗界面出现的等待上限（与邀请等待同量级）
@@ -111,8 +107,10 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         self.name = "周常-战斗-真八岐大蛇"
         self.description = ("真·八岐大蛇（真蛇）周常挑战：队长组队带好友、队员跟随、单人三种模式；"
                             "十层连战一次结算，打完一场即收工")
-        # 真蛇为十层连战长战斗，基类默认 180 秒必超时，任务默认改 30 分钟（配置上限值）
+        # 真蛇为十层连战长战斗，基类默认 180 秒必超时，任务默认改 30 分钟；
+        # 默认值不可顶死继承上限：上限放宽到 3600（超长战斗可调大）
         self.default_config["BattleTime"] = 1800
+        self.config_type["BattleTime"] = {"min": 60, "max": 3600}
         # 真蛇换御魂走式神录预设（无分组过滤），裁掉继承来的「分组名」配置
         self._drop_config_keys("Group Name")
         self.config_description.pop("Group Name", None)
