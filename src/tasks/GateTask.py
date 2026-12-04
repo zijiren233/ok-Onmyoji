@@ -1,0 +1,222 @@
+import re
+import time
+
+from src.tasks.BaseBattleTask import BaseBattleTask
+
+_TITLE_RE = re.compile('阴界之门')
+_READY_RE = re.compile('准备')
+
+
+class GateTask(BaseBattleTask):
+    """寮内阴界之门：周五~周日 17:00-23:00 开放（神社排期卡），每日一次。
+
+    流程：庭院 → 阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态落位兼容）→ 寮活动地图
+    点右下「阴界之门 攻打中」横幅 → 主界面（可选队伍预设出战）→ 挑战 → 轮数确认弹窗
+    （确定=从寮进度轮开打 / 取消=从第 1 轮，配置 Start From Progress 默认确定）→
+    协战队伍房间 → 点右下挑战 → 标准准备页 → 准备连战，直到主界面标题回归即收工。
+    连战轮数由寮进度决定（消灭轮数上限 70），不预判不计数，页面状态驱动。
+    """
+
+    TEAM_SESSION = True  # 协战房间多人玩法，休息/摸鱼/抖动一律不做
+
+    README = """## 任务说明
+寮内阴界之门：周五~周日 17:00-23:00 开放，每日一次。进阴阳寮 → 寮首页入口横幅或
+神社排期卡 → 寮活动地图 → 阴界之门主界面 → 挑战 → 协战队伍房间 → 准备连战。
+## 要点
+- **预设换队**：开启后在主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），
+  换队失败即结束任务；一天只能打一次，不存在锁阵容问题，预设出战后进挑战手动点准备。
+- **轮数确认弹窗**：点挑战后游戏会问「是否要从 N 轮战斗开始进行挑战？」——
+  「Start From Progress」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始爬）。
+- 连战轮数由寮进度决定（消灭轮数上限 70），任务不预判轮数，准备鼓出现即点、
+  主界面标题回归即收工。"""
+
+    FLOW_CHART = [
+        ("start", "启动：日常-寮内-阴界之门"),
+        ("step", "回主页 → 进阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态兼容）"),
+        ("step", "寮活动地图点右下「阴界之门 攻打中」横幅"),
+        ("dec", "按钮位已是「已挑战」?", [
+            ("是", [("step", "今日已完成，直接收尾")]),
+            ("否", [
+                ("dec", "开启「预设换队」?", [
+                    ("是", [("step", "主界面「队伍预设」面板按「队伍名」选队出战", "失败直接结束任务")]),
+                    ("否", []),
+                ]),
+                ("step", "点「挑战」→ 轮数确认弹窗按配置选 确定/取消"),
+                ("step", "协战队伍房间 → 点右下挑战 → 标准准备页"),
+                ("loop", "准备连战循环（时限 60 分钟）", [
+                    ("step", "准备鼓出现即点 → Find_finish 等每轮结算"),
+                    ("step", "主界面标题回归 → 收工"),
+                ]),
+            ]),
+        ]),
+        ("step", "Back_Home"),
+        ("end", "结束"),
+    ]
+
+    GATE_CARD_BOX = (0.05, 0.50, 0.50, 0.72)       # 神社排期板「阴界之门」卡
+    MAP_BANNER_BOX = (0.85, 0.80, 1.0, 1.0)        # 寮活动地图右下「阴界之门 攻打中」横幅
+    MAIN_TITLE_BOX = (0.38, 0.03, 0.60, 0.16)      # 主界面标题「阴界之门」
+    MAIN_CHALLENGE_BOX = (0.25, 0.81, 0.36, 0.90)  # 主界面「挑战」
+    PRESET_ENTRY_BOX = (0.08, 0.86, 0.20, 0.94)    # 主界面「队伍预设」入口
+    POPUP_TEXT_BOX = (0.30, 0.38, 0.70, 0.48)      # 轮数确认弹窗正文
+    POPUP_OK_BOX = (0.52, 0.55, 0.66, 0.66)        # 弹窗「确定」
+    POPUP_CANCEL_BOX = (0.34, 0.55, 0.48, 0.66)    # 弹窗「取消」
+    ROOM_TITLE_BOX = (0.04, 0.01, 0.20, 0.11)      # 房间「协战队伍」标题
+    ROOM_CHALLENGE_POINT = (0.95, 0.86)            # 房间右下金色「挑战」徽记固定位（艺术字体 OCR 读不出、
+                                                   # 模板也不同款，跳转成功由准备鼓出现校验兜底）
+    READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
+    ALREADY_BOX = (0.20, 0.78, 0.55, 0.96)         # 主界面「已挑战」灰态文案
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.name = "日常-寮内-阴界之门"
+        self.description = "寮内阴界之门，周五~周日 17:00-23:00 开放，每日一次；多人玩法全程不休息、不摸鱼"
+        self.default_config.update({
+            "Preset Enable": False,
+            "Team Name": "",
+            "Start From Progress": True,
+        })
+        self.config_description.update({
+            "Preset Enable": "预设换队：主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），"
+                             "换队失败即结束任务；一天只能打一次，无需锁阵容，预设出战后进挑战再手动准备",
+            "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
+            "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
+                                   "关=点「取消」（从第 1 轮开始爬，收益更高但更久）",
+        })
+        # 每日一次连战，次数与时限记账都不适用；多人玩法永不触发伪装人类
+        self._drop_config_keys("AttackNumber", "Time Limit",
+                               "Humanize Enable", "Humanize Min", "Humanize Max")
+
+    def run(self):
+        self._humanize_reset()
+        t0 = time.time()
+        try:
+            self.in_home_and_back()
+
+            if not self.gate_page():
+                self.log_warning("没有进入阴界之门页面")
+                self.Back_Home()
+                return False
+            if self.battle():
+                self.Back_Home()
+                return True
+            return False
+        finally:
+            self.log_summary(t0, "阴界之门小结")
+
+    def gate_page(self):
+        """进阴阳寮并到达阴界之门主界面；落位可能是寮首页或神社页，两态都兼容。"""
+        if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
+                                       box=self.B('YinYang_Lodge'),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到阴阳寮入口")
+        self.info_set("步骤", "进入阴阳寮")
+        # 寮首页入口横幅与神社排期卡都宽框先试 OCR「阴界之门」
+        if self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(0.0, 0.10, 0.60, 0.75),
+                               raise_if_not_found=False, time_out=3, after_sleep=1):
+            self.log_info("寮内找到阴界之门入口")
+            return self._to_gate_main()
+        # 兜底：底栏神社 → 排期板卡片
+        if not self.wait_click_feature("YinYang_Shrine", threshold=0.7,
+                                       box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到神社入口")
+        if not self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.GATE_CARD_BOX),
+                                   raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("神社排期板上没有阴界之门（可能不在开放时段）", screenshot=True)
+            return False
+        return self._to_gate_main()
+
+    def _to_gate_main(self):
+        """寮活动地图 → 点右下「阴界之门 攻打中」横幅 → 主界面（标题复核）。"""
+        self.info_set("步骤", "寮活动地图")
+        if not self.wait_ocr(match=re.compile('攻打中'), box=self.box_of_screen(*self.MAP_BANNER_BOX),
+                             raise_if_not_found=False, time_out=8):
+            self.log_warning("寮活动地图上没找到「阴界之门 攻打中」横幅", screenshot=True)
+            return False
+        banner = self.ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAP_BANNER_BOX))
+        if banner:
+            self.click_box(banner[0], after_sleep=1.5)
+        else:
+            self.click_relative(0.95, 0.88, after_sleep=1.5)
+        if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
+                         raise_if_not_found=False, time_out=6):
+            self.log_info("进入阴界之门主界面")
+            return True
+        self.log_warning("点了入口横幅但没等到主界面标题", screenshot=True)
+        return False
+
+    def battle(self):
+        """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。"""
+        # 「已挑战」灰态文案 OCR 兜底判定（宽框全量匹配，不依赖样式）
+        if self.wait_ocr(match=re.compile('已挑战'), box=self.box_of_screen(*self.ALREADY_BOX),
+                         raise_if_not_found=False, time_out=2):
+            self.log_info("今日阴界之门已挑战，无需再打")
+            return True
+        self.info_set("步骤", "主界面准备")
+        if self.config.get("Preset Enable"):
+            team_name = self._preset_team_name()
+            if not team_name:
+                self.log_warning("开启了预设换队但未填队伍名，结束阴界之门")
+                return False
+            if not self.switch_team_by_page_panel(
+                    team_name,
+                    entry_box=self.PRESET_ENTRY_BOX,
+                    group_box=(0.02, 0.26, 0.12, 0.42),
+                    name_box=(0.13, 0.25, 0.66, 0.72),
+                    go_box=(0.23, 0.70, 0.33, 0.79)):
+                self.log_warning("阴界之门「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
+                return False
+        if not self.wait_click_ocr(match=re.compile('挑战'), box=self.box_of_screen(*self.MAIN_CHALLENGE_BOX),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1):
+            self.log_warning("找不到主界面「挑战」按钮", screenshot=True)
+            return False
+        # 轮数确认弹窗（寮进度>1 时出现）：按配置点 确定/取消，两者都会进组队
+        hit = self.wait_ocr(match=re.compile('战斗开始进行挑战'), box=self.box_of_screen(*self.POPUP_TEXT_BOX),
+                            raise_if_not_found=False, time_out=3)
+        if hit:
+            if self.config.get("Start From Progress"):
+                self.log_info("轮数确认：点「确定」（从寮进度轮开打）")
+                self.wait_click_ocr(match=re.compile('确定'), box=self.box_of_screen(*self.POPUP_OK_BOX),
+                                    raise_if_not_found=False, time_out=3, after_sleep=1)
+            else:
+                self.log_info("轮数确认：点「取消」（从第 1 轮开始）")
+                self.wait_click_ocr(match=re.compile('取消'), box=self.box_of_screen(*self.POPUP_CANCEL_BOX),
+                                    raise_if_not_found=False, time_out=3, after_sleep=1)
+        # 协战队伍房间 → 点右下挑战徽记（固定位点击，靠准备鼓出现验证跳转成功）
+        if not self.wait_ocr(match=re.compile('协战队伍'), box=self.box_of_screen(*self.ROOM_TITLE_BOX),
+                             raise_if_not_found=False, time_out=8):
+            self.log_warning("没进到协战队伍房间", screenshot=True)
+            return False
+        self.log_info("协战队伍房间就位，点挑战进入准备")
+        self.click_relative(*self.ROOM_CHALLENGE_POINT, after_sleep=2)
+        return self._ready_loop()
+
+    def _ready_loop(self):
+        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算），主界面标题回归即收工。"""
+        deadline = time.time() + 60 * 60
+        first = True
+        rounds = 0
+        while time.time() < deadline and self.enabled:
+            if self.wait_click_ocr(match=_READY_RE, box=self.box_of_screen(*self.READY_BOX),
+                                   raise_if_not_found=False, time_out=8 if first else 12, after_sleep=1):
+                rounds += 1
+                if first:
+                    first = False
+                    self.log_info("进入战斗准备页")
+                    self.change_auto()
+                self.log_info(f"第 {rounds} 轮开打")
+                res = self.Find_finish(self.BattleTime)
+                if res == 2:
+                    self.log_warning("连战轮战斗失败")
+                elif res == 3:
+                    self.log_warning("连战轮战斗超时")
+                continue
+            if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
+                             raise_if_not_found=False, time_out=6):
+                self.log_info(f"连战结束回到主界面（共 {rounds} 轮）")
+                return True
+            self.log_warning("准备鼓与主界面都没等到，结束本次连战", screenshot=True)
+            return rounds > 0
+        self.log_warning("连战超时未结束", screenshot=True)
+        return False

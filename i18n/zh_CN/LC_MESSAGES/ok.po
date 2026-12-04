@@ -213,6 +213,9 @@ msgstr "无球自动探查补球"
 msgid "Soul Zones"
 msgstr "挑战层"
 
+msgid "Start From Progress"
+msgstr "从寮进度开始"
+
 msgid "Spell Link"
 msgstr "术印联结"
 

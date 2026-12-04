@@ -30,6 +30,7 @@ from src.tasks.GoldYoukaiTask import GoldYoukaiTask
 from src.tasks.SecretTask import SecretTask
 from src.tasks.UberBossTask import UberBossTask
 from src.tasks.HuntTask import HuntTask
+from src.tasks.GateTask import GateTask
 from src.tasks.GoryouRealmTask import GoryouRealmTask
 from src.tasks.BondlingTask import BondlingTask
 from src.tasks.TrueOrochiTask import TrueOrochiTask
@@ -51,6 +52,7 @@ TASK_MAP = {
     "日常-战斗-金币妖怪": GoldYoukaiTask,
     "日常-年兽": NianBeastTask,
     "日常-寮内-狩猎战": HuntTask,
+    "日常-寮内-阴界之门": GateTask,
     "战斗-八岐大蛇": SoulZonesTask,
     "战斗-困难二十八": ExplorationTask,
     "战斗-困28突破循环": ExploreRaidLoopTask,
