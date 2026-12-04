@@ -69,7 +69,8 @@ class GateTask(BaseBattleTask):
     ROOM_CHALLENGE_POINT = (0.95, 0.86)            # 房间右下金色「挑战」徽记固定位（艺术字体 OCR 读不出、
                                                    # 模板也不同款，跳转成功由准备鼓出现校验兜底）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
-    ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「已挑战」灰态文案（底部长条全覆盖，
+    ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「挑战/已挑战」状态同框检测（底部长条
+                                                   # 同时覆盖挑战按钮位与已挑战文案位）（底部长条全覆盖，
                                                    # 挑战按钮位与右下徽记位两种渲染都扫到）
 
     def __init__(self, *args, **kwargs):
@@ -153,9 +154,15 @@ class GateTask(BaseBattleTask):
 
     def battle(self):
         """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。"""
-        # 「已挑战」灰态文案单次扫描兜底判定：文案在已确认落位的主界面上是静态的，
-        # 用 wait_ocr 等待会让未挑战的常态路径每次都烧满超时才得出不存在
-        if self.ocr(match=re.compile('已挑战'), box=self.box_of_screen(*self.ALREADY_BOX)):
+        # 「挑战/已挑战」同框等待：可挑战时字样一出现即走挑战分支（零空等），
+        # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟
+        hit = self.wait_ocr(match=re.compile('已挑战|挑战'),
+                            box=self.box_of_screen(*self.ALREADY_BOX),
+                            raise_if_not_found=False, time_out=8)
+        if not hit:
+            self.log_warning("主界面没等到「挑战」或「已挑战」", screenshot=True)
+            return False
+        if '已挑战' in hit[0].name:
             self.log_info("今日阴界之门已挑战，无需再打")
             return True
         self.info_set("步骤", "主界面准备")
