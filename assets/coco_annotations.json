@@ -653,18 +653,6 @@
             "file_name": "images/manual_GameEvents_Entry3.png",
             "width": 73,
             "height": 80
-        },
-        {
-            "id": 231,
-            "file_name": "images/manual_GameEvents_Not_Lock.png",
-            "width": 60,
-            "height": 60
-        },
-        {
-            "id": 232,
-            "file_name": "images/manual_GameEvents_Lock.png",
-            "width": 60,
-            "height": 60
         }
     ],
     "annotations": [
@@ -2819,32 +2807,6 @@
                     29.6
                 ]
             ]
-        },
-        {
-            "id": 263,
-            "image_id": 231,
-            "category_id": 261,
-            "bbox": [
-                0,
-                0,
-                60,
-                60
-            ],
-            "area": 1952,
-            "iscrowd": 0
-        },
-        {
-            "id": 264,
-            "image_id": 232,
-            "category_id": 262,
-            "bbox": [
-                0,
-                0,
-                60,
-                60
-            ],
-            "area": 1952,
-            "iscrowd": 0
         }
     ],
     "categories": [
@@ -3609,16 +3571,6 @@
         {
             "id": 260,
             "name": "GameEvents_Entry3",
-            "supercategory": ""
-        },
-        {
-            "id": 261,
-            "name": "GameEvents_Not_Lock",
-            "supercategory": ""
-        },
-        {
-            "id": 262,
-            "name": "GameEvents_Lock",
             "supercategory": ""
         }
     ]

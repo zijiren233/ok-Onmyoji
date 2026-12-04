@@ -52,7 +52,9 @@ class GameEventsBattleTask(BaseBattleTask):
     TICKET_PILL_BOX = (0.545, 0.02, 0.67, 0.09)    # 顶部每日票药丸数字（兜底计数）
     REMAIN_BOX = (0.0, 0.83, 0.60, 0.90)           # 奖励预览「剩余N次」行（主计数）
     CHALLENGE_BOX = (0.85, 0.81, 0.97, 0.95)       # 右下「挑战」按钮
-    LOCK_BOX = (0.60, 0.88, 0.66, 0.99)            # 底部「阵容」锁（GameEvents_Lock/Not_Lock 判态）
+    LOCK_BOX = (0.60, 0.88, 0.66, 0.99)            # 底部「阵容」锁（菱形锁为全局通用 UI，
+                                                   # 复用 Soul_Lock/Soul_Not_Lock 判态，实测
+                                                   # 已锁 0.897 / 未锁 0.954、异态 <0.31）
     PRESET_ENTRY_BOX = (0.656, 0.77, 0.726, 0.88)  # 底部「队伍预设」图标+标签（两侧紧贴加成/协战）
     PRESET_ENTRY_POINT = (0.685, 0.802)            # 入口徽章图标本体中心（207/209 实拍测量，
                                                    # OCR 框含下方标签整体偏低，固定点防点空）
