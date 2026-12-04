@@ -141,6 +141,8 @@ _REMOVED_CONFIG_KEYS = (
     "OrochiMoans", "OrochiJudgement", "OrochiNothingness",  # 魂土改为按副本填专用队伍名
     "古迹演武预设", "刹那试炼预设",     # 活动爬塔改为按阶段填专用队伍名
     "RealmRaid_Team", "RyouToppa_Team",  # 从未声明过的幽灵键，读取恒为空
+    "ApMode", "GeneralClimb", "IsOcr", "GeneralTickets",  # 活动爬塔改版下线两段式（罪狱试炼单副本）
+    "Relic Team", "Instant Team",      # 活动爬塔改版：预设合并为通用 Group Name/Team Name
 )
 _HUMANIZE_RE = re.compile(r'^\s*([01])\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$')
 

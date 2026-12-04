@@ -372,13 +372,18 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             self.assertIn("Team Name", keys(t), f"{cls.__name__} 缺少 Team Name")
             self.assertNotIn("Group Name", keys(t), f"{cls.__name__} 不应声明 Group Name")
 
-        # 活动爬塔两段走专用队伍名（Relic/Instant Team），不声明通用 Team Name
+        # 活动爬塔（罪狱试炼单副本）：页内「队伍预设」分组名+队伍名，无独立 Preset Enable 开关
         t = GameEventsBattleTask(_stub_executor(), None)
-        self.assertIn("Preset Enable", keys(t))
-        self.assertNotIn("Team Name", keys(t))
-        self.assertNotIn("Group Name", keys(t))
-        self.assertIn("Relic Team", keys(t))
-        self.assertIn("Instant Team", keys(t))
+        self.assertIn("Team Name", keys(t))
+        self.assertIn("Group Name", keys(t))
+        self.assertNotIn("Preset Enable", keys(t))
+        self.assertNotIn("Relic Team", keys(t))
+        self.assertNotIn("Instant Team", keys(t))
+        self.assertNotIn("ApMode", keys(t))
+        self.assertNotIn("GeneralClimb", keys(t))
+        self.assertNotIn("IsOcr", keys(t))
+        self.assertNotIn("GeneralTickets", keys(t))
+        self.assertNotIn("ApTickets", keys(t))
 
     def test_findmode_declared_only_by_invite_tasks(self):
         """邀请好友的查找页签只由有邀请流程的任务声明。"""
