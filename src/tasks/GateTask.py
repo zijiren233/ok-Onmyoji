@@ -27,6 +27,9 @@ class GateTask(BaseBattleTask):
   换队失败即结束任务；该场景没有阵容锁定功能，预设出战后进挑战手动点准备。
 - **轮数确认弹窗**：点挑战后游戏会问「是否要从 N 轮战斗开始进行挑战？」——
   「Start From Progress」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始打）。
+- **目标轮数**：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），
+  打完该轮（含）即收工；0=不限制。开打前开始轮数读不到时，从弹窗文案兜底解析，
+  再读不到则放弃本次限制照常打满。
 - 连战轮数由寮进度决定（消灭轮数上限 70），任务不预判轮数，准备鼓出现即点、
   主界面标题回归即收工。"""
 
@@ -43,7 +46,7 @@ class GateTask(BaseBattleTask):
                 ]),
                 ("step", "点「挑战」→ 轮数确认弹窗按配置选 确定/取消"),
                 ("step", "协战队伍房间 → 点右下挑战 → 标准准备页"),
-                ("loop", "准备连战循环（时限 60 分钟）", [
+                ("loop", "准备连战循环（时限 60 分钟，可配目标轮数提前收工）", [
                     ("step", "准备鼓出现即点 → Find_finish 等每轮结算"),
                     ("step", "主界面标题回归 → 收工"),
                 ]),
@@ -70,7 +73,8 @@ class GateTask(BaseBattleTask):
                                                    # 模板也不同款，跳转成功由准备鼓出现校验兜底）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
     ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「挑战/已挑战」状态同框检测（底部长条：
-                                                   # 已挑战时按钮原位变为「今日已挑战」）（底部长条全覆盖，
+                                                   # 已挑战时按钮原位变为「今日已挑战」）
+    ROUND_PILL_BOX = (0.56, 0.83, 0.74, 0.92)      # 主界面「开始轮数 36」药丸（只开打前读一次）（底部长条全覆盖，
                                                    # 挑战按钮位与右下徽记位两种渲染都扫到）
 
     def __init__(self, *args, **kwargs):
@@ -81,6 +85,10 @@ class GateTask(BaseBattleTask):
             "Preset Enable": False,
             "Team Name": "",
             "Start From Progress": True,
+            "Target Round": 0,
+        })
+        self.config_type.update({
+            "Target Round": {"min": 0, "max": 70},
         })
         self.config_description.update({
             "Preset Enable": "预设换队：主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），"
@@ -88,6 +96,8 @@ class GateTask(BaseBattleTask):
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）",
             "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
                                    "关=点「取消」（从第 1 轮开始打）",
+            "Target Round": "目标轮数：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），"
+                            "打完该轮（含）后收工；0=不限制，打满整场为止",
         })
         # 阴界之门单轮连战耗时较长，战斗超时默认提到 900 秒（基类默认 180 秒不够用）
         self.default_config["BattleTime"] = 900
@@ -173,6 +183,15 @@ class GateTask(BaseBattleTask):
             self.log_info("今日阴界之门已挑战，无需再打")
             return True
         self.info_set("步骤", "主界面准备")
+        # 目标轮数按绝对轮数计：开始轮数（主界面药丸，弹窗文案兜底）+ 本次打完的轮数；
+        # 取消开打则从第 1 轮起算。开始轮数读不到时告警放弃限制（每日一次，中断代价更高）
+        target = int(self.config.get("Target Round") or 0)
+        start_round = self._read_start_round() if target else None
+        if target and start_round is None:
+            self.log_warning("开了目标轮数但没读到「开始轮数」，稍后从轮数弹窗兜底解析", screenshot=True)
+        elif target and start_round is not None and start_round >= target:
+            self.log_info(f"开始轮数 {start_round} 已到目标轮数 {target}，无需开打")
+            return True
         if self.config.get("Preset Enable"):
             team_name = self._preset_team_name()
             if not team_name:
@@ -195,6 +214,11 @@ class GateTask(BaseBattleTask):
         hit = self.wait_ocr(match=re.compile('战斗开始进行挑战'), box=self.box_of_screen(*self.POPUP_TEXT_BOX),
                             raise_if_not_found=False, time_out=3)
         if hit:
+            if target and start_round is None:
+                m = re.search(r'从\s*(\d+)\s*轮', hit[0].name)
+                if m:
+                    start_round = int(m.group())
+                    self.log_info(f"从弹窗文案兜底解析到开始轮数 {start_round}")
             if self.config.get("Start From Progress"):
                 self.log_info("轮数确认：点「确定」（从寮进度轮开打）")
                 self.wait_click_ocr(match=re.compile('确定'), box=self.box_of_screen(*self.POPUP_OK_BOX),
@@ -203,6 +227,8 @@ class GateTask(BaseBattleTask):
                 self.log_info("轮数确认：点「取消」（从第 1 轮开始）")
                 self.wait_click_ocr(match=re.compile('取消'), box=self.box_of_screen(*self.POPUP_CANCEL_BOX),
                                     raise_if_not_found=False, time_out=3, after_sleep=1)
+                if target:
+                    start_round = 1
         # 协战队伍房间 → 点右下挑战徽记（固定位点击，靠准备鼓出现验证跳转成功）
         if not self.wait_ocr(match=re.compile('协战队伍'), box=self.box_of_screen(*self.ROOM_TITLE_BOX),
                              raise_if_not_found=False, time_out=8):
@@ -210,13 +236,15 @@ class GateTask(BaseBattleTask):
             return False
         self.log_info("协战队伍房间就位，点挑战进入准备")
         self.click_relative(*self.ROOM_CHALLENGE_POINT, after_sleep=2)
-        return self._ready_loop()
+        return self._ready_loop(target, start_round)
 
-    def _ready_loop(self):
-        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算），主界面标题回归即收工。"""
+    def _ready_loop(self, target=0, start_round=None):
+        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算），主界面标题回归即收工；
+        配了目标轮数时按 开始轮数+已打完轮数 判定，达到即收工。"""
         deadline = time.time() + 60 * 60
         first = True
         rounds = 0
+        cleared = 0
         while time.time() < deadline and self.enabled:
             if self.wait_click_ocr(match=_READY_RE, box=self.box_of_screen(*self.READY_BOX),
                                    raise_if_not_found=False, time_out=8 if first else 12, after_sleep=1):
@@ -231,12 +259,28 @@ class GateTask(BaseBattleTask):
                     self.log_warning("连战轮战斗失败")
                 elif res == 3:
                     self.log_warning("连战轮战斗超时")
+                else:
+                    cleared += 1
+                    if target and start_round is not None and start_round + cleared >= target:
+                        self.log_info(f"已打完 {start_round + cleared} 轮，到达目标轮数 {target}，收工")
+                        return True
                 continue
             if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
                              raise_if_not_found=False, time_out=6):
-                self.log_info(f"连战结束回到主界面（共 {rounds} 轮）")
+                self.log_info(f"连战结束回到主界面（共打完 {cleared} 轮）")
                 return True
             self.log_warning("准备鼓与主界面都没等到，结束本次连战", screenshot=True)
             return rounds > 0
         self.log_warning("连战超时未结束", screenshot=True)
         return False
+
+    def _read_start_round(self):
+        """读主界面「开始轮数 N」药丸上的数字；读不到返回 None（弹窗文案兜底）。"""
+        hits = self.ocr(match=re.compile(r'^\d+$'), box=self.box_of_screen(*self.ROUND_PILL_BOX))
+        if hits:
+            return int(hits[0].name)
+        for b in self.ocr(box=self.box_of_screen(*self.ROUND_PILL_BOX)):
+            m = re.search(r'\d+', b.name)
+            if m:
+                return int(m.group())
+        return None
