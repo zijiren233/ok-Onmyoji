@@ -90,7 +90,7 @@
   档案引用（面板与引擎共用 `batch_model.find_batch_problems`），存在失效项（任务不在表里/
   档案已删除）拒绝启动并列出明细；单项执行时档案失效同样按失败处理，不回退当前配置**。
   与计划任务数据层互相独立，禁止合并存储或互相引用。**「一键多任务」是普通任务**：与计划任务引擎同构（引擎任务 + 专属面板 + 独立存储），在 TASK_MAP 中一等注册，可被调度行 cron+档案编排、可作批次项嵌套；它自身无业务参数，唯一设置 = 选哪套批次。**批次即它的配置档案**：任务类声明 `PROFILES_FROM_BATCHES`，`task_profiles.is_batch_profile_task` 是全仓库唯一检查点；所有档案消费方（任务页档案条/调度行/批次项校验/验证项/配置备份）一律经 `profile_store` 工厂取档案集合并多态使用——批次任务得到 `BatchProfiles`（档案名=批次名，应用=写 `_batch_id`/`_batch` 运行选择键，保存=复制当前批次，备份打包/落地=整批 items），其余任务为文件档案 `ConfigProfiles`；禁止绕过工厂直连 ConfigProfiles 或在消费方特判任务类型。批次项套「一键多任务」时直接自引用由 `find_batch_problems(batch_name=...)` 校验期拦截，间接互套环由引擎执行链 `_batch_chain` 查重中止。
-- **BaseOmjTask 配置注入时序**：共用配置（「滑动方式」）在 `after_init`（子类键全部就位后、`load_config` 前）末尾并入——设置页行序跟随 default_config 键序，极少用到的滑动方式因此固定排末尾；不直接滑动的引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 `SWIPE_CONFIG = False` 裁掉。
+- **共用配置注入时序**：「滑动方式」共用配置曾在 `after_init` 末尾并入（子类键全部就位后、`load_config` 前，低频项固定排设置列表末尾），已随强制后台消息滑动整体移除（`SWIPE_CONFIG` 机制一并删除；滑动固定走窗口消息，异常自动回退真实鼠标，验证项「后台消息滑动」负责环境把关）。未来若再引入共用配置，仍按此时序在 `after_init` 末尾并入。
 - **配置备份**（`src/config_backup.py` + `src/ui/BackupTab.py`「配置备份」页 + ProfileBar
   「导入/导出」按钮）：任务级 / 全局级 bundle（任务配置剥离 "_" 运行时键；档案合并导入、
   同名覆盖；schedule/batches 仅全局包且源文件存在才带上，导入整体替换并清「运行中」残留、

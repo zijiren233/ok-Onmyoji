@@ -399,15 +399,15 @@ class VerifyIdleRandom(_VerifyIdleBase):
 
 
 # ═══════════════════ ⌨ 输入 ═══════════════════
-class VerifySwipeMode(VerifyTask):
-    """滑动方式对照：在主页空地分别执行真实鼠标拖动与后台消息拖动，以相位相关测得画面位移。
+class VerifySwipeMessages(VerifyTask):
+    """后台消息滑动验证：在主页空地执行窗口消息拖动，以相位相关测得画面位移。
 
-    真实鼠标拖动作为位移测量校准基准；当后台消息拖动与基准同向且位移 >= max(40px, 基准的 30%) 时判定有效。
-    后台滑动实现见 BaseOmjTask._swipe_via_messages。
+    位移 >= 40px 判定窗口消息滑动有效（量级门槛沿用旧对照项的基准线标准）。
+    后台滑动实现见 SwipeBackendMixin._swipe_via_messages。
     """
-    ICON, SECTION, TITLE = "⌨", "输入", "滑动方式对照（主页空地拖动）"
-    DESC = ("在主页空地上各做一次真实鼠标拖动和后台消息拖动，比较画面位移以判断「后台消息」滑动是否有效。"
-            "有效时可将「滑动方式」设为「后台消息」，避免滑动占用鼠标。")
+    ICON, SECTION, TITLE = "⌨", "输入", "后台消息滑动（主页空地拖动）"
+    DESC = ("在主页空地上做一次后台消息拖动（不占鼠标、不抢焦点），测画面位移判断窗口消息滑动是否有效。"
+            "无效时依赖滑动的页面（章节地图等）无法正常操作。")
     IN_ALL = False    # 会拖动主页画面且结论需人工查看，不进全量自检
 
     _DRAG = (0.66, 0.60, 0.46, 0.60)   # 主页角色右侧空地（与摸鱼闲逛同一片区域），向左拖 0.2 屏
@@ -422,38 +422,25 @@ class VerifySwipeMode(VerifyTask):
         dx, dy = cv2.phaseCorrelate(g1, g2, win)
         return dx, dy
 
-    def _drag_and_measure(self, mode):
-        dict.__setitem__(self.config, "Swipe Mode", mode)   # 只在本次运行内切换，不写回配置文件
+    def verify(self):
+        self.in_home_and_back()
+        if not self.check("当前在主页", self._home_visible()):
+            return self.passed
         base = self.next_frame()
-        self.snapshot(f"滑动对照-{mode}-拖动前")
+        self.snapshot("后台消息滑动-拖动前")
         # swipe() 接收像素坐标，将相对比例 _DRAG 换算为像素
         h, w = self.frame.shape[:2]
         dx1, dy1, dx2, dy2 = self._DRAG
         self.swipe(int(dx1 * w), int(dy1 * h), int(dx2 * w), int(dy2 * h), duration=0.5)
         self.sleep(1.5)                                     # 等镜头跟稳
         after = self.next_frame()
-        self.snapshot(f"滑动对照-{mode}-拖动后")
-        return self._scene_shift(base, after)
-
-    def verify(self):
-        self.in_home_and_back()
-        if not self.check("当前在主页", self._home_visible()):
-            return self.passed
-        original = self.config.get("Swipe Mode", "后台消息")   # 当前默认已是后台消息
-        try:
-            real = self._drag_and_measure("真实鼠标")
-            msg = self._drag_and_measure("后台消息")
-        finally:
-            dict.__setitem__(self.config, "Swipe Mode", original)
-        self.log_info(f"真实鼠标拖动：画面位移 ({real[0]:.0f}, {real[1]:.0f}) 像素；"
-                      f"后台消息拖动：({msg[0]:.0f}, {msg[1]:.0f}) 像素")
-        baseline = abs(real[0]) >= 40
-        self.check("真实鼠标拖动让画面位移（校准测量方法）", baseline,
-                   "" if baseline else "主页空地拖不动画面，此场景无法判断；verify_shots 里有两次拖动前后的图")
-        if baseline:
-            ok = abs(msg[0]) >= max(40, abs(real[0]) * 0.3) and msg[0] * real[0] > 0
-            self.check("后台消息拖动有效（位移 ≥ 真实鼠标的 30% 且方向一致）", ok,
-                       "→ 保持默认「后台消息」即可" if ok else "→ 请将「滑动方式」改为「真实鼠标」")
+        self.snapshot("后台消息滑动-拖动后")
+        dx, dy = self._scene_shift(base, after)
+        self.log_info(f"后台消息拖动：画面位移 ({dx:.0f}, {dy:.0f}) 像素")
+        ok = abs(dx) >= 40
+        self.check("后台消息拖动让画面位移（≥ 40px）", ok,
+                   "" if ok else "本环境窗口消息滑动无效，依赖滑动的页面（章节地图等）无法正常操作；"
+                                 "verify_shots 里有拖动前后的图")
         return self.passed
 
 
@@ -475,7 +462,6 @@ class VerifyLoopConfig(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🔁", "循环片段", "循环任务配置自检（只读）"
     DESC = ("按「战斗-困28突破循环」的实际配置检查：票数门槛、循环时长、预设换队队伍名、"
             "夜间休息窗格式、每日活跃上限与长休息时长。不操作游戏。")
-    SWIPE_CONFIG = False      # 纯读配置，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读配置，不注入「到达后截图」
 
     def verify(self):
@@ -737,7 +723,6 @@ class VerifyRyouRaid(VerifyTask):
 class VerifyCaptureLink(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🖥", "诊断", "截图链路（取帧耗时/尺寸/是否为空）"
     DESC = "连取 10 帧报告耗时与尺寸。窗口被遮挡/最小化时这里会先暴露出来。"
-    SWIPE_CONFIG = False      # 不滑动游戏画面
     SNAPSHOT_CONFIG = False   # 自身就是截图链路测试，不需要「到达后截图」配置
 
     def verify(self):
@@ -757,7 +742,6 @@ class VerifyCaptureLink(VerifyMixin, BaseOmjTask):
 class VerifyOcr(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🔍", "诊断", "OCR 引擎自检（当前画面）"
     DESC = "对当前画面识别 5 次：报告框数、平均置信度、单次耗时与识别到的文字。停在文字多的页面更有意义。"
-    SWIPE_CONFIG = False      # 不滑动游戏画面
     SNAPSHOT_CONFIG = False   # 纯识别诊断，不落截图
 
     def verify(self):
@@ -776,7 +760,6 @@ class VerifyOcr(VerifyMixin, BaseOmjTask):
 class VerifyNotify(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🔔", "诊断", "通知链路（桌面通知）"
     DESC = "发一条带桌面通知的日志。看到弹窗即链路正常；在通知设置里配了 PushPlus/Bark 的话手机也应收到。"
-    SWIPE_CONFIG = False      # 纯发通知，不触达游戏画面
     SNAPSHOT_CONFIG = False   # 纯发通知，不落截图
 
     def verify(self):
@@ -789,7 +772,6 @@ class VerifyStop(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🛑", "诊断", "停止响应（运行后请按停止）"
     DESC = "运行后只倒计时 30 秒。请在倒计时内点「停止」：日志出现「验证被手动停止」即说明停止指令在 1 秒内传达到任务。"
     IN_ALL = False    # 没人按停止就必然判失败，不进全量自检
-    SWIPE_CONFIG = False      # 纯倒计时，不触达游戏画面
     SNAPSHOT_CONFIG = False   # 纯倒计时，不落截图
 
     def verify(self):
@@ -806,7 +788,6 @@ class VerifyScheduleConfig(VerifyMixin, BaseOmjTask):
     DESC = ("读取「计划任务」面板的全部调度方案，检查每行（含未启用）的任务、cron 与档案引用"
             "是否有效；调度行挂「一键多任务」时交叉校验其引用的批次（存在/非空/无重名/内部无失效项）。"
             "不操作游戏。")
-    SWIPE_CONFIG = False      # 纯读配置，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读配置，不落截图
 
     def verify(self):
@@ -907,7 +888,6 @@ class VerifyBatchConfig(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🧩", "诊断", "一键多任务批次自检（只读）"
     DESC = ("只读检查 batch.json 文件完整性、批次命名（非空/合法/无重名）、批次项的任务与档案引用、"
             "空批次引用与批次互套死循环（含间接环 A→B→A）。不操作游戏。")
-    SWIPE_CONFIG = False      # 纯读配置，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读配置，不落截图
 
     def verify(self):
@@ -1014,7 +994,6 @@ class VerifyProfilesIntegrity(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "🗂", "诊断", "配置档案体系自检（只读）"
     DESC = ("扫描 configs/task_profiles/ 目录与批次档案体系的一致性：检查「一键多任务」孤儿档案目录、"
             "已改名/移除任务的遗留目录、非法或损坏的档案文件及批次名合法性。不操作游戏。")
-    SWIPE_CONFIG = False      # 纯读文件，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读文件，不落截图
 
     def verify(self):
@@ -1098,7 +1077,6 @@ class VerifyConfigsHealth(VerifyMixin, BaseOmjTask):
     ICON, SECTION, TITLE = "💾", "诊断", "配置文件完整性自检（只读）"
     DESC = ("只读扫描当前实例配置目录（schedule.json / batch.json / 各任务配置 JSON 等）"
             "是否存在损坏 JSON 或残留原子写临时文件，提前发现会触发拒写保护的坏文件。不操作游戏。")
-    SWIPE_CONFIG = False      # 纯读文件，不注入「滑动方式」
     SNAPSHOT_CONFIG = False   # 纯读文件，不落截图
 
     def verify(self):
@@ -1142,7 +1120,6 @@ class VerifyCapture(VerifyMixin, BaseOmjTask):
     DESC = ("不点任何东西。运行后你手动把游戏切到想截图的状态（打开聊天、寮突破页、各种弹窗、结算页…），"
             "画面一变化就自动存一张到 verify_shots/ 并附 OCR 文字。")
     IN_ALL = False    # 纯等待，不进全量自检
-    SWIPE_CONFIG = False      # 不滑动游戏画面
     SNAPSHOT_CONFIG = False   # 自身就是采集器（直调 save_frame），不需要「到达后截图」配置
 
     def __init__(self, *args, **kwargs):

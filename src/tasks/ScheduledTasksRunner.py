@@ -20,8 +20,6 @@ from src.task_profiles import profile_store
 
 
 class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
-    # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），不并入滑动配置
-    SWIPE_CONFIG = False
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明

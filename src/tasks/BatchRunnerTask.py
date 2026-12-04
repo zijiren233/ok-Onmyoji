@@ -19,8 +19,6 @@ class BatchRunnerTask(BaseOmjTask):
     # task_profiles.BatchProfiles，经 profile_store 工厂接入）。该标记让任务页
     # 档案条、调度行、验证项、配置备份全部按批次解析本任务的档案，复用既有设置系统
     PROFILES_FROM_BATCHES = True
-    # 本任务不直接滑动游戏画面（滑动发生在它启动的子任务里），不并入滑动配置
-    SWIPE_CONFIG = False
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明

@@ -49,7 +49,7 @@ from src.tasks.verify.items import (
     VerifySceneProbe,
     VerifyScheduleConfig,
     VerifyStop,
-    VerifySwipeMode,
+    VerifySwipeMessages,
     VerifyShikigamiSouls,
 )
 from src.tasks.verify.mixin import SHOT_FOLDER, VERIFY_GROUP, VerifyMixin, VerifyTask
@@ -81,7 +81,7 @@ RUNNABLE = (
         VerifyBondlingPage,
         VerifyBuffState, VerifyBuffOpen, VerifyBuffToggle, VerifyBuffClose, VerifyBuffCloseHere,
         VerifyIdleChat, VerifyIdleWander, VerifyIdleShikigami, VerifyIdleStare, VerifyIdleRandom,
-        VerifySwipeMode,
+        VerifySwipeMessages,
         VerifyLoopReadTickets, VerifyLoopConfig,
     ]
     + [c for c in GENERATED if c.SECTION == "日常步骤"]

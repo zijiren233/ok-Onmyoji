@@ -228,9 +228,6 @@ msgstr "奇怪的痕迹"
 msgid "Summary Notify"
 msgstr "结束推送运行小结"
 
-msgid "Swipe Mode"
-msgstr "滑动方式"
-
 msgid "Target Round"
 msgstr "目标轮数"
 

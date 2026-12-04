@@ -1,4 +1,5 @@
-"""滑动双后端 Mixin：提供后台窗口消息滑动（默认）与 pynput 真实鼠标拖动，以及二次贝塞尔缓动轨迹。"""
+"""后台消息滑动：通过窗口消息拖动游戏画面（不占鼠标、不抢焦点），二次贝塞尔缓动轨迹拟人；
+异常时自动回退 pynput 真实鼠标拖动，再失败回退框架实现。"""
 import math
 import random
 import time
@@ -15,11 +16,10 @@ def _ease_out_quad(t):
 
 
 class SwipeBackendMixin:
-    """滑动双后端能力：相对坐标滑动入口、后台窗口消息拖动及真实鼠标回退。
+    """后台消息滑动能力：相对坐标滑动入口、窗口消息拖动（异常回退真实鼠标）。
 
     依赖（混入方须同时提供）：HomeNavMixin 的 _coop_gate（滑动前协战弹窗门禁），
-    框架原语 executor/frame/sleep/log_info/log_warning；「滑动方式」配置经
-    _init_swipe_config 并入（BaseOmjTask 构造时统一调用）。
+    框架原语 executor/frame/sleep/log_info/log_warning。
     """
 
     # 滑动缓动曲线与权重：保留收尾减速曲线，避免抬手惯性滑过头
@@ -28,22 +28,6 @@ class SwipeBackendMixin:
 
     _MK_LBUTTON = 0x0001            # win32con.MK_LBUTTON
     _WM_CAPTURECHANGED = 0x0215     # win32con.WM_CAPTURECHANGED
-
-    # 滑动方式配置项：所有会滑动的任务都该能在界面切换后端
-    SWIPE_DEFAULTS = {'Swipe Mode': '后台消息'}
-    SWIPE_DESCRIPTION = {
-        'Swipe Mode': '滑动方式：后台消息（默认）通过窗口消息滑动，不占用鼠标；真实鼠标通过光标拖动，会占用鼠标'
-                      '（若后台滑动无效可切换为「真实鼠标」）',
-    }
-    SWIPE_TYPE = {
-        'Swipe Mode': {'type': 'drop_down', 'options': ['真实鼠标', '后台消息']},
-    }
-
-    def _init_swipe_config(self):
-        """把滑动方式配置并入任务配置；BaseOmjTask 构造时统一调用。"""
-        self.default_config.update(self.SWIPE_DEFAULTS)
-        self.config_description.update(self.SWIPE_DESCRIPTION)
-        self.config_type.update(self.SWIPE_TYPE)
 
     def _swipe(self, x: float, y: float, to_x: float, to_y: float, duration: float):
         h, w = self.frame.shape[:2]
@@ -65,26 +49,18 @@ class SwipeBackendMixin:
 
         self.log_info('滑动完成')
 
-    def _swipe_by_message(self):
-        # 默认使用后台消息滑动，异常时自动回退真实鼠标
-        return str(self.config.get("Swipe Mode", "后台消息")) == "后台消息"
-
     def swipe(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
-        """滑动入口：按配置「Swipe Mode」选择后台消息（默认，不占鼠标，异常自动回退）或真实鼠标拖动。"""
-        if self._swipe_by_message():
-            self._coop_gate()
-            self.executor.reset_scene()
-            try:
-                self._swipe_via_messages(from_x, from_y, to_x, to_y, duration, settle_time)
-            except Exception as e:
-                self.log_warning(f"后台消息滑动失败，回退真实鼠标: {e}")
-                self._swipe_real_mouse(from_x, from_y, to_x, to_y, duration=duration, after_sleep=0,
-                                       settle_time=settle_time)
-            if after_sleep > 0:
-                self.sleep(after_sleep)
-            return
-        return self._swipe_real_mouse(from_x, from_y, to_x, to_y, duration=duration, after_sleep=after_sleep,
-                                      settle_time=settle_time)
+        """滑动入口：后台窗口消息拖动（不占鼠标）；异常时回退真实鼠标保证滑动落位。"""
+        self._coop_gate()
+        self.executor.reset_scene()
+        try:
+            self._swipe_via_messages(from_x, from_y, to_x, to_y, duration, settle_time)
+        except Exception as e:
+            self.log_warning(f"后台消息滑动失败，回退真实鼠标: {e}")
+            self._swipe_real_mouse(from_x, from_y, to_x, to_y, duration=duration, after_sleep=0,
+                                   settle_time=settle_time)
+        if after_sleep > 0:
+            self.sleep(after_sleep)
 
     def _swipe_via_messages(self, from_x, from_y, to_x, to_y, duration, settle_time):
         """通过窗口消息后台滑动：悬停起按 → 按贝塞尔缓动轨迹密集投递（约 12ms/点）→ 末尾减速落位并补发 WM_CAPTURECHANGED。"""
@@ -125,7 +101,7 @@ class SwipeBackendMixin:
             time.sleep(settle_time)
 
     def _swipe_real_mouse(self, from_x, from_y, to_x, to_y, duration=0.5, after_sleep=0.1, settle_time=0):
-        """使用 pynput 真实鼠标按约 60fps 贝塞尔缓动插值滑动，避免步数过少被判定为轻扫；失败时回退框架实现。"""
+        """异常兜底：pynput 真实鼠标按约 60fps 贝塞尔缓动插值滑动，失败时再回退框架实现。"""
         self._coop_gate()
         self.executor.reset_scene()
         try:

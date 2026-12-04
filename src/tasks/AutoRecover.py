@@ -5,9 +5,6 @@ from ok import TriggerTask, og
 class AutoRecover(TriggerTask, BaseOmjTask):
     """后台自动恢复任务：检测任务失败标志，尝试返回庭院并续跑待执行任务。"""
 
-    # 只点击不滑动（SWIPE_CONFIG=False）：任务不声明滑动键，不并入「滑动方式」配置
-    SWIPE_CONFIG = False
-
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 后台触发（每 20 秒）：检测任务失败标志，尝试返回庭院并按失败来源恢复——

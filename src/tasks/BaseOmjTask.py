@@ -1,4 +1,4 @@
-"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证、滑动双后端、统计小结与每日上限记账，
+"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证、后台消息滑动、统计小结与每日上限记账，
 提供安全执行与通用工具。"""
 import random
 import re
@@ -19,12 +19,8 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
     """阴阳师所有业务任务的统一基类。
 
     能力构成见 mixins/：导航与门禁 HomeNavMixin、运行统计 StatsMixin（_bump/超时记账/
-    log_summary）、每日上限记账 DailyCapMixin、拟人化与留证 HumanizeMixin、滑动双后端
-    SwipeBackendMixin；本类只保留安全执行包装、全局对象代理与通用工具。"""
-
-    # 是否并入「滑动方式」配置（滑动入口在 BaseOmjTask 层）；不直接滑动游戏画面的
-    # 引擎类任务（计划任务/一键多任务/自动登录/自动恢复）置 False 裁掉
-    SWIPE_CONFIG = True
+    log_summary）、每日上限记账 DailyCapMixin、拟人化与留证 HumanizeMixin、后台消息
+    滑动 SwipeBackendMixin；本类只保留安全执行包装、全局对象代理与通用工具。"""
 
     @staticmethod
     def _first_int(text, default=None):
@@ -42,13 +38,6 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
             self.default_config.pop(key, None)
             self.config_description.pop(key, None)
             self.config_type.pop(key, None)
-
-    def after_init(self, executor=None, scene=None):
-        # 滑动方式在子类配置全部就位后再并入：设置页行序跟随 default_config 的键序，
-        # 这里最后注入，让极少用到的「滑动方式」固定排在设置列表末尾
-        if self.SWIPE_CONFIG:
-            self._init_swipe_config()
-        super().after_init(executor, scene)
 
     def info_set(self, key, value):
         # 「步骤」值加时刻前缀：信息页里 Log/Warning/Error 的滚动历史已由

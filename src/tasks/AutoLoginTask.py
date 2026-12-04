@@ -5,9 +5,6 @@ from ok import TriggerTask
 class AutoLoginTask(TriggerTask, BaseOmjTask):
     """后台自动登录任务：定时检测登录状态并在未登录时尝试进入游戏。"""
 
-    # 只点击不滑动（SWIPE_CONFIG=False）：任务不声明滑动键，不并入「滑动方式」配置
-    SWIPE_CONFIG = False
-
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 后台触发（每 5 秒）：停在登录界面时连续尝试进入游戏（至多 10 轮），仍进不去就重启；

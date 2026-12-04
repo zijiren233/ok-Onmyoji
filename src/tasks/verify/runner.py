@@ -5,7 +5,7 @@ from src.tasks.verify.mixin import VerifyTask
 
 # 收藏夹/全量自检运行子项时，把这些配置从运行器同步给子项（在运行器里配一次即可）
 SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name", "Group Name",
-               "Swipe Mode", "到达后截图",
+               "到达后截图",
                "Humanize Enable", "Humanize Min", "Humanize Max")
 
 
