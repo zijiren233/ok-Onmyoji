@@ -555,7 +555,8 @@ class BaseBattleTask(BaseOmjTask):
 
         def finish():
             if self.wait_ocr(match=tip, box=tip_box, raise_if_not_found=False, time_out=3):
-                self.sleep(0.5)
+                # 命中即点易落在转场动画中被吞（点空 → 触发「可能有第二屏」补点），多等一拍
+                self.sleep(0.65)
                 if random.randint(1, 2) == 1:
                     self.click_rect_random((0.68, 0.1, 0.97, 0.19))
                 else:
