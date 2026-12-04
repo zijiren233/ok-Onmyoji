@@ -259,35 +259,35 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         return False
 
     def _claim_sweep_chests(self):
-        """Boss 战后统一等待：交替扫描小纸人宝箱（模板识别）与落地页特征（探索/二十八），
-        谁先出现处理谁，互不阻塞；宝箱全部领取后场景自动退出，交给外层导航。
+        """Boss 战后领取小纸人清扫奖励。
 
-        点击后校验纸人消失，未消失补点一次（同点怪补点模式）；计数只按确认消失推进，
-        防止弹窗幻影烧完 4 次额度（2026-12-04 实测 3 个纸人被点 4 次，卡到 Back_Home 兜底）。
-        超时未确认落地页时 snapshot 留证。"""
-        chest_count = 0
-        deadline = time.time() + 8
-        landing_seen = False
+        小纸人逐个出现（点完一个才出下一个），不预设也不判断数量；点击最后一个后
+        场景自动退出到落地页（探索/二十八），以落地页可见为唯一终止条件。
+
+        每轮先走弹窗收口阶梯（获得奖励卷轴/点击屏幕继续——弹窗盖屏时纸人模板只会有
+        幻影匹配），再扫纸人；点击后按同位校验是否消失，未消失补点一次（同点怪补点
+        模式；若扫到的是下一个纸人则位置不同，不会误补）。超时未确认落地页 snapshot
+        留证（2026-12-04 实测弹窗遮挡曾卡到 Back_Home 兜底）。"""
+        deadline = time.time() + 60
         chest_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
-        while time.time() < deadline and chest_count < 4:
+        while time.time() < deadline and self.enabled:
             if self._dismiss_sweep_popups():
                 continue
             chest = self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box)
             if chest:
-                self.log_info(f"点击小纸人清扫奖励（第 {chest_count + 1} 个）")
+                self.log_info("点击小纸人清扫奖励")
                 self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                if self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box):
+                still = self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box)
+                if still and abs(still.x - chest.x) <= chest.width and abs(still.y - chest.y) <= chest.height:
+                    # 同位仍在才是没点中；扫到的是下一个纸人时位置不同，不补点
                     self.log_info("小纸人未消失，补点一次")
                     self.click(chest, after_sleep=random.uniform(0.8, 1.4))
-                if not self.find_one('Exploration_Finish_Treasure', threshold=0.7, box=chest_box):
-                    chest_count += 1
                 continue
             if self.ocr(match=_RE_EXPLORE_LANDING,
                         box=self.box_of_screen(0.68, 0.62, 0.93, 0.94)):
-                landing_seen = True
-                break
+                return
             self.sleep(0.4)
-        if not landing_seen:
+        if self.enabled:
             self.snapshot("清扫奖励超时未确认落地页")
 
     def _explore_final_battle_probe(self):
