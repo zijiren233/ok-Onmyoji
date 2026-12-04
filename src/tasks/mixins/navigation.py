@@ -396,6 +396,9 @@ class HomeNavMixin:
         else:
             self.log_info("不在主页")
             self.Back_Home()
+        # 主页锚点：落位后顺路判断摸鱼时钟（idle_at_home_anchor 重入安全；任务收尾走
+        # Back_Home 直连不经过这里，不会在收尾时摸鱼）
+        self.idle_at_home_anchor()
         return True
 
     def In_Home(self):

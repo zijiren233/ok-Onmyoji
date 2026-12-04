@@ -25,7 +25,8 @@ class HumanizeMixin:
 
     # ---------- 伪装人类（时间制摸鱼与休息） ----------
     # 单人会话开启后，按独立时钟（_idle_next_at / _rest_next_at）分别触发主页摸鱼与战斗间隙短休；
-    # 队长、队员及多人玩法（TEAM_SESSION）通过 humanize_allowed 统一禁用。
+    # 摸鱼的触发点 = 主页锚点（in_home_and_back 落位后顺路判断，见 idle_at_home_anchor）+
+    # 少数循环任务的显式调用点；队长、队员及多人玩法（TEAM_SESSION）通过 humanize_allowed 统一禁用。
     _IDLE_CLOCK = '_idle_next_at'
     _REST_CLOCK = '_rest_next_at'
     TEAM_SESSION = False    # 多人玩法任务类置 True，统一禁用摸鱼、休息与等待抖动
@@ -182,6 +183,7 @@ class HumanizeMixin:
         """每轮运行入口重置人类行为时钟、统计计数、留证配额缓存及挑战时限状态。"""
         self._idle_next_at = None
         self._rest_next_at = None
+        self._idle_in_progress = False
         self._stat_dict = {}
         self._evidence_left = None
         self._time_limit_start = None
@@ -312,6 +314,9 @@ class HumanizeMixin:
         if force is None:
             if not self.humanize_due(self._IDLE_CLOCK):
                 return None, 'not_due'
+            # 临近收尾不开新摸鱼（单次围观/发呆 12~90s），剩余预算留给正经场次
+            if getattr(self, '_endgame_near', None) is not None and self._endgame_near():
+                return None, 'endgame'
         elif not isinstance(force, str) or force not in self.IDLE_ACTIONS:
             force = ''
         if not self._home_visible():
@@ -327,6 +332,21 @@ class HumanizeMixin:
             if force is None:
                 self.humanize_done(self._IDLE_CLOCK)
         return action, status
+
+    def idle_at_home_anchor(self):
+        """主页锚点：确认回到主页的导航出口（in_home_and_back）落位后顺路判断摸鱼时钟。
+
+        此前摸鱼只挂在探索连打轮边界等少数显式调用点，魂土/斗技/御灵/英杰等单刷任务
+        的摸鱼时钟连排期都不会发生（2026-12-04 用户复核指出）；挂在复用的主页导航出口
+        后所有任务到点即摸。摸鱼动作自身的收尾也会走主页导航，靠 _idle_in_progress
+        防重入；显式调用点与本锚点靠时钟去重天然互斥。"""
+        if getattr(self, '_idle_in_progress', False):
+            return
+        self._idle_in_progress = True
+        try:
+            self.idle_humanize()
+        finally:
+            self._idle_in_progress = False
 
     def _idle_recover(self):
         """摸鱼动作统一收尾：若聊天浮层仍开着则补点收起，再通过 in_home_and_back 确保回到主页。"""

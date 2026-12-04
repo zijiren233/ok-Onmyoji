@@ -203,6 +203,56 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertFalse(_migrate_task_config(data, "SoulZonesTask.json"))
         self.assertEqual(data, {"Humanize Enable": True, "Team Name": "一阵"})
 
+    def test_idle_home_anchor(self):
+        """主页摸鱼锚点：首触只排期不摸鱼、到期消费一次、临近收尾不摸鱼、重入保护、队员禁用。"""
+        stub = _stub_executor()
+        from src.tasks.BaseBattleTask import BaseBattleTask
+
+        t = BaseBattleTask(stub, None)
+        t.config = {"Humanize Enable": True, "Humanize Min": 10, "Humanize Max": 25,
+                    "UserStatus": "单人"}
+        t._humanize_reset()
+        calls = []
+        # 门控（时钟/收尾临近/主页可见）留在真 idle_humanize 里，只 mock 动作与收尾层
+        t._home_visible = lambda *a, **k: True
+        t._endgame_near = lambda: False
+        t.IDLE_ACTIONS = ('chat',)
+        t._idle_chat = lambda: calls.append('chat') or 'ok'
+        t._idle_recover = lambda: None
+
+        # 首次到锚点：仅排期时钟，不摸鱼
+        t.idle_at_home_anchor()
+        self.assertEqual(calls, [])
+        self.assertIsNotNone(t._idle_next_at)
+
+        # 时钟到期：消费一次并重新排期
+        t._idle_next_at = 0
+        t.idle_at_home_anchor()
+        self.assertEqual(calls, ['chat'])
+        self.assertGreater(t._idle_next_at, 0)
+
+        # 临近收尾：到期也不开新摸鱼，且不消费额度
+        t._idle_next_at = 0
+        calls.clear()
+        t._endgame_near = lambda: True
+        t.idle_at_home_anchor()
+        self.assertEqual(calls, [])
+        self.assertEqual(t._idle_next_at, 0)
+        t._endgame_near = lambda: False
+
+        # 重入保护：摸鱼进行中（_idle_in_progress）不二次触发
+        t._idle_next_at = 0
+        t._idle_in_progress = True
+        t.idle_at_home_anchor()
+        self.assertEqual(calls, [])
+        self.assertEqual(t._idle_next_at, 0)   # 未消费额度
+        t._idle_in_progress = False
+
+        # 多人玩法：锚点恒不触发
+        t.config["UserStatus"] = "队员"
+        t.idle_at_home_anchor()
+        self.assertEqual(calls, [])
+
     def test_humanize_gap_reads_typed_config(self):
         stub = _stub_executor()
         from src.tasks.BaseBattleTask import BaseBattleTask
