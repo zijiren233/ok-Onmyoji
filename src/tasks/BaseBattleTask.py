@@ -351,19 +351,13 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning(f"{page_name}页面「队伍预设」面板尚未接入自动选队，本次按当前锁定阵容继续（换队未生效）",
                              notify=True)
 
-    def _shikigami_apply_souls(self, team_name: str):
-        """式神录→预设：在预设列表中按名字找到队伍并应用其御魂配置，完成后回主页。
-        先搜当前列表，再按右栏 OCR 到的各分组依次过滤搜索，每组内自动翻页。"""
+    def _preset_tab_apply_souls(self, team_name: str):
+        """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
+        先搜当前列表，再按右栏 OCR 到的各分组依次过滤搜索，每组内自动翻页；应用时点
+        队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到「预设」页签时点返回
+        键收尾。返回是否应用成功；失败时调用方按失败收尾（失败即败口径）。"""
         if not team_name:
             return False
-        if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
-                                   box=self.B('bottom'),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info("进入式神录")
-        elif not self.ocr_and_click(['式神'], 1, box=self.B('Home_Shikigami_Chronicles')):
-            self.log_warning('找不到式神录入口')
-            return False
-
         if not self.wait_click_ocr(match='预设',
                                    box=self.B('Home_Shikigami_Presets'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -441,7 +435,23 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"已在式神录应用预设队伍「{team_name}」的御魂")
         else:
             self.log_warning(f"式神录预设列表中未找到名为「{team_name}」的队伍")
+        return found
 
+    def _shikigami_apply_souls(self, team_name: str):
+        """式神录→预设：在预设列表中按名字找到队伍并应用其御魂配置，完成后回主页。
+        入口走主页底栏式神录；搜索/应用核心见 _preset_tab_apply_souls（与场景内嵌
+        式神录入口共用）。"""
+        if not team_name:
+            return False
+        if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
+                                   box=self.B('bottom'),
+                                   raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_info("进入式神录")
+        elif not self.ocr_and_click(['式神'], 1, box=self.B('Home_Shikigami_Chronicles')):
+            self.log_warning('找不到式神录入口')
+            return False
+
+        found = self._preset_tab_apply_souls(team_name)
         if self.wait_click_feature('Back', threshold=0.7,
                                    box=self.B('Back'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):

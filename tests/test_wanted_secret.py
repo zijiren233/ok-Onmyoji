@@ -262,6 +262,53 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(len(task.close_page_calls), 1)
         self.assertNotIn(('box', '挑战'), task.clicks)
 
+    def _task_with_souls(self, apply_result, team="秘闻队", preset=True):
+        """在基础桩上挂御魂应用桩：apply_calls 记参数，order 记「应用/开打」时间线。"""
+        task = self._task()
+        task.config["Secret Team Name"] = team
+        task.config["Preset Enable"] = preset
+        task.apply_calls = []
+        task.order = []
+        orig_find = task.Find_finish
+
+        def fake_find(bt):
+            task.order.append('fight')
+            return orig_find(bt)
+
+        task.Find_finish = fake_find
+
+        def fake_apply(name, dungeon):
+            task.apply_calls.append((name, dungeon))
+            task.order.append('apply')
+            return apply_result
+
+        task._apply_souls_from_secret_page = fake_apply
+        return task
+
+    def test_souls_applied_in_dungeon_before_first_fight(self):
+        """进副本先在页内式神录套御魂（每张秘闻卡重套一次），再开始连打。"""
+        task = self._task_with_souls(True)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual(task.apply_calls, [('秘闻队', '烽火寄情')])
+        self.assertEqual(task.order, ['apply', 'fight', 'fight', 'fight'])
+
+    def test_souls_apply_fail_ends_task_before_fights(self):
+        """页内套御魂失败（入口/页签/找不到队伍）→ 失败即败，零战斗。"""
+        task = self._task_with_souls(False)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, False)
+        self.assertEqual(task.order, ['apply'])   # 尝试了应用但失败
+        self.assertNotIn(('box', '挑战'), task.clicks)
+
+    def test_souls_applied_but_nav_lost_skips_card(self):
+        """御魂已应用但回不到副本页 → 跳过该卡（None），不硬打。"""
+        task = self._task_with_souls(None)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIsNone(res)
+        self.assertEqual(task.order, ['apply'])   # 应用成功，导航回副本失败
+        self.assertNotIn(('box', '挑战'), task.clicks)
+
 
 @_requires_ok
 class EmptyNameSkipSemanticsTest(unittest.TestCase):
@@ -299,59 +346,6 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         task2._shikigami_apply_souls = lambda name: True
         self.assertTrue(task2._apply_preset_souls())
 
-    def test_wanted_run_secret_souls_fail_ends_task(self):
-        """悬赏 run()：预设换队开+秘闻队伍名填了但套御魂失败 → 任务失败，不进列表页。"""
-        class FakeWanted(FakePrimitives, WantedQuestsTask):
-            frame = None
-
-        task = FakeWanted()
-        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": True}
-        task._humanize_reset = lambda: None
-        task.in_home_and_back = lambda: None
-        task.soul_calls = []
-        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or False
-        task.wanted_calls = []
-        task.wanted_page = lambda: task.wanted_calls.append(1) or True
-        task.wanted_battle = lambda: True
-        task.log_summary = lambda *a, **k: None
-        self.assertFalse(task.run())
-        self.assertEqual(task.soul_calls, ['秘闻队'])
-        self.assertEqual(task.wanted_calls, [])   # 失败即败：不进悬赏流程
-
-    def test_wanted_run_empty_secret_team_skips_souls(self):
-        """悬赏 run()：秘闻队伍名留空 → 不进式神录，正常继续。"""
-        class FakeWanted(FakePrimitives, WantedQuestsTask):
-            frame = None
-
-        task = FakeWanted()
-        task.config = {"Secret Team Name": "", "Preset Enable": True}
-        task._humanize_reset = lambda: None
-        task.in_home_and_back = lambda: None
-        task.soul_calls = []
-        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
-        task.wanted_page = lambda: True
-        task.wanted_battle = lambda: True
-        task.log_summary = lambda *a, **k: None
-        self.assertTrue(task.run())
-        self.assertEqual(task.soul_calls, [])
-
-    def test_wanted_run_switch_off_skips_secret_souls(self):
-        """悬赏 run()：预设换队关 → 即使填了秘闻队伍名也不换队（开关+空名双门）。"""
-        class FakeWanted(FakePrimitives, WantedQuestsTask):
-            frame = None
-
-        task = FakeWanted()
-        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": False}
-        task._humanize_reset = lambda: None
-        task.in_home_and_back = lambda: None
-        task.soul_calls = []
-        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
-        task.wanted_page = lambda: True
-        task.wanted_battle = lambda: True
-        task.log_summary = lambda *a, **k: None
-        self.assertTrue(task.run())
-        self.assertEqual(task.soul_calls, [])
-
     def test_gameevents_switch_gates_panel_swap(self):
         """爬塔（默认开关开）：开关+空名双门经 _preset_swap_team 统一生效。"""
         class FakeEvents(FakePrimitives, GameEventsBattleTask):
@@ -365,6 +359,20 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         task.config["Team Name"] = ""
         task.config["Preset Enable"] = True
         self.assertIsNone(task._preset_swap_team())
+
+    def test_secret_preset_team_gate(self):
+        """悬赏秘闻换队门控（开关+空名双门）：关=None；开+空=None；开+名=名字。"""
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"Preset Enable": False, "Secret Team Name": "秘闻队"}
+        self.assertIsNone(task._secret_preset_team())
+        task.config["Preset Enable"] = True
+        task.config["Secret Team Name"] = "  "
+        self.assertIsNone(task._secret_preset_team())
+        task.config["Secret Team Name"] = "秘闻队"
+        self.assertEqual(task._secret_preset_team(), "秘闻队")
 
 
 if __name__ == '__main__':

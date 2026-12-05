@@ -40,13 +40,14 @@ class WantedQuestsTask(BaseBattleTask):
 - 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
 - 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
 - 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数，战后回同页可直接连打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
+- 秘闻换御魂：预设换队开启且填了秘闻队伍名时，进入秘闻副本先在页内「式神录」（与主页同版式）按队伍名套御魂再开打；每张秘闻卡进入都重新套一次（碎片面板换队会覆盖御魂）。
 - 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），留空队伍名则跳过换队；换队失败直接结束，不拿当前阵容硬打。
-- 秘闻队伍名（可选）：预设换队开启时，打秘闻推荐前在式神录按队伍名套对应御魂（只套御魂不换式神），留空跳过；应用失败直接结束任务。
+- 秘闻队伍名（可选）：预设换队开启时，进入秘闻副本在页内式神录按队伍名套对应御魂（只套御魂不换式神），留空跳过；应用失败直接结束任务。
 - 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
 - 战斗失败/超时直接结束任务；打完回主页收尾。"""
     FLOW_CHART = [
         ("start", "启动：日常-悬赏封印"),
-        ("step", "回主页 →（预设换队开且填了秘闻队伍名：式神录套秘闻御魂，失败 → 结束任务）→ 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
+        ("step", "回主页 → 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
         ("loop", "逐张悬赏卡（每屏 4 张，处理完按右缘「»」箭头翻页继续）", [
             ("step", "先收「领取」圆标已亮的可领奖励"),
             ("dec", "协作未开始（勾协模板命中且无进度文案）?", [
@@ -59,7 +60,7 @@ class WantedQuestsTask(BaseBattleTask):
                                 ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
                                 ("否", [
                                     ("dec", "秘闻行带推荐角标（按数量取最大）?", [
-                                        ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本连打 → 退回列表")]),
+                                        ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本 →（预设换队开且填了秘闻队伍名：页内式神录套御魂，失败 → 结束任务）→ 连打 → 退回列表")]),
                                         ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动）")]),
                                     ]),
                                 ]),
@@ -91,13 +92,14 @@ class WantedQuestsTask(BaseBattleTask):
         })
         self.config_description.update({
             "Preset Enable": "预设换队总开关：开启后每场碎片副本开打前在底部「队伍预设」面板按「队伍名」选队出战"
-                             "（同时替换御魂和队伍，可选先切「分组名」），打秘闻推荐前亦按「秘闻队伍名」在式神录"
-                             "套御魂；换队/应用失败直接结束任务，不按当前阵容硬打；对应队伍名留空则该路跳过换队",
+                             "（同时替换御魂和队伍，可选先切「分组名」），打秘闻推荐进入秘闻副本后亦在页内"
+                             "式神录按「秘闻队伍名」套御魂；换队/应用失败直接结束任务，不按当前阵容硬打；"
+                             "对应队伍名留空则该路跳过换队",
             "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战；"
                          "留空跳过换队，按当前阵容战斗）",
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
-            "Secret Team Name": "秘闻队伍名（可选）：打「秘闻推荐」悬赏（神秘妖怪类线索行带推荐角标）前，"
-                                "开启预设换队时在式神录按此队伍名应用对应御魂配置（只套御魂不换出战式神，"
+            "Secret Team Name": "秘闻队伍名（可选）：打「秘闻推荐」悬赏（神秘妖怪类线索行带推荐角标）时，"
+                                "进入秘闻副本后在页内「式神录」按此队伍名应用对应御魂配置（只套御魂不换出战式神，"
                                 "自动跨分组搜索）；留空或关闭预设换队则不换队按当前阵容打，应用失败直接结束任务",
         })
 
@@ -106,15 +108,8 @@ class WantedQuestsTask(BaseBattleTask):
         t0 = time.time()
         try:
             self.in_home_and_back()
-            # 秘闻队伍御魂在任务开始应用一次（跨场保留；SecretTask 同款时机）。
-            # 只套御魂不换出战式神（秘闻副本页没有「队伍预设」面板）；
-            # 「预设换队」开关 + 秘闻队伍名双门：关或留空=不换队按当前阵容打，
-            # 填了名应用失败按失败收尾（失败即败口径）
-            secret_team = str(self.config.get("Secret Team Name") or "").strip()
-            if (self.config.get("Preset Enable") and secret_team
-                    and not self._shikigami_apply_souls(secret_team)):
-                self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
-                return False
+            # 秘闻队伍御魂在进入秘闻副本后于页内式神录应用（218 实测同版式）；
+            # 没有神秘妖怪卡的悬赏不再白跑一趟式神录
             if not self.wanted_page():
                 self.log_warning("找不到悬赏封印页面")
                 return False
@@ -242,10 +237,50 @@ class WantedQuestsTask(BaseBattleTask):
         return None
 
     # 秘闻副本页（216/217 实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
-    # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮
+    # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮；
+    # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「持典」x≈0.826 被框排除）
     _SECRET_TITLE_BOX = (0.36, 0.07, 0.64, 0.15)
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
+    _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
+
+    def _secret_preset_team(self):
+        """秘闻推荐换队门控（开关+空名双门）：None=不换队按当前阵容开打。"""
+        if not self.config.get("Preset Enable"):
+            return None
+        return str(self.config.get("Secret Team Name") or "").strip() or None
+
+    def _apply_souls_from_secret_page(self, team_name, dungeon):
+        """秘闻副本页内换御魂（218 实测：页内式神录与主页完全同版式，预设页签可应用）：
+        右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心 → 点返回键回
+        副本页（以副本标题复验，必要时补点一次）。
+        返回 True=已应用且回到副本页；False=应用失败（入口/页签/找不到队伍，配置类
+        问题，调用方按失败收尾）；None=已应用但回不到副本页（已回列表取证，调用方
+        跳过该卡——御魂已生效，进度未动，下轮再打）。"""
+        if not self.wait_click_ocr(match='式神录',
+                                   box=self.box_of_screen(*self._SECRET_RECORD_BOX),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1):
+            self.log_warning("秘闻副本页找不到「式神录」入口", screenshot=True)
+            return False
+        self.log_info("进入副本页式神录")
+        found = self._preset_tab_apply_souls(team_name)
+        if not found:
+            return False
+        # 返回键回副本页，标题复验；两步都验不上走 Back_Home 重进兜底
+        for _attempt, time_out in ((1, 4), (2, 3)):
+            if not self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
+                                           raise_if_not_found=False, time_out=3, after_sleep=1):
+                break
+            if self.wait_ocr(match=re.compile(re.escape(dungeon)),
+                             box=self.box_of_screen(*self._SECRET_TITLE_BOX),
+                             raise_if_not_found=False, time_out=time_out):
+                self.log_info("已返回秘闻副本页")
+                return True
+            self.log_info("返回后未见副本标题，补点返回一次")
+        self.log_warning("御魂已应用但回不到秘闻副本页，回列表取证并跳过该卡", screenshot=True)
+        if not self._back_to_wanted():
+            return False
+        return None
 
     def _secret_recommended_battle(self, pick):
         """秘闻推荐流程（214-217 实测；战后回同页可直接连打为用户实机确认）：
@@ -284,6 +319,16 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_warning("前往秘闻副本失败（点「前往」无响应），跳过该卡", screenshot=True)
             self.close_target_page()
             return None
+        # 进副本后在页内式神录套御魂（218 实测同版式；御魂跨场保留）。每张秘闻卡
+        # 进入时都重新应用一次：碎片面板换队会覆盖御魂，重应用保证秘闻场次吃到的
+        # 一定是秘闻队伍的配置。开关关或秘闻队伍名空=不换队直接打
+        if team_name := self._secret_preset_team():
+            applied = self._apply_souls_from_secret_page(team_name, dungeon)
+            if applied is False:
+                self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
+                return False
+            if applied is None:
+                return None   # 已回列表取证：跳过该卡，剩余场次下轮再打
         stamina = False
         for i in range(1, runs + 1):
             if self._stamina_recent():
