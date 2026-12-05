@@ -929,20 +929,20 @@ class BondlingTask(BaseBattleTask):
 
     def _exit_no_plate(self, exhausted=True):
         """第二层防护：无盘子卡在选盘界面时，点左上退出 → 点「确认」→ 点掉失败页退出。
-        exhausted 参数区分真·盘子耗尽（记账，结束任务）与普通战斗超时兜底（不记账）。"""
+        exhausted 参数区分真·盘子耗尽（记账，结束任务）与普通战斗超时兜底（不记账）。
+        退出按钮与确认弹窗复用基类单源 _exit_via_topleft_confirm（确认框按本页
+        实测框传参）。"""
         self._plate_exhausted = exhausted
-        self.click_rect_random((0.015, 0.02, 0.045, 0.08), after_sleep=0.6)
-        if self.wait_click_ocr(match=re.compile('确认|确定'),
-                               box=self.box_of_screen(0.50, 0.54, 0.66, 0.66),
-                               raise_if_not_found=False, time_out=3, after_sleep=1.0):
-            # 确认后弹出失败结算页，点空白退出回到结契页
-            for _ in range(3):
-                if not (self.find_one('Battle_Failure', threshold=0.85, box=self.B('Battle_Failure'))
-                        or self.wait_ocr(match=re.compile('失败|点击屏幕继续|再次挑战'),
-                                         box=self.box_of_screen(0.25, 0.15, 0.80, 0.98),
-                                         raise_if_not_found=False, time_out=1.5)):
-                    break
-                self.click_rect_random((0.10, 0.15, 0.22, 0.28), after_sleep=0.6)
+        if not self._exit_via_topleft_confirm(confirm_box=(0.50, 0.54, 0.66, 0.66)):
+            return
+        # 确认后弹出失败结算页，点空白退出回到结契页
+        for _ in range(3):
+            if not (self.find_one('Battle_Failure', threshold=0.85, box=self.B('Battle_Failure'))
+                    or self.wait_ocr(match=re.compile('失败|点击屏幕继续|再次挑战'),
+                                     box=self.box_of_screen(0.25, 0.15, 0.80, 0.98),
+                                     raise_if_not_found=False, time_out=1.5)):
+                break
+            self.click_rect_random((0.10, 0.15, 0.22, 0.28), after_sleep=0.6)
 
     def _catch_battle_wait(self):
         """结契战斗等待：结算屏是「捕获成功/失败/再次结契/放弃」（通用 Battle_Success 不出现）。

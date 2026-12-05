@@ -994,6 +994,20 @@ class BaseBattleTask(BaseOmjTask):
     # 链保留为统一口径（同区域点击 + 复验，两态都安全），收尾前先把现场带出的原则不变
     SHIKIGAMI_BACK_RECT = (0.022, 0.028, 0.060, 0.095)
     PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
+    # 副本/战斗内左上退出按钮（↩ 圆钮，实机同位两处：契灵结契战斗内与阴界之门副本内，
+    # 图标可见圈 x0.008-0.047/y0.011-0.083 中心 ≈(0.027,0.047)）：点击弹「确定/取消」
+    # 确认弹窗（全游戏确认弹窗同版式，OK 位通用 POPUP_OK_BOX；语义=放弃本次挑战，
+    # 与 PREP_BACK_RECT 的「页面返回无弹窗」是两种职责，不共用）
+    BATTLE_EXIT_RECT = (0.014, 0.020, 0.046, 0.078)
+
+    def _exit_via_topleft_confirm(self, confirm_box=None):
+        """点左上退出按钮 → 确认弹窗点「确定/确认」（单源：契灵 _exit_no_plate 与
+        阴界之门目标轮收工共用）。返回是否点到确认（False=弹窗没出现，调用方按
+        页面状态兜底）；confirm_box 缺省用 POPUP_OK_BOX（同版式弹窗通用位）。"""
+        self.click_rect_random(self.BATTLE_EXIT_RECT, after_sleep=1)
+        return bool(self.wait_click_ocr(match=re.compile('确认|确定'),
+                                        box=self.box_of_screen(*(confirm_box or self.POPUP_OK_BOX)),
+                                        raise_if_not_found=False, time_out=3, after_sleep=1))
 
     def prep_panel_swap(self, team_name, group_name=""):
         """准备页左下「预设」面板按队伍名换出战式神（点出战无提示直接关闭；只换式神

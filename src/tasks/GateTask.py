@@ -5,6 +5,9 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 _TITLE_RE = re.compile('阴界之门')
 _READY_RE = re.compile('准备')
+# 模式结算页（实机 19:27 定版）：手动退出与 70 层自然结束落同一页——
+# 「胜利 / 共击退了58轮妖怪 / 奖励将通过邮件发送 / 点击屏幕继续」
+_SETTLE_RE = re.compile('共击退了|奖励将通过邮件')
 
 
 class GateTask(BaseBattleTask):
@@ -13,8 +16,9 @@ class GateTask(BaseBattleTask):
     流程：庭院 → 阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态落位兼容）→ 寮活动地图
     点右下「阴界之门 攻打中」横幅 → 主界面（可选队伍预设出战）→ 挑战 → 轮数确认弹窗
     （确定=从寮进度轮开打 / 取消=从第 1 轮，配置「从寮进度开始」默认确定）→
-    协战队伍房间 → 点右下挑战 → 标准准备页 → 准备连战，直到主界面标题回归即收工。
-    连战轮数由寮进度决定（消灭轮数上限 70），不预判不计数，页面状态驱动。
+    协战队伍房间 → 点右下挑战 → 标准准备页 → 准备连战。配目标轮数：打满该轮即点
+    左上退出图标+确认弹窗结算收工；未配目标打满 70 层自然结束——两路共同落
+    「胜利 共击退了N轮妖怪」模式结算页，点屏幕继续回主界面收工。
     """
 
     TEAM_SESSION = True  # 协战房间多人玩法，休息/摸鱼/抖动一律不做
@@ -28,10 +32,11 @@ class GateTask(BaseBattleTask):
 - **轮数确认弹窗**：点挑战后游戏会问「是否要从 N 轮战斗开始进行挑战？」——
   「从寮进度开始」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始打）。
 - **目标轮数**：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），
-  打完该轮（含）即收工；0=不限制。开打前开始轮数读不到时，从弹窗文案兜底解析，
+  打完该轮（含）即点左上角退出图标，确认弹窗（「退出后根据当前消灭数立即结算奖励」）
+  点确定；0=不限制。开打前开始轮数读不到时，从弹窗文案兜底解析，
   再读不到则放弃本次限制照常打满。
-- 连战轮数由寮进度决定（消灭轮数上限 70），任务不预判轮数，准备鼓出现即点、
-  主界面标题回归即收工。"""
+- 连战轮数由寮进度决定（消灭轮数上限 70）：打满 70 层游戏自动结束，提前退出与打满
+  落同一「胜利 共击退了N轮妖怪」结算页，点屏幕继续回主界面即收工；准备鼓出现即点。"""
 
     FLOW_CHART = [
         ("start", "启动：日常-寮内-阴界之门"),
@@ -48,6 +53,10 @@ class GateTask(BaseBattleTask):
                 ("step", "协战队伍房间 → 点右下挑战 → 标准准备页"),
                 ("loop", "准备连战循环（时限 60 分钟，可配目标轮数提前收工）", [
                     ("step", "准备鼓出现即点 → Find_finish 等每轮结算"),
+                    ("dec", "达到目标轮数（打完该轮（含））?", [
+                        ("是", [("step", "等下一轮准备页落定 → 点左上退出图标 → 确认弹窗点确定 → 结算页点屏幕继续 → 回主界面收工")]),
+                        ("否", [("step", "继续下一轮；打满 70 层自动结束 → 结算页点屏幕继续收工")]),
+                    ]),
                     ("step", "主界面标题回归 → 收工"),
                 ]),
             ]),
@@ -79,6 +88,10 @@ class GateTask(BaseBattleTask):
                                                    # 已挑战时按钮原位变为「今日已挑战」）
     ROUND_PILL_BOX = (0.56, 0.83, 0.74, 0.92)      # 主界面「开始轮数 36」药丸（只开打前读一次）（底部长条全覆盖，
                                                    # 挑战按钮位与右下徽记位两种渲染都扫到）
+    # 模式结算页锚文本带（「共击退了58轮妖怪」y0.360-0.446 /「奖励将通过邮件发送」
+    # y0.597-0.647，实机 19:27）；左上退出按钮复用基类 BATTLE_EXIT_RECT +
+    # _exit_via_topleft_confirm（与契灵结契战斗内退出同钮同弹窗版式）
+    MODE_SETTLE_BOX = (0.30, 0.34, 0.92, 0.67)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -250,8 +263,10 @@ class GateTask(BaseBattleTask):
             self._back_home_after_task()
 
     def _ready_loop(self, target=0, start_round=None):
-        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算），主界面标题回归即收工；
-        配了目标轮数时按 开始轮数+已打完轮数 判定，达到即收工。"""
+        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算）。达到目标轮数
+        点左上退出图标+确认弹窗收工；未配目标打满（70 层自然结束）模式结算页停着
+        没有准备鼓时点屏幕继续收工——两路共同落「胜利 共击退了N轮妖怪」结算页。
+        主界面标题回归即收工。"""
         deadline = time.time() + 60 * 60
         first = True
         rounds = 0
@@ -273,16 +288,49 @@ class GateTask(BaseBattleTask):
                 else:
                     cleared += 1
                     if target and start_round is not None and start_round + cleared >= target:
-                        self.log_info(f"已打完 {start_round + cleared} 轮，到达目标轮数 {target}，收工")
-                        return True
+                        self.log_info(f"已打完 {start_round + cleared} 轮，到达目标轮数 {target}，"
+                                      "点左上退出结算收工")
+                        return self._leave_and_settle()
                 continue
             if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
                              raise_if_not_found=False, time_out=6):
                 self.log_info(f"连战结束回到主界面（共打完 {cleared} 轮）")
                 return True
+            # 打满自然结束（70 层）：无准备鼓无标题，模式结算页停着等点击——点掉收工
+            # （每轮战败也会落类似结算：锚词不命中则走下方既终止口径，不恶化现状）
+            if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX),
+                             raise_if_not_found=False, time_out=4):
+                self.log_info(f"模式结算页出现（打满自动结束，共打完 {cleared} 轮），收工")
+                return self._settle_click_through()
             self.log_warning("准备鼓与主界面都没等到，结束本次连战", screenshot=True)
             return rounds > 0
         self.log_warning("连战超时未结束", screenshot=True)
+        return False
+
+    def _leave_and_settle(self):
+        """目标轮数达成收工（实机 19:27 定版）：先等下一轮准备页落定（目标轮结算后
+        游戏转入 N+1 轮准备鼓，不点鼓就停在这——退出点稳定，避开结算转场期点击被吞），
+        点左上退出按钮（复用基类 BATTLE_EXIT_RECT）→ 退出确认弹窗「退出后根据当前
+        消灭数立即结算奖励…确定吗?」点确定（复用 _exit_via_topleft_confirm，POPUP_OK_BOX
+        同位）→ 落模式结算页走共同点击继续。确认没点到（异常态）由结算等待/主界面
+        判据兜底。"""
+        self.wait_ocr(match=_READY_RE, box=self.box_of_screen(*self.READY_BOX),
+                      raise_if_not_found=False, time_out=8)
+        self._exit_via_topleft_confirm()
+        return self._settle_click_through()
+
+    def _settle_click_through(self):
+        """模式结算页点屏幕继续 → 等主界面标题回归。结算页等不到（Find_finish 已
+        点掉转场完成的态）直接按标题判据收尾，交 finally Back_Home 兜底。"""
+        if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX),
+                         raise_if_not_found=False, time_out=12):
+            self.log_info("模式结算页确认，点屏幕继续")
+            self.click_rect_random((0.30, 0.80, 0.72, 0.98), after_sleep=1)
+        if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
+                         raise_if_not_found=False, time_out=8):
+            self.log_info("已回主界面，连战收工")
+            return True
+        self.log_warning("结算后未回主界面，交 Back_Home 兜底", screenshot=True)
         return False
 
     def _read_start_round(self):
