@@ -753,6 +753,38 @@ class MyTabTest(_LockCase):
         self.assertEqual(self.config['gui_title'], 'ok-Onmyoji · 主号')     # 本窗口标题即时生效
         self.assertEqual(self.tab._rows[1]['title'].text(), '主号')
 
+    def test_rename_current_window_rewrites_the_window_title_and_title_bar(self):
+        """框架只在启动时读一次 gui_title：本窗口改名要把主窗口的窗口标题与标题栏一起换掉
+        （标题里跟在后面的版本号等后缀保留）。"""
+        from ok import og
+        startup_title = self.config['gui_title']          # 框架启动时设进去的标题
+
+        class _TitleBar:
+            def __init__(self):
+                self.title = None
+
+            def set_title(self, title):
+                self.title = title
+
+        class _Window:
+            def __init__(self):
+                self._title = startup_title + ' dev   '  # 框架在标题后面拼上版本号等
+                self.title_bar = _TitleBar()
+
+            def windowTitle(self):
+                return self._title
+
+            def setWindowTitle(self, title):
+                self._title = title
+
+        window = _Window()
+        with mock.patch.object(og, 'app', types.SimpleNamespace(main_window=window)), \
+                mock.patch.object(self.mytab, 'prompt_name', return_value='主号'):
+            self.tab._rename(1)
+        self.assertEqual(window.windowTitle(), 'ok-Onmyoji · 主号 dev   ')
+        self.assertEqual(window.title_bar.title, 'ok-Onmyoji · 主号')
+        self.assertEqual(self.config['gui_title'], 'ok-Onmyoji · 主号')
+
     def test_rename_other_window(self):
         with mock.patch.object(self.mytab, 'prompt_name', return_value='二号'):
             self.tab._rename(2)

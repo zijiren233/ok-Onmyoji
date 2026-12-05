@@ -21,14 +21,13 @@ import time
 from dataclasses import dataclass
 
 from ok.util.file import get_relative_path, read_json_file, write_json_file
+from src.task_profiles import valid_profile_name
 
 APP_NAME = 'ok-Onmyoji'
 CONFIGS_DIR = 'configs'                # 实例目录的根：与框架配置目录同根（当前工作目录相对）
 INSTANCE_META = 'instance.json'        # 实例名文件，落在各实例自己的配置目录里
 DEFAULT_NAME = '默认'                  # 1 号实例的缺省名，主窗口专用
 MAX_NAME_LEN = 16
-# 与配置档案名同一字符集（task_profiles.valid_profile_name）：中文/字母/数字/空格/_-()
-NAME_RE = re.compile(r'^[\w\-\(\) ]+$', re.UNICODE)
 _INSTANCE_DIR_RE = re.compile(r'instance_(\d+)$')
 
 STARTING_SUFFIX = '.starting'          # 「启动位」互斥量后缀
@@ -114,7 +113,7 @@ def name_error(name, taken=(), instance_id=None):
         return '名字不能为空'
     if len(name) > MAX_NAME_LEN:
         return f'名字最多 {MAX_NAME_LEN} 个字'
-    if not NAME_RE.match(name):
+    if not valid_profile_name(name):   # 字符集与配置档案名同一口径（中文/字母/数字/空格/_-()），不另抄一份
         return '名字只能用中文、字母、数字、空格和 _ - ( )'
     if name.isdigit():
         return '名字不能是纯数字，免得和编号混淆'
