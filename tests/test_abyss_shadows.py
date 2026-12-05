@@ -330,17 +330,18 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task._tier_bounds('elite')[1], 437)                           # 未知难度按极保守处理
 
     def test_config_sub_configs_declaration(self):
-        """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位+连打上限、
-        自定义成绩→三成绩+连打上限、打死为止→连打上限、限时打满无参数行）；难度随代开
-        开关、队伍参数随预设开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
+        """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位+连打上限+档位表
+        难度+低血量打法、自定义成绩→三成绩+连打上限+低血量打法、打死为止→连打上限、限时打满
+        无参数行）；难度随代开开关、队伍参数随预设开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
         stub = type('StubExecutor', (), {'scene': None})()
         task = AbyssShadowsTask(stub, None)
         rule = task.config_type["Score Mode"]["sub_configs"]
         self.assertEqual(set(rule), {"奖励挡位", "自定义成绩", "打死为止"})
         self.assertEqual(set(rule["奖励挡位"]),
-                         {"Elite Tier", "General Tier", "Boss Tier", "Refight Cap", "Tier Difficulty"})
+                         {"Elite Tier", "General Tier", "Boss Tier", "Refight Cap", "Tier Difficulty",
+                          "Low HP Tactic"})
         self.assertEqual(set(rule["自定义成绩"]),
-                         {"Elite Score", "General Score", "Boss Score", "Refight Cap"})
+                         {"Elite Score", "General Score", "Boss Score", "Refight Cap", "Low HP Tactic"})
         self.assertEqual(rule["打死为止"], ["Refight Cap"])
         for choice, keys in rule.items():
             self.assertIn(choice, task.config_type["Score Mode"]["options"])
@@ -376,9 +377,10 @@ class PlanAndPickTest(unittest.TestCase):
             if line.startswith(' '):
                 self.assertFalse(line.lstrip().startswith(('- ', '## ')),
                                  f'续行会被当成新块：{line!r}')
+        self.assertIn('## 怎么选', AbyssShadowsTask.README)         # 先给按人群/场景的选法
         self.assertIn('## 成绩模式', AbyssShadowsTask.README)
         self.assertIn('## 打满一轮后', AbyssShadowsTask.README)
-        self.assertIn('## 玩法要点（攻略结论）', AbyssShadowsTask.README)
+        self.assertIn('## 玩法要点（为什么这样选）', AbyssShadowsTask.README)
 
     def test_readme_marks_and_covers_configs(self):
         """README 书写约定与配置覆盖：成对符号逐行闭合（渲染器逐行成块，跨行引号在界面上
@@ -410,6 +412,41 @@ class PlanAndPickTest(unittest.TestCase):
                 o in refs for o in ((task.config_type.get(key) or {}).get('options') or []
                                     if isinstance(task.config_type.get(key), dict) else []))
             self.assertTrue(mentioned, f'README 未讲到配置 {key}（{zh[key]}）')
+
+    def test_settings_rows_follow_decision_order(self):
+        """设置页行序=决策顺序（开活动 → 每场怎么打 → 残血怪 → 先打哪种 → 一轮后 → 阵容），
+        继承来的通用调参项排最后；低血量打法只在达标即退的两种模式下出现。复刻表单的
+        排序与显隐规则（非子配置键按 default_config 键序，子配置键紧跟父项）。"""
+        task = AbyssShadowsTask(type('StubExecutor', (), {'scene': None})(), None)
+        rules = {k: t['sub_configs'] for k, t in task.config_type.items()
+                 if isinstance(t, dict) and isinstance(t.get('sub_configs'), dict)}
+        controlled = {c for r in rules.values() for cs in r.values() for c in cs}
+
+        def rows(config):
+            out = []
+
+            def add(key):
+                out.append(key)
+                for sub in (rules[key].get(config.get(key), []) if key in rules else []):
+                    add(sub)
+
+            for key in task.default_config:
+                if key not in controlled:
+                    add(key)
+            return out
+
+        base = dict(task.default_config)
+        tier_mode = rows(base)
+        self.assertEqual(tier_mode[:3], ['Open Enable', 'Score Mode', 'Elite Tier'])
+        for before, after in (('Low HP Tactic', 'Low HP Skip'), ('Low HP Skip', 'Challenge Order'),
+                              ('Challenge Order', 'After Round'), ('After Round', 'Preset Enable'),
+                              ('Preset Enable', 'BattleTime')):
+            self.assertLess(tier_mode.index(before), tier_mode.index(after), f'{before} 应排在 {after} 前')
+        self.assertIn('Low HP Tactic', rows(dict(base, **{'Score Mode': '自定义成绩'})))
+        for mode in ('限时打满', '打死为止'):
+            shown = rows(dict(base, **{'Score Mode': mode}))
+            self.assertNotIn('Low HP Tactic', shown)      # 达标即退才有意义：其余模式不显示
+            self.assertNotIn('Elite Tier', shown)
 
 
 @_requires_ok
@@ -462,6 +499,7 @@ class FightFlowTest(unittest.TestCase):
     def _battle_task(self, mode="奖励挡位", tier="2档", score_text=SCORE_NUM):
         task = _fake_task()
         task.config.update({"Score Mode": mode, "Elite Tier": tier, "BattleTime": 240})
+        task._open_report = lambda: True            # 点卡前「确保战报开着」在战斗夹具里直通
         task._accum = {}
         task.texts = [TAG, GO_BTN]
         task.change_auto_calls = 0
@@ -589,6 +627,63 @@ class FightFlowTest(unittest.TestCase):
         status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1')
         self.assertEqual(status, 'dead')
         self.assertTrue(any(label.startswith('判死') for label in task.snapshots))
+
+    def test_fight_card_ensures_report_open_first(self):
+        """点卡前先确保战报开着。怪物页叠在哪一层看来源：从战报点卡弹出时叠在战报上
+        （关闭回战报），点过「前往」后叠在地图上（关闭回地图）；战斗结算也回地图。任务不断言
+        上一步停在哪一层——上一次关过怪物页或打完一场回到地图时，直接点卡位会点空、把活卡
+        误判死；战报打不开则本场失败、不点卡。"""
+        task = self._battle_task(mode="限时打满")
+        order = []
+        task._open_report = lambda: order.append('report') or True
+
+        def on_click(kind, key):
+            order.append(kind)
+            if kind == 'box' and key == '挑战':
+                task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
+            elif kind == 'rel' and key == CONTINUE_CENTER:
+                task.remove_text(TIP)
+
+        task.on_click = on_click
+        task.texts = [TAG, CHALLENGE_BTN]
+        status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1')
+        self.assertEqual(status, 'ok')
+        self.assertEqual(order[:2], ['report', 'rel'])        # 先开战报，再点卡
+        task2 = self._battle_task(mode="限时打满")
+        task2._open_report = lambda: False
+        self.assertEqual(task2.fight_card(task2.CARDS[0], '神龙暗域#1'), ('failed', None))
+        self.assertEqual(task2.clicks, [])                    # 战报打不开不点卡
+
+    def test_close_monster_page_clicks_top_right_x(self):
+        """关怪物页点右上红叉（通用 Daily_New_Cancel 复用）：左上返回箭头是外层地图页的
+        组件，弹窗背景透明才看得见，点它关不掉怪物页。页没开着直接算已关、不点任何东西。"""
+        task = _fake_task()
+        self.assertTrue(task._close_monster_page())
+        self.assertEqual(task.clicks, [])
+        task.texts = [TAG]
+        task.features = [(0.796, 0.158, 'Daily_New_Cancel')]
+        task.on_click = lambda kind, key: setattr(task, 'texts', [])      # 点红叉 → 类型签消失
+        self.assertTrue(task._close_monster_page())
+        self.assertEqual(task.clicks, [('feature', 'Daily_New_Cancel')])
+
+    def test_close_monster_page_reports_failure(self):
+        """红叉点不到、类型签还在 → 关闭失败返回 False；搜索框外的同名红叉不点。"""
+        task = _fake_task()
+        task.texts = [TAG]
+        self.assertFalse(task._close_monster_page())
+        task.features = [(0.90, 0.80, 'Daily_New_Cancel')]
+        self.assertFalse(task._close_monster_page())
+        self.assertNotIn(('feature', 'Daily_New_Cancel'), task.clicks)
+
+    def test_close_report_clicks_top_right_x(self):
+        """收尾关战报页点其右上红叉（不是左上返回——那是外层地图的退出钮）；战报没开着不点。"""
+        task = _fake_task()
+        task._close_report_if_open()
+        self.assertEqual(task.clicks, [])
+        task.texts = [(0.305, 0.236, '怪物分布')]
+        task.features = [(0.914, 0.158, 'Daily_New_Cancel')]
+        task._close_report_if_open()
+        self.assertEqual(task.clicks, [('feature', 'Daily_New_Cancel')])
 
     def test_preset_swap_failure_fails_fight(self):
         """预设换队失败 → fight ('failed', None)；换队成功则锁阵容收 (LOCK_BOX, lock=True)。"""
@@ -1173,7 +1268,7 @@ class LoopAndResumeTest(unittest.TestCase):
             self.assertTrue(task._hunt_loop())
         finally:
             ab.time = real
-        # 每场 60 秒：截止前 60 秒起不再开新场 → 共开 30 场，最后一场恰好打到截止时刻
+        # 每场 60 秒：截止前 45 秒起不再开新场 → 共开 30 场，最后一场恰好打到截止时刻
         self.assertGreaterEqual(len([c for c in task.calls if c[0] == 'report']), 28)
         self.assertLessEqual(clock['t'] - 1_000_000.0, task.CHALLENGE_SECS)
         self.assertTrue(task._finish)
