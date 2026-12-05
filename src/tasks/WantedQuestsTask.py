@@ -39,7 +39,7 @@ class WantedQuestsTask(BaseBattleTask):
 - 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
 - 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
 - 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
-- 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数，战后回同页可直接连打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
+- 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数。普通秘闻没有锁定/自动准备（那是竞速秘闻专属）：每场点「挑战」后在准备页点「准备」开战，战后回副本页或直接回准备页都能续打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
 - 秘闻换御魂：预设换队开启且填了秘闻队伍名时，进入秘闻副本先在页内「式神录」（与主页同版式）按队伍名套御魂再开打；每张秘闻卡进入都重新套一次（碎片面板换队会覆盖御魂）。
 - 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），留空队伍名则跳过换队；换队失败直接结束，不拿当前阵容硬打。
 - 秘闻队伍名（可选）：预设换队开启时，进入秘闻副本在页内式神录按队伍名套对应御魂（只套御魂不换式神），留空跳过；应用失败直接结束任务。
@@ -60,7 +60,7 @@ class WantedQuestsTask(BaseBattleTask):
                                 ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
                                 ("否", [
                                     ("dec", "秘闻行带推荐角标（按数量取最大）?", [
-                                        ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本 →（预设换队开且填了秘闻队伍名：页内式神录套御魂，失败 → 结束任务）→ 连打 → 退回列表")]),
+                                        ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本 →（预设换队开且填了秘闻队伍名：页内式神录套御魂，失败 → 结束任务）→ 每场挑战后准备页点准备连打 → 退回列表")]),
                                         ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动）")]),
                                     ]),
                                 ]),
@@ -238,11 +238,48 @@ class WantedQuestsTask(BaseBattleTask):
 
     # 秘闻副本页（216/217 实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
     # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮；
-    # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「持典」x≈0.826 被框排除）
+    # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「持典」x≈0.826 被框排除）。
+    # 准备页（219 实测，普通秘闻点「挑战」后落此，无锁定/自动准备——那是竞速秘闻
+    # 专属）：鼓形「准备」conf 0.999 @(0.918,0.815)，左下「预设/加成」为禁手区不碰
     _SECRET_TITLE_BOX = (0.36, 0.07, 0.64, 0.15)
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
     _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
+    _SECRET_READY_BOX = (0.84, 0.75, 1.0, 0.88)
+    _SECRET_PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
+
+    def _secret_enter_battle(self):
+        """普通秘闻没有「锁定阵容/自动准备」（219 实测准备页无锁定钮，竞速秘闻才有）：
+        点副本页「挑战」后落在准备页，点右下鼓形「准备」开战；以「准备」消失为进战
+        判据，未生效补点（最多 3 次；「已准备」态不匹配 ^准备$，同样按已进战收口）。"""
+        for _try in range(3):
+            ready = self.wait_ocr(match=re.compile('^准备$'),
+                                  box=self.box_of_screen(*self._SECRET_READY_BOX),
+                                  raise_if_not_found=False, time_out=6)
+            if not ready:
+                return False
+            self.click_box(ready[0], after_sleep=1)
+            if self.wait_until(lambda: not self.ocr(match=re.compile('^准备$'),
+                                                    box=self.box_of_screen(*self._SECRET_READY_BOX)),
+                               time_out=5, settle_time=0, raise_if_not_found=False,
+                               post_action=lambda: self.sleep(0.2)):
+                return True
+            self.log_info("点了「准备」未进战斗，补点一次")
+        return False
+
+    def _secret_wait_next_round(self):
+        """等战后回落地：副本页（「挑战」回现）或直接回到准备页（「准备」在场）。
+        返回 'dungeon'/'ready'；超时返回 None（调用方取消剩余场次）。"""
+        def landed():
+            if self.ocr(match=re.compile('^挑战$'),
+                        box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX)):
+                return 'dungeon'
+            if self.ocr(match=re.compile('^准备$'),
+                        box=self.box_of_screen(*self._SECRET_READY_BOX)):
+                return 'ready'
+            return False
+        return self.wait_until(landed, time_out=10, settle_time=0, raise_if_not_found=False,
+                               post_action=lambda: self.sleep(0.3)) or None
 
     def _secret_preset_team(self):
         """秘闻推荐换队门控（开关+空名双门）：None=不换队按当前阵容开打。"""
@@ -283,10 +320,11 @@ class WantedQuestsTask(BaseBattleTask):
         return None
 
     def _secret_recommended_battle(self, pick):
-        """秘闻推荐流程（214-217 实测；战后回同页可直接连打为用户实机确认）：
+        """秘闻推荐流程（214-219 实测）：
         场次=ceil(剩余/数量)；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
-        （副本页标题=行名分隔符前缀，作为进页判据）→ 右下「挑战」连打，每场打完
-        等「挑战」回现再打下一场；打完右上 X 退回悬赏详情页关列表。
+        （副本页标题=行名分隔符前缀，作为进页判据）→ 每场点「挑战」进准备页点
+        「准备」开战（普通秘闻无锁定/自动准备），战后回副本页或直接回准备页均可
+        续打；打完右上 X 退回悬赏详情页关列表（停在准备页则先点左上返回）。
         返回 True=打完已回列表；None=前往失败/算不出场次已关详情（跳过该卡）；
         'stamina'=体力门禁触发已退出副本页；False=战斗失败/超时（任务失败收尾）。"""
         remaining = self._wanted_remaining()
@@ -330,19 +368,24 @@ class WantedQuestsTask(BaseBattleTask):
             if applied is None:
                 return None   # 已回列表取证：跳过该卡，剩余场次下轮再打
         stamina = False
+        on_prep = False   # 战后是否直接落回准备页（不经过副本页）
         for i in range(1, runs + 1):
             if self._stamina_recent():
                 # 秘闻挑战若耗体力：门禁已关弹窗，按已打场次收场（进度保留，下轮再打）
                 self._stamina_quit("悬赏秘闻推荐")
                 stamina = True
                 break
-            fight = self.wait_ocr(match=re.compile('^挑战$'),
-                                  box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX),
-                                  raise_if_not_found=False, time_out=6)
-            if not fight:
-                self.log_warning("秘闻副本页找不到「挑战」，取消剩余场次", screenshot=True)
+            if not on_prep:
+                fight = self.wait_ocr(match=re.compile('^挑战$'),
+                                      box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX),
+                                      raise_if_not_found=False, time_out=6)
+                if not fight:
+                    self.log_warning("秘闻副本页找不到「挑战」，取消剩余场次", screenshot=True)
+                    break
+                self.click_box(fight[0], after_sleep=1)
+            if not self._secret_enter_battle():
+                self.log_warning("未能进入战斗（准备页未响应），取消剩余场次", screenshot=True)
                 break
-            self.click_box(fight[0], after_sleep=1)
             self.log_info(f"第 {i}/{runs} 场开打")
             if self.trigger_count == 1:
                 self.log_info("检测是否为自动")
@@ -357,21 +400,31 @@ class WantedQuestsTask(BaseBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
             self.trigger_count += 1
-            if i < runs and not self.wait_ocr(match=re.compile('^挑战$'),
-                                              box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX),
-                                              raise_if_not_found=False, time_out=8):
-                # 战后回同页（用户实测）；等不到=落点异常，接受已打场次不硬等
-                self.log_warning("战后未回到秘闻副本页，剩余场次取消", screenshot=True)
-                break
-        if not self._exit_secret_page():
+            if i < runs:
+                landing = self._secret_wait_next_round()
+                if landing is None:
+                    # 战后落点异常：接受已打场次不硬等
+                    self.log_warning("战后未回到副本页/准备页，剩余场次取消", screenshot=True)
+                    break
+                on_prep = landing == 'ready'
+        # 末场后同样等回落地，退出按实际所在页面走
+        landing = self._secret_wait_next_round()
+        on_prep = landing == 'ready'
+        if landing is None:
+            self.log_warning("战后未回到副本页/准备页，走兜底退出", screenshot=True)
+        if not self._exit_secret_page(on_prep):
             return False
         return 'stamina' if stamina else True
 
-    def _exit_secret_page(self):
+    def _exit_secret_page(self, on_prep=False):
         """秘闻副本页退出回悬赏列表：右上 X（216/217 实测）→ 可能的确认弹窗
         （全游戏同版式，有「确定/确认」就点掉）→ 应回悬赏详情页（关详情回列表）
         或直达列表页；都验不上走 Back_Home 重进兜底（可靠路径）。
+        on_prep=战后停在准备页：先点左上返回箭头（219 实测）回副本页再走 X；
+        返回后落在哪一页由既有三级校验兜住。
         返回 False=兜底也失败（调用方按失败收尾）。"""
+        if on_prep:
+            self.click_rect_random(self._SECRET_PREP_BACK_RECT, after_sleep=1)
         self.click_rect_random(self._SECRET_CLOSE_RECT, after_sleep=1)
         # 退出确认弹窗多数时候不存在：短窗探测，命中点掉（弹窗消失后过渡留 0.6s）
         self.ocr_and_click(['确定', '确认'], sleep=0.6, time_out=1.5,

@@ -146,7 +146,10 @@ class SecretRecommendedBattleTest(unittest.TestCase):
     PICK = {'type': '秘闻', 'name': '烽火寄情·叁(数量:2)', 'qty': 2,
             'recommended': True, 'y': 0.419, 'confidence': 0.99}
 
-    def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False):
+    def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False,
+              post_battle_landing='dungeon'):
+        """战斗链桩状态机：挑战→准备页（准备出现）→准备→战斗（准备消失）→
+        结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
@@ -161,6 +164,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
         def fake_find_finish(bt):
             task.find_finish_inputs.append(bt)
+            names = [t[2] for t in task.texts]
+            if post_battle_landing == 'dungeon':
+                if '挑战' not in names:
+                    task.texts.append((0.863, 0.820, '挑战'))
+            elif '准备' not in names:
+                task.texts.append((0.918, 0.815, '准备'))
             return results.pop(0) if results else 1
 
         task.Find_finish = fake_find_finish
@@ -169,7 +178,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         task.click_green = lambda: task.click_green_calls.append(1)
         task.click_green_calls = []
         task.exit_calls = []
-        task._exit_secret_page = lambda: task.exit_calls.append(1) or True
+        task._exit_secret_page = lambda on_prep=False: task.exit_calls.append(on_prep) or True
         task.close_page_calls = []
         task.close_target_page = lambda: task.close_page_calls.append(1) or True
         task.quit_calls = []
@@ -177,25 +186,43 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         task._stamina_recent = lambda: stamina
         task.warnings = []
         task.log_warning = lambda msg, **kw: task.warnings.append(msg)
-        # 点「前往」后副本页渲染完成：标题出现
+
         def on_click(kind, key):
-            if key == '前往' and '烽火寄情' not in [t[2] for t in task.texts]:
+            names = [t[2] for t in task.texts]
+            if key == '前往' and '烽火寄情' not in names:
                 task.texts.append((0.497, 0.110, '烽火寄情'))
+            elif key == '挑战':   # 副本页 → 准备页
+                task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
+                task.texts.append((0.918, 0.815, '准备'))
+            elif key == '准备':   # 准备页 → 战斗开始
+                task.texts = [t for t in task.texts if t[2] != '准备']
         task.on_click = on_click
         return task
 
     def test_full_runs_three_fights(self):
-        """剩余 6 只 × 数量 2 → 3 场全打：3 次挑战点击、首场 change_auto、收尾退出。"""
+        """剩余 6 只 × 数量 2 → 3 场全打：挑战→准备各 3 次、首场 change_auto、收尾退出。"""
         task = self._task()
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
         self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '前往')), 1)
         self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 3)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '准备')), 3)
         self.assertEqual(len(task.find_finish_inputs), 3)
         self.assertEqual(task.change_auto_calls, [1])      # 任务首场才检测自动
         self.assertEqual(len(task.click_green_calls), 2)   # 后续场点绿标
         self.assertEqual(task.trigger_count, 4)
         self.assertEqual(len(task.exit_calls), 1)
+        self.assertFalse(task.exit_calls[0])               # 战后回副本页：退出不走准备页返回
+
+    def test_post_battle_lands_on_prep_continues(self):
+        """战后直接落回准备页（不经副本页）：后续场不再点挑战、直接点准备续打。"""
+        task = self._task(post_battle_landing='ready')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 1)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '准备')), 3)
+        self.assertEqual(len(task.find_finish_inputs), 3)
+        self.assertTrue(task.exit_calls[0])                # 停在准备页：退出先点返回箭头
 
     def test_go_click_never_enters_returns_none(self):
         """3 次「前往」都不见副本标题 → 关详情跳卡（None），不再有挑战点击。"""
@@ -228,17 +255,15 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(task.exit_calls, [])
 
     def test_page_lost_after_battle_accepts_partial(self):
-        """战后「挑战」不再回现（落点异常）→ 接受已打场次（1 场）正常退出。"""
+        """战后既无「挑战」也无「准备」（落点异常）→ 接受已打场次（1 场）走兜底退出。"""
         task = self._task()
-        original_on_click = task.on_click
 
-        def on_click(kind, key):
-            original_on_click(kind, key)
-            if key == '挑战':
-                # 战后未回副本页：挑战与 x3 都消失
-                task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
+        def fake_find(bt):
+            task.find_finish_inputs.append(bt)
+            # 战后两页都不回（异常落点）：不恢复挑战也不恢复准备
+            return 1
 
-        task.on_click = on_click
+        task.Find_finish = fake_find
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
         self.assertEqual(len(task.find_finish_inputs), 1)
