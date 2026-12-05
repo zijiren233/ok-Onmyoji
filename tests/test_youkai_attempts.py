@@ -510,5 +510,55 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         self.assertFalse(t._hub_room())
 
 
+@_requires_ok
+class PrepPagePresetSwapGateTest(unittest.TestCase):
+    """妖气战斗准备页预设换队（两段式）门控：开关关/队伍名空=不换队且不碰面板；
+    开启且填名=按名调用 prep_panel_swap 并透传其成败（失败即败）。"""
+
+    def test_gate_off_or_empty_skips_swap(self):
+        t = _make_task(GoldYoukaiTask)
+        calls = []
+        t.prep_panel_swap = lambda *a, **k: calls.append(a) or True
+        t.config["Preset Enable"] = False
+        t.config["Team Name"] = "金币"
+        self.assertTrue(t._prep_page_preset_swap())
+        self.assertEqual(calls, [])
+        t.config["Preset Enable"] = True
+        t.config["Team Name"] = ""
+        self.assertTrue(t._prep_page_preset_swap())
+        self.assertEqual(calls, [])
+
+    def test_gate_calls_swap_and_propagates_result(self):
+        t = _make_task(GoldYoukaiTask)
+        t.config["Preset Enable"] = True
+        t.config["Team Name"] = "金币"
+        t.config["Group Name"] = "常用"
+        calls = []
+        t.prep_panel_swap = lambda name, group="", *a, **k: calls.append((name, group)) or True
+        self.assertTrue(t._prep_page_preset_swap())
+        self.assertEqual(calls, [("金币", "常用")])
+        t.prep_panel_swap = lambda *a, **k: False
+        self.assertFalse(t._prep_page_preset_swap())
+
+    def test_matched_loop_swaps_before_ready_click(self):
+        """匹配路：换队发生在点准备之前（开启且填名时，面板换队先于战斗手势）。"""
+        t = _make_task(GoldYoukaiTask, UserStatus='自动匹配', AttackNumber=1)
+        t.config["Preset Enable"] = True
+        t.config["Team Name"] = "金币"
+        t.add_text(0.06, 0.93, '预设')
+        t._hub_match_room = lambda: True
+        order = []
+        t.prep_panel_swap = lambda *a, **k: order.append('swap') or True
+        t._wait_and_click_settle = lambda rect=None: order.append('settle') or True
+
+        def _fake_click(rect, **k):
+            order.append('ready_click')
+
+        t.click_rect_random = _fake_click
+        t.change_auto = lambda: order.append('auto')
+        self.assertTrue(t._matched_battle_loop())
+        self.assertEqual(order, ['swap', 'ready_click', 'auto', 'settle'])
+
+
 if __name__ == '__main__':
     unittest.main()

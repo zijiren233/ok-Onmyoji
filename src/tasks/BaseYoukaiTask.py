@@ -70,12 +70,13 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）；"
                         "邀请面板无「最近」页签，选「最近」时直接按列表顺序搜",
-            "Preset Enable": "预设御魂：妖气组队页面没有「队伍预设」面板，协战准备界面的预设也不会替换御魂；"
-                             "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
-                             "应用失败时直接结束任务，不拿错误御魂硬打",
-            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
-            "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
-                          "留空在当前分组里直接找",
+            "Preset Enable": "预设换队：开启后两段式应用「队伍名」预设——进战斗前先在式神录套御魂，"
+                             "每场战斗准备页左下「预设」面板再按同名队伍换出战式神"
+                             "（点出战无提示直接关闭）；任一步失败直接结束任务，不拿错误配置硬打",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字，御魂与出战式神都按它应用）；"
+                         "留空跳过换队，按当前配置战斗",
+            "Group Name": "队伍预设分组名（可选）：式神录套御魂与战斗准备页预设面板都先定位到该分组"
+                          "再找队伍，留空在当前分组里直接找",
         })
         self.config_type.update({
             "UserStatus": {
@@ -87,6 +88,22 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 "options": ["最近", "好友", "跨区", "寮友"],
             },
         })
+
+    def _prep_page_preset_swap(self) -> bool:
+        """妖气战斗准备页左下「预设」面板按队伍名换出战式神（与单人准备页同版式，
+        复用 prep_panel_swap 的 PREP_PANEL_* 几何；点出战无提示直接关闭，只换式神
+        不换御魂——御魂已由式神录应用）。仅开关开且填了队伍名时执行
+        （_preset_swap_team 统一门控）；换队失败返回 False，调用方按失败收尾
+        （换队失败也失败的统一口径）。"""
+        team_name = self._preset_swap_team()
+        if not team_name:
+            return True
+        group_name = str(self.config.get("Group Name") or "").strip()
+        if not self.prep_panel_swap(team_name, group_name):
+            self.log_warning(f"{self.DUNGEON_LABEL}战斗准备页「预设」面板换队失败"
+                             f"（找不到队伍「{team_name}」或面板未响应），结束任务")
+            return False
+        return True
 
     def _wait_and_click_settle(
         self,
@@ -253,6 +270,8 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 post_action=lambda: self.sleep(0.3),
             ):
                 self.sleep(2)
+                if not self._prep_page_preset_swap():
+                    return False
                 self.click_relative(0.91, 0.79)
             self.log_info("检测是否为自动")
             self.change_auto()
@@ -292,6 +311,8 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             ):
                 self.sleep(2)
                 self.log_info("检测到预设")
+                if not self._prep_page_preset_swap():
+                    return False
                 self.click_rect_random((0.89, 0.79, 0.95, 0.85))
                 self.log_info("检测是否为自动")
                 self.change_auto()
@@ -341,6 +362,8 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 post_action=lambda: self.sleep(0.3),
             ):
                 self.log_info("开始战斗")
+                if not self._prep_page_preset_swap():
+                    return False
             else:
                 self.log_warning("未检测到战斗准备页面")
                 return False
@@ -446,6 +469,8 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 self.Back_Home()
                 continue
             self.sleep(1)
+            if not self._prep_page_preset_swap():
+                return False
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")
             self.change_auto()
