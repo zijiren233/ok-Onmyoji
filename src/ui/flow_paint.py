@@ -29,7 +29,8 @@ GAP_V = 30            # 元素间垂直距离（主干箭头区）
 MARGIN_X = 12         # 文本距节点左右边
 BRANCH_GAP = 16       # 分支子列间距
 MIN_COL_W = 170       # 分支列最小宽度：低于它横向分列会把文字压成一字一行，改走纵向分支布局
-LABEL_W = 92          # 纵向分支布局的标签胶囊宽
+LABEL_W = 92          # 纵向分支布局的标签胶囊最小宽（放不下最长分支标签时按标签加宽）
+LABEL_PAD = 28        # 分支标签胶囊的文字两侧留白（横向分列与纵向分支同款）
 COMPACT_GUTTER = 20   # 纵向分支布局右侧的汇合落线专用通道（落线穿块是重叠缺陷）
 RAIL_DROP = 20        # 分支轨道下落长度
 RAIL_BACK = 20        # 循环回边通道宽
@@ -129,9 +130,11 @@ def _paint_dec_head(p, n, x, y, head_h, L, pal):
 
 
 def _paint_dec_compact(p, n, x, y, head_h, L, pal):
-    """列宽不足时的纵向分支布局：标签胶囊在左轨，分支体占满剩余宽度纵向排列。"""
-    rail_x = x + MARGIN_X + LABEL_W / 2
-    body_x = x + MARGIN_X + LABEL_W + 6
+    """列宽不足时的纵向分支布局：标签胶囊在左轨，分支体占满剩余宽度纵向排列。
+    标签列宽由 Layout 按本节点最长的分支标签定（_label_w）。"""
+    label_w = n['_label_w']
+    rail_x = x + MARGIN_X + label_w / 2
+    body_x = x + MARGIN_X + label_w + 6
     body_w = n['branches'][0]['_body_w']
     cx = body_x + body_w / 2
     last = n['branches'][-1]
@@ -140,18 +143,18 @@ def _paint_dec_compact(p, n, x, y, head_h, L, pal):
     for b in n['branches']:
         pill_y = y + b['_blk_y']
         cy = pill_y + b['_pill_h'] / 2
-        # 标签胶囊（左对齐固定宽）
+        # 标签胶囊（左对齐，同节点各分支等宽）
         p.setPen(QPen(pal['branch_b'], 1.2))
         p.setBrush(QBrush(pal['branch_f']))
-        p.drawPath(_capsule(x + MARGIN_X, pill_y, LABEL_W, b['_pill_h']))
+        p.drawPath(_capsule(x + MARGIN_X, pill_y, label_w, b['_pill_h']))
         p.setPen(QPen(pal['step_t']))
         p.setFont(L.fb)
-        p.drawText(QPointF(x + MARGIN_X + (LABEL_W - L.fmb.horizontalAdvance(b['label'])) / 2,
+        p.drawText(QPointF(x + MARGIN_X + (label_w - L.fmb.horizontalAdvance(b['label'])) / 2,
                            cy + L.fmb.ascent() / 2 - 3), b['label'])
         body_top = y + b['_body_top']
         if b['_body_h']:
             # 进体：胶囊右缘水平右向箭头直入分支体左缘（纵向布局体在胶囊右侧）
-            _hline(p, x + MARGIN_X + LABEL_W, body_x - 1, cy, pal)
+            _hline(p, x + MARGIN_X + label_w, body_x - 1, cy, pal)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(pal['arrow']))
             tri = QPainterPath()
@@ -175,7 +178,7 @@ def _paint_dec_compact(p, n, x, y, head_h, L, pal):
             _hline(p, cx, drop_x, bottom, pal)
         else:
             bottom = y + b['_blk_y'] + b['_pill_h'] + 4
-            _hline(p, x + MARGIN_X + LABEL_W, drop_x, bottom, pal)
+            _hline(p, x + MARGIN_X + label_w, drop_x, bottom, pal)
         _vline(p, drop_x, bottom, merge_y, pal)
     _hline(p, drop_x, mid, merge_y, pal)
 
@@ -265,7 +268,7 @@ def _paint_node(p, n, ox, oy, L, pal):
             p.setPen(QPen(pal['branch_b'], 1.2))
             p.setBrush(QBrush(pal['branch_f']))
             fm = L.fmb
-            lw = min(b['_w'] - 12, fm.horizontalAdvance(b['label']) + 28)
+            lw = min(b['_w'] - 12, fm.horizontalAdvance(b['label']) + LABEL_PAD)
             p.drawPath(_capsule(bx + (b['_w'] - lw) / 2, pill_y, lw, b['_pill_h']))
             p.setPen(QPen(pal['step_t']))
             p.setFont(L.fb)

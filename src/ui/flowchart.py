@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QWidget
 
 from src.ui.flow_dsl import normalize
 from src.ui.flow_paint import (BRANCH_GAP, CAPSULE_MIN_W, COMPACT_GUTTER, GAP_V,
-                               LABEL_W, LOOP_PAD, MARGIN_X, MIN_COL_W, PAL,
+                               LABEL_PAD, LABEL_W, LOOP_PAD, MARGIN_X, MIN_COL_W, PAL,
                                RAIL_BACK, RAIL_DROP, TABLE_GAP, TABLE_PAD_X, TABLE_PAD_Y,
                                _paint_stack, _paint_table)
 from src.ui.flow_text import _readme_layout, _wrap
@@ -77,6 +77,12 @@ class Layout:
                 y += GAP_V
         return y
 
+    def _label_w(self, n):
+        """纵向分支布局的标签列宽：放得下本节点最长的分支标签（文字+胶囊留白），
+        不短于 LABEL_W——固定宽时长标签会溢出胶囊。"""
+        widest = max((self.fmb.horizontalAdvance(str(b['label'])) for b in n['branches']), default=0)
+        return max(LABEL_W, widest + LABEL_PAD)
+
     def _minw(self, n):
         """节点固有最小宽度（保证文字不被压成一字一行的下限），自底向上汇总：
         判断节点取「横向分列需要」与「纵向分支需要」里较小的那种布局的需求宽。"""
@@ -84,7 +90,8 @@ class Layout:
             nb = len(n['branches'])
             bmins = [max(self._minw_stack(b['nodes']), MIN_COL_W) for b in n['branches']]
             h_need = sum(bmins) + BRANCH_GAP * (nb - 1) + MARGIN_X * 2 + 30   # 横向分列需要的宽
-            c_need = LABEL_W + MARGIN_X * 2 + 6 + COMPACT_GUTTER + max(bmins)  # 纵向分支需要的宽
+            # 纵向分支需要的宽（标签列按最长分支标签）
+            c_need = self._label_w(n) + MARGIN_X * 2 + 6 + COMPACT_GUTTER + max(bmins)
             return min(h_need, c_need)
         if n['kind'] == 'loop':
             body = max(self._minw_stack(n['nodes']), MIN_COL_W)
@@ -101,12 +108,9 @@ class Layout:
         # 横向分列放不下（分支列会低于其固有最小宽）→ 改走纵向分支布局（标签在左、分支体纵排）
         n['_compact'] = width < h_need
         if n['_compact']:
-            body_w = width - LABEL_W - MARGIN_X * 2 - 6 - COMPACT_GUTTER
-            if body_w < max(bmins):
-                body_w = max(bmins)
-                n['_w'] = body_w + LABEL_W + MARGIN_X * 2 + 6 + COMPACT_GUTTER
-            else:
-                n['_w'] = width
+            label_w = n['_label_w'] = self._label_w(n)
+            body_w = max(width - label_w - MARGIN_X * 2 - 6 - COMPACT_GUTTER, max(bmins))
+            n['_w'] = body_w + label_w + MARGIN_X * 2 + 6 + COMPACT_GUTTER
             n['_lines'] = _wrap(n['text'], self.fmb, n['_w'] - MARGIN_X * 2 - 30)
             head_h = self.pad * 2 + len(n['_lines']) * self.line_hs
             n['_head_h'] = head_h
@@ -124,7 +128,6 @@ class Layout:
             n['_merge_y'] = merge_y
             n['_h'] = merge_y + RAIL_DROP / 2
             return n['_h']
-        col_w = (width - BRANCH_GAP * (nb - 1)) / nb
         inner = width - MARGIN_X * 2 - 30
         n['_lines'] = _wrap(n['text'], self.fmb, inner)
         n['_w'] = width
@@ -133,16 +136,20 @@ class Layout:
         rail_y = head_h + RAIL_DROP            # 相对节点原点
         pill_h = self.line_hs + 10
         max_bottom = rail_y + RAIL_DROP + pill_h   # 空分支列到此为止
-        for b in n['branches']:
-            b['_w'] = col_w
+        # 各列先拿足自己的最小宽，余量均分：等宽切分会让嵌套深的列装不下自己的内容、
+        # 溢出节点右缘（此处 width ≥ h_need，余量非负）
+        spare = max(0.0, width - BRANCH_GAP * (nb - 1) - sum(bmins)) / nb
+        left = 0.0
+        for b, bmin in zip(n['branches'], bmins):
+            b['_x'] = left
+            b['_w'] = bmin + spare
             b['_pill_h'] = pill_h
             body_top = rail_y + RAIL_DROP + pill_h + 12
             b['_body_top'] = body_top
-            b['_body_h'] = self._stack(b['nodes'], col_w)
+            b['_body_h'] = self._stack(b['nodes'], b['_w'])
             b['_bottom'] = body_top + b['_body_h']
             max_bottom = max(max_bottom, b['_bottom'])
-        for i, b in enumerate(n['branches']):
-            b['_x'] = i * (col_w + BRANCH_GAP)
+            left += b['_w'] + BRANCH_GAP
         merge_y = max_bottom + RAIL_DROP / 2
         n['_merge_y'] = merge_y
         n['_h'] = merge_y + RAIL_DROP / 2

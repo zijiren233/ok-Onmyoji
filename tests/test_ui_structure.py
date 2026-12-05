@@ -295,17 +295,22 @@ class FlowTextTest(unittest.TestCase):
         self.assertEqual([b[0] for b in blocks], ["head", "item", "para"])
 
 
+def _flow_layout():
+    """流程图度量器（真实字体度量，offscreen 平台）。"""
+    os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+    from src.ui.flowchart import Layout
+    QApplication.instance() or QApplication([])
+    return Layout(QFont())
+
+
 @_requires_ok
 class FlowTableTest(unittest.TestCase):
     """「流程」页签的参考数据表：度量（Layout.table）与整页排布（屏幕/导出同路径）。"""
 
     def _layout(self):
-        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-        from PySide6.QtGui import QFont
-        from PySide6.QtWidgets import QApplication
-        from src.ui.flowchart import Layout
-        QApplication.instance() or QApplication([])
-        return Layout(QFont())
+        return _flow_layout()
 
     def test_table_layout_fits_content(self):
         L = self._layout()
@@ -356,6 +361,45 @@ class FlowTableTest(unittest.TestCase):
                                       tables=[spec])
         self.assertTrue(ok1 and ok2)
         self.assertAlmostEqual(h2 - h1, spec['_h'] + TABLE_GAP)
+
+
+@_requires_ok
+class FlowBranchLayoutTest(unittest.TestCase):
+    """分支布局：纵向分支的标签列放得下最长标签；横向分列的各列不小于自己的最小宽。"""
+
+    def test_label_column_fits_longest_branch_label(self):
+        from src.ui.flow_paint import COMPACT_GUTTER, LABEL_PAD, LABEL_W, MARGIN_X
+        L = _flow_layout()
+        long_label = '回打达标之后继续帮寮把怪清完'
+        labels = ["退出", "回打达标", "帮打", long_label]           # 四分支：横排放不下，走纵向布局
+        nodes, _height, _width = L.doc([("dec", "「打满一轮后」配置?", [(s, []) for s in labels])], 360)
+        n = nodes[0]
+        self.assertTrue(n['_compact'])
+        need = L.fmb.horizontalAdvance(long_label)
+        self.assertGreater(need, LABEL_W)                 # 该标签确实超出了旧的固定宽
+        self.assertAlmostEqual(n['_label_w'], need + LABEL_PAD)
+        body_w = n['branches'][0]['_body_w']
+        self.assertAlmostEqual(n['_w'], MARGIN_X + n['_label_w'] + 6 + body_w + COMPACT_GUTTER + MARGIN_X)
+        short = ("dec", "配置?", [("是", []), ("否", []), ("是", []), ("否", [])])
+        self.assertEqual(L.doc([short], 360)[0][0]['_label_w'], LABEL_W)   # 短标签仍取最小宽
+
+    def test_horizontal_columns_keep_their_min_width(self):
+        """横向分列：嵌套深的列至少拿到自己的最小宽、不出节点右缘（等宽切分会溢出被裁）。"""
+        from src.ui.flow_paint import BRANCH_GAP, MIN_COL_W
+        L = _flow_layout()
+        inner = ("dec", "内层?", [("是", [("step", "开")]), ("否", [])])
+        outer = ("dec", "外层?", [("是", [("step", "收工")]), ("否", [inner])])
+        nodes, _height, _width = L.doc([outer], 720)
+        n = nodes[0]
+        self.assertFalse(n['_compact'])
+        mins = [max(L._minw_stack(b['nodes']), MIN_COL_W) for b in n['branches']]
+        self.assertGreater(mins[1], mins[0])             # 右列嵌套更深，需要的宽更大
+        for b, m in zip(n['branches'], mins):
+            self.assertGreaterEqual(b['_w'], m)
+        left, right = n['branches']
+        self.assertAlmostEqual(right['_x'], left['_w'] + BRANCH_GAP)
+        self.assertAlmostEqual(right['_x'] + right['_w'], n['_w'])
+        self.assertGreater(left['_w'], mins[0])          # 余量均分：窄列也分到了一杯
 
 
 if __name__ == "__main__":
