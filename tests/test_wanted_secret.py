@@ -338,7 +338,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
     def test_prep_panel_fail_ends_task_before_fights(self):
         """准备页预设面板换队失败 → 失败即败，零战斗（挑战已点、未进战）。"""
         task = self._task_with_souls(True)
-        task._secret_prep_panel_swap = lambda name: False
+        task.prep_panel_swap = lambda name: False
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, False)
         self.assertEqual(task.order, ['apply'])

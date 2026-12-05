@@ -514,6 +514,47 @@ class BaseBattleTask(BaseOmjTask):
         name = str(self.config.get("Team Name") or "").strip()
         return ('name', name) if name else None
 
+    # ---- 通用准备页（全游戏同版式，219/220 普通秘闻准备页实测）----
+    # 锁定=不出现准备页直进战斗（自动准备），解锁=出现准备页可换预设——Lock_team 文档口径。
+    # 准备页右下鼓形「准备」conf 0.999 @(0.918,0.815)；左下「预设」conf 1.0 @(0.047,0.947)
+    # 点开=标准队伍预设面板（分组列 x≈0.078、队伍名 x≈0.218-0.239、「出战」conf 1.0
+    # @(0.332,0.925)），点出战无任何提示直接关闭；此面板只换式神不换御魂（御魂走式神录
+    # A 类），左下「加成」相邻但被名称框排除
+    PREP_READY_BOX = (0.84, 0.75, 1.0, 0.88)
+    PREP_PANEL_ENTRY_BOX = (0.015, 0.90, 0.085, 1.0)
+    PREP_PANEL_ENTRY_POINT = (0.047, 0.95)
+    PREP_PANEL_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
+    PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
+    PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
+
+    def prep_panel_swap(self, team_name):
+        """准备页左下「预设」面板按队伍名换出战式神（点出战无提示直接关闭；只换式神
+        不换御魂，御魂走式神录 A 类）。复用 switch_team_by_page_panel（与突破/狩猎战
+        等同一套面板机器，名字子串匹配兼容编号前缀如「5魂土」）；失败即败由调用方收尾。"""
+        return self.switch_team_by_page_panel(
+            team_name,
+            entry_box=self.PREP_PANEL_ENTRY_BOX, entry_point=self.PREP_PANEL_ENTRY_POINT,
+            group_box=self.PREP_PANEL_GROUP_BOX, name_box=self.PREP_PANEL_NAME_BOX,
+            go_box=self.PREP_PANEL_GO_BOX, entry_text="预设")
+
+    def prep_enter_battle(self):
+        """准备页点右下「准备」开战：以「准备」消失为进战判据，未生效补点（最多 3 次；
+        「已准备」态不匹配 ^准备$，同样按已进战收口）。"""
+        for _try in range(3):
+            ready = self.wait_ocr(match=re.compile('^准备$'),
+                                  box=self.box_of_screen(*self.PREP_READY_BOX),
+                                  raise_if_not_found=False, time_out=6)
+            if not ready:
+                return False
+            self.click_box(ready[0], after_sleep=1)
+            if self.wait_until(lambda: not self.ocr(match=re.compile('^准备$'),
+                                                    box=self.box_of_screen(*self.PREP_READY_BOX)),
+                               time_out=5, settle_time=0, raise_if_not_found=False,
+                               post_action=lambda: self.sleep(0.2)):
+                return True
+            self.log_info("点了「准备」未进战斗，补点一次")
+        return False
+
     # 「点击屏幕继续」追加屏（奖励碗/三连胜聚宝盆等）的统一收尾判据与动作区。
     # 门控必须用全词匹配——点击区落在突破盘面上是「刷新」钮，模糊备选词会抬误开门风险
     CONTINUE_TIP_RE = re.compile('点击屏幕继续')

@@ -246,48 +246,7 @@ class WantedQuestsTask(BaseBattleTask):
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
     _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
-    _SECRET_READY_BOX = (0.84, 0.75, 1.0, 0.88)
     _SECRET_PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
-    # 准备页「预设」面板（220 实测，标准队伍预设版式）：入口「预设」conf 1.0
-    # @(0.047,0.947)，面板打开时被遮住、关闭后复现；分组列 x≈0.078（默认分组/分组2）；
-    # 队伍名 x≈0.218-0.239（编号徽章 x<0.185、式神头像 x>0.30 均排除）；「出战」conf 1.0
-    # @(0.332,0.925)——点出战无任何提示直接关闭（用户实测）。此面板只换式神不换御魂
-    # （与突破/狩猎战页面面板的双替换不同），御魂仍由页内式神录套用
-    _SECRET_PRESET_ENTRY_BOX = (0.015, 0.90, 0.085, 1.0)
-    _SECRET_PRESET_ENTRY_POINT = (0.047, 0.95)
-    _SECRET_PRESET_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
-    _SECRET_PRESET_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
-    _SECRET_PRESET_GO_BOX = (0.27, 0.88, 0.40, 0.97)
-
-    def _secret_prep_panel_swap(self, team_name):
-        """准备页左下「预设」面板换式神（用户实测：出战无提示直接关闭）：复用
-        switch_team_by_page_panel（与突破/狩猎战等同一套面板机器，仅几何不同，
-        名字子串匹配天然兼容编号前缀如「5魂土」）。只换式神不换御魂；失败即败
-        由调用方收尾。"""
-        return self.switch_team_by_page_panel(
-            team_name,
-            entry_box=self._SECRET_PRESET_ENTRY_BOX, entry_point=self._SECRET_PRESET_ENTRY_POINT,
-            group_box=self._SECRET_PRESET_GROUP_BOX, name_box=self._SECRET_PRESET_NAME_BOX,
-            go_box=self._SECRET_PRESET_GO_BOX, entry_text="预设")
-
-    def _secret_enter_battle(self):
-        """普通秘闻没有「锁定阵容/自动准备」（219 实测准备页无锁定钮，竞速秘闻才有）：
-        点副本页「挑战」后落在准备页，点右下鼓形「准备」开战；以「准备」消失为进战
-        判据，未生效补点（最多 3 次；「已准备」态不匹配 ^准备$，同样按已进战收口）。"""
-        for _try in range(3):
-            ready = self.wait_ocr(match=re.compile('^准备$'),
-                                  box=self.box_of_screen(*self._SECRET_READY_BOX),
-                                  raise_if_not_found=False, time_out=6)
-            if not ready:
-                return False
-            self.click_box(ready[0], after_sleep=1)
-            if self.wait_until(lambda: not self.ocr(match=re.compile('^准备$'),
-                                                    box=self.box_of_screen(*self._SECRET_READY_BOX)),
-                               time_out=5, settle_time=0, raise_if_not_found=False,
-                               post_action=lambda: self.sleep(0.2)):
-                return True
-            self.log_info("点了「准备」未进战斗，补点一次")
-        return False
 
     def _secret_wait_next_round(self):
         """等战后回落地：副本页（「挑战」回现）或直接回到准备页（「准备」在场）。
@@ -297,7 +256,7 @@ class WantedQuestsTask(BaseBattleTask):
                         box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX)):
                 return 'dungeon'
             if self.ocr(match=re.compile('^准备$'),
-                        box=self.box_of_screen(*self._SECRET_READY_BOX)):
+                        box=self.box_of_screen(*self.PREP_READY_BOX)):
                 return 'ready'
             return False
         return self.wait_until(landed, time_out=10, settle_time=0, raise_if_not_found=False,
@@ -407,11 +366,11 @@ class WantedQuestsTask(BaseBattleTask):
                     self.log_warning("秘闻副本页找不到「挑战」，取消剩余场次", screenshot=True)
                     break
                 self.click_box(fight[0], after_sleep=1)
-            if team_name and not self._secret_prep_panel_swap(team_name):
+            if team_name and not self.prep_panel_swap(team_name):
                 # 每场都在准备页换一次式神（面板记住上次位置，重选幂等；御魂已套不重套）
                 self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束悬赏封印")
                 return False
-            if not self._secret_enter_battle():
+            if not self.prep_enter_battle():
                 self.log_warning("未能进入战斗（准备页未响应），取消剩余场次", screenshot=True)
                 break
             self.log_info(f"第 {i}/{runs} 场开打")
