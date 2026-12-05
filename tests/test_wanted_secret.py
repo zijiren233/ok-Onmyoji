@@ -169,6 +169,52 @@ class ClusterClueRowsTest(unittest.TestCase):
 
 
 @_requires_ok
+class ListLockedMysteryPrecheckTest(unittest.TestCase):
+    """列表级未解锁神秘妖怪预判：描述=线索 + 进度 0/N 双条件（进度 0 时详情必无
+    地点/推荐行，实机 18:33 帧几何）；进度≥1 或读不到不预判（fail-open 点进兜底）。"""
+
+    SLOT = (0.07, 0.30, 0.28, 0.60)   # CARD_ROWS[1]
+
+    def _task(self, texts):
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.frame = FakeFrame()
+        task.texts = list(texts)
+        return task
+
+    def test_locked_mystery_skipped_at_list(self):
+        """线索描述 + 进度 0/6 → True，列表级跳过不点进（实机 18:33 帧位置）。"""
+        task = self._task([
+            (0.19, 0.645, '线索：锤/钉耙/剑'),
+            (0.19, 0.674, '0/6'),
+        ])
+        self.assertTrue(task._locked_mystery_precheck(self.SLOT))
+
+    def test_unlocked_mystery_progress_positive_not_precheck(self):
+        """线索描述但进度 2/6（已解锁，可能带推荐秘闻）→ False 照常点进。"""
+        task = self._task([
+            (0.19, 0.645, '线索：锤/钉耙/剑'),
+            (0.19, 0.674, '2/6'),
+        ])
+        self.assertFalse(task._locked_mystery_precheck(self.SLOT))
+
+    def test_normal_card_not_precheck(self):
+        """普通卡描述「击败N个X」+ 进度 0/1 → False 照常点进（碎片行）。"""
+        task = self._task([
+            (0.399, 0.645, '击败1个青蛙瓷器'),
+            (0.399, 0.673, '0/1'),
+        ])
+        self.assertFalse(task._locked_mystery_precheck((0.31, 0.30, 0.49, 0.60)))
+
+    def test_unreadable_progress_fails_open(self):
+        """线索描述但进度读不到 → False 不预判（点进详情走单帧识别兜底）。"""
+        task = self._task([(0.19, 0.645, '线索：锤/钉耙/剑')])
+        self.assertFalse(task._locked_mystery_precheck(self.SLOT))
+
+
+@_requires_ok
 class SecretRecommendedBattleTest(unittest.TestCase):
     """秘闻推荐流程：验页/连打/退出与各失败分支。"""
 
