@@ -18,9 +18,9 @@ class GameEventsBattleTask(BaseBattleTask):
 每日首次进入会自动领取归席补给（获得奖励弹窗自动点掉、补给页自动关闭），无需手动领票。
 **牌中幻境不支持**。请消除活动弹窗。
 ## 要点
-- **队伍预设**：配置「队伍名」后才进页内「队伍预设」面板按名选队（点卡片即出战，
-  面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；不配置队伍名则
-  不替换队伍，直接锁定当前阵容开打。
+- **队伍预设**：「预设换队」开启且配置「队伍名」时才进页内「队伍预设」面板按名选队
+  （点卡片即出战，面板无独立出战按钮；「分组名」可选，留空用面板当前选中分组）；
+  开关关闭或未配置队伍名则不替换队伍，直接锁定当前阵容开打。
 - **次数判定**：奖励预览「剩余N次」优先、顶部票药丸数字兜底；「最多场数」配置
   与剩余次数取小值。两处都读不到且未配置次数时留证结束任务，不盲目硬打。
 - **体力不足**：挑战被游戏体力不足提示挡下时，门禁自动关弹窗并按已胜场数干净
@@ -31,10 +31,10 @@ class GameEventsBattleTask(BaseBattleTask):
         ("step", "回主页 → 庭院蓝鸟活动入口图标（动态图标，单模板+圆内蒙版跨相位匹配）"),
         ("step", "每日首进自动领票：获得奖励弹窗点掉 → 归席补给页关 X（平日零动作）"),
         ("step", "活动主界面 → 点「罪狱试炼」卡片进试炼页"),
-        ("dec", "配置了「队伍名」?", [
+        ("dec", "「预设换队」开且配置了「队伍名」?", [
             ("是", [("step", "「队伍预设」面板选分组、按队伍名选队（点卡片即出战）",
                      "失败直接结束任务")]),
-            ("否", [("step", "不替换队伍")]),
+            ("否", [("step", "不替换队伍，锁定当前阵容开打")]),
         ]),
         ("step", "读剩余次数（奖励预览行优先，票药丸兜底）→ 每轮重锁阵容"),
         ("loop", "战斗循环（剩余次数与最多场数取小值）", [
@@ -93,12 +93,16 @@ class GameEventsBattleTask(BaseBattleTask):
         self.config_description["BattleTime"] = (
             "单场战斗的超时时间，默认 300 秒；打得更慢可调大，超时按该场超时记账并结束任务")
         self.default_config.update({
+            "Preset Enable": True,
             "Group Name": "",
             "Team Name": "",
         })
         self.config_description.update({
+            "Preset Enable": "预设换队总开关：开启且填了「队伍名」时，进试炼页在底部「队伍预设」面板按队伍名"
+                             "选队（点卡片即出战，同时替换御魂和队伍），换队失败结束任务；关闭或未填队伍名"
+                             "则始终用当前锁定阵容开打。默认开启（历史行为：填了队伍名即换队）",
             "Group Name": "队伍预设面板的分组名（如「默认分组」），留空用面板当前选中的分组",
-            "Team Name": "队伍预设的队伍名；留空则不替换队伍，直接锁定当前阵容开打",
+            "Team Name": "队伍预设的队伍名；留空或关闭「预设换队」则不替换队伍，直接锁定当前阵容开打",
         })
         # 旧版两段式（古迹演武/刹那试炼）配置由 globals 迁移清单统一清除
 
@@ -252,7 +256,7 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_info(f"剩余次数 {tickets if tickets >= 0 else '未知'}，本次最多打 {limit} 场")
 
             self.info_set("步骤", "罪狱试炼准备")
-            team_name = str(self.config.get("Team Name") or "").strip()
+            team_name = self._preset_swap_team()   # 开关+空名双门：None=不换队按当前阵容
             if team_name:
                 self.info_set("步骤", "队伍预设")
                 # 本面板点卡片即出战（无独立出战按钮）：go_box=None + 面板提示文案作开启判据；
@@ -266,7 +270,7 @@ class GameEventsBattleTask(BaseBattleTask):
                     self.log_warning("队伍预设替换失败，结束活动爬塔")
                     return False
             else:
-                self.log_info("未配置队伍名，不替换队伍，直接锁定阵容")
+                self.log_info("预设换队未开启或未填队伍名，不替换队伍，直接锁定阵容")
 
             cleared = 0
             lose_streak = 0

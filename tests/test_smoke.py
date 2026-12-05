@@ -376,11 +376,13 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             self.assertIn("Team Name", keys(t), f"{cls.__name__} 缺少 Team Name")
             self.assertNotIn("Group Name", keys(t), f"{cls.__name__} 不应声明 Group Name")
 
-        # 活动爬塔（罪狱试炼单副本）：页内「队伍预设」分组名+队伍名，无独立 Preset Enable 开关
+        # 活动爬塔（罪狱试炼单副本）：页内「队伍预设」分组名+队伍名+预设换队开关
+        # （2026-12 定版：开关+空名双门统一，默认 True 保留历史「填名即换队」行为）
         t = GameEventsBattleTask(_stub_executor(), None)
         self.assertIn("Team Name", keys(t))
         self.assertIn("Group Name", keys(t))
-        self.assertNotIn("Preset Enable", keys(t))
+        self.assertIn("Preset Enable", keys(t))
+        self.assertIn("Preset Enable", t.config_description)
         self.assertNotIn("Relic Team", keys(t))
         self.assertNotIn("Instant Team", keys(t))
         self.assertNotIn("ApMode", keys(t))

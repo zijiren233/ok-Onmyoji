@@ -39,6 +39,7 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
     from src.tasks.BaseBattleTask import BaseBattleTask
+    from src.tasks.GameEventsBattleTask import GameEventsBattleTask
     from src.tasks.WantedQuestsTask import WantedQuestsTask
     from tests.test_team_hub import FakeFrame, FakePrimitives
 
@@ -299,12 +300,12 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         self.assertTrue(task2._apply_preset_souls())
 
     def test_wanted_run_secret_souls_fail_ends_task(self):
-        """悬赏 run()：秘闻队伍名填了但套御魂失败 → 任务失败，不进列表页。"""
+        """悬赏 run()：预设换队开+秘闻队伍名填了但套御魂失败 → 任务失败，不进列表页。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
         task = FakeWanted()
-        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": False}
+        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": True}
         task._humanize_reset = lambda: None
         task.in_home_and_back = lambda: None
         task.soul_calls = []
@@ -323,7 +324,7 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
             frame = None
 
         task = FakeWanted()
-        task.config = {"Secret Team Name": "", "Preset Enable": False}
+        task.config = {"Secret Team Name": "", "Preset Enable": True}
         task._humanize_reset = lambda: None
         task.in_home_and_back = lambda: None
         task.soul_calls = []
@@ -333,6 +334,37 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         task.log_summary = lambda *a, **k: None
         self.assertTrue(task.run())
         self.assertEqual(task.soul_calls, [])
+
+    def test_wanted_run_switch_off_skips_secret_souls(self):
+        """悬赏 run()：预设换队关 → 即使填了秘闻队伍名也不换队（开关+空名双门）。"""
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": False}
+        task._humanize_reset = lambda: None
+        task.in_home_and_back = lambda: None
+        task.soul_calls = []
+        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
+        task.wanted_page = lambda: True
+        task.wanted_battle = lambda: True
+        task.log_summary = lambda *a, **k: None
+        self.assertTrue(task.run())
+        self.assertEqual(task.soul_calls, [])
+
+    def test_gameevents_switch_gates_panel_swap(self):
+        """爬塔（默认开关开）：开关+空名双门经 _preset_swap_team 统一生效。"""
+        class FakeEvents(FakePrimitives, GameEventsBattleTask):
+            frame = None
+
+        task = FakeEvents()
+        task.config = {"Preset Enable": True, "Team Name": "爬塔队", "Group Name": ""}
+        self.assertEqual(task._preset_swap_team(), "爬塔队")
+        task.config["Preset Enable"] = False
+        self.assertIsNone(task._preset_swap_team())
+        task.config["Team Name"] = ""
+        task.config["Preset Enable"] = True
+        self.assertIsNone(task._preset_swap_team())
 
 
 if __name__ == '__main__':
