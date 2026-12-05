@@ -1,8 +1,8 @@
-"""滚动条滑块识别、列表回顶 helper 与「今日已打完」toast 兜底单测（2026-12）。
+"""滚动条滑块识别、列表回顶 helper 与「今日已打完」toast 兜底单测。
 
 不启动窗口、不连接游戏：滑块判定用合成帧复现 239-258 批次实测几何
 （式神录预设列表/御魂页面板/战斗准备面板的 strip/track 三态），
-toast 用 14-47-49 实拍文案与槽位，断言：
+toast 用实测文案与槽位，断言：
 - _scrollbar_thumb_ratio：滑块在轨道上/中/下的比例判定与阈值余量，无滑块 None；
 - _detect_scrollbar_thumb：两帧差分自适应定位滑块（无标定几何通用），
   御魂页布局下滑块条当选、行尾图标列/行块淘汰；
@@ -69,7 +69,7 @@ ICON_COL = (0.74, 0.79)                  # 行尾图标列（多段亮块，应�
 def _panel_frame(thumb_y0, thumb_y1, rows_shift=0.0):
     """合成「列表面板」两帧之一：暗底 + 行区内移动行块（亮度 120）+ 行尾三图标
     （0.03 高亮块 ×3，随 rows_shift 平移）+ 滑块条内亮滑块。行块/图标只画在
-    list_box 内，滑块条在右缘带内——复现御魂页 243-245 实拍布局。"""
+    list_box 内，滑块条在右缘带内——复现御魂页 实测布局。"""
     frame = np.full((1080, 1920, 3), 18, dtype=np.uint8)
     rx0, rx1 = int(LIST_BOX[0] * 1920), int(0.68 * 1920)
     for i in range(4):   # 四行行块（高 0.12×1080=130px > 段高上限，且不在带内）
@@ -206,7 +206,7 @@ class SwipeListToTopTest(unittest.TestCase):
 
 @_requires_ok
 class ScanRoundsConfigTest(unittest.TestCase):
-    """全局「翻页上限」配置（2026-12 用户定版默认 15）：_scan_rounds 读取与钳位、
+    """全局「翻页上限」配置（默认 15）：_scan_rounds 读取与钳位、
     helper 默认预算跟随配置（文本恒变化时不触 stale，翻满配置轮数）。"""
 
     def test_scan_rounds_read_and_clamp(self):
@@ -239,7 +239,7 @@ class ScanRoundsConfigTest(unittest.TestCase):
 
 @_requires_ok
 class AutoScrollbarDetectTest(unittest.TestCase):
-    """自适应滑块定位（2026-12 用户定版「其余列表通用滑块方式，不每页要截图」）：
+    """自适应滑块定位（「其余列表通用滑块方式，不每页要截图」）：
     两帧差分在列表右缘带内找「双帧唯一紧凑亮段」的细条，行尾图标列/行块淘汰。"""
 
     def _detect(self, prev, cur, list_box=LIST_BOX):
@@ -347,7 +347,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
 
     def test_riding_band_finds_hex_thumb(self):
         """跨骑带：六边形滑块紧贴/跨骑行区右缘（地域鬼王页 0.883-0.897 vs 右缘
-        0.90，247-255 实拍）——带左扩 0.05 后命中；行区文字列（全高超限段）淘汰。"""
+        0.90，247-255 实测）——带左扩 0.05 后命中；行区文字列（全高超限段）淘汰。"""
         t = _make_task(GoldYoukaiTask)
         box = (0.55, 0.22, 0.90, 0.84)        # 地域鬼王行区右缘 0.90
 
@@ -382,7 +382,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
 
     def test_box_object_normalized_not_crash(self):
         """误传 ok Box 对象（绝对像素、无下标）→ 防御归一化为 tuple，不崩任务
-        （审计 4a：self.B() 返回值传入 list_box 曾 TypeError）。"""
+        （：self.B() 返回值传入 list_box 曾 TypeError）。"""
         t = _make_task(GoldYoukaiTask)
 
         class FakeBox(object):
@@ -416,14 +416,14 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
 
 @_requires_ok
 class AttemptsToastVetoTest(unittest.TestCase):
-    """「今日已打完」toast 兜底（14-47-49 实拍）：auto_match 快速失败 + 御魂任务不误伤。"""
+    """「今日已打完」toast 兜底（实测）：auto_match 快速失败 + 御魂任务不误伤。"""
 
     def _gold_with_toast(self):
         t = _make_task(GoldYoukaiTask, UserStatus='自动匹配')
         t.open_hub = lambda: True
         t.select_target = lambda item, sub=None: True
         t.add_text(0.617, 0.869, '自动匹配')                       # 匹配按钮在位
-        t.add_text(0.501, 0.331, '你还需要9小时12分钟才可以再次进入')  # 14-47-49 实拍
+        t.add_text(0.501, 0.331, '你还需要9小时12分钟才可以再次进入')  # 实测
         return t
 
     def test_toast_veto_fast_fails_match(self):
@@ -452,7 +452,7 @@ class AttemptsToastVetoTest(unittest.TestCase):
 
 @_requires_ok
 class AttemptsWordingLockTest(unittest.TestCase):
-    """挑战次数口径（用户实测定版）：超出上限=游戏不允许进入+脚本自动检测停止。"""
+    """挑战次数口径（实测定版）：超出上限=游戏不允许进入+脚本自动检测停止。"""
 
     def test_daily_cap_wording(self):
         for cls in (GoldYoukaiTask, ExperienceYoukaiTask, SekijiTask, NianBeastTask):

@@ -1,4 +1,4 @@
-"""组队身份分流与匹配消费桩单测（2026-12 定版：组队入口配置删除，匹配并入身份）。
+"""组队身份分流与匹配消费桩单测（组队入口配置删除，匹配并入身份）。
 
 不启动窗口、不截图、不连接游戏：用可编程 Fake 桩复现素材实测状态
 （155/163/165/166/188/189/190/191/114 的 OCR 中心与文案），断言：
@@ -108,7 +108,7 @@ class MroCompatTest(unittest.TestCase):
 
 @_requires_ok
 class EntryConfigRemovedTest(unittest.TestCase):
-    """2026-12 定版：组队入口/组队方式配置在全部组队任务中删除。"""
+    """组队入口/组队方式配置在全部组队任务中删除。"""
 
     def test_team_entry_gone_everywhere(self):
         for cls in (SoulZonesTask, AwakeTask, ExperienceYoukaiTask, GoldYoukaiTask):
@@ -232,7 +232,7 @@ class SoulZonesIdentityTest(unittest.TestCase):
         self.assertNotIn('SCENE_SENTINEL', calls)
         self.assertIn('wait_start', calls)
         self.assertIn('battle', calls)
-        self.assertNotIn('member_battle', calls)   # 不再复用队员骨架（2026-12 连战循环定版）
+        self.assertNotIn('member_battle', calls)   # 不再复用队员骨架（连战循环定版）
         self.assertFalse(t._hub_matched)  # 标志在 leader_battle 消费复位
 
     def test_leader_battle_scene_path_untouched(self):
@@ -449,7 +449,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         self.assertIn(('ocr', '创建'), t.clicks)
 
     def test_hub_create_dialog_unchecked_private_fails_without_frame(self):
-        """无 ✅ 前缀 + 无帧像素可判 → 补点后仍不通过 → 失败留证（未勾态无实拍）。"""
+        """无 ✅ 前缀 + 无帧像素可判 → 补点后仍不通过 → 失败留证（未勾态未实测）。"""
         t = self._youkai_task(ExperienceYoukaiTask)
         t.frame = None
         t.add_text(0.499, 0.254, '创建队伍')
@@ -477,7 +477,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         self.assertTrue(t._hub_match_room())
         # 匹配链由组件全程完成（内部自做 open_hub/select_target）：任务侧一次导航都不做
         self.assertEqual(seq[0], ('auto_match', '金币妖怪', None, 120))
-        # on_selected 挂大厅角标否决钩子（2026-12 幂等定版，选中后点匹配前复核）
+        # on_selected 挂大厅角标否决钩子（幂等定版，选中后点匹配前复核）
         self.assertIsNotNone(seq[1][1])
 
     def test_matched_battle_loop_member_semantics(self):
@@ -511,7 +511,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         self.assertEqual(len(rooms), 2)   # 房主不开打触发一次重配（不再直接失败）
 
     def test_matched_battle_loop_rematches_after_room_dissolved(self):
-        """打完一场房间即散：回主页重新匹配继续下一场（2026-12 定版：散房不再收工）。"""
+        """打完一场房间即散：回主页重新匹配继续下一场（散房不再收工）。"""
         t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配', **{'AttackNumber': 0})
         t.add_text(0.122, 0.057, '协战队伍')   # 初始在房
         t.add_text(0.06, 0.93, '预设')         # 开打信号常驻（每轮立刻可读）

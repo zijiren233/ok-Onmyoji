@@ -39,7 +39,7 @@ class MatchedRoomBattleMixin:
     _round_entered = False
 
     def _matched_room_battle(self, match):
-        """匹配连战循环（2026-12 人体工学定版）：房主不开打、打完房间散都不再是
+        """匹配连战循环（人体工学定版）：房主不开打、打完房间散都不再是
         任务失败——退房/回主页后重新匹配，直至 次数/时限/体力 兜底；只有「匹配」
         本身失败（横幅超时/页面异常）才按任务失败收场。游戏机制背书：未开战的
         组队退出无 CD 无惩罚（石距官方口径），同类 OAS 金币妖怪亦「等不满员照常
@@ -56,7 +56,7 @@ class MatchedRoomBattleMixin:
             if not self._still_in_room() and not self._rejoin_matched_room(match):
                 if getattr(self, '_attempts_exhausted', False):
                     # 匹配被入场幂等否决（大厅角标=今日已打完）：按完成收工
-                    # （2026-12 定版收工恒 PASS 口径），标记消费复位
+                    # （收工恒 PASS 口径），标记消费复位
                     self._attempts_exhausted = False
                     self.log_warning("今日次数已用完，匹配收工", notify=True)
                     break
@@ -64,7 +64,7 @@ class MatchedRoomBattleMixin:
             if not self._matched_round():
                 if self._still_in_room():
                     # 挑战/准备页等不到且房间仍在=房主未开打（本方非队长位）：
-                    # 退房重新匹配，不按失败收场（2026-12 定版）
+                    # 退房重新匹配，不按失败收场
                     self.log_warning("房主未开打（房间仍在），退房重新匹配")
                     self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
                     self.in_home_and_back()
@@ -133,7 +133,7 @@ class MatchedRoomBattleMixin:
 
     def _exit_matched_room(self):
         """匹配流程收尾：仍在房间则 Back → 确认弹窗，再统一回主页。打满/体力收工=
-        任务完成（2026-12 定版）：回主页失败不再把已完成场次翻成 FAIL，恒返回 True
+        任务完成：回主页失败不再把已完成场次翻成 FAIL，恒返回 True
         （下轮任务入口 in_home_and_back 还会再兜一次）。"""
         if self._still_in_room():
             self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))

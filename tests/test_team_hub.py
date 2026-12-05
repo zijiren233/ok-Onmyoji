@@ -3,7 +3,7 @@
 不启动窗口、不截图、不连接游戏：组件方法只用框架原语，测试用可编程 Fake 桩
 复现素材实测状态（155/156/158/159/164-167/170/174/176 的 OCR 中心与文案），
 交互机制（二级收起两段点击、预选继承校验、权限复核、滚动到底保守失败）按
-用户实测定论断言。需 ok-script 框架环境运行（缺失时整模块跳过）：
+实测定论断言。需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
 """
@@ -231,7 +231,7 @@ class TeamHubSelectTargetTest(unittest.TestCase):
         self.assertEqual(len([c for c in task.clicks if c == ('box', '御魂')]), 1)
 
     def test_first_click_only_collapses_other_submenu(self):
-        """用户实测机制：别的项二级展开时首击只收起，复核失败后二击才选中（164→167）。"""
+        """实测机制：别的项二级展开时首击只收起，复核失败后二击才选中。"""
         task = self._task()
         set_title(task, '觉醒业火轮拾层')  # 167 实测：收起态标题仍是旧目标
         clicks = []
@@ -319,7 +319,7 @@ class TeamHubSelectTargetTest(unittest.TestCase):
         self.assertTrue(any('选不中目标金币妖怪' in s for s in task2.snapshots))
 
     def test_collapse_clicks_selected_item_from_title(self):
-        """滚动前的收起尝试：标题『御魂悲鸣』前缀匹配左列「御魂」→ 点它收起（用户实测口径）。"""
+        """滚动前的收起尝试：标题『御魂悲鸣』前缀匹配左列「御魂」→ 点它收起（实测口径）。"""
         task = self._task()
         set_title(task, '御魂悲鸣')
         task.remove_text('御魂')          # 158 滚动态：全部已滚出、御魂移到上部
@@ -458,7 +458,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
         self.assertNotIn(('ocr', '取消'), task.clicks)
 
     def test_private_recheck_clicks_when_not_checked(self):
-        """OCR 无 ✅ 前缀=未勾 → 补点一次后复核通过（未勾态本身无实拍，NEEDS LIVE）。"""
+        """OCR 无 ✅ 前缀=未勾 → 补点一次后复核通过（未勾态本身未实测，NEEDS LIVE）。"""
         task = _make_fake(TeamHubNavigator)
         task.add_text(0.837, 0.868, '创建队伍')
         checked = []
@@ -590,7 +590,7 @@ class SoulZonesHubPilotTest(unittest.TestCase):
 
     def test_config_ownership_and_default(self):
         t = self._task()
-        self.assertNotIn('Team Entry', t.default_config)  # 2026-12 定版：入口配置已删
+        self.assertNotIn('Team Entry', t.default_config)  # 入口配置已删
         self.assertIn('自动匹配', t.config_type['UserStatus']['options'])
         self.assertFalse(t._hub_room_ready)
         self.assertFalse(t._hub_matched)

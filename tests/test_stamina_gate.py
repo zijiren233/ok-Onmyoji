@@ -1,6 +1,6 @@
 """体力不足门禁（HomeNavMixin._stamina_gate/_coop_gate 第四类弹窗）单测。
 
-用 FakePrimitives 桩复现 8 场景实拍（audit_out/stamina/）的弹窗关键文本，
+用 FakePrimitives 桩复现 8 场景实测的弹窗关键文本，
 断言：购买体力弹窗只关右上 X 不碰 60 勾玉购买钮、体力补给商城关自己的 X、
 瞬时「体力不足」toast 只置标记不盲点、2 秒节流与推送限频、耗尽标记窗口语义、
 干净收尾返回 True；含爬塔战斗循环 res==3 收场接线（体力标记=干净收工 True，

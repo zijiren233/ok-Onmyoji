@@ -3,8 +3,8 @@
 不启动窗口、不截图、不连接游戏：用可编程 Fake 桩复现素材实测状态
 （154 底栏 → 186 石距大厅四钮位 / 187 年兽三钮位 / 155 全部态无匹配钮 /
 190 主页匹配横幅 / 193 协战房间标题），交互语义（秒匹配竞态、横幅消失宽限、
-超时点 X 取消、石距自动轮换旋钮白/蓝占比、配置归属与路由）按素材实拍与
-用户实测定论断言。需 ok-script 框架环境运行（缺失时整模块跳过）：
+超时点 X 取消、石距自动轮换旋钮白/蓝占比、配置归属与路由）按素材实测与
+实测定论断言。需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
 """
@@ -217,7 +217,7 @@ class SekijiTaskTest(unittest.TestCase):
         return t
 
     def test_config_ownership(self):
-        """2026-12 定版：组队方式/入口配置删除，匹配并入 UserStatus（队长/自动匹配）。"""
+        """组队方式/入口配置删除，匹配并入 UserStatus（队长/自动匹配）。"""
         t = self._task()
         self.assertNotIn('Team Mode', t.default_config)
         self.assertNotIn('Team Entry', t.default_config)
@@ -299,7 +299,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertEqual(clicked, [])
 
     def test_hub_fail_fails_dungeon_page(self):
-        """大厅建队失败即败（2026-12 定版场景路已删除，无回落）。"""
+        """大厅建队失败即败（场景路已删除，无回落）。"""
         t = self._task()
         t.open_buff = lambda selected: False
         t.open_hub = lambda: False
@@ -347,7 +347,7 @@ class SekijiTaskTest(unittest.TestCase):
         t2._matched_room_battle = lambda match: (captured2.__setitem__('match', match), True)[1]
         self.assertTrue(t2._run_impl())
         captured2['match']()
-        # on_selected 恒挂合并钩子（2026-12 幂等定版）：轮换（按需）+ 大厅角标否决，
+        # on_selected 恒挂合并钩子（幂等定版）：轮换（按需）+ 大厅角标否决，
         # 轮换关闭时钩子仍在（只做角标复核）
         self.assertIsNotNone(calls2['on_selected'])
 

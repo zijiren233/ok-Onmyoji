@@ -290,7 +290,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                      "switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
             self.assertFalse(hasattr(t, gone), f"{gone} 应已删除")
 
-        # 空名=不换队跳过（2026-12 定版，爬塔先例推广）；开关关闭返回 False 是
+        # 空名=不换队跳过（，爬塔先例推广）；开关关闭返回 False 是
         # 调用方先判开关的历史口径（现有调用点都在开关门禁内）
         t.config = {"Preset Enable": True, "Team Name": ""}
         t.soul_calls = []
@@ -305,7 +305,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         """self.ocr() 只支持框架签名 kwargs（无 raise_if_not_found/time_out，只有 wait_ocr 有）。
 
         突破页预设换队的 panel_open 曾误传 raise_if_not_found，运行到即 TypeError
-        直接终止任务（2026-12-03 实机踩雷）；本守卫静态扫描全 src 防复发。"""
+        直接终止任务（实机踩雷）；本守卫静态扫描全 src 防复发。"""
         import re
         src_dir = os.path.join(REPO_ROOT, "src")
         call_re = re.compile(r"self\.ocr\((?:[^()]|\([^()]*\))*?\)")
@@ -324,7 +324,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertEqual(bad, [], f"self.ocr() 传了不支持的参数: {bad}")
 
     def test_preset_config_ownership_matches_scenario(self):
-        """预设配置归属契约：面板类与式神录御魂类任务都含分组键（2026-12 起御魂应用也按分组定位），不换队任务无预设键。"""
+        """预设配置归属契约：面板类与式神录御魂类任务都含分组键（起御魂应用也按分组定位），不换队任务无预设键。"""
         from src.tasks.AreaBossTask import AreaBossTask
         from src.tasks.AwakeTask import AwakeTask
         from src.tasks.BondlingTask import BondlingTask
@@ -371,7 +371,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertNotIn(key, keys(t), f"{cls.__name__} 未接入不应声明 {key}")
                 self.assertNotIn(key, t.config_description, f"{cls.__name__} 未接入不应声明 {key} 描述")
 
-        # 式神录御魂类：开关 + 队伍名 + 分组名（2026-12 定版：御魂应用也按分组名定位，
+        # 式神录御魂类：开关 + 队伍名 + 分组名（御魂应用也按分组名定位，
         # 跨分组自动搜索已删除；石距此前裁掉的 Group Name 一并恢复）
         from src.tasks.SekijiTask import SekijiTask
         souls_tasks = (DuelTask, GoldYoukaiTask, ExperienceYoukaiTask, SekijiTask)
@@ -410,7 +410,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             self.assertIn(key, t.config_description, f"WantedQuestsTask 缺少 {key} 描述")
 
         # 活动爬塔（罪狱试炼单副本）：页内「队伍预设」分组名+队伍名+预设换队开关
-        # （2026-12 定版：开关+空名双门统一，默认 True 保留历史「填名即换队」行为）
+        # （开关+空名双门统一，默认 True 保留历史「填名即换队」行为）
         t = GameEventsBattleTask(_stub_executor(), None)
         self.assertIn("Team Name", keys(t))
         self.assertIn("Group Name", keys(t))

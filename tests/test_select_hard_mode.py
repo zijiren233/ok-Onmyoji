@@ -1,6 +1,6 @@
 """select_hard_mode 困难选中态判定与防吞点击单测。
 
-色占比判定（选中 ≈0.32 / 未选中 =0.000，203/204 双态实拍 ×三档分辨率）：
+色占比判定（选中 ≈0.32 / 未选中 =0.000，双态实测 ×三档分辨率）：
 已选中跳过点击省一步；点击生效复验通过；点击被吞补点一次；补点仍不生效
 按 False 结束（堵「静默打普通 28」缺口）。需 ok-script 框架环境运行：
 
@@ -47,7 +47,7 @@ class SelectHardModeTest(unittest.TestCase):
         task = FakeExplore()
         task.hard_selected = False
         task.texts = [(0.07, 0.38, '困难')] if with_tab else []
-        # 色占比桩：选中 0.32（实拍量级）/ 未选中 0.0
+        # 色占比桩：选中 0.32（实测量级）/ 未选中 0.0
         task.calculate_color_percentage = lambda color, box: 0.32 if task.hard_selected else 0.0
 
         def _on_click(kind, key):

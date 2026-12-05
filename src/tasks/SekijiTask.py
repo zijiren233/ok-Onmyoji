@@ -37,7 +37,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     与御魂/真蛇流程的差异通过类属性与钩子覆写表达：
     - 身份（UserStatus）：队长=大厅左列选石距建队+邀请好友（186 实证创建可用，
-      2026-12 定版组队入口配置删除、建队一律走大厅）；自动匹配=底行「自动匹配」
+      组队入口配置删除、建队一律走大厅）；自动匹配=底行「自动匹配」
       → 回主页等匹配横幅（190）→ 进房直接开打（无邀请）——匹配并入身份配置；
     - 自动轮换（Auto Rotation）：大厅石距页「自动轮换」开关（186/192），失败容忍；
     - 石距必须多人（用户机制口径）：单人/队员模式不可用，不提供该选项；
@@ -74,9 +74,9 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     README = """## 任务说明
 石距（妖气首领）：身份「队长」建队邀请好友、「自动匹配」匹配路人两种玩法；
 战斗循环/邀请/结算复用组队骨架。石距必须多人挑战，不支持单人/队员模式。
-周末（周六/周日，官方介绍 233）石距副本变为愤怒的石距副本：大厅左列项名随之
+周末（周六/周日，官方介绍）石距副本变为愤怒的石距副本：大厅左列项名随之
 变为「愤怒的石距」，脚本按子串匹配（石距 ⊂ 愤怒的石距）天然兼容，无需配置
-（222/226/227 实拍）；周末消耗 45 体力、次数储存上限 1 次（232/233 官方口径）。
+（实测）；周末消耗 45 体力、次数储存上限 1 次（官方口径）。
 ## 要点
 - 身份=队长（默认）：组队大厅左列选「石距」→ 点「创建队伍」（227 实测弹窗为
   两列版式：权限三选+等级，无预选行无取消钮，蓝勾像素复核后直接创建）→
@@ -86,9 +86,9 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
   （190；愤怒的石距横幅 229 实测同框）→ 匹配成功自动进房开打；等待超时
   （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
 - 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
-  0:00 和 12:00 各恢复 1 次（官方介绍 232/233），默认按当日玩法自动设置打满。
-- 入场幂等（2026-12 用户定版：开局不绕探索页）：两条身份共用大厅左列倒计时
-  角标判据（237 零态实拍「N时M分」小签，周末=愤怒的石距子串兼容）：队长建队路
+  0:00 和 12:00 各恢复 1 次（官方介绍），默认按当日玩法自动设置打满。
+- 入场幂等：两条身份共用大厅左列倒计时
+  角标判据（零态实测「N时M分」小签，周末=愤怒的石距子串兼容）：队长建队路
   选中后复核、自动匹配路在 on_selected 钩子复核（轮换开关同钩），角标可见=
   今日已打完，按完成收工不空建队/匹配。探索遭遇卡的「剩余挑战次数」判据几何
   已实测留档（素材库 README），主流程不再绕卡页。
@@ -96,7 +96,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
   下轮重新等）；自动匹配等首个队友入房后开打（队长位点「挑战」，成员位跟随），
-  房主不开打/打完散房会自动退房重新匹配，直到次数/时限/体力兜底（2026-12 定版）。
+  房主不开打/打完散房会自动退房重新匹配，直到次数/时限/体力兜底。
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
   处理谁；第二场起自动重新上锁。"""
     FLOW_CHART = [
@@ -144,7 +144,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         self.description = ("石距（妖气首领）组队挂机：队长大厅建队邀请好友，或以「自动匹配」"
                             "身份匹配路人（周末自动为愤怒的石距），支持自动轮换开关")
         # 石距必须多人：单人/队员模式不可用，UserStatus 仅提供 队长/自动匹配（匹配并入
-        # 身份，2026-12 定版）；分组名保留（式神录套御魂按其定位分组）；多人玩法 Humanize
+        # 身份）；分组名保留（式神录套御魂按其定位分组）；多人玩法 Humanize
         # 恒禁用（TEAM_SESSION=True 时 humanize_allowed 恒 False，「Humanize Enable」
         # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
@@ -183,14 +183,14 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     @staticmethod
     def _is_weekend():
-        """周末（周六/周日）=愤怒的石距窗口（官方介绍 232/233：石距副本仅周一~周五、
+        """周末（周六/周日）=愤怒的石距窗口（官方介绍：石距副本仅周一~周五、
         愤怒的石距副本仅周六~日）；默认次数与入场幂等检查共用此单源。"""
         return datetime.datetime.now().weekday() >= 5
 
     def _matched_selected_hook(self):
         """匹配路选中后合并钩子（点「自动匹配」前）：自动轮换（按需，开启失败
         容忍不中断）+ 大厅角标幂等否决（置位标记由 auto_match 复核后中止匹配、
-        _matched_room_battle 消费按完成收工，2026-12 幂等定版）。"""
+        _matched_room_battle 消费按完成收工，幂等定版）。"""
         if self.config.get("Auto Rotation"):
             self._toggle_hub_rotation()
         self._hub_badge_veto("石距")
@@ -208,7 +208,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
             else:
                 self.log_info("not open buff")
             # 匹配连战循环归 _matched_room_battle：房主不开打/散房的退房重配由其
-            # 内循环处理（2026-12 定版），匹配本身失败才任务失败；on_selected 合并
+            # 内循环处理，匹配本身失败才任务失败；on_selected 合并
             # 钩子=自动轮换（按需、失败容忍）+ 大厅角标幂等否决（与建队路同判据）
             return bool(self._matched_room_battle(
                 match=lambda: self.auto_match("石距", on_selected=self._matched_selected_hook)))
@@ -234,7 +234,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     # ---------- 差异钩子 ----------
 
     def dungeon_page(self):
-        """基类导航钩子：进石距协战房间并完成建队（2026-12 定版建队一律走大厅）：
+        """基类导航钩子：进石距协战房间并完成建队（建队一律走大厅）：
         庭院开加成 → 底栏「组队」→ 左列选石距 →（按需）自动轮换 → 创建队伍。
         任一步失败即 False（失败即败口径；此时仍在庭院/大厅，由基类统一收尾）。"""
         if self.open_buff(self.config.get("Buff Enable", [])):
@@ -246,7 +246,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         if not self.select_target("石距"):
             return False
         if self._hub_badge_veto("石距"):
-            # 大厅左列倒计时角标（13-57-19 零态实拍，周末=愤怒的石距子串兼容）：
+            # 大厅左列倒计时角标（零态实测，周末=愤怒的石距子串兼容）：
             # 置位标记 False，由 _run_impl 消费后按完成收场
             return False
         if self.config.get("Auto Rotation"):

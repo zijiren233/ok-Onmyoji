@@ -155,7 +155,7 @@ class TeamHubNavigator:
                 continue
             self.click_box(hit, after_sleep=0.8)
             if not self._target_confirmed(item, None):
-                continue  # 首击可能只收起了其他二级（164→167），复核失败就再点
+                continue  # 首击可能只收起了其他二级，复核失败就再点
             if sub_item is None or self._click_sub_item(sub_item):
                 if self._target_confirmed(item, sub_item):
                     return True
@@ -232,7 +232,7 @@ class TeamHubNavigator:
         - on_selected：目标选中后、点匹配按钮前的可选钩子（如石距的大厅「自动轮换」
           开关按钮只在选中石距的大厅页出现；YoukaiCardMixin 的 `_hub_badge_veto`
           角标否决也走这里）。钩子置位 `_attempts_exhausted`（今日已打完）时
-          匹配在此中止返回 False，由调用方循环消费标记按完成收工（2026-12 幂等定版）；
+          匹配在此中止返回 False，由调用方循环消费标记按完成收工（幂等定版）；
         - 横幅出现前先查房间（秒匹配进房的竞态）；横幅消失给 BANNER_GONE_GRACE 秒
           进房动画宽限，宽限内无房间信号按匹配异常中断留证返回 False，不空等超时；
         - 超时取消：点 X → 容错确认弹窗 → 复核横幅消失，失败补点一次
@@ -248,7 +248,7 @@ class TeamHubNavigator:
             return False
         if on_selected is not None:
             on_selected()
-            # 入场幂等否决（2026-12 定版）：钩子置位收工标记=今日已打完，
+            # 入场幂等否决：钩子置位收工标记=今日已打完，
             # 不再点「自动匹配」（标记由调用方循环消费后按完成收工）
             if getattr(self, '_attempts_exhausted', False):
                 self.log_info('入场检查否决匹配（今日次数已用完）')
@@ -351,7 +351,7 @@ class TeamHubNavigator:
 
     def _still_in_room(self):
         """房间存活判据：左上「协战队伍」标题（55/114/191/193 同框实测 conf 1.0）。
-        匹配连战循环的散房判定与建队路收尾共用（2026-12 连战定版单源）。"""
+        匹配连战循环的散房判定与建队路收尾共用（连战定版单源）。"""
         return bool(self.ocr(match=re.compile(self.ROOM_TITLE_PATTERN),
                              box=self.box_of_screen(*self.ROOM_TITLE_BOX)))
 

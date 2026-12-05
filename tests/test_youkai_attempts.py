@@ -1,4 +1,4 @@
-"""入场幂等检查（遭遇卡「剩余挑战次数」）单测（2026-12 定版）。
+"""入场幂等检查（遭遇卡「剩余挑战次数」）单测。
 
 不启动窗口、不截图、不连接游戏：用可编程 Fake 桩复现素材实测状态
 （222/223 遭遇卡「剩余挑战次数」行中心与文案），断言：
@@ -48,7 +48,7 @@ if OK_AVAILABLE:
 
 @_requires_ok
 class HubCooldownBadgeTest(unittest.TestCase):
-    """大厅左列倒计时角标检测（13-57-19 零态实拍：'10时2分' @ 名上方 delta 0.034）。"""
+    """大厅左列倒计时角标检测（零态实测：'10时2分' @ 名上方 delta 0.034）。"""
 
     def _task(self, texts, frame=True):
         t = _make_task(GoldYoukaiTask)
@@ -58,12 +58,12 @@ class HubCooldownBadgeTest(unittest.TestCase):
         return t
 
     def test_badge_detected_zero_state(self):
-        """零态实拍几何：角标 (0.147,0.436) +「经验妖怪」名 (0.199,0.470)。"""
+        """零态实测几何：角标 (0.147,0.436) +「经验妖怪」名 (0.199,0.470)。"""
         t = self._task([(0.147, 0.436, '10时2分'), (0.199, 0.470, '经验妖怪')])
         self.assertTrue(t._hub_item_in_cooldown('经验妖怪'))
 
     def test_no_badge_available_state(self):
-        """可用态（186-189 实拍）：列内只有项名 → False。"""
+        """可用态（实测）：列内只有项名 → False。"""
         t = self._task([(0.199, 0.470, '经验妖怪'), (0.199, 0.572, '金币妖怪')])
         self.assertFalse(t._hub_item_in_cooldown('经验妖怪'))
 
@@ -130,7 +130,7 @@ class HubRoomExhaustedTest(unittest.TestCase):
 
 @_requires_ok
 class RunImplNoDetourTest(unittest.TestCase):
-    """_run_impl 身份派发（2026-12 用户定版：开局不绕探索页，卡检撤出主流程）——
+    """_run_impl 身份派发（开局不绕探索页，卡检撤出主流程）——
     「已打完/冷却」由建队/匹配链内的大厅角标复核兜住
     （HubCooldownBadgeTest/HubRoomExhaustedTest/MatchedBadgeVetoTest）。"""
 
@@ -189,7 +189,7 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         return t
 
     def test_run_impl_no_explore_detour(self):
-        """开局不绕探索页（用户定版撤卡检）：直接 加成→匹配循环。"""
+        """开局不绕探索页：直接 加成→匹配循环。"""
         t = self._task(weekend=True)
         t._matched_room_battle = lambda match=None: t.calls.append('matched') or True
 
@@ -303,7 +303,7 @@ class StaminaQuitBranchTest(unittest.TestCase):
 
 @_requires_ok
 class MatchedBadgeVetoTest(unittest.TestCase):
-    """匹配路角标否决（2026-12 幂等定版）：on_selected 钩子 → auto_match 中止不点
+    """匹配路角标否决（幂等定版）：on_selected 钩子 → auto_match 中止不点
     匹配按钮 → 两条匹配循环消费标记按完成收工。金币/经验/石距/年兽同判据。"""
 
     def _component_fake(self, cls):

@@ -6,7 +6,7 @@
 - 秘闻流程（前往验页 → 连打 ceil(剩余/数量) 场 → 战后挑战回现 → 退出）用可编程
   桩覆盖：连打全成 / 前往失败跳卡 / 中途战败失败收尾 / 战后落点异常接受已打场次 /
   体力门禁收场。
-- 换队空名语义（2026-12 定版）：开关关或队伍名空 = 不换队按当前阵容（B 类
+- 换队空名语义：开关关或队伍名空 = 不换队按当前阵容（B 类
   _preset_swap_team 返回 None；A 类 _apply_preset_souls 返回 True 跳过）；
   填了名应用失败才失败收尾。
 需 ok-script 框架环境运行（缺失时整模块跳过）：
@@ -416,7 +416,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertNotIn(('box', '挑战'), task.clicks)
 
     def test_secret_group_name_passed_to_souls(self):
-        """「秘闻队伍分组名」随套御魂一起下发（2026-12 定版：分组显式定位，不自动跨组）。"""
+        """「秘闻队伍分组名」随套御魂一起下发（分组显式定位，不自动跨组）。"""
         task = self._task_with_souls(True)
         task.config["Secret Group Name"] = "分组2"
         res = task._secret_recommended_battle(dict(self.PICK))
@@ -461,7 +461,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
 @_requires_ok
 class EmptyNameSkipSemanticsTest(unittest.TestCase):
-    """换队空名语义（2026-12 定版）：开关关/队伍名空 = 不换队；填名失败才失败。"""
+    """换队空名语义：开关关/队伍名空 = 不换队；填名失败才失败。"""
 
     def _task(self, preset_enable, team_name=""):
         class FakeBattle(FakePrimitives, BaseBattleTask):
@@ -603,7 +603,7 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
 
 @_requires_ok
 class PresetTabGroupSelectTest(unittest.TestCase):
-    """式神录预设页签分组定位直测（2026-12 定版：分组名显式定位，删除跨分组自动搜索）。"""
+    """式神录预设页签分组定位直测（分组名显式定位，删除跨分组自动搜索）。"""
 
     def _task(self, group="分组2"):
         class FakeBattle(FakePrimitives, BaseBattleTask):
@@ -702,7 +702,7 @@ class ColumnLocateScrollTest(unittest.TestCase):
 
 @_requires_ok
 class ExitSecretPageLandingTest(unittest.TestCase):
-    """副本 X 退出定版链路（2026-12 实跑定版）：必落秘闻列表页 → 主页按钮 → 重进悬赏。"""
+    """副本 X 退出退出链路（实跑验证）：必落秘闻列表页 → 主页按钮 → 重进悬赏。"""
 
     def _task(self, hub_title=True):
         class FakeWanted(FakePrimitives, WantedQuestsTask):

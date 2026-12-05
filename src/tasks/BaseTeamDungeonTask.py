@@ -257,7 +257,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     def _alone_exit(self):
         """单人模式结束：Back → 确定 → Home_Button → 回主页。"""
         self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
-        # 打满/体力收工=任务完成（2026-12 定版）：回主页失败不翻已完成场次的账
+        # 打满/体力收工=任务完成：回主页失败不翻已完成场次的账
         self.in_home_and_back()
         return True
 
@@ -354,7 +354,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             ok = self._invite_one(friend, self.INVITE_SLOT_POINTS[i], self.INVITE_CONFIRM_BOXES[i],
                                   findmode=self.config["FindMode"])
             if not ok:
-                # 邀请失败记缺席照常开战（2026-12 定版）：不再整队失败，
+                # 邀请失败记缺席照常开战：不再整队失败，
                 # 空位开局游戏侧容忍（石距房间「+」空位可开战 193 实测）
                 self.log_warning(f"邀请好友「{friend}」失败，记缺席照常开战")
                 continue
@@ -382,7 +382,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 self._stamina_quit("队长连战")
                 break
-            # 记缺席照常开战（2026-12 定版，OAS「等太久直接开打」同款）：缺席队友
+            # 记缺席照常开战（，OAS「等太久直接开打」同款）：缺席队友
             # 下轮循环会重新等（可能在等待窗口内迟到），空位开局游戏侧容忍
             if not self._wait_teammates_ready(targets):
                 self.log_warning("部分队友未到位，照常开战（记缺席）")
@@ -412,7 +412,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             self.trigger_count += 1
 
         self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
-        # 打满/体力收工=任务完成（2026-12 定版）：回主页失败不再把已完成场次翻成 FAIL
+        # 打满/体力收工=任务完成：回主页失败不再把已完成场次翻成 FAIL
         if self.LEADER_EXIT_HOME_AND_BACK:
             self.in_home_and_back()
         else:
@@ -447,7 +447,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
                 break
             if self.count > 1:
                 # 队伍已散（房主解散/打完散房）：队员收工按完成计，不再空等下一场
-                # 翻车（2026-12 定版）；_still_in_room 仅混入 TeamHubNavigator 的
+                # 翻车；_still_in_room 仅混入 TeamHubNavigator 的
                 # 任务有（真蛇等场景路无此判据，保持原行为）
                 still = getattr(self, '_still_in_room', None)
                 if still is not None and not still():

@@ -12,7 +12,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
     open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
     经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
 
-    身份四分（2026-12 定版：组队入口配置删除，建队一律走组队大厅），
+    身份四分（组队入口配置删除，建队一律走组队大厅），
     子类只声明 HUB_ITEM（组队大厅左列目标项名）：
     - 队长=大厅选 HUB_ITEM 建队（163 两列弹窗实测：无副本/难度列、无「取消」钮，
       与御魂三列 156/159 不同版式）→ 邀请好友，每轮打完回大厅重建；
@@ -129,7 +129,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             self.log_warning("预设御魂应用失败，结束妖气组队")
             return False
 
-        # 入场幂等（2026-12 用户定版：开局不绕探索页）——「已打完/冷却」统一在
+        # 入场幂等——「已打完/冷却」统一在
         # 建队/匹配选中目标后复核大厅左列倒计时角标（_hub_room / _hub_match_room
         # 的 _hub_badge_veto），可见=今日已打完，循环消费后按完成收工
         if status == "队员":
@@ -163,7 +163,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
 
     def youkai_page(self):
         """妖气探索页导航（诊断验证项 VerifyPageYoukai 使用）：进探索 → 底栏「妖气探索」。
-        主流程不再经过本页（2026-12 定版建队一律走组队大厅，队员在探索页等邀请）。"""
+        主流程不再经过本页（建队一律走组队大厅，队员在探索页等邀请）。"""
         self.into_explore()
         if self.wait_click_feature(
             'Exploration_Youkai',
@@ -191,9 +191,9 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         return True
 
     def _hub_room(self) -> bool:
-        """大厅建队（唯一入口，2026-12 定版）：次轮起战斗后落在妖气探索页，先
+        """大厅建队（唯一入口）：次轮起战斗后落在妖气探索页，先
         Back_Home 回庭院再进大厅；首轮已在主页直接进。任一步失败即 False 不回落。
-        选中后查左列倒计时角标（13-57-19 零态实拍）：今日已打完则置位收工标记
+        选中后查左列倒计时角标（零态实测）：今日已打完则置位收工标记
         （循环消费后按完成收场，不空建队开战）。"""
         if self.count > 1:
             self.Back_Home()
@@ -221,7 +221,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                     return True
                 return False
             if not self.Invitation():
-                # 邀请失败记缺席照常开战（2026-12 定版，OAS「等太久直接开打」同款）：
+                # 邀请失败记缺席照常开战（，OAS「等太久直接开打」同款）：
                 # 建队链已成功，房间空位开局游戏侧容忍，下轮循环重新建队再邀请
                 self.log_warning("邀请好友失败，记缺席照常开战")
 
@@ -240,7 +240,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                     break
 
             if not all_ready:
-                # 缺席队友记缺席，照常开战（2026-12 定版）：下一场循环会重新建队邀请
+                # 缺席队友记缺席，照常开战：下一场循环会重新建队邀请
                 self.log_warning("部分队友未到位，照常开战（记缺席）")
 
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
@@ -310,11 +310,11 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent():
-                # 体力收工按完成计（2026-12 定版：首轮生效，体力恢复后可再跑）
+                # 体力收工按完成计（首轮生效，体力恢复后可再跑）
                 return self._stamina_quit("妖怪队员跟随")
             if self.count > 1 and not self._still_in_room():
                 # 队伍已散（房主解散/打完散房）：队员收工按完成计，
-                # 不再空等下一场超时翻车（2026-12 定版）
+                # 不再空等下一场超时翻车
                 self.log_info("队伍已散，队员收工")
                 break
             # 仅第一场战斗前需要接受队长邀请
@@ -375,7 +375,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         成功自动进房（190 匹配横幅），进房即别人队伍的队员。
         匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
         此处不得重复导航），返回 True=已进房间；on_selected 挂大厅角标否决
-        （选中后、点匹配前复核，2026-12 幂等定版与建队路同判据）。"""
+        （选中后、点匹配前复核，幂等定版与建队路同判据）。"""
         return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS,
                                     on_selected=lambda: self._hub_badge_veto(self.HUB_ITEM)))
     # 房间存活判据 _still_in_room 单源于 TeamHubNavigator（混入方均有）
@@ -411,7 +411,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         return True
 
     def _matched_battle_loop(self) -> bool:
-        """匹配路（队员语义）循环（2026-12 人体工学定版）：匹配房间通常一场即散——
+        """匹配路（队员语义）循环（人体工学定版）：匹配房间通常一场即散——
         每轮不在房间（首轮/散房）就回主页重新匹配进房；房主约 5 分钟不开打的超时
         同样退房重配，均不再按任务失败收场（游戏机制背书：未开战退出无 CD 无惩罚）。
         匹配本身失败（横幅超时/页面异常）才 False；体力收工恒 True。"""
@@ -427,7 +427,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                     self.Back_Home()
                 if not self._hub_match_room():
                     if getattr(self, '_attempts_exhausted', False):
-                        # 匹配被角标否决=今日已打完：按完成收工（2026-12 定版）
+                        # 匹配被角标否决=今日已打完：按完成收工
                         self._attempts_exhausted = False
                         self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
                         break
@@ -440,7 +440,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 post_action=lambda: self.sleep(0.3),   # 5 分钟级等待必须节流（同 Member_battle 口径）
             ):
                 # 房主不开打（匹配房间约 5 分钟自动开始，超时=房主挂机未点/已解散）：
-                # 退房重新匹配，不按失败收场（2026-12 定版）
+                # 退房重新匹配，不按失败收场
                 self.log_warning("等待房主开打超时，退房重新匹配")
                 self.snapshot(f'{self.HUB_ITEM}-匹配房间未开打')
                 self.Back_Home()

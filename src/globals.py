@@ -143,7 +143,7 @@ _REMOVED_CONFIG_KEYS = (
     "RealmRaid_Team", "RyouToppa_Team",  # 从未声明过的幽灵键，读取恒为空
     "ApMode", "GeneralClimb", "IsOcr", "GeneralTickets",  # 活动爬塔改版下线两段式（罪狱试炼单副本）
     "Relic Team", "Instant Team",      # 活动爬塔改版：预设合并为通用 Group Name/Team Name
-    "Team Entry", "Team Mode",         # 2026-12 组队入口定版：建队一律走大厅、匹配并入 UserStatus
+    "Team Entry", "Team Mode",         # 组队入口定版：建队一律走大厅、匹配并入 UserStatus
 )
 _HUMANIZE_RE = re.compile(r'^\s*([01])\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$')
 

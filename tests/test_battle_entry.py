@@ -1,7 +1,7 @@
 """战斗入口单测：change_auto 胜利探针 + 探索进战确认合并循环。
 
 - change_auto 每轮先探 Battle_Success：检测窗内战斗已打完（横幅顶掉底栏）时
-  跳过 OCR 立即收工，不再白烧 5s 超时窗（速通队实拍反馈）。
+  跳过 OCR 立即收工，不再白烧 5s 超时窗（速通队反馈）。
 - _explore_battle_once 的补点/进战确认两循环合并为 entry_confirmed 两次调用
   （同一模板、互补条件），0.2s 一帧、点击停顿 0.4s。
 需 ok-script 框架环境运行（缺失时整模块跳过）：

@@ -240,7 +240,7 @@ class WantedQuestsTask(BaseBattleTask):
                 return int(m.group(1))
         return None
 
-    # 秘闻副本页（216/217 实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
+    # 秘闻副本页（实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
     # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮；
     # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「特典」x≈0.826 被框排除）。
     # 准备页（219 实测，普通秘闻点「挑战」后落此，无锁定/自动准备——那是竞速秘闻
@@ -373,7 +373,7 @@ class WantedQuestsTask(BaseBattleTask):
             if not self._close_detail_or_back():
                 return False
             return None
-        # 挑战次数角标封顶（挑战钮右下 xN=剩余挑战次数，216/217 实测）：计划场次
+        # 挑战次数角标封顶（挑战钮右下 xN=剩余挑战次数，实测）：计划场次
         # 不得超过它——如剩 10 只×每场 3 只=4 场 > 剩 3 次，按 3 场打完收卡（进度
         # 保留，下轮再打）；角标读不到不封顶。x0=次数用尽，跳过该卡
         left = self._secret_challenge_left()
@@ -487,7 +487,7 @@ class WantedQuestsTask(BaseBattleTask):
         return 'stamina' if stamina else True
 
     def _exit_secret_page(self, on_prep=False):
-        """秘闻副本页退出回悬赏列表（2026-12 实跑定版）：右上 X（216/217 实测）→
+        """秘闻副本页退出回悬赏列表（实跑验证）：右上 X（实测）→
         可能的确认弹窗（全游戏同版式，有「确定/确认」就点掉）→ 必落探索侧秘闻列表页
         （标题复验；该页左上有主页按钮，Home_Button 模板离线实测命中 0.958）→
         Back_Home 点主页按钮回主页 → wanted_page 重进悬赏封印。

@@ -17,12 +17,12 @@ class BaseBattleTask(BaseOmjTask):
     # 类属性默认 True（配置了加成的任务收尾一律尝试关闭）；确认关闭成功后置 False 去重。
     # 声明 Buff Enable 的任务族（BuffBattleTask 下游）在任务开头早开加成时也会置位。
     _buffs_may_be_on = True
-    # ── 竖向滚动条滑块识别（239-258 批次面板上中下实拍校准，2026-12）──
+    # ── 竖向滚动条滑块识别（三面板实测校准）──
     # 式神录预设列表：strip(0.806,0.826) track(0.15,0.62)——track 排除顶部「智能整理」
     # 钮（0.08-0.095）与底部装饰亮区（0.66-0.825）；at-top ≤0.25 / at-bottom ≥0.80
     # 阈值两侧余量实测均 ≥0.09。其他已实测面板几何（御魂页队伍预设 strip(0.714,0.734)
     # track(0.20,0.66)、战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)）
-    # 见素材库 README 239 批次，后续按页接线
+    # 其他面板几何见素材库 README，按页接线
     SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.15, 0.62)
     # 标定滑块到顶/到底比例阈值（三处判定共用，实测两侧余量均 ≥0.09）
     AT_TOP_RATIO = 0.25
@@ -66,7 +66,7 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标",
-            "翻页上限": "列表翻页手势上限（全局，2026-12 用户定版默认 15）：预设/分组等列表回顶与翻到底的最大滑动轮数，"
+            "翻页上限": "列表翻页手势上限（全局，默认 15）：预设/分组等列表回顶与翻到底的最大滑动轮数，"
                         "预设特别多时可调大；到底由滑块比例/钳底证据/连续三轮文本无变化共同判定，翻满即停",
         })
         self.config_type.update({
@@ -173,7 +173,7 @@ class BaseBattleTask(BaseOmjTask):
     #    替换御魂和队伍，识别失败应当失败收尾，不允许回落到战斗内再换。
     # 2) 式神录预设应用（斗技/妖气组队/秘闻等）：这些场景的战斗准备界面预设不会替换
     #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
-    #    两条路径的分组定位同口径（2026-12 定版）：分组名非空先点分组列再找队伍，
+    #    两条路径的分组定位同口径：分组名非空先点分组列再找队伍，
     #    留空在当前分组直接找，禁止跨分组自动搜索。
 
     def switch_team_by_page_preset(self, team_name, group_name=""):
@@ -291,7 +291,7 @@ class BaseBattleTask(BaseOmjTask):
             # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top
             # （自适应滑块定位 list_box=name_box：御魂页/地域鬼王等未标定面板拖滑块
             # 一步回顶；文本判据连续两轮无变化兜底，防滑动未生效误判；预算放大防
-            # 预算走全局「翻页上限」配置（默认 15；239 用户反馈「预设多回不到顶」的放大已配置化）
+            # 预算走全局「翻页上限」配置（默认 15；历史放大已配置化）
             self._swipe_list_to_top(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
                 list_box=name_box, page_texts=page_texts,
@@ -299,7 +299,7 @@ class BaseBattleTask(BaseOmjTask):
             target = scan_visible()
         if target is None:
             # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.80 / 自适应钳底证据 / 文本
-            # stale-2，_swipe_list_to_bottom）——旧口径翻满 旧 max_pages*2 预算（已配置化为全局「翻页上限」，2026-12 用户定版），
+            # stale-2，_swipe_list_to_bottom）——旧口径翻满 旧 max_pages*2 预算（已配置化为全局「翻页上限」，），
             # 预设多时浪费、迟滞页单轮误判风险同 239 回顶
             self._swipe_list_to_bottom(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
@@ -350,9 +350,9 @@ class BaseBattleTask(BaseOmjTask):
     def _scrollbar_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1):
         """竖向滚动条滑块位置比例（0=轨道顶，1=轨道底）；识别不出返回 None（fail-open）。
 
-        判据（239-258 批次三面板上中下实拍校准）：strip x 带内逐行取亮度中值，
+        判据（三面板实测校准）：strip x 带内逐行取亮度中值，
         在 track y 范围内找**最上连续亮段**（滑块亮于轨道底/面板底色）取其中心。
-        几何按面板实拍：式神录预设列表 strip(0.806,0.826) track(0.15,0.62)（track
+        几何按面板实测：式神录预设列表 strip(0.806,0.826) track(0.15,0.62)（track
         排除顶部「智能整理」钮与底部装饰亮区）；御魂页队伍预设 strip(0.714,0.734)
         track(0.20,0.66)；战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)
         （track 排除右上静态挂饰）。at-top 阈 ≤0.25 / at-bottom 阈 ≥0.80 两侧余量
@@ -387,9 +387,9 @@ class BaseBattleTask(BaseOmjTask):
 
     def _detect_scrollbar_thumb(self, list_box, prev_frame):
         """在 list_box 右缘外侧带内**自适应定位**滚动条滑块（无需每页面板标定，
-        2026-12 用户定版：其余列表不再要截图）。
+        其余列表不再要截图）。
 
-        原理（**差分主导**，241-258 真图审计定版）：滑动前后两帧逐像素差分，
+        原理（**差分主导**，真图审计）：滑动前后两帧逐像素差分，
         检测带内找「**窄差分列簇**」——实测定标：滑块簇宽 32-41px、差分行占比峰
         ≤0.19；行文本/装饰宽簇 ≥54px、峰 0.5-0.9。判别三则：簇宽 12~54px、
         colmoved 峰 ≤0.35、面板边线（6px）被宽度下限排除；滑块跨骑/贴边与行文本
@@ -401,7 +401,7 @@ class BaseBattleTask(BaseOmjTask):
         由差分通路解决）。列簇评分 = 差分行占比峰值 + 贴近列表右缘加分。
         检测带 **(右缘-0.05, 右缘+0.155)**：滑块可跨骑行区右缘（地域鬼王页六边形
         滑块 0.883-0.897 vs 行区右缘 0.893、页面B 0.905-0.915 vs 0.914，247-255
-        实拍；247-249 素材名误标「藏经阁」，实为地域鬼王队伍预设面板）。
+        实测；实为地域鬼王队伍预设面板）。
         右缘 ≥0.94 贴屏（式神录分组列滑块 0.982-0.995 实测）：带内收
         (右缘-0.05, 右缘+0.02) 防越过屏幕右缘。
         prev_frame=滑动前帧（ndarray copy），与 self.frame（滑动后）差分。
@@ -415,7 +415,7 @@ class BaseBattleTask(BaseOmjTask):
         fh, fw = frame.shape[:2]
         if not isinstance(list_box, tuple) and hasattr(list_box, 'width'):
             # 防御归一化：误传 ok Box 对象（绝对像素 x/y/width/height）时转换，
-            # 不让 list_box[2] 直接 TypeError 崩任务（审计 4a）
+            # 不让 list_box[2] 直接 TypeError 崩任务
             list_box = (list_box.x / fw, list_box.y / fh,
                         (list_box.x + list_box.width) / fw,
                         (list_box.y + list_box.height) / fh)
@@ -449,7 +449,7 @@ class BaseBattleTask(BaseOmjTask):
                 clusters.append((start, p))
                 start = q
         clusters.append((start, on[-1]))
-        max_w = int(0.028 * fw)     # 滑块簇宽上限：实测窄簇 32-41px（241-258 审计）
+        max_w = int(0.028 * fw)     # 滑块簇宽上限：实测窄簇 32-41px
         min_w = 12                  # 下限：排除面板边线（式神录 0.841-0.843 实测 6px）
         cands = []
         for g0, g1 in clusters:
@@ -512,7 +512,7 @@ class BaseBattleTask(BaseOmjTask):
         self._swipe(x, thumb_cy * fh, x, (list_box[1] + 0.02) * fh, 0.6)
 
     def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
-        """把滑块拖到轨道顶（一步回顶，2026-12 用户定版）：按当前滑块中心比例反推
+        """把滑块拖到轨道顶（一步回顶，）：按当前滑块中心比例反推
         绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。"""
         strip_x0, strip_x1, track_y0, track_y1 = scrollbar
         frame = self.frame
@@ -526,7 +526,7 @@ class BaseBattleTask(BaseOmjTask):
         self._swipe(x, y_thumb, x, y_top, 0.6)
 
     def _scan_rounds(self):
-        """全局「翻页上限」配置（2026-12 用户定版默认 15）：列表回顶/翻到底的最大
+        """全局「翻页上限」配置（默认 15）：列表回顶/翻到底的最大
         滑动手势轮数，钳位 5~30。桩环境无 config 或非法值回落 15。"""
         cfg = getattr(self, 'config', None)
         v = cfg.get("翻页上限") if isinstance(cfg, dict) else None
@@ -539,7 +539,7 @@ class BaseBattleTask(BaseOmjTask):
                            list_box=None, page_texts=None, stop=None, max_rounds=None):
         """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
 
-        三层 fallback（2026-12 用户定版「通用滑块方式，不每页要截图」）：
+        三层 fallback：
         ① scrollbar=(x0,x1,y0,y1) 显式标定几何（式神录等已实测页面）——滑块可读时
         **先拖动滑块到轨道顶一步回顶**（最多 2 次），拖完复核比例 ≤0.25 即到顶；
         ② list_box=(x1,y1,x2,y2) 未标定页面——**自适应定位滑块**（`_detect_scrollbar_thumb`
@@ -547,13 +547,13 @@ class BaseBattleTask(BaseOmjTask):
         （轨道顶恒≈列表顶，与各页 track 无关）；最多拖 2 次；
         ③ 拖不动/不可读/定位失败退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶
         ——单轮无变化可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
-        （239 用户反馈「预设多时回不到顶漏扫」）。
+        。
         stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
         if max_rounds is None:
             max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
         explicit = False
         if scrollbar is not None:
-            # ① 拖动滑块到轨道顶：一步回顶（2026-12 用户定版，比逐屏滑动快）；
+            # ① 拖动滑块到轨道顶：一步回顶（比逐屏滑动快）；
             # 最多拖 2 次，拖偏/拖不动（滑块未到顶或不可读）退回下面的逐屏滑动验收
             for _ in range(2):
                 ratio = self._scrollbar_thumb_ratio(*scrollbar)
@@ -618,7 +618,7 @@ class BaseBattleTask(BaseOmjTask):
     def _swipe_list_to_bottom(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
                               list_box=None, page_texts=None, stop=None, max_rounds=None):
         """上滑翻到列表底（视口向尾），返回是否判定到底。与 `_swipe_list_to_top` 对称
-        的三层 fallback（2026-12 用户定版「到底的 fallback 与到顶同构优化」）：
+        的三层 fallback：
         ① scrollbar 标定几何可读 → 滑块比例 ≥0.80 即到底（式神录实测轨道）；
         ② list_box 自适应**钳底证据**：逐轮翻页前后帧差分找滑块——曾命中过（滑块
         存在证据）后某轮 detect None 且**行文本仍在变** → 滑块停在轨道底钳制=到底。
@@ -690,7 +690,7 @@ class BaseBattleTask(BaseOmjTask):
             return hit
         # 滚回列顶：手指下滑（视口向上）；自适应滑块定位（list_box=box，分组列
         # 未标定几何）拖滑块一步回顶；文本判据连续两轮无变化兜底
-        # （单轮无变化可能是滑动未生效，239 用户反馈「分组多时回不到顶漏扫」）
+        # （单轮无变化可能是滑动未生效「分组多时回不到顶漏扫」）
         self._swipe_list_to_top(mid_x, y_near_top, y_near_bottom,
                                 list_box=box, page_texts=texts,
                                 stop=lambda: scan() is not None)
@@ -729,7 +729,7 @@ class BaseBattleTask(BaseOmjTask):
         group_name 非空先在分组列定位该分组（与页面「队伍预设」面板同口径：正则子串
         命中、精确同名优先，列内先扫当前视口、未命中回列顶再逐屏下翻，找不到即失败），
         再只在当前所选分组内翻页搜队伍——不跨分组
-        自动搜索（2026-12 用户定版：分组由配置显式指定）；group_name 留空在当前分组
+        自动搜索（分组由配置显式指定）；group_name 留空在当前分组
         直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
         「预设」页签时告警返回 False（不负责退出式神录：由调用方按 SHIKIGAMI_BACK_RECT
         盲点 + 落地复验收尾）。返回是否应用成功；失败时调用方按失败收尾（失败即败口径）。"""
@@ -753,7 +753,7 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
-        # 两个名字框各司其职（2026-12-05 生产实录）：OCR 一律用框架 Box 对象——ok 的
+        # 两个名字框各司其职（）：OCR 一律用框架 Box 对象——ok 的
         # ocr(box=) 只认 Box（box.y 访问），传 BOX tuple 会 'tuple' object has no
         # attribute 'y' 崩任务；自适应滑块带（list_box）才用 BOX 归一化 tuple
         from src.feature_boxes import BOX
@@ -766,7 +766,7 @@ class BaseBattleTask(BaseOmjTask):
             return tuple(b.name for b in (self.ocr(box=name_box) or []))
 
         def search_current_view():
-            # 下滑回到列表顶部：标定滚动条验收（239 批次实拍 strip/track）拖滑块
+            # 下滑回到列表顶部：标定滚动条验收（实测 strip/track）拖滑块
             # 一步回顶；标定读不出时自适应定位（list_box=name_box）兜底，再退回
             # 文本不变判据（连续两轮）；预算 8 次防「预设特别多回不到顶漏扫」
             self._swipe_list_to_top(
@@ -784,7 +784,7 @@ class BaseBattleTask(BaseOmjTask):
                         return b
                 names = [b.name for b in boxes]
                 if names == last:
-                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉，2026-12 用户实测
+                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉，
                     # 「滑动 5 次就退出」的直接根因），补滑后仍无变化才计 stale-3；
                     # 有标定滑块比例兜底（真到底 ratio≥0.80 会先触发），stale-3 只是
                     # 滑块不可读时的保守文本判据

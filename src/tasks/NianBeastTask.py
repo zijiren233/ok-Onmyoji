@@ -16,7 +16,7 @@ NEEDS LIVE（如实标注，详见 README）：
 - 年兽协战房间内部（邀请框/成员名牌/准备页按钮/结算版式，全部沿用同族框）；
 - 匹配进房后的队长/成员身份与房间持续时间；
 - 年兽遭遇卡「剩余挑战次数」行形态（金币/经验/愤怒的石距卡已实证 222/238），
-  年兽不做卡检；匹配路已挂大厅角标否决（机制 237 实证，年兽项角标形态未实拍，
+  年兽不做卡检；匹配路已挂大厅角标否决（机制实证，年兽项角标形态未实测，
   fail-open 只在不否决时空查一次）。
 """
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
@@ -33,7 +33,7 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
     - 战斗循环用匹配房间骨架（MatchedRoomBattleMixin）：等首个队友入房 → 点房间
       「挑战」（队长位）→ 等准备页/战斗界面 → 检测自动 → Find_finish 结算；
     - 「匹配等待上限」控制等横幅进房的超时（超时点横幅 X 取消，按失败收工）；
-  进房后房主不开打/打完散房会自动退房重新匹配，直到次数/时限兜底（2026-12 定版）；
+  进房后房主不开打/打完散房会自动退房重新匹配，直到次数/时限兜底；
     - 预设御魂仍在任务开始时于式神录应用（A 类口径，房间内没有换队入口）。
     """
 
@@ -61,13 +61,13 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
   开局；房间内没有「挑战」（成员视角）时自动按跟随处理。
 - 年兽挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次，默认打满 2 次。
 - 入场幂等：匹配前在大厅复核左列倒计时角标（次数用完后项名上方「N时M分」小签），
-  角标可见=今日已打完，按完成收工不空匹配（机制 237 实证；年兽卡形态无实拍，
+  角标可见=今日已打完，按完成收工不空匹配（机制实证；年兽卡形态未实测，
   不做卡检）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
   处理谁；匹配房间通常打完一场即散，散房自动回主页重新匹配，直至次数/时限兜底
-  （匹配连战循环，2026-12 定版）。
+  （匹配连战循环）。
 - NEEDS LIVE：年兽匹配横幅/房间内部/准备页按钮均为同族框移植（御魂/石距/真蛇
-  实测），首跑请留意日志与截图留证；年兽角标/卡形态无实拍（NEEDS LIVE）。"""
+  实测），首跑请留意日志与截图留证；年兽角标/卡形态未实测（NEEDS LIVE）。"""
     FLOW_CHART = [
         ("start", "启动：日常-年兽"),
         ("step", "回主页 → 开加成 → 开启预设时式神录套御魂（失败 → return False）"),
@@ -101,14 +101,14 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
                                "Humanize Min", "Humanize Max", "Humanize Enable")
         self.default_config.update({
             "Match Wait": 120,
-            # 年兽每日可挑战 2 次（0 点/12 点各恢复 1 次，用户实机口径）——默认打满
+            # 年兽每日可挑战 2 次（0 点/12 点各恢复 1 次）——默认打满
             "AttackNumber": 2,
         })
         self.config_description.update({
             "Match Wait": "匹配等待上限（秒）：点「自动匹配」后等待进房的时间，"
                           "超时自动点匹配横幅 X 取消并结束任务",
             "AttackNumber": "挑战次数：年兽挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次"
-                            "（用户实机口径），默认打满 2 次；0 或留空表示不限（超出上限游戏不允许进入，脚本会自动检测并停止）",
+                            "默认打满 2 次；0 或留空表示不限（超出上限游戏不允许进入，脚本会自动检测并停止）",
             # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
             "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
                              "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
@@ -135,9 +135,9 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
         # 式神录套御魂，失败即收尾，绝不拿错误御魂进组队流程（应用完成后已回主页）
         if self.config.get("Preset Enable") and not self._apply_preset_souls():
             return False
-        # 匹配连战循环归 _matched_room_battle（房主不开打/散房退房重配，2026-12 定版；
+        # 匹配连战循环归 _matched_room_battle（房主不开打/散房退房重配，；
         # 匹配本身失败才任务失败）。on_selected 挂大厅角标幂等否决（选中后、点匹配前
-        # 复核；角标机制 13-57-19 经验妖怪零态实拍，年兽角标形态 NEEDS LIVE，fail-open）
+        # 复核；角标机制 经验妖怪零态实测，年兽角标形态待实测，fail-open）
         return bool(self._matched_room_battle(
             match=lambda: self.auto_match("年兽", wait=self.config.get("Match Wait"),
                                           on_selected=lambda: self._hub_badge_veto("年兽"))))
