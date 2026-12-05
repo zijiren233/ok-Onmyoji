@@ -162,14 +162,14 @@ class SwipeListToTopTest(unittest.TestCase):
 
         def on_swipe(*a, **k):
             gestures.append(a[-1] if a else k.get('duration'))
-            if len(gestures) > 2 and gestures[-1] == 0.4:
+            if len(gestures) > 2 and gestures[-1] == 1.2:
                 # 逐屏滑动第三次生效：滑块到顶
                 t.frame = _frame_with_thumb(geom[0], geom[1], 0.157, 0.191)
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
         self.assertEqual(gestures[:2], [0.6, 0.6])   # 先拖 2 次
-        self.assertIn(0.4, gestures[2:])             # 之后退回逐屏滑动
+        self.assertIn(1.2, gestures[2:])             # 之后退回逐屏滑动
 
     def test_text_mode_requires_two_stale_rounds(self):
         """文本判据：单轮无变化不算到顶（滑动未生效），连续两轮无变化才返回 True。"""
@@ -288,7 +288,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
     """回顶三层 fallback：自适应定位拖滑块一步回顶；定位失败退文本 stale-2。"""
 
     def test_auto_drag_to_top_verified(self):
-        """无标定几何：探测滑（0.4）→ 差分定位滑块 → 拖动（0.6）→ 滑块贴列表顶
+        """无标定几何：探测滑（1.2 慢速步进）→ 差分定位滑块 → 拖动（0.6）→ 滑块贴列表顶
         （中心 ≤ 列表顶+0.06）→ True。全程两手势，无逐屏滑动。"""
         t = _make_task(GoldYoukaiTask)
         states = iter([(0.30, 0.33, 0.0), (0.50, 0.53, 0.04), (0.22, 0.25, 0.0)])
@@ -305,7 +305,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX))
-        self.assertEqual(gestures, [0.4, 0.6])   # 探测滑 1 次 + 拖滑块 1 次即到顶
+        self.assertEqual(gestures, [1.2, 0.6])   # 探测滑 1 次 + 拖滑块 1 次即到顶
 
     def test_auto_detect_fail_falls_back_to_text(self):
         """带内无滑块可定位 → 退回文本判据：auto 探测滑 1 次 + 循环 2 轮 stale-2。"""
@@ -336,7 +336,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX,
                                              page_texts=t.page_texts, max_rounds=4))
-        self.assertEqual(gestures, [0.4, 0.6, 0.6, 0.4, 0.4])   # 探测 + 2 拖 + 2 兜底
+        self.assertEqual(gestures, [1.2, 0.6, 0.6, 1.2, 1.2])   # 探测 + 2 拖 + 2 兜底
 
     def test_static_decoration_not_detected(self):
         """静态装饰亮段（两帧零位移）不得当选——页面B/C/地域鬼王右缘带伪命中教训。"""

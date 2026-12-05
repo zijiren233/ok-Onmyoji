@@ -573,7 +573,8 @@ class BaseBattleTask(BaseOmjTask):
             # → 复核滑块贴列表顶（拖不动/无候选退回文本判据）
             prev = getattr(self, 'frame', None)
             prev = prev.copy() if isinstance(prev, np.ndarray) else None
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
+            # 慢速受控步进：每滑≈一视口（stop 逐步采样不跳页），滑动位移供差分定位
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 1.2)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -592,7 +593,8 @@ class BaseBattleTask(BaseOmjTask):
         seen = page_texts() if page_texts is not None else None
         stale = 0
         for _ in range(max_rounds):
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
+            # 慢速受控步进：每滑≈一视口，stop 逐步采样不跳页（快甩跨多页会漏采样）
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 1.2)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -634,7 +636,8 @@ class BaseBattleTask(BaseOmjTask):
         prev = getattr(self, 'frame', None)
         prev = prev.copy() if isinstance(prev, np.ndarray) else None
         for _ in range(max_rounds):
-            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.4)   # 手指上滑=视口下移
+            # 手指上滑=视口下移；慢速受控步进：每滑≈一视口，stop 逐步采样不跳页
+            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 1.2)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -766,7 +769,7 @@ class BaseBattleTask(BaseOmjTask):
         def search_current_view():
             # 下滑回到列表顶部：标定滚动条验收（实测 strip/track）拖滑块
             # 一步回顶；标定读不出时自适应定位（list_box=name_box）兜底，再退回
-            # 文本不变判据（连续两轮）；预算 8 次防「预设特别多回不到顶漏扫」
+            # 文本不变判据（连续两轮）；预算为全局「翻页上限」防「预设特别多回不到顶漏扫」
             self._swipe_list_to_top(
                 0.59, 0.30, 0.74, scrollbar=self.SHIKIGAMI_PRESET_SCROLLBAR,
                 list_box=name_list_box, page_texts=page_names,
@@ -775,23 +778,32 @@ class BaseBattleTask(BaseOmjTask):
             last = None
             stale = 0
             rounds = self._scan_rounds()
+
+            def find_in(boxes):
+                return next((b for b in boxes if rx.search(b.name.strip())), None)
+
+            def flip_once():
+                # 慢速受控翻页：拖动阶段列表跟手 1:1、抬手速度≈0 不触发惯性连翻
+                # ——快速甩动一次跨多页时中间页从未被采样，目标恰落在页隙即漏扫
+                self._swipe(0.59, 0.68, 0.59, 0.34, 1.8)
+                self.sleep(random.uniform(1.0, 1.4))
+
             for page in range(rounds):
                 boxes = self.ocr(box=name_box) or []
-                for b in boxes:
-                    if rx.search(b.name.strip()):
-                        return b
+                hit = find_in(boxes)
+                if hit is not None:
+                    return hit
                 names = [b.name for b in boxes]
                 if names == last:
-                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉，
-                    # 「滑动 5 次就退出」的直接根因），补滑后仍无变化才计 stale-3；
-                    # 有标定滑块比例兜底（真到底 ratio≥0.80 会先触发），stale-3 只是
-                    # 滑块不可读时的保守文本判据
-                    self._swipe(0.59, 0.70, 0.59, 0.32, 0.5)
+                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉），补滑后仍无
+                    # 变化才计 stale-3；有标定滑块比例兜底（真到底 ratio≥0.80 会先
+                    # 触发），stale-3 只是滑块不可读时的保守文本判据
+                    self._swipe(0.59, 0.70, 0.59, 0.32, 1.6)
                     self.sleep(random.uniform(1.2, 1.6))
                     boxes = self.ocr(box=name_box) or []
-                    for b in boxes:
-                        if rx.search(b.name.strip()):
-                            return b
+                    hit = find_in(boxes)
+                    if hit is not None:
+                        return hit
                     names = [b.name for b in boxes]
                     if names != last:
                         stale = 0
@@ -805,15 +817,32 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     stale = 0
                     last = names
-                # 滑块到低（比例 ≥0.80）即到底，不再翻页
+                # 滑块比例逐轮落日志（步长诊断：每滑比例增量≈1/总页数=一视口）
                 ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
+                ratio_txt = f"{ratio:.2f}" if ratio is not None else "不可读"
+                self.log_info(f"预设列表第 {page + 1} 轮（滑块比例 {ratio_txt}）")
                 if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
-                    self.log_info(f"预设列表滑块到底（比例 {ratio:.2f}，翻页 {page + 1} 轮）")
-                    return None
+                    # 比例到界需交叉验证再判到底：补滑一轮看文本是否仍变化——
+                    # 读数误报时提前停会把后半列表漏扫
+                    self.log_info(f"预设列表滑块到界（比例 {ratio:.2f}），补滑验证是否真到底")
+                    flip_once()
+                    boxes = self.ocr(box=name_box) or []
+                    hit = find_in(boxes)
+                    if hit is not None:
+                        return hit
+                    names = [b.name for b in boxes]
+                    if names == last:
+                        self.log_info(f"滑块到界且补滑后文本无变化，判定到底（共翻 {page + 1} 轮，"
+                                      f"末页读到：{'、'.join(names) if names else '无文本'}）")
+                        return None
+                    self.log_info("滑块读数误报（补滑后文本仍变化），继续翻页")
+                    last = names
+                    stale = 0
+                    continue
                 # 上滑向后翻页，等待列表停稳
-                self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)
-                self.sleep(random.uniform(1.0, 1.4))
-            self.log_info(f"预设列表翻满 {rounds} 轮未找到目标")
+                flip_once()
+            self.log_info(f"预设列表翻满 {rounds} 轮未找到目标"
+                          f"（末页读到：{'、'.join(last) if last else '无文本'}）")
             return None
 
         target = search_current_view()
