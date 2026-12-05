@@ -29,6 +29,9 @@ _HP_PCT_RE = re.compile(r'(\d{1,3}\.\d{1,2})\s*%')     # 怪物页血量百分�
 _BAR_SPLIT_RE = re.compile(r'(\d{1,9})\s*[/|lI]\s*(\d{7,9})')    # 战斗顶栏主怪血条「当前/上限」
 _BAR_FUSED_RE = re.compile(r'\d{13,}')              # 斜杠被 OCR 读成 7 后粘成的长数字串
 
+# 战报左列条目的「区域已打完」两态（模板 Abyss_Red_Egg / Abyss_Region_Sealed）→ 日志用中文
+_REGION_DONE_ZH = {'egg': '红蛋，奖励未领', 'sealed': '已封印，奖励已领'}
+
 # 主怪血量（万）：精英 易 1108.8 / 普 2217.6 / 难 3360（攻略口径），副将 ×2、首领 ×4
 # （极基础 13440/26880 同比）；极 = 难 ×2 × 倍率（倍率随通关用时每次约 ±0.2、不低于 1）
 _HP_WAN = (1108.8, 2217.6, 3360.0)                  # 精英：易 / 普 / 难
@@ -367,8 +370,10 @@ class AbyssShadowsTask(BaseBattleTask):
 ## 流程要点
 - **战报快捷路**：全程走战报「怪物分布」点卡片直达怪物页。点「前往」不一定是切场景——
   同区远怪是走图过去后按钮变「挑战」需再点，跨区才弹确认框，就近怪直接显示「挑战」。
-- 「无法获得奖励」弹窗自动勾选「本次活动不再提醒」并确定继续；切区被迫触发的红蛋奖励
-  弹窗只点掉不领取。
+- **打完的区不进去**：战报左列的暗域条目变成红蛋（奖励未领）或「封」（已领），就表示
+  该区已全部打完，任务直接跳过、不切进去。点红蛋只是领奖并把人挪去别的区域，并不会进入
+  该区；奖励在活动结束后邮件自动发放，不用手动领。
+- 「无法获得奖励」弹窗自动勾选「本次活动不再提醒」并确定继续。
 - 怪物页「N人在挑战」、战报「×N人」（正在打这只怪的人数）不参与调度：重开一场更耗时，
   避开人流意义不大。"""
 
@@ -412,7 +417,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 ]),
                 ("step", "结算读「本次伤害」→ 点屏幕继续 → 记账本（占一个奖励名额）→ 回战报"),
             ]),
-            ("step", "切下一区（战报左列暗域条目，全灭红蛋奖励弹窗点掉）"),
+            ("step", "切下一区：先看战报左列条目，红蛋/「封」=该区已全部打完直接跳过；"
+                     "其余点条目切区"),
             ("dec", "有因低血量延后的怪?", [
                 ("是", [("step", "回头补扫一遍（不再延后）")]),
                 ("否", []),
@@ -459,6 +465,17 @@ class AbyssShadowsTask(BaseBattleTask):
     REPORT_ANCHOR_BOX = (0.20, 0.19, 0.42, 0.28)   # 「怪物分布」@(0.305,0.236)
     SIDE_POINTS = {'神龙暗域': (0.124, 0.311), '孔雀暗域': (0.125, 0.496),
                    '白藏主暗域': (0.128, 0.679), '黑豹暗域': (0.129, 0.866)}
+    # 左列四条目的头像圆盘搜索框（1080p 金环外沿三帧量取相差 5px 内；相邻框以两盘间隙的
+    # 中线为界正好相接——一个命中只属于一个区）。全区打完时圆盘变红蛋（奖励未领），领过
+    # 变金色「封」字盘：两态都=该区已全部打完，切区前先读、读到即跳过（点红蛋只是领奖
+    # 并把人挪去别的区域，并不进入该区）。蛋裁片取蛋身左侧避开右上「当前」签；封裁片取自
+    # 被奖励弹窗压暗的帧——一律灰度匹配，整帧等比压暗不影响
+    REGION_ICON_BOXES = {'神龙暗域': (0.075, 0.136, 0.182, 0.335),
+                         '孔雀暗域': (0.069, 0.335, 0.181, 0.519),
+                         '白藏主暗域': (0.078, 0.519, 0.183, 0.705),
+                         '黑豹暗域': (0.079, 0.705, 0.184, 0.896)}
+    REGION_DONE_TEMPLATES = ['Abyss_Red_Egg', 'Abyss_Region_Sealed']
+    REGION_DONE_THRESHOLD = 0.7      # 灰度矩阵：正 ≥0.970/负 ≤0.377
     # 六卡（idx=卡位序 0-5；账本键 '区名#卡位' 从 1 计；搜索框供已击败章识别，click=卡片点击点；
     # 类型顺序=排程顺序 精英→副将→首领；切区走 SIDE_POINTS 固定点击，无需「当前」签识别）
     CARDS = [
@@ -509,8 +526,8 @@ class AbyssShadowsTask(BaseBattleTask):
     # 旧点 (0.451,0.505) 恰压框右缘（框宽仅 0.031），点击抖动下命中率不足半，
     # 复审计几何复测更正
     NO_REMEMBER_POINT = (0.436, 0.504)
-    # 「获得奖励」弹窗（切区路过全灭暗域被迫触发的红蛋/一键领取）判据与关闭走基类
-    # dismiss_reward_scroll 单源；动作区沿用本场景的底部空白（面板下方压暗区）——基类缺省的
+    # 「获得奖励」弹窗（点到红蛋条目/一键领取触发）判据与关闭走基类 dismiss_reward_scroll
+    # 单源；动作区沿用本场景的底部空白（面板下方压暗区）——基类缺省的
     # 左上空白正压着底下战报左列的暗域条目，不往那儿点
     GAIN_TAP_RECT = (0.45, 0.88, 0.75, 0.97)
 
@@ -863,7 +880,8 @@ class AbyssShadowsTask(BaseBattleTask):
     # ---- 场景 ----
     def enter_region(self, region, first=False):
         """进指定暗域场景并复核标题；first=True 时从选择页点书册进入。
-        场景切换/进入走 click_entry_confirm 单源（转场含自动跑图，确认窗 6s）。"""
+        场景切换/进入走 click_entry_confirm 单源（转场含自动跑图，确认窗 6s）。
+        返回 'done'=切区点到的其实是红蛋/「封」条目（状态漏判）：该区已打完，调用方跳过。"""
         if first:
             point = self.BOOK_POINTS.get(region)
             entered = lambda: bool(self.ocr(match=re.compile(f'^{region}$'),
@@ -877,8 +895,10 @@ class AbyssShadowsTask(BaseBattleTask):
         return self._switch_region_via_report(region)
 
     def _switch_region_via_report(self, region):
-        """战报左列暗域条目切区（场景自动跳转）；全灭区被迫弹「获得奖励」点掉。
-        走 click_entry_confirm 单源（跨区跑图数秒，确认窗 8s）。"""
+        """战报左列暗域条目切区（场景自动跳转）。走 click_entry_confirm 单源（跨区跑图
+        数秒，确认窗 8s）。正常调度不会点到红蛋/「封」条目（_pass_regions 先读状态跳过）；
+        万一漏判点到——红蛋只会弹「获得奖励」并把人挪去别的区域、并不进入该区——没到且
+        复查条目已是红蛋/「封」即按「该区已打完」返回 'done'，不把漏判升级成任务失败。"""
         self.log_info(f"战报切区 → {region}")
         if not self._open_report():
             return False
@@ -888,19 +908,23 @@ class AbyssShadowsTask(BaseBattleTask):
             entered=lambda: bool(self.ocr(match=re.compile(f'^{region}$'),
                                           box=self.box_of_screen(*self.SCENE_TITLE_BOX))),
             window=8.0)
-        self._dismiss_gain_popup(time_out=3)
-        if not ok:
-            self.log_warning(f"切区没到 {region}", screenshot=True)
-        return ok
+        if ok:
+            return True
+        self._dismiss_gain_popup()
+        if self._open_report() and self.region_state(region):
+            self.log_warning(f"{region} 的红蛋/「封」漏判，切区没进入：该区已全部打完，跳过",
+                             screenshot=True)
+            return 'done'
+        self.log_warning(f"切区没到 {region}", screenshot=True)
+        return False
 
-    def _dismiss_gain_popup(self, time_out=0):
-        """「获得奖励」弹窗（切区路过全灭暗域被迫触发的红蛋奖励等）在场则点掉——判据与
-        「点到标题消失为止」走基类 dismiss_reward_scroll 单源，动作区用本场景的底部空白。
-        time_out>0 用于刚切区、弹窗可能还在渲染的时候；=0 单帧探测。返回弹窗是否在场。"""
-        shown = self.dismiss_reward_scroll(time_out=time_out, tap_rect=self.GAIN_TAP_RECT,
-                                           what="暗域获得奖励弹窗")
+    def _dismiss_gain_popup(self):
+        """「获得奖励」弹窗（点到红蛋条目触发的暗域奖励等）在场则点掉——判据与「点到标题
+        消失为止」走基类 dismiss_reward_scroll 单源，动作区用本场景的底部空白。单帧探测，
+        返回弹窗是否在场。"""
+        shown = self.dismiss_reward_scroll(tap_rect=self.GAIN_TAP_RECT, what="暗域获得奖励弹窗")
         if shown is not None:
-            self.log_info("「获得奖励」弹窗（暗域全灭红蛋），点掉")
+            self.log_info("「获得奖励」弹窗（暗域奖励），点掉")
         return shown
 
     def wait_assembly(self):
@@ -943,6 +967,19 @@ class AbyssShadowsTask(BaseBattleTask):
             return True
         self.log_warning("战报页打不开（点「战报」后没看到怪物分布）", screenshot=True)
         return False
+
+    def region_state(self, region):
+        """战报左列条目的区域状态（须在战报页调用）：'egg'=红蛋（全区击败、奖励未领）、
+        'sealed'=「封」（已领）——两者都表示该区已全部打完；None=未打完或识别不出
+        （fail-open：照常进区排卡，六卡全是已击败章即空手而归）。"""
+        box = self.REGION_ICON_BOXES.get(region)
+        if not box:
+            return None
+        hit = self.find_one(self.REGION_DONE_TEMPLATES, box=self.box_of_screen(*box),
+                            use_gray_scale=True, threshold=self.REGION_DONE_THRESHOLD)
+        if not hit:
+            return None
+        return 'sealed' if hit.name == 'Abyss_Region_Sealed' else 'egg'
 
     def _card_sealed(self, card):
         """战报卡片是否盖「已击败」章：Abyss_Sealed（预二值化模板）+ 搜索区同款
@@ -1565,22 +1602,33 @@ class AbyssShadowsTask(BaseBattleTask):
                 return
 
     def _pass_regions(self, first_entered, visit):
-        """环形访问各区：进区（首区 first_entered=True 时已在场内不再切）→ 开战报 →
-        visit(region) 处理本区（返回 False=任务失败）。返回是否走完。"""
+        """环形访问各区，返回是否走完。每区先在当前场景开战报读左列条目：红蛋/「封」=
+        该区已全部打完，跳过不切区（点红蛋只是领奖并把人挪去别的区域，并不进入该区）；
+        其余进区（首区 first_entered=True 时已在场内不再切）→ 开战报 → visit(region)
+        处理本区（返回 False=任务失败）。"""
         for i, region in enumerate(self._regions):
             if self._finish or not self.enabled:
                 return True
+            if not self._open_report():
+                return False
+            state = self.region_state(region)
+            if state:
+                self.log_info(f"{region} 已全部击败（{_REGION_DONE_ZH[state]}），跳过")
+                continue
             if i > 0 or not first_entered:
-                if not self.enter_region(region):
+                entered = self.enter_region(region)
+                if entered == 'done':
+                    continue
+                if not entered:
                     return False
                 # 刚落地是无面板的干净场景：「挑战结束」签在这里最易读（战报/总览面板
                 # 开着时顶栏签被压暗、跑马灯上移压住，实测 OCR 读不出）
                 self._check_finish()
                 if self._finish:
                     return True
+                if not self._open_report():
+                    return False
             self.info_set("步骤", f"{region}（区 {i + 1}/{len(self._regions)}）")
-            if not self._open_report():
-                return False
             self._check_finish()     # 面板后复查：截止已到即不再进本区排卡
             if self._finish:
                 return True

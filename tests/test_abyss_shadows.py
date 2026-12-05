@@ -36,6 +36,16 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 # 本地素材库（AGENTS.md 约定路径，可由 OK_ASSET_LIB 覆写）；缺失时依赖真实帧的用例整类跳过
 _ASSET_LIB = os.environ.get("OK_ASSET_LIB", r"C:\Users\ZiJiR\.zcode\assets\ok-Onmyoji")
 
+
+def _asset_frame(num):
+    """读素材库里序号 num 的干净原图（`<num>_..._orig.png`，BGR）。"""
+    import cv2
+    import numpy as np
+    path = next(p for p in os.listdir(_ASSET_LIB)
+                if p.startswith(f'{num}_') and p.endswith('_orig.png'))
+    return cv2.imdecode(np.fromfile(os.path.join(_ASSET_LIB, path), dtype=np.uint8), cv2.IMREAD_COLOR)
+
+
 if OK_AVAILABLE:
     from src.tasks.AbyssShadowsTask import AbyssShadowsTask, _AbyssLedger
     from tests.test_team_hub import FakeFrame, FakePrimitives
@@ -119,6 +129,64 @@ def _window_clock(task):
         yield Clock
     finally:
         bbt.time, task.sleep = real_time, real_sleep
+
+
+def _icon_center(region):
+    """战报左列该区头像盘搜索框的中心（归一化）。"""
+    x0, y0, x1, y1 = AbyssShadowsTask.REGION_ICON_BOXES[region]
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+@_requires_ok
+class RegionStateTest(unittest.TestCase):
+    """战报左列条目状态：红蛋/「封」两模板=该区已全部打完；头像原样与识别不出一律 None。"""
+
+    def test_egg_and_sealed_mean_cleared(self):
+        task = _fake_task()
+        for name, want in (('Abyss_Red_Egg', 'egg'), ('Abyss_Region_Sealed', 'sealed')):
+            task.features = [(*_icon_center('白藏主暗域'), name)]
+            self.assertEqual(task.region_state('白藏主暗域'), want)
+
+    def test_unfinished_or_unknown_is_none(self):
+        task = _fake_task()
+        self.assertIsNone(task.region_state('孔雀暗域'))       # 头像原样：两模板都不中
+        task.features = [(*_icon_center('白藏主暗域'), 'Abyss_Red_Egg')]
+        self.assertIsNone(task.region_state('孔雀暗域'))       # 别区的蛋不算本区
+        task.features = [(0.5, 0.5, 'Abyss_Red_Egg')]
+        self.assertIsNone(task.region_state('孔雀暗域'))       # 搜索框外的命中不算
+        self.assertIsNone(task.region_state('未知暗域'))
+
+    def test_search_uses_task_templates_box_and_threshold(self):
+        """按任务常量搜：名单=两模板、框=该区头像盘、灰度匹配（封裁片取自压暗帧）、阈值单源。"""
+        task = _fake_task()
+        seen = []
+
+        def find_one(names, box=None, threshold=0, **kw):
+            seen.append((list(names), box, threshold, kw.get('use_gray_scale')))
+            return None
+
+        task.find_one = find_one
+        self.assertIsNone(task.region_state('黑豹暗域'))
+        self.assertEqual(seen, [(list(AbyssShadowsTask.REGION_DONE_TEMPLATES),
+                                 AbyssShadowsTask.REGION_ICON_BOXES['黑豹暗域'],
+                                 AbyssShadowsTask.REGION_DONE_THRESHOLD, True)])
+
+    def test_icon_boxes_one_per_region_and_disjoint(self):
+        """四个区各一个搜索框，上下正好相接：一次模板命中只可能落进一个区的框。"""
+        boxes = AbyssShadowsTask.REGION_ICON_BOXES
+        self.assertEqual(set(boxes), set(AbyssShadowsTask.BOOK_POINTS))
+        spans = sorted((y0, y1) for _, y0, _, y1 in boxes.values())
+        self.assertEqual([s[1] for s in spans[:-1]], [s[0] for s in spans[1:]])
+
+    def test_templates_registered_with_crop_files(self):
+        """两模板在 coco 有分类，且仓库里有同名裁片（FeatureSet 以裁片覆盖 coco 图）。"""
+        assets = os.path.join(REPO_ROOT, 'assets')
+        with open(os.path.join(assets, 'coco_annotations.json'), encoding='utf-8') as f:
+            names = {c['name'] for c in json.load(f)['categories']}
+        crops = os.listdir(os.path.join(assets, 'templates'))
+        for name in AbyssShadowsTask.REGION_DONE_TEMPLATES:
+            self.assertIn(name, names)
+            self.assertTrue(any(p.startswith(name + '_') for p in crops), name)
 
 
 @_requires_ok
@@ -800,20 +868,69 @@ class SharedSourceWiringTest(unittest.TestCase):
             self.assertFalse(task._open_report())
         self.assertEqual(task.clicks, [])
 
+    def _switch_task(self, on_click=None):
+        """战报页已开、人在神龙暗域；点左列条目后的状态迁移由 on_click 给定。"""
+        task = self._report_task([self.REPORT_ANCHOR, (0.5, 0.044, '神龙暗域')])
+        task.on_click = on_click
+        return task
+
+    def test_switch_region_confirms_scene_title(self):
+        """切区：点左列条目 → 场景标题变成目标区才算到；正常到达不探奖励弹窗、零告警。"""
+        entry = AbyssShadowsTask.SIDE_POINTS['白藏主暗域']
+
+        def on_click(kind, key):
+            if kind == 'rel' and key == entry:
+                task.texts[1] = (0.5, 0.044, '白藏主暗域')
+
+        task = self._switch_task(on_click)
+        with _window_clock(task):
+            self.assertTrue(task._switch_region_via_report('白藏主暗域'))
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', (0.128, 0.679))])
+        self.assertEqual(task.warnings, [])
+
+    def test_switch_egg_after_missed_state_returns_done(self):
+        """状态漏判点到红蛋：游戏弹「获得奖励」并把人挪去别的区域，标题永远等不来。
+        旧实现窗耗尽即「切区没到→任务失败」；现在点掉弹窗后复查条目已是「封」，按
+        「该区已打完」返回 'done'（弹窗点在本场景底部空白）。"""
+        entry = AbyssShadowsTask.SIDE_POINTS['白藏主暗域']
+
+        def on_click(kind, key):
+            if kind == 'rel' and key == entry:     # 首点/补点都落在红蛋条目上
+                task.texts = [self.REPORT_ANCHOR, (0.5, 0.217, '获得奖励')]
+                task.features = [(*_icon_center('白藏主暗域'), 'Abyss_Region_Sealed')]
+            elif kind == 'rel':                    # 点底部空白关弹窗
+                task.texts = [self.REPORT_ANCHOR]
+
+        task = self._switch_task(on_click)
+        with _window_clock(task):
+            self.assertEqual(task._switch_region_via_report('白藏主暗域'), 'done')
+        rel = [c[1] for c in task.clicks if c[0] == 'rel']
+        self.assertEqual(rel, [entry, entry, (0.6, 0.925)])    # 首点 + 补点 + 点掉弹窗
+        self.assertEqual(len(task.warnings), 1)                # 漏判留证（带截图）
+        self.assertIn('漏判', task.warnings[0])
+
+    def test_switch_failure_without_cleared_state_fails(self):
+        """点击被吞、条目也不是红蛋/「封」：补点一次仍没到 → 照旧「切区没到」判 False。"""
+        task = self._switch_task()
+        with _window_clock(task):
+            self.assertFalse(task._switch_region_via_report('白藏主暗域'))
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', (0.128, 0.679))] * 2)
+        self.assertEqual(task.warnings, ['切区没到 白藏主暗域'])
+
     def test_dismiss_gain_popup_shared_box_bottom_tap(self):
-        """「获得奖励」弹窗（切区被迫触发的红蛋）：标题在卷轴型（靠上）/面板型（居中）两种
+        """「获得奖励」弹窗（点到红蛋条目触发的暗域奖励）：标题在卷轴型（靠上）/面板型（居中）两种
         竖直位置都认——基类公共框；点本场景底部空白，关掉即停。不在场不点。"""
         task = _fake_task()
-        self.assertIsNone(task._dismiss_gain_popup(time_out=3))
+        self.assertIsNone(task._dismiss_gain_popup())
         self.assertEqual(task.clicks, [])
         for cy in (0.217, 0.345):
             task.texts = [(0.5, cy, '获得奖励')]
             task.on_click = lambda kind, key: setattr(task, 'texts', [])
-            self.assertTrue(task._dismiss_gain_popup(time_out=3))
+            self.assertTrue(task._dismiss_gain_popup())
         self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', (0.6, 0.925))] * 2)
         task.texts = [(0.5, 0.217, '奖励')]             # 宿主页的「奖励」类文字：不算弹窗
         task.on_click = None
-        self.assertIsNone(task._dismiss_gain_popup(time_out=3))
+        self.assertIsNone(task._dismiss_gain_popup())
 
     def test_int_config_tolerant(self):
         """整数配置项：留空/非数字/负数按 0（_num_config 容错单源），正常值照读。"""
@@ -1336,6 +1453,50 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
                          [('enter', r) for r in task.BOOK_POINTS])
 
+    def test_cleared_regions_skipped_without_switching(self):
+        """战报左列红蛋/「封」=该区已全部打完：不切区、不排卡，直接看下一区（点红蛋只是
+        领奖并把人挪去别的区域，并不进入该区——旧流程切到这种区必然「切区没到」）。"""
+        task = self._loop_task(lambda region: [] if region in ('神龙暗域', '白藏主暗域')
+                               else self.fail(f'{region} 已打完不应排卡'))
+        task.features = [(*_icon_center('孔雀暗域'), 'Abyss_Red_Egg'),
+                         (*_icon_center('黑豹暗域'), 'Abyss_Region_Sealed')]
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'],
+                         [('enter', '神龙暗域'), ('enter', '白藏主暗域')])
+        self.assertTrue(task._ledger.data['p1_done'])            # 照常走完阶段一
+
+    def test_all_cleared_regions_finish_without_visits(self):
+        """四个区全是「封」：一圈只读四次左列，不切区不排卡，按打完收工。"""
+        task = self._loop_task(lambda region: self.fail('全区已打完不应排卡'))
+        task.features = [(*_icon_center(r), 'Abyss_Region_Sealed') for r in task.BOOK_POINTS]
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
+        self.assertEqual(task._ledger.monsters, {})
+
+    def test_cleared_current_region_not_visited_on_resume(self):
+        """崩溃恢复落在已打完的区：所在区不排卡（也不切区），从下一区续打。"""
+        task = self._loop_task(lambda region: self.fail('已打完的区不应排卡')
+                               if region == '孔雀暗域' else [])
+        task.features = [(*_icon_center('孔雀暗域'), 'Abyss_Red_Egg')]
+        self.assertTrue(task._hunt_loop(resume=('scene', '孔雀暗域')))
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'],
+                         [('enter', r) for r in ('白藏主暗域', '黑豹暗域', '神龙暗域')])
+
+    def test_switch_that_hit_egg_skips_region(self):
+        """切区点到的其实是红蛋（状态漏判，enter_region 返回 'done'）：该区按打完跳过。"""
+        task = self._loop_task(lambda region: self.fail('点到红蛋的区不应排卡')
+                               if region == '孔雀暗域' else [])
+        real_enter = task.enter_region
+
+        def enter(region, first=False):
+            real_enter(region, first)
+            return 'done' if region == '孔雀暗域' else True
+
+        task.enter_region = enter
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'],
+                         [('enter', r) for r in task.BOOK_POINTS])
+
     def test_finish_banner_ends_immediately(self):
         task = self._loop_task()
         task.wait_assembly = lambda: 'finish'
@@ -1810,19 +1971,11 @@ class HpFillRatioTest(unittest.TestCase):
     """血量像素兜底：条上文字 OCR 失败时量血条红色填充占比。真实帧验证——五帧怪物页与
     条上文字读数一致（≤0.15 个百分点），非怪物页一律定位不到（None），重采样分辨率稳定。"""
 
-    @staticmethod
-    def _frame(num):
-        import cv2
-        import numpy as np
-        path = next(p for p in os.listdir(_ASSET_LIB)
-                    if p.startswith(f'{num}_') and p.endswith('_orig.png'))
-        return cv2.imdecode(np.fromfile(os.path.join(_ASSET_LIB, path), dtype=np.uint8), cv2.IMREAD_COLOR)
-
     def test_fill_ratio_matches_bar_text(self):
         from src.tasks.AbyssShadowsTask import _hp_fill_ratio
         for num, want in (('270', 100.0), ('271', 100.0), ('278', 81.35), ('279', 100.0), ('289', 11.5)):
             with self.subTest(frame=num):
-                got = _hp_fill_ratio(self._frame(num))
+                got = _hp_fill_ratio(_asset_frame(num))
                 self.assertIsNotNone(got)
                 self.assertLessEqual(abs(got - want), 0.15)
 
@@ -1832,7 +1985,7 @@ class HpFillRatioTest(unittest.TestCase):
         for height, width in ((720, 1280), (1440, 2560)):
             for num, want in (('278', 81.35), ('289', 11.5)):
                 with self.subTest(frame=num, res=height):
-                    img = cv2.resize(self._frame(num), (width, height), interpolation=cv2.INTER_CUBIC)
+                    img = cv2.resize(_asset_frame(num), (width, height), interpolation=cv2.INTER_CUBIC)
                     got = _hp_fill_ratio(img)
                     self.assertIsNotNone(got)
                     self.assertLessEqual(abs(got - want), 0.3)
@@ -1843,8 +1996,43 @@ class HpFillRatioTest(unittest.TestCase):
         for num in ('274', '275', '276', '280', '281', '283', '284', '285', '287', '290', '292',
                     '261', '268', '272', '286'):
             with self.subTest(frame=num):
-                self.assertIsNone(_hp_fill_ratio(self._frame(num)))
+                self.assertIsNone(_hp_fill_ratio(_asset_frame(num)))
         self.assertIsNone(_hp_fill_ratio(np.zeros((1080, 1920, 3), np.uint8)))   # 测试桩假帧
+
+
+@_requires_ok
+@unittest.skipUnless(os.path.isdir(_ASSET_LIB), "需要本地素材库（战报左列红蛋/封真实帧）")
+class RegionStateFrameTest(unittest.TestCase):
+    """战报左列「区域已打完」识别走真实引擎：框架 FeatureSet（仓库 coco+裁片、任务同参）
+    + 任务自己的 region_state。五帧战报页 × 四区——只有全击败帧的白藏主读出红蛋、领奖帧
+    的白藏主读出「封」（该帧被奖励弹窗整帧压暗），其余 18 格与重采样分辨率一致都是 None。"""
+
+    CLEARED = {'290': ('白藏主暗域', 'egg'), '291': ('白藏主暗域', 'sealed')}   # 帧 → (区, 状态)
+
+    def test_states_on_real_frames(self):
+        import cv2
+        from ok.feature.FeatureSet import FeatureSet
+        assets = os.path.join(REPO_ROOT, 'assets')
+        # 与运行时同参（src/config.py template_matching：方差 0.002、默认阈值 0.8）
+        fs = FeatureSet(False, os.path.join(assets, 'coco_annotations.json'), 0.002, 0.002,
+                        default_threshold=0.8, template_folder=os.path.join(assets, 'templates'))
+        stub = type('StubExecutor', (), {'scene': None})()
+        stub.feature_set = fs
+        stub.device_manager = type('StubDevice', (), {'supported_ratio': None})()
+        task = AbyssShadowsTask(stub, None)
+        task._coop_gate = lambda: None          # 弹窗门禁（多人协作弹窗检测）与模板匹配无关
+        for height, width in ((1080, 1920), (720, 1280)):
+            stub.method = type('StubMethod', (), {'width': width, 'height': height})()
+            for num in ('284', '285', '287', '290', '291'):
+                img = _asset_frame(num)
+                if img.shape[:2] != (height, width):
+                    img = cv2.resize(img, (width, height), interpolation=cv2.INTER_CUBIC)
+                stub.frame = img
+                for region in AbyssShadowsTask.BOOK_POINTS:
+                    want = self.CLEARED.get(num)
+                    want = want[1] if want and want[0] == region else None
+                    with self.subTest(frame=num, region=region, res=height):
+                        self.assertEqual(task.region_state(region), want)
 
 
 if __name__ == '__main__':

@@ -647,6 +647,18 @@
    "file_name": "images/manual_Abyss_Sealed.png",
    "width": 114,
    "height": 52
+  },
+  {
+   "id": 230,
+   "file_name": "images/manual_Abyss_Red_Egg.png",
+   "width": 79,
+   "height": 100
+  },
+  {
+   "id": 231,
+   "file_name": "images/manual_Abyss_Region_Sealed.png",
+   "width": 100,
+   "height": 100
   }
  ],
  "annotations": [
@@ -2732,6 +2744,32 @@
    ],
    "area": 5928,
    "iscrowd": 0
+  },
+  {
+   "id": 262,
+   "image_id": 230,
+   "category_id": 260,
+   "bbox": [
+    0,
+    0,
+    79,
+    100
+   ],
+   "area": 7900,
+   "iscrowd": 0
+  },
+  {
+   "id": 263,
+   "image_id": 231,
+   "category_id": 261,
+   "bbox": [
+    0,
+    0,
+    100,
+    100
+   ],
+   "area": 10000,
+   "iscrowd": 0
   }
  ],
  "categories": [
@@ -3491,6 +3529,16 @@
   {
    "id": 259,
    "name": "Abyss_Sealed",
+   "supercategory": ""
+  },
+  {
+   "id": 260,
+   "name": "Abyss_Red_Egg",
+   "supercategory": ""
+  },
+  {
+   "id": 261,
+   "name": "Abyss_Region_Sealed",
    "supercategory": ""
   }
  ]
