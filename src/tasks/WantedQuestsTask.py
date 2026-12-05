@@ -41,6 +41,7 @@ class WantedQuestsTask(BaseBattleTask):
 - 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
 - 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
 - 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数。普通秘闻没有锁定/自动准备（那是竞速秘闻专属）：每场点「挑战」后在准备页点「准备」开战，战后回副本页或直接回准备页都能续打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
+- 未解锁的神秘妖怪（一只都没击败过，详情页只有线索提示「击败1次后显示发现地点」）出不了可前往的推荐，识别到提示行立即跳过，不空等重试。
 - 秘闻换装两段式：预设换队开启且填了秘闻队伍名时，进副本先在页内「式神录」套御魂（每张卡重套，碎片面板换队会覆盖御魂），每场准备页再在左下「预设」面板选同名队伍换出战式神（点出战无提示直接关闭，只换式神不换御魂）。
 - 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），留空队伍名则跳过换队；换队失败直接结束，不拿当前阵容硬打。
 - 秘闻队伍名（可选）：预设换队开启时，秘闻推荐用同名队伍完成两段换装——进副本页内式神录套御魂 + 每场准备页预设面板换式神；留空跳过，失败直接结束任务。
@@ -62,7 +63,7 @@ class WantedQuestsTask(BaseBattleTask):
                                 ("否", [
                                     ("dec", "秘闻行带推荐角标（按数量取最大）?", [
                                         ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本 →（预设换队开且填了秘闻队伍名：页内式神录套御魂，失败 → 结束任务）→ 每场挑战后准备页预设面板换式神再点准备连打 → 退回列表")]),
-                                        ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动）")]),
+                                        ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动；未解锁神秘妖怪按提示行单帧识别同此跳过）")]),
                                     ]),
                                 ]),
                             ]),
@@ -159,6 +160,10 @@ class WantedQuestsTask(BaseBattleTask):
 
     # 详情页线索类型词（四类 + 勾协）：类型列读出任一即证明页面渲染完成
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
+    # 未解锁神秘妖怪页的独有提示行（实机 18:32：该页只有线索标题与
+    # 「击败1次神秘妖怪后显示该妖怪的发现地点」提示，没有任何类型标签行，
+    # 也出不了推荐角标）——命中即单帧定论跳过，不再按「页面异常」空转重试
+    _LOCKED_MYSTERY_RE = re.compile('击败\\s*1\\s*次神秘妖怪后')
     # 详情页标题：普通卡=「悬赏目标：击败N个X」；协作卡=「自己击败XXX」（无悬赏目标，
     # 21:42 实机——开卡判据与关闭判据都要带它）
     _DETAIL_TITLE_RE = re.compile('悬赏目标|自己击败|好友击败')
@@ -176,22 +181,25 @@ class WantedQuestsTask(BaseBattleTask):
         (0.46,0.34,0.93,0.82) 一帧读出全部行——类型标签中心 x≈0.523（行 y
         0.417/0.523/0.628/0.732，行距 0.105）、行内容与标签同 y、推荐角标中心
         (0.89, 行中心−0.034)、前往按钮 x≈0.861（右界 0.93 必须罩住角标，旧碎片
-        口径的 0.80 会把它裁出框外）。返回 (rows, conclusive)，rows 每行
-        {type, name, qty, recommended, y, confidence} 按 y 升序；conclusive=
+        口径的 0.80 会把它裁出框外）。返回 (rows, conclusive, locked_mystery)，rows
+        每行 {type, name, qty, recommended, y, confidence} 按 y 升序；conclusive=
         读到任一类型词（页面渲染完成的证明，此时解析不出行是确定结论——21:38
-        实机无碎片卡曾空转 7 秒的教训）。一帧无类型词（页面未渲染完/窗口被遮挡
-        抓帧异常）隔 0.8s 重读，5 轮仍无按不可判定处理（沿用旧 _shard_row_center
-        的重试与 conclusive 口径）。"""
+        实机无碎片卡曾空转 7 秒的教训）；locked_mystery=读到未解锁神秘妖怪的独有
+        提示行（同属渲染完成证明，单帧定论——该页永远出不了类型行，重试与补扫
+        全是空转）。一帧两者皆无（页面未渲染完/窗口被遮挡抓帧异常）隔 0.8s 重读，
+        5 轮仍无按不可判定处理（沿用旧 _shard_row_center 的重试与 conclusive 口径）。"""
         wide = self.box_of_screen(0.46, 0.34, 0.93, 0.82)
         for attempt in range(5):
             texts = self.ocr(box=wide, threshold=0.05) or []
             rows = self._cluster_clue_rows(texts)
             conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
             if rows or conclusive:
-                return rows, conclusive
+                return rows, conclusive, False
+            if any(self._LOCKED_MYSTERY_RE.search(b.name) for b in texts):
+                return [], True, True
             if attempt < 4:
                 self.sleep(0.8)
-        return [], False
+        return [], False, False
 
     def _cluster_clue_rows(self, texts):
         """把一帧 OCR 项聚成线索行：类型标签定行 y（x 0.47-0.635 窄带 + 全等类型词）；
@@ -653,7 +661,7 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            rows, conclusive = self._parse_clue_rows()
+            rows, conclusive, locked_mystery = self._parse_clue_rows()
             if not conclusive:
                 # 扫描不可判定（详情页未渲染完/窗口被遮挡抓帧异常——实机 19:20 案例）：
                 # 隔 1.5 秒宽区补扫一次，解析出行继续，仍读不到按无线索跳过并取证
@@ -662,11 +670,16 @@ class WantedQuestsTask(BaseBattleTask):
                                  threshold=0.05) or []
                 rows = self._cluster_clue_rows(texts)
                 conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
+                locked_mystery = locked_mystery or any(
+                    self._LOCKED_MYSTERY_RE.search(b.name) for b in texts)
             shard_rows = [r for r in rows if r['type'] == '式神碎片']
             secret_rows = [r for r in rows if r['type'] == '秘闻' and r['recommended']
                            and r['qty'] > 0 and r['name']]
             if not shard_rows and not secret_rows:
-                if conclusive:
+                if locked_mystery:
+                    self.log_info("未解锁的神秘妖怪（击败1次后才显示发现地点，出不了可前往的"
+                                  "推荐），关闭详情跳过")
+                elif conclusive:
                     stale = [r for r in rows if r['type'] == '秘闻' and r['recommended']
                              and (not r['name'] or r['qty'] <= 0)]
                     note = f"（另有 {len(stale)} 行推荐秘闻因数量/名称未读出被跳过）" if stale else ""

@@ -85,7 +85,7 @@ class ClusterClueRowsTest(unittest.TestCase):
     def test_rows_from_214_material(self):
         """实测：列表项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
         task = self._task(_rows_214_texts())
-        rows, conclusive = task._parse_clue_rows()
+        rows, conclusive, _ = task._parse_clue_rows()
         self.assertTrue(conclusive)
         self.assertEqual([r['type'] for r in rows], ['秘闻'] * 4)
         self.assertEqual([r['name'] for r in rows],
@@ -97,7 +97,7 @@ class ClusterClueRowsTest(unittest.TestCase):
     def test_pick_max_qty_among_recommended(self):
         """选行规则（与 wanted_battle 分发同式）：推荐内取数量最大，同数量取靠上行。"""
         task = self._task(_rows_214_texts())
-        rows, _ = task._parse_clue_rows()
+        rows, _, _ = task._parse_clue_rows()
         secret = [r for r in rows if r['type'] == '秘闻' and r['recommended']
                   and r['qty'] > 0 and r['name']]
         pick = max(secret, key=lambda r: (r['qty'], -r['y']))
@@ -112,7 +112,7 @@ class ClusterClueRowsTest(unittest.TestCase):
             (0.862, 0.732, '前往'),
         ]
         task = self._task(texts)
-        rows, conclusive = task._parse_clue_rows()
+        rows, conclusive, _ = task._parse_clue_rows()
         self.assertTrue(conclusive)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['type'], '妖气')
@@ -123,9 +123,38 @@ class ClusterClueRowsTest(unittest.TestCase):
     def test_no_type_word_is_inconclusive(self):
         """一帧连类型词都没有（页面未渲染完）→ 不可判定，5 轮后返回空。"""
         task = self._task([(0.5, 0.5, '无关文字')])
-        rows, conclusive = task._parse_clue_rows()
+        rows, conclusive, locked = task._parse_clue_rows()
         self.assertEqual(rows, [])
         self.assertFalse(conclusive)
+        self.assertFalse(locked)
+
+    def test_locked_mystery_single_frame(self):
+        """未解锁神秘妖怪（实机 18:32：无类型行、只有提示行）→ 单帧定论
+        locked_mystery，不再 5 轮空转重试。"""
+        texts = [
+            (0.611, 0.249, '悬赏目标：击败6个神秘妖怪'),
+            (0.66, 0.44, '神秘妖怪线索'),
+            (0.68, 0.53, '线索：锤/钉耙/剑'),
+            (0.67, 0.70, '击败1次神秘妖怪后显示该妖怪的发现地点'),
+        ]
+        task = self._task(texts)
+        rows, conclusive, locked = task._parse_clue_rows()
+        self.assertEqual(rows, [])
+        self.assertTrue(locked)
+        self.assertTrue(conclusive)   # 提示行本身就是渲染完成证明
+
+    def test_locked_mystery_marker_ignored_when_rows_exist(self):
+        """带推荐秘闻行的神秘妖怪卡：行解析成功优先，不受提示行影响照常选行。"""
+        texts = [
+            (0.523, 0.417, '秘闻'),
+            (0.611, 0.420, '烽火寄情·叁(数量:2)'),
+            (0.67, 0.70, '击败1次神秘妖怪后显示该妖怪的发现地点'),
+        ]
+        task = self._task(texts)
+        rows, conclusive, locked = task._parse_clue_rows()
+        self.assertTrue(conclusive)
+        self.assertFalse(locked)
+        self.assertEqual(rows[0]['type'], '秘闻')
 
     def test_wanted_remaining_from_progress_and_title(self):
         """剩余数：进度 分母−分子；进度缺读退标题「击败N个」；都缺返回 None。"""
