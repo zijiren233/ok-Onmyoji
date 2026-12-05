@@ -205,6 +205,39 @@ class SwipeListToTopTest(unittest.TestCase):
 
 
 @_requires_ok
+class ScanRoundsConfigTest(unittest.TestCase):
+    """全局「翻页上限」配置（2026-12 用户定版默认 15）：_scan_rounds 读取与钳位、
+    helper 默认预算跟随配置（文本恒变化时不触 stale，翻满配置轮数）。"""
+
+    def test_scan_rounds_read_and_clamp(self):
+        t = _make_task(GoldYoukaiTask)
+        self.assertEqual(t._scan_rounds(), 15)      # default_config 注入默认 15
+        t.config["翻页上限"] = 7
+        self.assertEqual(t._scan_rounds(), 7)
+        t.config["翻页上限"] = 99
+        self.assertEqual(t._scan_rounds(), 30)      # 钳上限
+        t.config["翻页上限"] = 0
+        self.assertEqual(t._scan_rounds(), 5)       # 钳下限
+        t.config["翻页上限"] = "abc"
+        self.assertEqual(t._scan_rounds(), 15)      # 非法回落
+
+    def test_helper_default_follows_config(self):
+        """未传 max_rounds 时预算读全局配置：文本每轮都变化（不触 stale）→
+        翻满配置轮数后 False。"""
+        t = _make_task(GoldYoukaiTask)
+        t.config["翻页上限"] = 7
+        swipes = []
+        t._swipe = lambda *a, **k: swipes.append(1)
+        counter = iter(range(20))
+
+        def pages():
+            return ('p%d', next(counter))   # 每轮都变化
+
+        self.assertFalse(t._swipe_list_to_top(0.59, 0.30, 0.74, page_texts=pages))
+        self.assertEqual(len(swipes), 7)            # 翻满全局配置的 7 轮
+
+
+@_requires_ok
 class AutoScrollbarDetectTest(unittest.TestCase):
     """自适应滑块定位（2026-12 用户定版「其余列表通用滑块方式，不每页要截图」）：
     两帧差分在列表右缘带内找「双帧唯一紧凑亮段」的细条，行尾图标列/行块淘汰。"""

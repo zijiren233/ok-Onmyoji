@@ -58,19 +58,23 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": 0,
             "BattleTime": 180,
             "Green Enable": 0,
+            "翻页上限": 15,
         })
 
         self.config_description.update({
             "AttackNumber": "挑战次数：打满即结束；0 或留空表示不限次数（建议配挑战时限兜底，避免一直运行）",
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
-            "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标"
+            "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标",
+            "翻页上限": "列表翻页手势上限（全局，2026-12 用户定版默认 15）：预设/分组等列表回顶与翻到底的最大滑动轮数，"
+                        "预设特别多时可调大；到底由滑块比例/钳底证据/连续三轮文本无变化共同判定，翻满即停",
         })
         self.config_type.update({
             "AttackNumber": {"min": 0, "max": 9999},
             "Time Limit": {"min": 0, "max": 1440},
             "BattleTime": {"min": 10, "max": 1800},
             "Green Enable": {"min": 0, "max": 6},
+            "翻页上限": {"min": 5, "max": 30},
         })
         if not self.COUNT_DRIVEN:
             # 非次数驱动任务不使用挑战时限，三处同步移除避免界面出现无效选项及孤儿描述
@@ -285,24 +289,22 @@ class BaseBattleTask(BaseOmjTask):
         if target is None:
             # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
             # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top
-            # （自适应滑块定位 list_box=name_box：御魂页/藏经阁等未标定面板拖滑块
+            # （自适应滑块定位 list_box=name_box：御魂页/地域鬼王等未标定面板拖滑块
             # 一步回顶；文本判据连续两轮无变化兜底，防滑动未生效误判；预算放大防
-            # 预设特别多时旧 max_pages 轮数回不到顶，239 用户反馈）
+            # 预算走全局「翻页上限」配置（默认 15；239 用户反馈「预设多回不到顶」的放大已配置化）
             self._swipe_list_to_top(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
                 list_box=name_box, page_texts=page_texts,
-                stop=lambda: scan_visible() is not None,
-                max_rounds=max(max_pages * 2, 8))
+                stop=lambda: scan_visible() is not None)
             target = scan_visible()
         if target is None:
             # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.80 / 自适应钳底证据 / 文本
-            # stale-2，_swipe_list_to_bottom）——旧口径翻满 max_pages*2 预算，
+            # stale-2，_swipe_list_to_bottom）——旧口径翻满 旧 max_pages*2 预算（已配置化为全局「翻页上限」，2026-12 用户定版），
             # 预设多时浪费、迟滞页单轮误判风险同 239 回顶
             self._swipe_list_to_bottom(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
                 list_box=name_box, page_texts=page_texts,
-                stop=lambda: scan_visible() is not None,
-                max_rounds=max(max_pages * 2, 8))
+                stop=lambda: scan_visible() is not None)
             target = scan_visible()
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
@@ -523,8 +525,18 @@ class BaseBattleTask(BaseOmjTask):
         self.log_info(f"拖动滚动条滑块回顶（比例 {ratio:.2f} → 0）")
         self._swipe(x, y_thumb, x, y_top, 0.6)
 
+    def _scan_rounds(self):
+        """全局「翻页上限」配置（2026-12 用户定版默认 15）：列表回顶/翻到底的最大
+        滑动手势轮数，钳位 5~30。桩环境无 config 或非法值回落 15。"""
+        cfg = getattr(self, 'config', None)
+        v = cfg.get("翻页上限") if isinstance(cfg, dict) else None
+        try:
+            return max(5, min(30, int(v)))
+        except (TypeError, ValueError):
+            return 15
+
     def _swipe_list_to_top(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
-                           list_box=None, page_texts=None, stop=None, max_rounds=8):
+                           list_box=None, page_texts=None, stop=None, max_rounds=None):
         """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
 
         三层 fallback（2026-12 用户定版「通用滑块方式，不每页要截图」）：
@@ -537,6 +549,8 @@ class BaseBattleTask(BaseOmjTask):
         ——单轮无变化可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
         （239 用户反馈「预设多时回不到顶漏扫」）。
         stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
+        if max_rounds is None:
+            max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
         explicit = False
         if scrollbar is not None:
             # ① 拖动滑块到轨道顶：一步回顶（2026-12 用户定版，比逐屏滑动快）；
@@ -602,7 +616,7 @@ class BaseBattleTask(BaseOmjTask):
         return False
 
     def _swipe_list_to_bottom(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
-                              list_box=None, page_texts=None, stop=None, max_rounds=8):
+                              list_box=None, page_texts=None, stop=None, max_rounds=None):
         """上滑翻到列表底（视口向尾），返回是否判定到底。与 `_swipe_list_to_top` 对称
         的三层 fallback（2026-12 用户定版「到底的 fallback 与到顶同构优化」）：
         ① scrollbar 标定几何可读 → 滑块比例 ≥0.80 即到底（式神录实测轨道）；
@@ -614,6 +628,8 @@ class BaseBattleTask(BaseOmjTask):
         ③ 文本 stale-2 兜底：**连续两轮**无变化才算到底——单轮无变化可能是滑动
         未生效，旧单轮即停会在迟滞页提前误判到底漏扫（与 239 回顶问题同构）。
         stop() 每轮手势后检查（如途中扫到目标），命中立即 True。"""
+        if max_rounds is None:
+            max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
         seen = page_texts() if page_texts is not None else None
         stale = 0
         thumb_seen = False
@@ -677,14 +693,12 @@ class BaseBattleTask(BaseOmjTask):
         # （单轮无变化可能是滑动未生效，239 用户反馈「分组多时回不到顶漏扫」）
         self._swipe_list_to_top(mid_x, y_near_top, y_near_bottom,
                                 list_box=box, page_texts=texts,
-                                stop=lambda: scan() is not None,
-                                max_rounds=max(max_rounds * 2, 6))
+                                stop=lambda: scan() is not None)
         # 逐屏下翻扫描到底（手指上滑=视口向下）：自适应钳底证据 + 文本 stale-2
         # 到底早停（_swipe_list_to_bottom），到底仍无命中返回 None
         self._swipe_list_to_bottom(mid_x, y_near_top, y_near_bottom,
                                    list_box=box, page_texts=texts,
-                                   stop=lambda: scan() is not None,
-                                   max_rounds=max(max_rounds + 1, 6))
+                                   stop=lambda: scan() is not None)
         return scan()
 
     def _apply_preset_souls(self, team_name=None):
@@ -762,17 +776,33 @@ class BaseBattleTask(BaseOmjTask):
                                    if rx.search(b.name.strip())), None) is not None)
             last = None
             stale = 0
-            for _ in range(12):
+            rounds = self._scan_rounds()
+            for page in range(rounds):
                 boxes = self.ocr(box=name_box) or []
                 for b in boxes:
                     if rx.search(b.name.strip()):
                         return b
                 names = [b.name for b in boxes]
                 if names == last:
-                    # stale-2（与回顶同构）：单轮无变化可能是滑动未生效（239 同构），
-                    # 连续两轮无变化才算到底
+                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉，2026-12 用户实测
+                    # 「滑动 5 次就退出」的直接根因），补滑后仍无变化才计 stale-3；
+                    # 有标定滑块比例兜底（真到底 ratio≥0.80 会先触发），stale-3 只是
+                    # 滑块不可读时的保守文本判据
+                    self._swipe(0.59, 0.70, 0.59, 0.32, 0.5)
+                    self.sleep(random.uniform(1.2, 1.6))
+                    boxes = self.ocr(box=name_box) or []
+                    for b in boxes:
+                        if rx.search(b.name.strip()):
+                            return b
+                    names = [b.name for b in boxes]
+                    if names != last:
+                        stale = 0
+                        last = names
+                        continue
                     stale += 1
-                    if stale >= 2:
+                    self.log_info(f"预设列表第 {page + 1} 轮无变化（stale {stale}/3）")
+                    if stale >= 3:
+                        self.log_info(f"预设列表连续 {stale} 轮无变化，判定到底（共翻 {page + 1} 轮）")
                         return None
                 else:
                     stale = 0
@@ -780,10 +810,12 @@ class BaseBattleTask(BaseOmjTask):
                 # 滑块到低（比例 ≥0.80）即到底，不再翻页（预设特别多时旧 5 页上限漏底部）
                 ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
                 if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
+                    self.log_info(f"预设列表滑块到底（比例 {ratio:.2f}，翻页 {page + 1} 轮）")
                     return None
                 # 上滑向后翻页，等待列表停稳
                 self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)
                 self.sleep(random.uniform(1.0, 1.4))
+            self.log_info(f"预设列表翻满 {rounds} 轮未找到目标")
             return None
 
         target = search_current_view()
