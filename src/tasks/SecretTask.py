@@ -51,6 +51,7 @@ class SecretTask(BaseBattleTask):
         self.default_config.update({
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
         })
         self.config_description.update({
             "Preset Enable": "预设换队：开启后任务开始在式神录按「队伍名」套对应御魂（秘闻准备界面的"
@@ -59,6 +60,8 @@ class SecretTask(BaseBattleTask):
                              "上锁走自动准备；套用/换队失败直接结束任务",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空不换队，"
                          "保持原流程（首场即上锁自动准备直进）",
+            "Group Name": "队伍预设分组名（可选）：首场准备页「预设」面板先定位到该分组再找队伍"
+                          "（式神录套御魂不受此项影响，自动跨分组搜索），留空在当前分组里直接找",
         })
     def run(self):
         self._humanize_reset()
@@ -158,7 +161,7 @@ class SecretTask(BaseBattleTask):
             if team_name and self.count == 1:
                 # 解锁态首场落在准备页：预设面板换式神（只换式神不换御魂，出战无提示
                 # 直接关闭）再点准备开战；任一步失败即败（两段式换装的式神段）
-                if not self.prep_panel_swap(team_name):
+                if not self.prep_panel_swap(team_name, str(self.config.get("Group Name") or "").strip()):
                     self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束秘闻竞速")
                     return False
                 if not self.prep_enter_battle():

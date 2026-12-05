@@ -197,12 +197,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
                 task.texts.append((0.918, 0.815, '准备'))
                 task.texts.append((0.047, 0.947, '预设'))
-            elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口被遮住）
+            elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口可能仍可见，状态以「出战」为判据）
                 task.texts = [t for t in task.texts if t[2] != '预设']
                 task.texts.append((0.332, 0.925, '出战'))
                 if team:
                     task.texts.append((0.218, 0.338, team))
-            elif key == '出战':   # 面板关闭（无提示），入口复现
+            elif key == '出战':   # 面板关闭（无提示），按「出战」消失判收
                 task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
                 task.texts.append((0.047, 0.947, '预设'))
                 task.order.append('panel')
@@ -338,7 +338,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
     def test_prep_panel_fail_ends_task_before_fights(self):
         """准备页预设面板换队失败 → 失败即败，零战斗（挑战已点、未进战）。"""
         task = self._task_with_souls(True)
-        task.prep_panel_swap = lambda name: False
+        task.prep_panel_swap = lambda name, group="": False
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, False)
         self.assertEqual(task.order, ['apply'])

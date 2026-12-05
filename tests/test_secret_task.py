@@ -90,12 +90,12 @@ class SecretBattleSwapTest(unittest.TestCase):
                     task.texts.append((0.047, 0.947, '预设'))
                 else:
                     task.texts.append((0.5, 0.92, '自动'))
-            elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口被遮住）
+            elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口可能仍可见，状态以「出战」为判据）
                 task.texts = [t for t in task.texts if t[2] != '预设']
                 task.texts.append((0.332, 0.925, '出战'))
                 if team:
                     task.texts.append((0.218, 0.338, team))
-            elif key == '出战':   # 面板关闭（无提示），入口复现，仍在准备页
+            elif key == '出战':   # 面板关闭（无提示），按「出战」消失判收，仍在准备页
                 task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
                 task.texts.append((0.047, 0.947, '预设'))
                 task.order.append('panel')
@@ -140,7 +140,7 @@ class SecretBattleSwapTest(unittest.TestCase):
     def test_prep_swap_fail_fails_task(self):
         """首场面板换队失败 → 失败即败（准备页已到、未开战）。"""
         task = self._task()
-        task.prep_panel_swap = lambda name: False
+        task.prep_panel_swap = lambda name, group="": False
         res = task.secret_battle()
         self.assertFalse(res)
         self.assertEqual(task.battles, 0)

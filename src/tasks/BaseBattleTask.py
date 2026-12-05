@@ -141,12 +141,16 @@ class BaseBattleTask(BaseOmjTask):
         return name or None
 
     def _preset_swap_team(self):
-        """B 类页面「队伍预设」面板换队的队伍名决策（全任务单源）：开关未开启或未填
-        「队伍名」返回 None——不换队按当前阵容战斗（空名=明确不换队，爬塔先例）；
-        填了名返回名字，应用失败由调用方按失败收尾（失败即败口径不变）。"""
+        """B 类页面「队伍预设」面板换队的队伍名决策（全任务单源）：开关未开启返回
+        None（静默）；开启但未填「队伍名」返回 None 并打一次 info——空名=明确不换队，
+        按当前阵容战斗（爬塔先例）；填了名返回名字，应用失败由调用方按失败收尾
+        （失败即败口径不变）。"""
         if not self.config.get("Preset Enable"):
             return None
-        return self._preset_team_name()
+        name = self._preset_team_name()
+        if not name:
+            self.log_info("开启了预设换队但未填队伍名，跳过换队，按当前阵容战斗")
+        return name
 
     # ---- 预设应用的两条路径 ----
     # 1) 页面级「队伍预设」面板（突破/结契/地域鬼王/御灵/英杰/觉醒/御魂等）：出战同时
@@ -527,12 +531,13 @@ class BaseBattleTask(BaseOmjTask):
     PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
     PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
 
-    def prep_panel_swap(self, team_name):
+    def prep_panel_swap(self, team_name, group_name=""):
         """准备页左下「预设」面板按队伍名换出战式神（点出战无提示直接关闭；只换式神
         不换御魂，御魂走式神录 A 类）。复用 switch_team_by_page_panel（与突破/狩猎战
-        等同一套面板机器，名字子串匹配兼容编号前缀如「5魂土」）；失败即败由调用方收尾。"""
+        等同一套面板机器，名字子串匹配兼容编号前缀如「5魂土」）；可选 group_name 先
+        定位分组再找队伍，留空在当前分组直接找。失败即败由调用方收尾。"""
         return self.switch_team_by_page_panel(
-            team_name,
+            team_name, group_name,
             entry_box=self.PREP_PANEL_ENTRY_BOX, entry_point=self.PREP_PANEL_ENTRY_POINT,
             group_box=self.PREP_PANEL_GROUP_BOX, name_box=self.PREP_PANEL_NAME_BOX,
             go_box=self.PREP_PANEL_GO_BOX, entry_text="预设")

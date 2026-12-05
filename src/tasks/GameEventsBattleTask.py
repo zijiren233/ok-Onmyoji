@@ -256,8 +256,8 @@ class GameEventsBattleTask(BaseBattleTask):
             self.log_info(f"剩余次数 {tickets if tickets >= 0 else '未知'}，本次最多打 {limit} 场")
 
             self.info_set("步骤", "罪狱试炼准备")
-            team_name = self._preset_swap_team()   # 开关+空名双门：None=不换队按当前阵容
-            if team_name:
+            # 开关+空名双门（None=不换队按当前阵容；空名时 helper 已打 info，此处静默）
+            if team_name := self._preset_swap_team():
                 self.info_set("步骤", "队伍预设")
                 # 本面板点卡片即出战（无独立出战按钮）：go_box=None + 面板提示文案作开启判据；
                 # 入口标签这页游戏字体 OCR 读作「人伍预设」（0.99），正则容忍队/人两读
@@ -269,8 +269,6 @@ class GameEventsBattleTask(BaseBattleTask):
                         entry_text="队?伍预设"):
                     self.log_warning("队伍预设替换失败，结束活动爬塔")
                     return False
-            else:
-                self.log_info("预设换队未开启或未填队伍名，不替换队伍，直接锁定阵容")
 
             cleared = 0
             lose_streak = 0

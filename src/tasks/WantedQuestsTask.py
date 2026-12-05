@@ -89,6 +89,7 @@ class WantedQuestsTask(BaseBattleTask):
             "Team Name": "",
             "Group Name": "",
             "Secret Team Name": "",
+            "Secret Group Name": "",
         })
         self.config_description.update({
             "Preset Enable": "预设换队总开关：开启后每场碎片副本开打前在底部「队伍预设」面板按「队伍名」选队出战"
@@ -102,6 +103,8 @@ class WantedQuestsTask(BaseBattleTask):
                                 "进入秘闻副本后在页内「式神录」按此队伍名套御魂，每场准备页再在「预设」面板"
                                 "选同名队伍换出战式神（点出战无提示直接关闭）；留空或关闭预设换队则不换队"
                                 "按当前阵容打，失败直接结束任务",
+            "Secret Group Name": "秘闻队伍分组名（可选）：首场准备页「预设」面板先定位到该分组再找队伍"
+                                 "（页内式神录套御魂不受此项影响，自动跨分组搜索），留空在当前分组里直接找",
         })
 
     def run(self):
@@ -266,7 +269,10 @@ class WantedQuestsTask(BaseBattleTask):
         """秘闻推荐换队门控（开关+空名双门）：None=不换队按当前阵容开打。"""
         if not self.config.get("Preset Enable"):
             return None
-        return str(self.config.get("Secret Team Name") or "").strip() or None
+        name = str(self.config.get("Secret Team Name") or "").strip() or None
+        if not name:
+            self.log_info("开启了预设换队但未填秘闻队伍名，跳过换装，按当前阵容战斗")
+        return name
 
     def _apply_souls_from_secret_page(self, team_name, dungeon):
         """秘闻副本页内换御魂（218 实测：页内式神录与主页完全同版式，预设页签可应用）：
@@ -307,13 +313,15 @@ class WantedQuestsTask(BaseBattleTask):
         （只换御魂）→ 每场点「挑战」进准备页，预设面板换式神后点「准备」开战
         （普通秘闻无锁定/自动准备），战后回副本页或直接回准备页均可续打；打完
         右上 X 退回悬赏详情页关列表（停在准备页则先点左上返回）。
-        返回 True=打完已回列表；None=前往失败/算不出场次已关详情（跳过该卡）；
+        返回 True=打完已回列表；None=前往失败/算不出场次/御魂已应用但回不到副本页
+        ——均已回列表跳过该卡（详情关不掉会先走 Back_Home 重进，失败则升级 False）；
         'stamina'=体力门禁触发已退出副本页；False=战斗失败/超时（任务失败收尾）。"""
         remaining = self._wanted_remaining()
         if remaining is None:
             self.log_warning("目标剩余数读不到（进度与标题都没读出），无法计算场次，跳过该卡",
                              screenshot=True)
-            self.close_target_page()
+            if not self._close_detail_or_back():
+                return False
             return None
         qty = pick['qty']
         runs = -(-remaining // qty)   # ceil(remaining/qty)
@@ -337,7 +345,8 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_info("点了「前往」但未进秘闻副本页，重试")
         if not entered:
             self.log_warning("前往秘闻副本失败（点「前往」无响应），跳过该卡", screenshot=True)
-            self.close_target_page()
+            if not self._close_detail_or_back():
+                return False
             return None
         # 进副本后在页内式神录套御魂（218 实测同版式）。每张秘闻卡进入时都重新应用
         # 一次：碎片面板换队会覆盖御魂，重应用保证秘闻场次吃到的一定是秘闻队伍的
@@ -366,13 +375,32 @@ class WantedQuestsTask(BaseBattleTask):
                     self.log_warning("秘闻副本页找不到「挑战」，取消剩余场次", screenshot=True)
                     break
                 self.click_box(fight[0], after_sleep=1)
-            if team_name and not self.prep_panel_swap(team_name):
+            if team_name and not self.prep_panel_swap(
+                    team_name, str(self.config.get("Secret Group Name") or "").strip()):
                 # 每场都在准备页换一次式神（面板记住上次位置，重选幂等；御魂已套不重套）
+                if self._stamina_recent():
+                    # 「挑战」点击被体力弹窗挡下（门禁已关窗仍停在副本页）：面板自然找不到，
+                    # 按体力收场而非任务失败（审计 A-F1）
+                    self._stamina_quit("悬赏秘闻推荐")
+                    if not self._exit_secret_page(False):
+                        return False
+                    return 'stamina'
                 self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束悬赏封印")
                 return False
             if not self.prep_enter_battle():
-                self.log_warning("未能进入战斗（准备页未响应），取消剩余场次", screenshot=True)
-                break
+                if self._stamina_recent():
+                    self._stamina_quit("悬赏秘闻推荐")
+                    if not self._exit_secret_page(False):
+                        return False
+                    return 'stamina'
+                if self.ocr(match=re.compile('^挑战$'),
+                            box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX)):
+                    # 仍在副本页=点击未生效，取消剩余场次（战斗未开始，无弃场代价）
+                    self.log_warning("未能进入战斗（准备页未响应），取消剩余场次", screenshot=True)
+                    break
+                # 副本页/准备页都不在：多半是已开战的加载转场（审计 A-F4），按已进战
+                # 交 change_auto/Find_finish 接管，不弃场
+                self.log_info("准备页已过且副本页未见，按已进战处理")
             self.log_info(f"第 {i}/{runs} 场开打")
             if self.trigger_count == 1:
                 self.log_info("检测是否为自动")
@@ -490,6 +518,14 @@ class WantedQuestsTask(BaseBattleTask):
         self.Back_Home()
         return self.wanted_page()
 
+    def _close_detail_or_back(self):
+        """关闭目标详情回列表；连续点 X 未生效时走 Back_Home 重进兜底——详情页不关
+        就点下一张卡会误触「前往」列（审计 A-F3）。"""
+        if self.close_target_page():
+            return True
+        self.log_info("关闭详情未生效，走 Back_Home 重进兜底")
+        return self._back_to_wanted()
+
     def _open_card_detail(self, index, slot):
         """点卡打开详情页。战斗后刚重进列表页时页面可能仍在过渡，单次点击
         等 3 秒会被当成「已封印/异常」跳过（21:20 实机：第 4 张是全页唯一未封卡被跳过）。
@@ -578,12 +614,16 @@ class WantedQuestsTask(BaseBattleTask):
                            and r['qty'] > 0 and r['name']]
             if not shard_rows and not secret_rows:
                 if conclusive:
-                    self.log_info("线索里没有「式神碎片」或带推荐的秘闻行（勾协/探索/妖气/无推荐不自动），"
-                                  "关闭详情跳过", screenshot=True)
+                    stale = [r for r in rows if r['type'] == '秘闻' and r['recommended']
+                             and (not r['name'] or r['qty'] <= 0)]
+                    note = f"（另有 {len(stale)} 行推荐秘闻因数量/名称未读出被跳过）" if stale else ""
+                    self.log_info("线索里没有「式神碎片」或带推荐的秘闻行（勾协/探索/妖气/无推荐不自动）"
+                                  f"{note}，关闭详情跳过", screenshot=True)
                 else:
                     self.log_warning("线索区始终未读出任何类型标签（页面异常），按无线索跳过",
                                      screenshot=True)
-                self.close_target_page()
+                if not self._close_detail_or_back():
+                    return False
                 self.count += 1
                 continue
 

@@ -159,7 +159,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
             # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
             "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
                              "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
-            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空且开启预设时任务按失败结束",
+            "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
         })
         self.config_type.update({
             "Team Mode": {

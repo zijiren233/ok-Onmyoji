@@ -87,6 +87,7 @@ class GateTask(BaseBattleTask):
         self.default_config.update({
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
             "Start From Progress": True,
             "Target Round": 0,
         })
@@ -97,6 +98,7 @@ class GateTask(BaseBattleTask):
             "Preset Enable": "预设换队：主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），"
                              "换队失败即结束任务；该场景没有阵容锁定功能，预设出战后进挑战再手动准备",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）；留空跳过换队，按当前阵容战斗",
+            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
             "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
                                    "关=点「取消」（从第 1 轮开始打）",
             "Target Round": "目标轮数：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），"
@@ -205,6 +207,7 @@ class GateTask(BaseBattleTask):
             if team_name := self._preset_swap_team():
                 if not self.switch_team_by_page_panel(
                         team_name,
+                        str(self.config.get("Group Name") or "").strip(),
                         entry_box=self.PRESET_ENTRY_BOX,
                         entry_point=self.PRESET_ENTRY_POINT,
                         group_box=(0.02, 0.26, 0.12, 0.42),

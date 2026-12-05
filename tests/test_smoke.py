@@ -332,6 +332,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         from src.tasks.ExplorationTask import ExplorationTask
         from src.tasks.ExploreRaidLoopTask import ExploreRaidLoopTask
         from src.tasks.GameEventsBattleTask import GameEventsBattleTask
+        from src.tasks.GateTask import GateTask
         from src.tasks.GoldYoukaiTask import GoldYoukaiTask
         from src.tasks.GoryouRealmTask import GoryouRealmTask
         from src.tasks.HeroTask import HeroTask
@@ -353,7 +354,8 @@ class MigrationAndBootstrapTest(unittest.TestCase):
 
         # 页面「队伍预设」面板类（已接入）：开关 + 队伍名 + 分组名
         panel_tasks = (AreaBossTask, GoryouRealmTask, HeroTask, HuntTask, WantedQuestsTask,
-                       AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask)
+                       AwakeTask, SoulZonesTask, RealmRaidTask, BondlingTask, ExploreRaidLoopTask,
+                       GateTask)
         for cls in panel_tasks:
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
@@ -369,12 +371,25 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertNotIn(key, t.config_description, f"{cls.__name__} 未接入不应声明 {key} 描述")
 
         # 式神录御魂类：开关 + 队伍名，无分组名（式神录列表搜索不用分组过滤）
-        souls_tasks = (DuelTask, SecretTask, GoldYoukaiTask)
+        souls_tasks = (DuelTask, GoldYoukaiTask)
         for cls in souls_tasks:
             t = cls(_stub_executor(), None)
             self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")
             self.assertIn("Team Name", keys(t), f"{cls.__name__} 缺少 Team Name")
             self.assertNotIn("Group Name", keys(t), f"{cls.__name__} 不应声明 Group Name")
+
+        # 秘闻竞速（混合类）：式神录套御魂（无分组概念）+ 首场准备页面板换式神
+        # （面板有分组列，2026-12 起 Group Name 参与面板定位）
+        t = SecretTask(_stub_executor(), None)
+        for key in ("Preset Enable", "Team Name", "Group Name"):
+            self.assertIn(key, keys(t), f"SecretTask 缺少 {key}")
+            self.assertIn(key, t.config_description, f"SecretTask 缺少 {key} 描述")
+
+        # 悬赏秘闻专属键（与碎片面板的 Team/Group 相互独立）
+        t = WantedQuestsTask(_stub_executor(), None)
+        for key in ("Secret Team Name", "Secret Group Name"):
+            self.assertIn(key, keys(t), f"WantedQuestsTask 缺少 {key}")
+            self.assertIn(key, t.config_description, f"WantedQuestsTask 缺少 {key} 描述")
 
         # 活动爬塔（罪狱试炼单副本）：页内「队伍预设」分组名+队伍名+预设换队开关
         # （2026-12 定版：开关+空名双门统一，默认 True 保留历史「填名即换队」行为）

@@ -272,6 +272,10 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         未开启预设直接放行，完全走原流程。"""
         if not self.config.get("Preset Enable"):
             return True
+        if not self._preset_team_name():
+            # 空名=明确不换队：原地放行，不做式神录往返导航（导航失败不该打死空名用户）
+            self.log_info("开启了预设换队但未填队伍名，跳过御魂应用，按当前配置战斗")
+            return True
         self.in_home_and_back()
         if not self._apply_preset_souls():
             return False
