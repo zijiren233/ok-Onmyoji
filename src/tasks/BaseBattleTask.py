@@ -553,8 +553,10 @@ class BaseBattleTask(BaseOmjTask):
         首击前先落定 0.8 秒再识别：实跑日志「点了准备未进战斗」高频——刚进准备页
         （挑战/进入战斗转场，按钮还在入场动画中位置未稳）或预设面板刚关闭（遮罩盖到
         y>=0.26，准备钮在遮罩区内，淡出略滞后于「出战」消失判据）时，检测即点容易点空；
-        点空一次要烧满 5 秒消失等待才补点，落定半秒多换首击即中是净赚。补点轮页面已稳
-        不再等待。"""
+        点空一次要烧满 2 秒消失等待才补点，落定半秒多换首击即中是净赚。补点轮页面已稳
+        不再等待。消失等待 2 秒：真点上时按钮随进战转场快速消失，2 秒足够；慢机转场超
+        2 秒误判为未点上时，补点轮扫不到「准备」会返回 False，调用方的转场探针按已进战
+        接管，不会弃场。"""
         for _try in range(3):
             if _try == 0:
                 self.sleep(0.8)
@@ -566,7 +568,7 @@ class BaseBattleTask(BaseOmjTask):
             self.click_box(ready[0], after_sleep=1)
             if self.wait_until(lambda: not self.ocr(match=re.compile('^准备$'),
                                                     box=self.box_of_screen(*self.PREP_READY_BOX)),
-                               time_out=5, settle_time=0, raise_if_not_found=False,
+                               time_out=2, settle_time=0, raise_if_not_found=False,
                                post_action=lambda: self.sleep(0.2)):
                 return True
             self.log_info("点了「准备」未进战斗，补点一次")
