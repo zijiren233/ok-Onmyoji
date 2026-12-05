@@ -191,7 +191,12 @@ class TeamHubNavigator:
             self.snapshot('组队大厅-创建队伍弹窗未打开')
             return False
         band = self._norm(self._ocr_text(self.PRESELECT_BAND))
-        if self._norm(item) not in band or (sub_item and self._norm(sub_item) not in band):
+        # 继承校验与 _target_confirmed 同口径（形近字变体正则）：「虚无」读法在
+        # 虚无/虛无间摆动实测（166 标题=虛 0.946 / 二级列=虚 0.856），原文 not-in
+        # 判定会把读作「虛无」的已继承选中行误判为未继承 → 点取消建队失败（审计 A-F1）
+        inherited = bool(self._name_regex(item).search(band)) and (
+            sub_item is None or bool(self._name_regex(sub_item).search(band)))
+        if not inherited:
             self.log_warning(f'弹窗未继承预选（当前选中行：{band}）')
             self.snapshot(f'组队大厅-弹窗未继承预选{item}{sub_item or ""}')
             self.ocr_and_click(['取消'], box=self.box_of_screen(*self.CANCEL_BTN_BOX),

@@ -172,7 +172,9 @@ class SecretRecommendedBattleTest(unittest.TestCase):
             if '补点' in task.order:
                 task.order.remove('补点')   # 新场次补点标记复位
             names = [t[2] for t in task.texts]
-            if post_battle_landing == 'dungeon':
+            if post_battle_landing == 'none':
+                pass   # 战后两页都不在（落点异常，审计 D-F1）
+            elif post_battle_landing == 'dungeon':
                 if '挑战' not in names:
                     task.texts.append((0.863, 0.820, '挑战'))
             elif '准备' not in names:
@@ -256,6 +258,16 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '准备')), 3)
         self.assertEqual(len(task.find_finish_inputs), 3)
         self.assertTrue(task.exit_calls[0])                # 停在准备页：退出先点返回箭头
+
+    def test_final_landing_none_blind_clicks_prep_back(self):
+        """战后落点异常（副本页/准备页都不在）：先补一拍准备页返回盲点再走兜底退出
+        （审计 D-F1），退出仍按非准备页口径。"""
+        task = self._task(post_battle_landing='none')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertIn(('rel', (0.035, 0.05)), task.clicks)   # PREP_BACK_RECT 盲点
+        self.assertEqual(len(task.exit_calls), 1)
+        self.assertFalse(task.exit_calls[0])
 
     def test_go_click_never_enters_returns_none(self):
         """3 次「前往」都不见副本标题 → 关详情跳卡（None），不再有挑战点击。"""
@@ -507,7 +519,8 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
         # 副本页：挑战 + 页内式神录入口 + 副本标题（返回复验锚点）
         task.texts = [(0.863, 0.820, '挑战'), (0.920, 0.643, '式神录'),
                       (0.497, 0.110, '烽火寄情')]
-        # Back 模板故意留在场：证明返回链不依赖它（模板在式神录实测 MISS，审计 C-F1）
+        # Back 模板故意留在场：证明返回链不依赖模板命中（盲点+复验；离线复测模板在
+        # 式神录实可命中 0.937，审计 C 复测更正 C-F1）
         task.features = [(0.03, 0.04, 'Back')]
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True

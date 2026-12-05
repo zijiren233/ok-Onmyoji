@@ -433,6 +433,23 @@ class TeamHubCreateTeamTest(unittest.TestCase):
         self.assertIn(('ocr', '取消'), task.clicks)
         self.assertTrue(any('弹窗未继承预选' in s for s in task.snapshots))
 
+    def test_preselection_variant_tolerated(self):
+        """继承行读作繁体「虛无」（166 实测读法摆动）仍判继承——校验与 _target_confirmed
+        同口径（形近字变体正则），不再误点取消导致建队失败（审计 A-F1）。"""
+        task = _make_fake(TeamHubNavigator)
+        task.add_text(0.837, 0.868, '创建队伍')
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '创建队伍':
+                self._dialog_state(task)
+                task.replace_text('悲鸣', '虛无')   # 选中行 OCR 读作繁体
+            elif kind == 'ocr' and key == '创建':
+                task.add_text(0.1, 0.05, '协战队伍')  # 55/114 房间标题
+
+        task.on_click = on_click
+        self.assertTrue(task.create_team('御魂', '虚无'))
+        self.assertNotIn(('ocr', '取消'), task.clicks)
+
     def test_private_recheck_clicks_when_not_checked(self):
         """OCR 无 ✅ 前缀=未勾 → 补点一次后复核通过（未勾态本身无实拍，NEEDS LIVE）。"""
         task = _make_fake(TeamHubNavigator)

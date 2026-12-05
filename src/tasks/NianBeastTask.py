@@ -37,9 +37,10 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
     # 运行小结标题
     SUMMARY_TITLE = "年兽小结"
 
-    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做。已裁掉 UserStatus，
-    # 不置位会被 humanize_allowed 当「单人」放行；等首个队友的窗口由匹配骨架的
-    # MATCH_ROOM_READY_WAIT=60 给出（与 README 口径一致），无需 TEAM_WAIT_TIMEOUT
+    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做——TEAM_SESSION=True
+    # 时 humanize_allowed 恒 False，本就无放行问题；UserStatus 已裁（年兽仅匹配一条路）。
+    # 等首个队友的窗口由匹配骨架的 MATCH_ROOM_READY_WAIT=60 给出（与 README 口径一致），
+    # 无需 TEAM_WAIT_TIMEOUT
     TEAM_SESSION = True
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
@@ -81,11 +82,13 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
         self.name = "日常-年兽"
         self.description = ("年兽（春节限定活动玩法）自动匹配挂机：大厅选年兽等系统匹配"
                             "路人进房开打，无法主动创建队伍")
-        # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；无单人模式也就没有
-        # 「队伍预设」面板换队，分组名键无消费者一并裁掉；多人玩法 Humanize 恒禁用，
-        # 间隔旋钮一并裁掉（对齐 HuntTask 口径）
-        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode", "Group Name",
-                               "Humanize Min", "Humanize Max")
+        # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；多人玩法 Humanize 恒禁用
+        # （TEAM_SESSION=True，humanize_allowed 恒 False，「Humanize Enable」开关零效果
+        # 一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）。「分组名」保留：
+        # 式神录套御魂经 _apply_preset_souls 消费它与队伍名配套定位分组（留空=不切
+        # 分组在当前组直接找），「无消费者」旧说有误（审计 E-F3）
+        self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode",
+                               "Humanize Min", "Humanize Max", "Humanize Enable")
         self.default_config.update({
             "Match Wait": 120,
         })

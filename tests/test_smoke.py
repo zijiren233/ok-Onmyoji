@@ -329,6 +329,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         from src.tasks.AwakeTask import AwakeTask
         from src.tasks.BondlingTask import BondlingTask
         from src.tasks.DuelTask import DuelTask
+        from src.tasks.ExperienceYoukaiTask import ExperienceYoukaiTask
         from src.tasks.ExplorationTask import ExplorationTask
         from src.tasks.ExploreRaidLoopTask import ExploreRaidLoopTask
         from src.tasks.GameEventsBattleTask import GameEventsBattleTask
@@ -373,12 +374,28 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         # 式神录御魂类：开关 + 队伍名 + 分组名（2026-12 定版：御魂应用也按分组名定位，
         # 跨分组自动搜索已删除；石距此前裁掉的 Group Name 一并恢复）
         from src.tasks.SekijiTask import SekijiTask
-        souls_tasks = (DuelTask, GoldYoukaiTask, SekijiTask)
+        souls_tasks = (DuelTask, GoldYoukaiTask, ExperienceYoukaiTask, SekijiTask)
         for cls in souls_tasks:
             t = cls(_stub_executor(), None)
             for key in ("Preset Enable", "Team Name", "Group Name"):
                 self.assertIn(key, keys(t), f"{cls.__name__} 缺少 {key}")
                 self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
+
+        # 年兽/真蛇（同基类链 A 类）：分组名恢复保留——_apply_preset_souls 统一消费
+        # Group Name 与队伍名配套定位分组（审计 E-F3）
+        from src.tasks.NianBeastTask import NianBeastTask
+        from src.tasks.TrueOrochiTask import TrueOrochiTask
+        for cls in (NianBeastTask, TrueOrochiTask):
+            t = cls(_stub_executor(), None)
+            for key in ("Preset Enable", "Team Name", "Group Name"):
+                self.assertIn(key, keys(t), f"{cls.__name__} 缺少 {key}")
+                self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
+
+        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
+        for cls in (SekijiTask, NianBeastTask):
+            t = cls(_stub_executor(), None)
+            for key in ("Humanize Enable", "Humanize Min", "Humanize Max"):
+                self.assertNotIn(key, keys(t), f"{cls.__name__} 不应声明 {key}")
 
         # 秘闻竞速（混合类）：式神录套御魂 + 首场准备页面板换式神（分组名两路共用）
         t = SecretTask(_stub_executor(), None)

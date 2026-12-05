@@ -45,7 +45,8 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
   失败（二级列滚动暂不支持，拾层实测可见）。
 - 开战前扫「协战|队伍」确认在准备页；首场后处理默认队伍确认弹窗。
 - 觉醒选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
-  队伍名换队，失败即结束任务；队长/队员模式暂未接入自动换队（按当前锁定阵容继续）。
+  队伍名换队，失败即结束任务；队长/队员模式暂未接入自动换队（预设开启时任务开始
+  会先在式神录套御魂，失败即结束；面板换队未接入时按当前锁定阵容继续）。
 - 配置了第一/第二个队友名字才等待队友；属性/层数由下拉配置决定，页内按 OCR 导航。"""
     FLOW_CHART = [
         ("start", "启动：战斗-觉醒"),
@@ -77,7 +78,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
             ]),
             ("队员", [
                 ("title", "队员流程"),
-                ("step", "进探索开加成 → 等队长邀请（Invitation_Confirm，300s）"),
+                ("step", "庭院开加成 → 进探索 → 等队长邀请（Invitation_Confirm，300s）"),
                 ("dec", "收到邀请?", [
                     ("是", [
                         ("step", "Member_battle：跟随进战", "首场检测自动；Member_Confirm/Leader_Invitation 弹窗处理"),
@@ -109,6 +110,12 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
                 "type": "drop_down",
                 "options": ["拾层", "壹层"],
             },
+        })
+        # 觉醒大厅无匹配按钮（165 实测底行只有 刷新/创建队伍），基类共享描述里的
+        # 「自动匹配」注记在本任务界面上不适用，覆写为本任务口径（审计 E-F9）
+        self.config_description.update({
+            "UserStatus": "身份：队长=大厅建队邀请好友；队员=进探索等待队长邀请；单人=独自挑战"
+                          "（觉醒大厅无匹配入口，无「自动匹配」选项）",
         })
 
     def awake_page(self):
@@ -183,7 +190,7 @@ class AwakeTask(TeamHubNavigator, BaseTeamDungeonTask):
         self.log_warning(f'找不到{name}')
         return False
 
-    # ---------- 队长组队入口双路（场景默认 / 大厅） ----------
+    # ---------- 队长组队大厅路 ----------
 
     def dungeon_page(self):
         """基类 _run_impl 的副本导航钩子：队长一律走组队大厅建队链（庭院开加成 →

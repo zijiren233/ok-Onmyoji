@@ -66,7 +66,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             "Group Name": "",
         })
         self.config_description.update({
-            "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战"
+            "UserStatus": "身份：队长创建的队伍，队员加入队伍，单人独自挑战"
                           "（支持大厅匹配的玩法另有「自动匹配」=匹配路人队伍，以队员身份参战）。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",

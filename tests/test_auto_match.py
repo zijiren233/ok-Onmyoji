@@ -225,6 +225,9 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('UserStatus'), '队长')
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配'])
         self.assertFalse(t.default_config.get('Auto Rotation'))
+        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
+        for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
+            self.assertNotIn(key, t.default_config, key)
         # 邀请好友属于队长建队路：继承保留
         self.assertIn('Friend 1', t.default_config)
         self.assertIn('FindMode', t.default_config)
@@ -276,7 +279,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t._hub_rotation_on())          # 黑底=关闭签名（white 0/blue 0）
         x1, y1, x2, y2 = t.ROTATION_KNOB_PATCH
         frame[int(y1 * 1080):int(y2 * 1080), int(x1 * 1920):int(x2 * 1920)] = (200, 130, 60)  # BGR 亮蓝
-        self.assertTrue(t._hub_rotation_on())           # 192 开启态签名（white>0.15 / blue>0.27）
+        self.assertTrue(t._hub_rotation_on())           # 开启态签名（开判据 white>0.08 / blue>0.22，_orig 复测重锚）
         t.ocr = lambda match=None, box=None, **k: []    # 按钮不在位=按未开处理（不误判）
         self.assertFalse(t._hub_rotation_on())
 
@@ -347,9 +350,15 @@ class NianBeastTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('Match Wait'), 120)
         self.assertEqual(t.config_type['Match Wait']['min'], 30)
         self.assertEqual(t.config_type['Match Wait']['max'], 600)
-        # A 类预设御魂保留（房间内没有换队入口）
+        # A 类预设御魂保留（房间内没有换队入口）；分组名恢复保留——式神录套御魂
+        # 经 _apply_preset_souls 消费它与队伍名配套定位分组（审计 E-F3）
         self.assertIn('Preset Enable', t.default_config)
         self.assertIn('Team Name', t.default_config)
+        self.assertIn('Group Name', t.default_config)
+        self.assertIn('Group Name', t.config_description)
+        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
+        for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
+            self.assertNotIn(key, t.default_config, key)
 
     def test_run_impl_passes_match_wait(self):
         """匹配等待上限透传 auto_match(wait=)；匹配失败直接 False 不进战斗。"""

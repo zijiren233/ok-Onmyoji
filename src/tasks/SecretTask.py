@@ -166,18 +166,18 @@ class SecretTask(BaseBattleTask):
                     # 仍在准备页：盲点左上箭头退回层表页再收尾，别把 Back_Home 留在
                     # 准备页死角（Back_Home 穿不透准备页，审计 C-F2）
                     self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
-                    return False
+                    return self._layer_table_fail_exit()
                 if not self.prep_enter_battle():
                     if self.ocr(match=re.compile('^准备$'),
                                 box=self.box_of_screen(*self.PREP_READY_BOX)):
                         # 补点后「准备」仍在=准备页卡死：盲点箭头退层表页收尾（审计 C-F2）
                         self.log_warning("点「准备」未进战斗且准备页未响应，退回层表页结束秘闻竞速")
                         self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
-                        return False
+                        return self._layer_table_fail_exit()
                     if self.ocr(match=re.compile('未通关'),
                                 box=self.box_of_screen(0.32, 0.16, 0.44, 0.89)):
                         self.log_warning("准备页点「准备」未进战斗，结束秘闻竞速")
-                        return False
+                        return self._layer_table_fail_exit()
                     # 层表页也不在：多半是已开战的加载转场，按已进战交结算识别接管
                     self.log_info("准备页已过且层表页未见，按已进战处理")
 
@@ -191,10 +191,10 @@ class SecretTask(BaseBattleTask):
             res = self.secret_battle_find_finish()
             if res == 2:
                 self.log_warning("战斗失败！！")
-                return False
+                return self._layer_table_fail_exit()
             elif res == 3:
                 self.log_warning("战斗超时！！")
-                return False
+                return self._layer_table_fail_exit()
             self.log_info(f"第 {self.count} 个挑战")
             self.count += 1
         self.sleep(1)
@@ -204,6 +204,16 @@ class SecretTask(BaseBattleTask):
             return True
         else:
             return False
+
+    def _layer_table_fail_exit(self):
+        """失败收尾（审计 D-F6）：沿成功路径同款出口把现场带回主页——层表页左上
+        箭头退秘闻列表页 → Back_Home 点主页按钮——再返回 False。Back_Home 从层表页
+        全链 MISS（无 Home_Button、Back 横幅模板不命中蓝箭头），不先退出的话下轮
+        任务只能走重启恢复。退出本身失败不影响失败结论。"""
+        self.click_rect_random((0.035, 0.053, 0.055, 0.073), after_sleep=1)
+        self.Back_Home()
+        return False
+
     def secret_battle_find_finish(self):
         """
                 等待战斗结束并处理结算画面。

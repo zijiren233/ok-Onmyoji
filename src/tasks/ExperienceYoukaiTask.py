@@ -26,7 +26,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
   到位**，好友配置在匹配身份下被忽略；第二轮起队伍仍在，无需重建，直接等房主开打。
 - 单人=大厅建队后直接开战，不邀请。
 - 加成在任务开头于**庭院**开启（加成面板主页化）；队员模式沿用基类流程
-  （进探索页开加成后回主页等邀请）。"""
+  （庭院开加成 → 进探索 → 等队长邀请）。"""
     FLOW_CHART = [
         ("start", "启动：日常-战斗-经验妖怪"),
         ("dec", "身份（队长/自动匹配/队员/单人）?", [
@@ -64,7 +64,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
             ]),
             ("队员", [
                 ("title", "队员流程"),
-                ("step", "进探索开加成 → Back_Home → 等队长邀请"),
+                ("step", "庭院开加成 → 进探索 → 等队长邀请"),
                 ("step", "Member_battle：跟随进战，等 Youkai_Success×N", "失败/超时 → return False"),
             ]),
         ]),

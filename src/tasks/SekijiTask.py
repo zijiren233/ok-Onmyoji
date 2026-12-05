@@ -1,4 +1,4 @@
-"""战斗-石距：大厅建队/智能匹配双路组队，战斗循环复用 BaseTeamDungeonTask 骨架。
+"""战斗-石距：大厅建队/自动匹配双路组队，战斗循环复用 BaseTeamDungeonTask 骨架。
 
 素材实证（tools/ocr_audit.py 真实引擎 + 像素量测，spec/report 存 agentP）：
 - 大厅左列「石距」项选中态（186/192）：右面板石距立绘+暂无队伍哦+消耗x30，底行
@@ -6,8 +6,9 @@
   「创建队伍」可用=石距可主动建队；左列项/标题 OCR conf 全 1.0；
 - 「自动轮换」开关（关闭态/开启态像素实测）：旋钮色块 (0.806,0.854)-
   (0.832,0.892) 白/蓝占比签名与探索 56 开(white 0.215)/58 关(white 0.0) 同族——
-  开启态 white>0.15 或 blue>0.27，关闭态两者皆低；未配置轮换式神时
-  开启失败不影响流程 → 失败容忍只告警不中断；
+  _orig 复测 186 关 white 0.0/blue 0.159、192 开 white 0.164/blue 0.280，开判据
+  white>0.08 或 blue>0.22（两侧余量≥0.06）；跨皮余量未复核 NEEDS LIVE；
+  未配置轮换式神时开启失败不影响流程 → 失败容忍只告警不中断；
 - 匹配横幅（190 ）：顶部横幅带 (0.28,0.01,0.71,0.17)，副行「前方约有0排队」
   conf 0.889、X 取消钮 (0.662,0.075)；点「自动匹配」后游戏自动回主页等横幅；
 - 石距协战房间（193）：「协战队伍」标题/「+」空位 (0.508,0.352)(0.838,0.352)/
@@ -44,15 +45,16 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     # 运行小结标题
     SUMMARY_TITLE = "石距小结"
 
-    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做。已裁掉 UserStatus，
-    # 不置位会被 humanize_allowed 当「单人」放行
+    # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做——TEAM_SESSION=True
+    # 时 humanize_allowed 恒 False（humanize.py:194）；UserStatus 仅 队长/自动匹配，
+    # 无「单人」选项本就不会被当单人放行（审计 B-F2 更正旧注）
     TEAM_SESSION = True
     # 创建队伍路等全部队友到位的单个等待上限（README 口径 60 秒；基类默认 30 偏短）
     TEAM_WAIT_TIMEOUT = 60
 
     # ── 石距页面几何 ──
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
-    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0 / 192 开 white 0.217）
+    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0/blue 0.159 / 192 开 white 0.164/blue 0.280，_orig 复测）
     # 匹配房间战斗链常量（房间挑战/准备页/等队友窗口）见 MatchedRoomBattleMixin
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
@@ -118,8 +120,9 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                             "身份匹配路人（周五-周日自动为疯狂石距），支持自动轮换开关")
         # 石距必须多人：单人/队员模式不可用，UserStatus 仅提供 队长/自动匹配（匹配并入
         # 身份，2026-12 定版）；分组名保留（式神录套御魂按其定位分组）；多人玩法 Humanize
-        # 恒禁用（humanize_allowed），间隔旋钮一并裁掉（对齐 HuntTask 口径）
-        self._drop_config_keys("Humanize Min", "Humanize Max")
+        # 恒禁用（TEAM_SESSION=True 时 humanize_allowed 恒 False，「Humanize Enable」
+        # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）
+        self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
         self.default_config.update({
             "Auto Rotation": False,
         })
@@ -227,8 +230,8 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     def _toggle_hub_rotation(self):
         """大厅石距页「自动轮换」开关：未开启时点一次并复核。开启失败只告警不中断
         （未配置轮换式神时开启失败不影响流程）。状态判据=旋钮色块白/蓝
-        占比（186 关闭态 white 0.0 / 192 开启态 white 0.217 blue 0.348，与探索
-        56 开/58 关同签名）；跨皮余量未复核 NEEDS LIVE。"""
+        占比（_orig 复测：186 关 white 0.0/blue 0.159、192 开 white 0.164/blue 0.280，
+        与探索 56 开/58 关同签名）；跨皮余量未复核 NEEDS LIVE。"""
         if self._hub_rotation_on():
             self.log_info("石距自动轮换已开启")
             return True
@@ -243,8 +246,9 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         return False
 
     def _hub_rotation_on(self):
-        """旋钮状态像素判定：按钮在位才判定（OCR conf 0.99），开=白>0.15
-        或 蓝>0.27（186/192/56/58 四帧量测），关=两者皆低。"""
+        """旋钮状态像素判定：按钮在位才判定（OCR conf 0.99），开=白>0.08
+        或 蓝>0.22（186 关/192 开 _orig 复测，两侧余量≥0.06；56/58 同签名），
+        关=两者皆低。"""
         if not self.ocr(match=re.compile('自动轮换'), box=self.box_of_screen(*self.ROTATION_BTN_BOX)):
             return False
         frame = getattr(self, 'frame', None)
@@ -258,4 +262,4 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         b, g, r = patch[..., 0], patch[..., 1], patch[..., 2]
         white = ((b > 200) & (g > 200) & (r > 200)).mean()
         blue = ((b > r + 40) & (b > 90)).mean()
-        return bool(white > 0.15 or blue > 0.27)
+        return bool(white > 0.08 or blue > 0.22)

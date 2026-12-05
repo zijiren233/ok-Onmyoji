@@ -337,11 +337,14 @@ class BaseBattleTask(BaseOmjTask):
         return False
 
     def _locate_in_column(self, name, box, max_rounds=3):
-        """在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
+        r"""在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
         误中「分组12」）；未命中先滚回列顶再逐屏下翻——面板/页签会记住上次滚动位置，
         不回顶就扫不到视口上方的分组。画面文字不再变化=到顶/到底。
+        匹配带 (?!\d) 负向数字断言：目标在下方屏幕而视口只有「分组10」这类高位编号时，
+        子串命中会误点（精确同名优先只救得了同屏场景，审计 C-F4）——数字后缀排除后
+        继续下翻找真正的目标，非数字后缀（如「土」vs「土单」）不受影响。
         box 传归一化 (x1, y1, x2, y2)。返回命中框或 None（到底仍未命中）。"""
-        rx = re.compile(re.escape(name))
+        rx = re.compile(re.escape(name) + r'(?!\d)')
         region = self.box_of_screen(*box)
         mid_x = (box[0] + box[2]) / 2
         y_near_top, y_near_bottom = box[1] + 0.06, box[3] - 0.08
@@ -407,9 +410,8 @@ class BaseBattleTask(BaseOmjTask):
         再只在当前所选分组内翻页搜队伍——不跨分组
         自动搜索（2026-12 用户定版：分组由配置显式指定）；group_name 留空在当前分组
         直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
-        「预设」页签时告警返回 False（不负责退出式神录：通用 Back 模板在此页实测全
-        MISS，由调用方按 SHIKIGAMI_BACK_RECT 盲点收尾）。返回是否应用成功；失败时
-        调用方按失败收尾（失败即败口径）。"""
+        「预设」页签时告警返回 False（不负责退出式神录：由调用方按 SHIKIGAMI_BACK_RECT
+        盲点 + 落地复验收尾）。返回是否应用成功；失败时调用方按失败收尾（失败即败口径）。"""
         if not team_name:
             return False
         if not self.wait_click_ocr(match='预设',
@@ -487,9 +489,14 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         found = self._preset_tab_apply_souls(team_name, group_name)
-        # 式神录左上是灯笼罩式返回箭头，通用 Back 模板（浅黄横幅式）在此页实测全 MISS
-        # （审计 C-F1）：盲点箭头 + 主页特征复验，未回主页补点一次，再走 in_home_and_back 兜底
-        self.log_info('御魂应用完成，返回主页')
+        # 式神录左上是灯笼罩式返回箭头：离线复测 Back 模板在此页可命中 0.937（模板裁片
+        # 本身即灯笼罩式——审计 C 复测更正 C-F1「全 MISS」结论；准备页 219 才是真 MISS），
+        # 实机 Back_Home 能否穿透式神录待验（NEEDS LIVE）。返回链维持盲点箭头 + 主页
+        # 特征复验 + 补点 + in_home_and_back 兜底：盲点与模板命中同一区域，两态都安全
+        if found:
+            self.log_info('御魂应用完成，返回主页')
+        else:
+            self.log_warning('预设应用未成功（页签/分组/队伍未找到），返回主页收尾')
         for _ in range(2):
             self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
             if self._home_visible(time_out=3):
@@ -564,10 +571,11 @@ class BaseBattleTask(BaseOmjTask):
     PREP_PANEL_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
     PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
     PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
-    # 返回箭头盲点区：通用 Back 模板是浅黄横幅式「＜」，在式神录（37/38/218 灯笼罩式，
-    # 亮区 x0.021-0.064/y0.021-0.104）与准备页（219 圆钩式，~(0.035,0.045)）实测全 MISS
-    # （审计 C-F1）——这两类页面的返回只能盲点左上箭头 + 落地复验；Back_Home 多级返回
-    # 同样穿不透这两页，收尾前必须先把现场带出来
+    # 返回箭头盲点区：式神录（37/38/218 灯笼罩式，亮区 x0.021-0.064/y0.021-0.104）与
+    # 准备页（219 圆钩式，~(0.035,0.045)）左上箭头无独立模板特征，返回走盲点 + 落地复验。
+    # 离线复测更正（审计 C）：仓库 Back 模板裁片本身是灯笼罩式，对式神录三帧 HIT 0.937、
+    # 仅准备页真 MISS（0.544）；实机 Back_Home 能否穿透式神录待验（NEEDS LIVE）——盲点
+    # 链保留为统一口径（同区域点击 + 复验，两态都安全），收尾前先把现场带出的原则不变
     SHIKIGAMI_BACK_RECT = (0.022, 0.028, 0.060, 0.095)
     PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
 

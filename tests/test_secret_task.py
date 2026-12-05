@@ -173,6 +173,7 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertEqual(task.battles, 0)
         self.assertEqual(task.order, ['panel'])
         self.assertIn(('rel', (0.035, 0.05)), task.clicks)   # PREP_BACK_RECT 盲点退回层表页
+        self.assertIn(('rel', (0.045, 0.063)), task.clicks)  # 失败收尾沿成功出口退层表页（审计 D-F6）
 
     def test_ready_fail_void_treated_as_in_battle(self):
         """点准备未进战且层表页也不在（加载转场）→ 按已进战交结算识别接管（A-F4 对称）。"""

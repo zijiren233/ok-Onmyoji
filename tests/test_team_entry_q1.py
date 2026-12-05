@@ -130,6 +130,26 @@ class EntryConfigRemovedTest(unittest.TestCase):
         t = _make_task(SoulZonesTask)
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配', '队员', '单人'])
 
+    def test_awake_identity_no_match(self):
+        """觉醒身份锁定：仅 队长/队员/单人（大厅无匹配按钮 165 实测），防误加自动匹配回归；
+        描述覆写为本任务口径，不带基类共享描述的匹配注记（审计 E-F10/E-F9）。"""
+        t = _make_task(AwakeTask)
+        self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '队员', '单人'])
+        self.assertEqual(t.default_config.get('UserStatus'), '队长')
+        self.assertIn('觉醒大厅无匹配入口', t.config_description['UserStatus'])
+
+    def test_removed_keys_in_startup_migration(self):
+        """Team Entry/Team Mode 进启动迁移清单：旧档案 JSON 加载即剥除（审计 F-F2）。"""
+        from src.globals import _REMOVED_CONFIG_KEYS, _migrate_task_config
+        self.assertIn('Team Entry', _REMOVED_CONFIG_KEYS)
+        self.assertIn('Team Mode', _REMOVED_CONFIG_KEYS)
+        data = {'Loop Minutes': 60, 'Team Entry': '场景', 'Team Mode': '创建队伍',
+                'UserStatus': '队长'}
+        self.assertTrue(_migrate_task_config(data, 'instance.json'))
+        self.assertNotIn('Team Entry', data)
+        self.assertNotIn('Team Mode', data)
+        self.assertIn('UserStatus', data)   # 未列入清单的键不动
+
 
 @_requires_ok
 class SoulZonesIdentityTest(unittest.TestCase):

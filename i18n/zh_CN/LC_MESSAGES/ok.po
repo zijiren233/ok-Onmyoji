@@ -237,12 +237,6 @@ msgstr "结束推送运行小结"
 msgid "Target Round"
 msgstr "目标轮数"
 
-msgid "Team Entry"
-msgstr "组队入口"
-
-msgid "Team Mode"
-msgstr "组队方式"
-
 msgid "Team Name"
 msgstr "队伍名"
 

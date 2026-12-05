@@ -25,7 +25,7 @@ import re
 
 
 class MatchedRoomBattleMixin:
-    """匹配房间战斗循环能力（与建队路的 Leader_battle AND 语义完全不同）。
+    """匹配房间战斗循环能力（与建队路 leader_battle 的 AND 语义完全不同）。
 
     纯机制 Mixin（不声明配置）；混入类须同时继承 BaseTeamDungeonTask 并混入
     TeamHubNavigator（房间标题判据），见模块文档依赖清单。
