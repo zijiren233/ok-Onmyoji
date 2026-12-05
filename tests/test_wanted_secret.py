@@ -83,7 +83,7 @@ class ClusterClueRowsTest(unittest.TestCase):
         return task
 
     def test_rows_from_214_material(self):
-        """实测项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
+        """实测：列表项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
         task = self._task(_rows_214_texts())
         rows, conclusive = task._parse_clue_rows()
         self.assertTrue(conclusive)
@@ -264,8 +264,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertTrue(task.exit_calls[0])                # 停在准备页：退出先点返回箭头
 
     def test_final_landing_none_blind_clicks_prep_back(self):
-        """战后落点异常（副本页/准备页都不在）：先补一拍准备页返回盲点再走兜底退出
-        ，退出仍按非准备页口径。"""
+        """战后落点异常（副本页/准备页都不在）：先补一拍准备页返回盲点再走兜底退出，退出仍按非准备页口径。"""
         task = self._task(post_battle_landing='none')
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
@@ -540,7 +539,7 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
         task.texts = [(0.863, 0.820, '挑战'), (0.920, 0.643, '式神录'),
                       (0.497, 0.110, '烽火寄情')]
         # Back 模板故意留在场：证明返回链不依赖模板命中（盲点+复验；离线复测模板在
-        # 式神录实可命中 0.937，审计复测更正）
+        # 式神录实可命中 0.937，审计复测已更正旧结论）
         task.features = [(0.03, 0.04, 'Back')]
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True

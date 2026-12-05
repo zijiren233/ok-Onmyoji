@@ -413,7 +413,7 @@ class CancelMatchAndRotationTest(unittest.TestCase):
     def test_cancel_match_success_with_confirm_dialog(self):
         """点横幅 X → 容错确认弹窗命中并确认 → 横幅消失（成功分支）。"""
         t = self._component_fake(GoldYoukaiTask)
-        t.add_text(0.401, 0.099, '前方约有0排队......')   # 匹配横幅副行（190）
+        t.add_text(0.401, 0.099, '前方约有0排队......')   # 匹配横幅副行
         t.add_text(0.5, 0.65, '确定')                     # 确认弹窗按钮（MATCH_CONFIRM_BAND 内）
 
         def on_click(kind, key):

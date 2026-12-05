@@ -308,7 +308,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         口径；此时仍在庭院/大厅/主页，由基类统一收尾）。大厅路建队成功后置
         _hub_room_ready、匹配路置 _hub_matched，由 leader_page/invitation/
         leader_battle 依次消费。
-        匹配按钮实测文案=「智能匹配」（166），与其他玩法「自动匹配」（188/189）不同；
+        匹配按钮实测文案=「智能匹配」，与其他玩法「自动匹配」不同；
         匹配链（选目标→点匹配→等进房）由 TeamHubNavigator.auto_match 全程完成
         （其内部自做 open_hub/select_target，此处不得重复导航）。
         庭院加成走 HomeBuffMixin 场景自适应入口（随 BuffBattleTask 混入）。"""
@@ -325,7 +325,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                     return False
                 self._hub_room_ready = True
                 return True
-            # 自动匹配：auto_match 内部完成 进大厅→选御魂+层→点匹配→等进房（166/190）
+            # 自动匹配：auto_match 内部完成 进大厅→选御魂+层→点匹配→等进房
             if not self.auto_match("御魂", zone, wait=self.MATCH_WAIT_SECONDS):
                 return False
             self._hub_matched = True

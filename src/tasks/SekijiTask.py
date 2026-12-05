@@ -1,21 +1,21 @@
 """战斗-石距：大厅建队/自动匹配双路组队，战斗循环复用 BaseTeamDungeonTask 骨架。
 
 实证（真实引擎 + 像素量测）：
-- 大厅左列「石距」项选中态（186/192）：右面板石距立绘+暂无队伍哦+消耗x30，底行
+- 大厅左列「石距」项选中态：右面板石距立绘+暂无队伍哦+消耗x30，底行
   刷新(0.392)/自动匹配(0.541)/创建队伍(0.685)/设置+自动轮换(0.869) 四钮位，
   「创建队伍」可用=石距可主动建队；左列项/标题 OCR conf 全 1.0；
 - 「自动轮换」开关（关闭态/开启态像素实测）：旋钮色块 (0.806,0.854)-
-  (0.832,0.892) 白/蓝占比签名与探索 56 开(white 0.215)/58 关(white 0.0) 同族——
-  _orig 复测 186 关 white 0.0/blue 0.159、192 开 white 0.164/blue 0.280，开判据
-  white>0.08 或 blue>0.22（两侧余量≥0.06）；跨皮（周末皮 228）同签名实测吻合
+  (0.832,0.892) 白/蓝占比签名与探索旋钮开(white 0.215)/关(white 0.0) 同族——
+  _orig 复测 关 white 0.0/blue 0.159、开 white 0.164/blue 0.280，开判据
+  white>0.08 或 blue>0.22（两侧余量≥0.06）；跨皮（周末皮）同签名实测吻合
   
   未配置轮换式神时开启失败不影响流程 → 失败容忍只告警不中断；
-- 匹配横幅（190）：顶部横幅带 (0.28,0.01,0.71,0.17)，副行「前方约有0排队」
+- 匹配横幅：顶部横幅带 (0.28,0.01,0.71,0.17)，副行「前方约有0排队」
   conf 0.889、X 取消钮 (0.662,0.075)；点「自动匹配」后游戏自动回主页等横幅
   （229 愤怒的石距横幅同框实测）；
-- 石距协战房间（193）：「协战队伍」标题/「+」空位 (0.508,0.352)(0.838,0.352)/
+- 石距协战房间：「协战队伍」标题/「+」空位 (0.508,0.352)(0.838,0.352)/
   底部 权限不公开+等级1—60 目标妖气首领石距+右下「挑战」——房间骨架与御魂
-  （55）/经验妖怪（114）同族，「挑战」按钮模板 Challenge_Featrue 跨房间实测
+  /经验妖怪同族，「挑战」按钮模板 Challenge_Featrue 跨房间实测
   0.965-0.997）；石距=妖气首领。
 
 NEEDS LIVE：
@@ -38,8 +38,8 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     与御魂/真蛇流程的差异通过类属性与钩子覆写表达：
     - 身份（UserStatus）：队长=大厅左列选石距建队+邀请好友（实证创建可用，
       组队入口配置删除、建队一律走大厅）；自动匹配=底行「自动匹配」
-      → 回主页等匹配横幅（190）→ 进房直接开打（无邀请）——匹配并入身份配置；
-    - 自动轮换（Auto Rotation）：大厅石距页「自动轮换」开关（186/192），失败容忍；
+      → 回主页等匹配横幅→ 进房直接开打（无邀请）——匹配并入身份配置；
+    - 自动轮换（Auto Rotation）：大厅石距页「自动轮换」开关，失败容忍；
     - 石距必须多人（用户机制口径）：单人/队员模式不可用，不提供该选项；
     - 匹配房间战斗循环（_matched_room_battle）：等队友 → 点房间「挑战」（队长位）
       → 等准备页/战斗界面 → 检测自动 → Find_finish 结算。
@@ -56,9 +56,9 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     TEAM_WAIT_TIMEOUT = 60
 
     # ── 石距页面几何 ──
-    ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
-    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0/blue 0.159 / 192 开
-                                                        # white 0.164/blue 0.280；愤怒的石距周末皮 实测
+    ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（开/关双态 conf 0.99）
+    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（关 white 0.0/blue 0.159 / 开
+                                                        # white 0.164/blue 0.280；愤怒的石距周末皮实测
                                                         # 开启态 white 0.164/blue 0.278 同签名——跨皮余量坐实）
     # ── 石距大厅创建弹窗（实测**两列版式**：队伍公开权限三选+等级，无预选继承行、
     #    无取消钮——与御魂三列 156/159 不同族，Navigator 通用链的继承校验不适用 →
@@ -92,7 +92,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
   选中后复核、自动匹配路在 on_selected 钩子复核（轮换开关同钩），角标可见=
   今日已打完，按完成收工不空建队/匹配。探索遭遇卡的「剩余挑战次数」判据几何
   已实测，主流程不再绕卡页。
-- 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
+- 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关，开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
   下轮重新等）；自动匹配等首个队友入房后开打（队长位点「挑战」，成员位跟随），
@@ -148,7 +148,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         # 恒禁用（TEAM_SESSION=True 时 humanize_allowed 恒 False，「Humanize Enable」
         # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径）
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
-        # 官方介绍口径（232/233）：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距
+        # 官方介绍口径：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距
         # 副本（周六~周日）1 次，均每日 0:00 和 12:00 各恢复 1 次——默认按当日玩法自动设置
         cap = 1 if self._is_weekend() else 2
         self.default_config.update({
@@ -161,7 +161,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
             "AttackNumber": "挑战次数：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本"
                             "（周六~周日）1 次，每日 0:00 和 12:00 各恢复 1 次（官方介绍口径）——"
                             "默认按当日玩法自动设置；0 或留空表示不限（超出上限游戏不允许进入，脚本会自动检测并停止）",
-            "Auto Rotation": "大厅石距页「自动轮换」开关：选中石距后自动点开（192），"
+            "Auto Rotation": "大厅石距页「自动轮换」开关：选中石距后自动点开，"
                              "开启失败（如未配置轮换式神）只告警不中断流程",
             # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
             "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
@@ -268,8 +268,8 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     def create_team(self, item, sub_item=None):
         """石距大厅建队（周末项名=愤怒的石距，子串匹配天然兼容）。「创建队伍」弹窗为
         **两列版式**（队伍公开权限三选+等级，无预选继承行、无取消钮——实测，推翻
-        御魂三列 156/159 同族假设），故不走 Navigator 通用链的继承校验：蓝勾像素复核
-        「不公开」后直接点「N 创建」→ 等「协战队伍」房间（193/224 同位实测）。
+        御魂三列同族假设），故不走 Navigator 通用链的继承校验：蓝勾像素复核
+        「不公开」后直接点「N 创建」→ 等「协战队伍」房间（双态同位实测）。
         任一步失败留证返回 False。"""
         if not self.wait_click_ocr(match=re.compile('创建队伍'),
                                    box=self.box_of_screen(*self.CREATE_TEAM_BOX),
@@ -327,13 +327,13 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         self.log_info("检测是否为自动")
         self.change_auto()
 
-    # ---------- 大厅「自动轮换」开关（186/192） ----------
+    # ---------- 大厅「自动轮换」开关 ----------
 
     def _toggle_hub_rotation(self):
         """大厅石距页「自动轮换」开关：未开启时点一次并复核。开启失败只告警不中断
         （未配置轮换式神时开启失败不影响流程）。状态判据=旋钮色块白/蓝
-        占比（_orig 复测：186 关 white 0.0/blue 0.159、192 开 white 0.164/blue 0.280，
-        与探索 56 开/58 关同签名）；跨皮（周末皮 228）同签名实测吻合
+        占比（_orig 复测：关 white 0.0/blue 0.159、开 white 0.164/blue 0.280，
+        与探索旋钮开/关同签名）；跨皮（周末皮）同签名实测吻合
         """
         if self._hub_rotation_on():
             self.log_info("石距自动轮换已开启")
@@ -350,7 +350,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     def _hub_rotation_on(self):
         """旋钮状态像素判定：按钮在位才判定（OCR conf 0.99），开=白>0.08
-        或 蓝>0.22（186 关/192 开 _orig 复测，两侧余量≥0.06；56/58 同签名），
+        或 蓝>0.22（关/开 _orig 复测，两侧余量≥0.06；探索旋钮同签名），
         关=两者皆低。"""
         if not self.ocr(match=re.compile('自动轮换'), box=self.box_of_screen(*self.ROTATION_BTN_BOX)):
             return False

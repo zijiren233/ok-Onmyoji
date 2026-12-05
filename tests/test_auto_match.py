@@ -275,7 +275,7 @@ class SekijiTaskTest(unittest.TestCase):
 
         def on_click(kind, key):
             if kind == 'ocr' and key == '创建队伍':
-                t.add_text(0.499, 0.253, '创建队伍')          # 弹窗标题（227）
+                t.add_text(0.499, 0.253, '创建队伍')          # 弹窗标题
                 t.add_text(0.419, 0.594, '不公开（仅邀请）')   # 无 ✅ 前缀（227 同 163 口径）
                 t.add_text(0.510, 0.713, '45 创建')           # 体力数字合并条目
             elif kind == 'ocr' and key == '45 创建':
@@ -306,7 +306,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t.dungeon_page())
 
     def test_rotation_knob_pixel_judgement(self):
-        """旋钮白/蓝占比判定（186 关 / 192 开实测签名）：开启 True、关闭/按钮不在位 False。"""
+        """旋钮白/蓝占比判定（关 / 开实测签名）：开启 True、关闭/按钮不在位 False。"""
         t = self._task()
         t.ocr = lambda match=None, box=None, **k: [FakeBox(0.869, 0.868, '自动轮换')]
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)

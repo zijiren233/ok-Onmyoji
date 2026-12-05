@@ -427,7 +427,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
         self.assertTrue(task.create_team('御魂', '悲鸣'))
 
     def test_preselection_mismatch_cancels_and_fails(self):
-        """大厅直开弹窗落默认值（156）→ 校验不过必须点取消并失败，绝不带默认值建队。"""
+        """大厅直开弹窗落默认值→ 校验不过必须点取消并失败，绝不带默认值建队。"""
         task = _make_fake(TeamHubNavigator)
         task.add_text(0.837, 0.868, '创建队伍')
 

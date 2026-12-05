@@ -80,7 +80,7 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-经验妖怪"
-        # 官方介绍口径（231）：挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次；
+        # 官方介绍口径：挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次；
         # 战斗限时 150 秒（含准备时间）、失败不扣次数——默认打满 2 次
         self.default_config["AttackNumber"] = 2
         self.config_description["AttackNumber"] = ("挑战次数：经验妖怪副本次数储存上限 2 次，每日 0:00 和 "

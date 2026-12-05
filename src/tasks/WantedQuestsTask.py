@@ -479,7 +479,7 @@ class WantedQuestsTask(BaseBattleTask):
         if landing is None:
             # 落点异常：先补一拍准备页返回盲点再走 X——若异常落点实为准备页（渲染
             # 死角读不出「准备」），跳过这拍会让 X 落空、Back_Home 穿不透准备页
-            # ）；两页均安全（准备页→退副本页，副本页左上为纯场景像素实证）
+            # 两页均安全（准备页→退副本页，副本页左上为纯场景像素实证）
             self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
             self.log_warning("战后未回到副本页/准备页，走兜底退出", screenshot=True)
         if not self._exit_secret_page(on_prep):
