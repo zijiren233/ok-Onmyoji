@@ -677,7 +677,7 @@ class BaseBattleTask(BaseOmjTask):
                     seen = now
         return False
 
-    def _locate_in_column(self, name, box, max_rounds=3):
+    def _locate_in_column(self, name, box):
         r"""在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
         误中「分组12」）；未命中先滚回列顶再逐屏下翻——面板/页签会记住上次滚动位置，
         不回顶就扫不到视口上方的分组。画面文字不再变化=到顶/到底。
@@ -699,6 +699,7 @@ class BaseBattleTask(BaseOmjTask):
 
         hit = scan()
         if hit is not None:
+            self.log_info(f"分组「{name}」当前视口命中")
             return hit
         # 滚回列顶：手指下滑（视口向上）；自适应滑块定位（list_box=box，分组列
         # 未标定几何）拖滑块一步回顶；文本判据连续两轮无变化兜底
@@ -711,7 +712,12 @@ class BaseBattleTask(BaseOmjTask):
         self._swipe_list_to_bottom(mid_x, y_near_top, y_near_bottom,
                                    list_box=box, page_texts=texts,
                                    stop=lambda: scan() is not None)
-        return scan()
+        final = scan()
+        if final is not None:
+            self.log_info(f"分组「{name}」回顶下翻后命中")
+        else:
+            self.log_info(f"分组列扫到底未找到「{name}」")
+        return final
 
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
