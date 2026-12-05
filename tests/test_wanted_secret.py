@@ -148,12 +148,13 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
     def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False,
               post_battle_landing='dungeon', post_challenge='prep', ready_needs_two_clicks=False,
-              ready_stuck=False):
+              ready_stuck=False, challenge_left=None):
         """战斗链桩状态机：挑战→准备页（准备出现）→准备→战斗（准备消失）→
         结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。
         post_challenge：点「挑战」后的落页（prep/dungeon/void，审计 D-F2 分支覆盖）；
         ready_needs_two_clicks：首次点「准备」未生效需补点（审计 D-F2 补点路径）；
-        ready_stuck：「准备」点击始终无响应=准备页卡死（审计 C-F2 分支）。"""
+        ready_stuck：「准备」点击始终无响应=准备页卡死（审计 C-F2 分支）；
+        challenge_left：进副本后挑战钮 xN 剩余次数角标文本（216/217 口径）。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
@@ -203,6 +204,9 @@ class SecretRecommendedBattleTest(unittest.TestCase):
             team = str(task.config.get("Secret Team Name") or "").strip()
             if key == '前往' and '烽火寄情' not in names:
                 task.texts.append((0.497, 0.110, '烽火寄情'))
+                task.texts = [t for t in task.texts if t[2] != '挑战x3']   # 清掉列表页残留角标
+                if challenge_left:
+                    task.texts.append((0.873, 0.873, challenge_left))   # 挑战钮 xN 角标（216/217 口径）
             elif key == '挑战':   # 副本页 → 按落页参数迁移
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
                 if post_challenge == 'prep':
@@ -268,6 +272,22 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertIn(('rel', (0.035, 0.05)), task.clicks)   # PREP_BACK_RECT 盲点
         self.assertEqual(len(task.exit_calls), 1)
         self.assertFalse(task.exit_calls[0])
+
+    def test_challenge_left_caps_runs(self):
+        """挑战角标 xN 封顶：计划 ceil(10/2)=5 场 > 剩 3 次 → 按 3 场打完收卡（进度保留）。"""
+        task = self._task(remaining=10, challenge_left='x3')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 3)
+        self.assertEqual(len(task.find_finish_inputs), 3)
+
+    def test_challenge_left_zero_skips_card(self):
+        """挑战角标 x0=次数用尽：跳过该卡（退副本回列表，None），不进战斗。"""
+        task = self._task(remaining=6, challenge_left='x0')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIsNone(res)
+        self.assertEqual(task.exit_calls, [False])
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 0)
 
     def test_go_click_never_enters_returns_none(self):
         """3 次「前往」都不见副本标题 → 关详情跳卡（None），不再有挑战点击。"""

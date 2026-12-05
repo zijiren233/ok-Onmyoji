@@ -250,6 +250,11 @@ class WantedQuestsTask(BaseBattleTask):
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
     _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
+    # 「挑战」钮右下 xN 剩余次数角标（216/217 双素材实测 conf 0.96 @(0.873,0.873)，
+    # bbox (0.858,0.853,0.888,0.894)；xN=该秘闻剩余挑战次数——详情卡「数量」是每场
+    # 产出（221 详情卡口径），ceil(剩余/数量) 的计划场次不得超过它）
+    _SECRET_CHALLENGE_LEFT_BOX = (0.852, 0.848, 0.898, 0.902)
+    _CHALLENGE_LEFT_RE = re.compile(r'[xX×]\s*(\d+)')
 
     def _secret_wait_next_round(self):
         """等战后回落地：副本页（「挑战」回现）或直接回到准备页（「准备」在场）。
@@ -264,6 +269,16 @@ class WantedQuestsTask(BaseBattleTask):
             return False
         return self.wait_until(landed, time_out=10, settle_time=0, raise_if_not_found=False,
                                post_action=lambda: self.sleep(0.3)) or None
+
+    def _secret_challenge_left(self):
+        """读副本页「挑战」角标剩余次数（xN）：读不到返回 None（不封顶，按计划场次）；
+        0=该秘闻挑战次数已用尽。"""
+        hits = self.ocr(match=re.compile(r'[xX×]\s*\d+'),
+                        box=self.box_of_screen(*self._SECRET_CHALLENGE_LEFT_BOX)) or []
+        if not hits:
+            return None
+        m = self._CHALLENGE_LEFT_RE.search(hits[0].name or '')
+        return int(m.group(1)) if m else None
 
     def _secret_preset_team(self):
         """秘闻推荐换队门控（开关+空名双门）：None=不换队按当前阵容开打。"""
@@ -316,7 +331,8 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _secret_recommended_battle(self, pick):
         """秘闻推荐流程（214-220 实测）：
-        场次=ceil(剩余/数量)；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
+        场次=ceil(剩余/数量)，进副本后受挑战钮 xN 剩余次数角标封顶（x0=次数用尽
+        跳过该卡）；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
         （副本页标题=行名分隔符前缀，作为进页判据）→ 进副本先在页内式神录套御魂
         （只换御魂）→ 每场点「挑战」进准备页，预设面板换式神后点「准备」开战
         （普通秘闻无锁定/自动准备），战后回副本页或直接回准备页均可续打；打完
@@ -357,6 +373,19 @@ class WantedQuestsTask(BaseBattleTask):
             if not self._close_detail_or_back():
                 return False
             return None
+        # 挑战次数角标封顶（挑战钮右下 xN=剩余挑战次数，216/217 实测）：计划场次
+        # 不得超过它——如剩 10 只×每场 3 只=4 场 > 剩 3 次，按 3 场打完收卡（进度
+        # 保留，下轮再打）；角标读不到不封顶。x0=次数用尽，跳过该卡
+        left = self._secret_challenge_left()
+        if left is not None:
+            if left <= 0:
+                self.log_warning("该秘闻挑战次数已用尽（角标 x0），跳过该卡", screenshot=True)
+                if not self._exit_secret_page(False):
+                    return False
+                return None
+            if left < runs:
+                self.log_info(f"秘闻挑战次数仅剩 {left}，本场计划 {runs}→{left} 场")
+                runs = left
         # 进副本后在页内式神录套御魂（218 实测同版式）。每张秘闻卡进入时都重新应用
         # 一次：碎片面板换队会覆盖御魂，重应用保证秘闻场次吃到的一定是秘闻队伍的
         # 配置；出战式神则由每场准备页的预设面板换（220 实测只换式神）。
