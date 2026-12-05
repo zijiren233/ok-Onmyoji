@@ -82,6 +82,14 @@ class FakePrimitives:
         return out
 
     def ocr(self, box=None, match=None, **kw):
+        if isinstance(match, str):
+            # 真实框架对 str match 是全等语义（ok/feature/Box.py find_boxes_by_name），
+            # 子串/模式搜索必须传 re.compile——桩保持同一口径防假阳性
+            out = [FakeBox(cx, cy, text) for cx, cy, text in self.texts
+                   if box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
+                   and text.strip() == match]
+            out.sort(key=lambda b: b.y)
+            return out
         return self._hits(box, getattr(match, 'pattern', None))
 
     def wait_ocr(self, box=None, match=None, time_out=0, raise_if_not_found=False, **kw):

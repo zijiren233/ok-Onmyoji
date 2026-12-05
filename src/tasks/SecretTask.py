@@ -163,10 +163,23 @@ class SecretTask(BaseBattleTask):
                 # 直接关闭）再点准备开战；任一步失败即败（两段式换装的式神段）
                 if not self.prep_panel_swap(team_name, str(self.config.get("Group Name") or "").strip()):
                     self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束秘闻竞速")
+                    # 仍在准备页：盲点左上箭头退回层表页再收尾，别把 Back_Home 留在
+                    # 准备页死角（Back_Home 穿不透准备页，审计 C-F2）
+                    self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                     return False
                 if not self.prep_enter_battle():
-                    self.log_warning("准备页点「准备」未进战斗，结束秘闻竞速")
-                    return False
+                    if self.ocr(match=re.compile('^准备$'),
+                                box=self.box_of_screen(*self.PREP_READY_BOX)):
+                        # 补点后「准备」仍在=准备页卡死：盲点箭头退层表页收尾（审计 C-F2）
+                        self.log_warning("点「准备」未进战斗且准备页未响应，退回层表页结束秘闻竞速")
+                        self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
+                        return False
+                    if self.ocr(match=re.compile('未通关'),
+                                box=self.box_of_screen(0.32, 0.16, 0.44, 0.89)):
+                        self.log_warning("准备页点「准备」未进战斗，结束秘闻竞速")
+                        return False
+                    # 层表页也不在：多半是已开战的加载转场，按已进战交结算识别接管
+                    self.log_info("准备页已过且层表页未见，按已进战处理")
 
             if self.count == 1:
                 self.log_info("进入检测1")

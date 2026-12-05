@@ -242,14 +242,14 @@ class WantedQuestsTask(BaseBattleTask):
 
     # 秘闻副本页（216/217 实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
     # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮；
-    # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「持典」x≈0.826 被框排除）。
+    # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「特典」x≈0.826 被框排除）。
     # 准备页（219 实测，普通秘闻点「挑战」后落此，无锁定/自动准备——那是竞速秘闻
-    # 专属）：鼓形「准备」conf 0.999 @(0.918,0.815)，左下「预设/加成」为禁手区不碰
+    # 专属）：鼓形「准备」conf 0.999 @(0.918,0.815)，左下「预设/加成」为禁手区不碰；
+    # 返回箭头盲点区用基类 PREP_BACK_RECT（Back 模板在准备页/式神录实测全 MISS，审计 C-F1）
     _SECRET_TITLE_BOX = (0.36, 0.07, 0.64, 0.15)
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
     _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
-    _SECRET_PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
 
     def _secret_wait_next_round(self):
         """等战后回落地：副本页（「挑战」回现）或直接回到准备页（「准备」在场）。
@@ -276,8 +276,8 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _apply_souls_from_secret_page(self, team_name, dungeon):
         """秘闻副本页内换御魂（218 实测：页内式神录与主页完全同版式，预设页签可应用）：
-        右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心 → 点返回键回
-        副本页（以副本标题复验，必要时补点一次）。
+        右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心 → 盲点左上箭头
+        回副本页（Back 模板在式神录实测全 MISS，审计 C-F1；以副本标题复验，必要时补点）。
         返回 True=已应用且回到副本页；False=应用失败（入口/页签/找不到队伍，配置类
         问题，调用方按失败收尾）；None=已应用但回不到副本页（已回列表取证，调用方
         跳过该卡——御魂已生效，进度未动，下轮再打）。"""
@@ -289,12 +289,12 @@ class WantedQuestsTask(BaseBattleTask):
         self.log_info("进入副本页式神录")
         found = self._preset_tab_apply_souls(team_name)
         if not found:
+            # 仍在式神录：盲点箭头退回副本页再交调用方收尾（Back 模板在此页实测 MISS）
+            self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
             return False
-        # 返回键回副本页，标题复验；两步都验不上走 Back_Home 重进兜底
+        # 返回键回副本页：盲点箭头 + 标题复验；两轮都验不上走 Back_Home 重进兜底
         for _attempt, time_out in ((1, 4), (2, 3)):
-            if not self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
-                                           raise_if_not_found=False, time_out=3, after_sleep=1):
-                break
+            self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
             if self.wait_ocr(match=re.compile(re.escape(dungeon)),
                              box=self.box_of_screen(*self._SECRET_TITLE_BOX),
                              raise_if_not_found=False, time_out=time_out):
@@ -356,6 +356,8 @@ class WantedQuestsTask(BaseBattleTask):
             applied = self._apply_souls_from_secret_page(team_name, dungeon)
             if applied is False:
                 self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
+                # 仍在副本页：先退出回列表再收尾，别把 Back_Home 留在副本页死角（审计 C-F2）
+                self._exit_secret_page(False)
                 return False
             if applied is None:
                 return None   # 已回列表取证：跳过该卡，剩余场次下轮再打
@@ -379,24 +381,34 @@ class WantedQuestsTask(BaseBattleTask):
                     team_name, str(self.config.get("Secret Group Name") or "").strip()):
                 # 每场都在准备页换一次式神（面板记住上次位置，重选幂等；御魂已套不重套）
                 if self._stamina_recent():
-                    # 「挑战」点击被体力弹窗挡下（门禁已关窗仍停在副本页）：面板自然找不到，
+                    # 「挑战」点击被体力弹窗挡下（门禁已关窗仍停在准备页）：面板自然找不到，
                     # 按体力收场而非任务失败（审计 A-F1）
                     self._stamina_quit("悬赏秘闻推荐")
-                    if not self._exit_secret_page(False):
+                    if not self._exit_secret_page(True):
                         return False
                     return 'stamina'
                 self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束悬赏封印")
+                # 仍在准备页：先点左上箭头退副本页再走 X 退出，别把 Back_Home 留在
+                # 准备页死角（Back_Home 穿不透准备页，审计 C-F2）
+                self._exit_secret_page(True)
                 return False
             if not self.prep_enter_battle():
                 if self._stamina_recent():
                     self._stamina_quit("悬赏秘闻推荐")
-                    if not self._exit_secret_page(False):
+                    if not self._exit_secret_page(True):
                         return False
                     return 'stamina'
                 if self.ocr(match=re.compile('^挑战$'),
                             box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX)):
                     # 仍在副本页=点击未生效，取消剩余场次（战斗未开始，无弃场代价）
                     self.log_warning("未能进入战斗（准备页未响应），取消剩余场次", screenshot=True)
+                    break
+                if self.ocr(match=re.compile('^准备$'),
+                            box=self.box_of_screen(*self.PREP_READY_BOX)):
+                    # 补点后「准备」仍在=准备页卡死：退回副本页取消剩余场次（审计 C-F2）
+                    self.log_warning("点「准备」未进战斗且准备页未响应，退回副本页取消剩余场次",
+                                     screenshot=True)
+                    self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                     break
                 # 副本页/准备页都不在：多半是已开战的加载转场（审计 A-F4），按已进战
                 # 交 change_auto/Find_finish 接管，不弃场
@@ -435,11 +447,12 @@ class WantedQuestsTask(BaseBattleTask):
         """秘闻副本页退出回悬赏列表：右上 X（216/217 实测）→ 可能的确认弹窗
         （全游戏同版式，有「确定/确认」就点掉）→ 应回悬赏详情页（关详情回列表）
         或直达列表页；都验不上走 Back_Home 重进兜底（可靠路径）。
-        on_prep=战后停在准备页：先点左上返回箭头（219 实测）回副本页再走 X；
+        on_prep=战后停在准备页：先盲点左上返回箭头（PREP_BACK_RECT，219 实测；
+        Back 模板在准备页实测 MISS）回副本页再走 X；
         返回后落在哪一页由既有三级校验兜住。
         返回 False=兜底也失败（调用方按失败收尾）。"""
         if on_prep:
-            self.click_rect_random(self._SECRET_PREP_BACK_RECT, after_sleep=1)
+            self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
         self.click_rect_random(self._SECRET_CLOSE_RECT, after_sleep=1)
         # 退出确认弹窗多数时候不存在：短窗探测，命中点掉（弹窗消失后过渡留 0.6s）
         self.ocr_and_click(['确定', '确认'], sleep=0.6, time_out=1.5,

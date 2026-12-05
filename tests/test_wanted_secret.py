@@ -147,9 +147,13 @@ class SecretRecommendedBattleTest(unittest.TestCase):
             'recommended': True, 'y': 0.419, 'confidence': 0.99}
 
     def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False,
-              post_battle_landing='dungeon'):
+              post_battle_landing='dungeon', post_challenge='prep', ready_needs_two_clicks=False,
+              ready_stuck=False):
         """战斗链桩状态机：挑战→准备页（准备出现）→准备→战斗（准备消失）→
-        结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。"""
+        结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。
+        post_challenge：点「挑战」后的落页（prep/dungeon/void，审计 D-F2 分支覆盖）；
+        ready_needs_two_clicks：首次点「准备」未生效需补点（审计 D-F2 补点路径）；
+        ready_stuck：「准备」点击始终无响应=准备页卡死（审计 C-F2 分支）。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
@@ -165,6 +169,8 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
         def fake_find_finish(bt):
             task.find_finish_inputs.append(bt)
+            if '补点' in task.order:
+                task.order.remove('补点')   # 新场次补点标记复位
             names = [t[2] for t in task.texts]
             if post_battle_landing == 'dungeon':
                 if '挑战' not in names:
@@ -187,16 +193,22 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         task._stamina_recent = lambda: stamina
         task.warnings = []
         task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        task.infos = []
+        task.log_info = lambda msg, **kw: task.infos.append(msg)
 
         def on_click(kind, key):
             names = [t[2] for t in task.texts]
             team = str(task.config.get("Secret Team Name") or "").strip()
             if key == '前往' and '烽火寄情' not in names:
                 task.texts.append((0.497, 0.110, '烽火寄情'))
-            elif key == '挑战':   # 副本页 → 准备页（含左下「预设」入口）
+            elif key == '挑战':   # 副本页 → 按落页参数迁移
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
-                task.texts.append((0.918, 0.815, '准备'))
-                task.texts.append((0.047, 0.947, '预设'))
+                if post_challenge == 'prep':
+                    task.texts.append((0.918, 0.815, '准备'))
+                    task.texts.append((0.047, 0.947, '预设'))
+                elif post_challenge == 'dungeon':
+                    task.texts.append((0.863, 0.820, '挑战'))
+                # 'void'：两页都不在（加载转场/异常态）
             elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口可能仍可见，状态以「出战」为判据）
                 task.texts = [t for t in task.texts if t[2] != '预设']
                 task.texts.append((0.332, 0.925, '出战'))
@@ -206,7 +218,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
                 task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
                 task.texts.append((0.047, 0.947, '预设'))
                 task.order.append('panel')
-            elif key == '准备':   # 准备页 → 战斗开始
+            elif key == '准备':   # 准备页 → 战斗开始（ready_needs_two_clicks 首点未生效）
+                if ready_stuck:
+                    return   # 准备页卡死：点击始终无响应
+                if ready_needs_two_clicks and '补点' not in task.order:
+                    task.order.append('补点')
+                    return
                 task.texts = [t for t in task.texts if t[2] != '准备']
         task.on_click = on_click
         return task
@@ -362,6 +379,41 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(task.order, ['apply'])   # 应用成功，导航回副本失败
         self.assertNotIn(('box', '挑战'), task.clicks)
 
+    def test_ready_needs_reclick_then_fights(self):
+        """首点「准备」未生效 → 补点一次成功：两准备点击、正常连打（审计 D-F2 补点路径）。"""
+        task = self._task(ready_needs_two_clicks=True)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        clicks = [c for c in task.clicks if c[0] == 'box']
+        self.assertEqual(clicks.count(('box', '准备')), 6)   # 3 场 × (首点+补点)
+        self.assertEqual(len(task.find_finish_inputs), 3)
+
+    def test_challenge_click_ignored_breaks_partial(self):
+        """点「挑战」仍在副本页（点击未生效）→ 取消剩余场次（战斗未开始）。"""
+        task = self._task(post_challenge='dungeon')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual(task.find_finish_inputs, [])
+        self.assertEqual(len(task.exit_calls), 1)
+        self.assertTrue(any('未能进入战斗' in w for w in task.warnings))
+
+    def test_void_transition_treated_as_in_battle(self):
+        """副本页/准备页都不在（加载转场）→ 按已进战交 Find_finish 接管不弃场（审计 A-F4）。"""
+        task = self._task(post_challenge='void')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual(len(task.find_finish_inputs), 3)
+        self.assertTrue(any('按已进战处理' in m for m in task.infos))
+
+    def test_ready_stuck_backs_off_and_exits(self):
+        """补点后「准备」仍在（准备页卡死）→ 退回副本页取消剩余场次并正常退出（审计 C-F2）。"""
+        task = self._task(ready_stuck=True)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual(task.find_finish_inputs, [])   # 未开打：无弃场代价
+        self.assertEqual(task.exit_calls, [True])       # 从准备页盲点箭头退出（on_prep）
+        self.assertTrue(any('准备页未响应' in w for w in task.warnings))
+
 
 @_requires_ok
 class EmptyNameSkipSemanticsTest(unittest.TestCase):
@@ -426,6 +478,82 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         self.assertIsNone(task._secret_preset_team())
         task.config["Secret Team Name"] = "秘闻队"
         self.assertEqual(task._secret_preset_team(), "秘闻队")
+
+
+@_requires_ok
+class ApplySoulsFromSecretPageTest(unittest.TestCase):
+    """副本页内式神录套御魂本体直测（D-F3）：式神录入口→预设页签→搜索/应用→返回复验。
+    桩的 str match 已对齐真实框架全等语义（test_team_hub.ocr）。"""
+
+    def _task(self, preset_tab=True, team_found=True, back_lands_on_dungeon=True):
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.frame = FakeFrame()
+        task.config = {"Secret Team Name": "秘闻队"}
+        # 副本页：挑战 + 页内式神录入口 + 副本标题（返回复验锚点）
+        task.texts = [(0.863, 0.820, '挑战'), (0.920, 0.643, '式神录'),
+                      (0.497, 0.110, '烽火寄情')]
+        # Back 模板故意留在场：证明返回链不依赖它（模板在式神录实测 MISS，审计 C-F1）
+        task.features = [(0.03, 0.04, 'Back')]
+        task.home_calls = []
+        task.Back_Home = lambda: task.home_calls.append(1) or True
+        task.wanted_page = lambda: True
+
+        def on_click(kind, key):
+            if key == '式神录':   # 进入页内式神录
+                task.texts = [t for t in task.texts if t[2] != '式神录']
+                if preset_tab:
+                    task.texts.append((0.31, 0.14, '预设'))
+                if team_found:
+                    task.texts.append((0.55, 0.30, '秘闻队'))
+            elif key == '预设':   # 预设页签 → 预设列表
+                task.texts = [t for t in task.texts if t[2] != '预设']
+            elif isinstance(key, tuple) and key[0] == 0.775:   # 「应用御魂」图标 → 确认弹窗
+                task.texts.append((0.58, 0.62, '确定'))
+            elif key == '确定':
+                task.texts = [t for t in task.texts if t[2] != '确定']
+            elif isinstance(key, tuple) and abs(key[0] - 0.041) < 0.005:   # 式神录左上箭头盲点（SHIKIGAMI_BACK_RECT 中心）
+                if back_lands_on_dungeon:
+                    task.texts.append((0.920, 0.643, '式神录'))   # 回副本页
+                else:
+                    task.texts = [t for t in task.texts if t[2] != '烽火寄情']
+        task.on_click = on_click
+        return task
+
+    def test_apply_success_back_on_dungeon(self):
+        """入口→预设页签→找到队伍→应用御魂→返回键回副本页（标题复验通过）→ True。"""
+        task = self._task()
+        res = task._apply_souls_from_secret_page('秘闻队', '烽火寄情')
+        self.assertIs(res, True)
+        ocr_clicks = [c for c in task.clicks if c[0] == 'ocr']
+        self.assertEqual(ocr_clicks.count(('ocr', '式神录')), 1)
+        self.assertEqual(ocr_clicks.count(('ocr', '预设')), 1)
+        self.assertEqual(ocr_clicks.count(('ocr', '确定')), 1)
+        rel_clicks = [c for c in task.clicks if c[0] == 'rel']
+        self.assertTrue(any(k[1][0] == 0.775 for k in rel_clicks))   # 应用御魂图标
+
+    def test_preset_tab_missing_returns_false(self):
+        """式神录里没有「预设」页签 → 点返回收尾返回 False（配置类失败）。"""
+        task = self._task(preset_tab=False)
+        res = task._apply_souls_from_secret_page('秘闻队', '烽火寄情')
+        self.assertIs(res, False)
+
+    def test_team_not_found_returns_false(self):
+        """预设列表搜不到队伍名 → False，不误点其他卡片。"""
+        task = self._task(team_found=False)
+        res = task._apply_souls_from_secret_page('秘闻队', '烽火寄情')
+        self.assertIs(res, False)
+        rel_clicks = [c for c in task.clicks if c[0] == 'rel']
+        self.assertFalse(any(k[1][0] == 0.775 for k in rel_clicks))
+
+    def test_back_lost_returns_none_via_wanted_reentry(self):
+        """御魂已应用但返回后见不到副本标题 → Back_Home 重进回列表 → None（跳卡）。"""
+        task = self._task(back_lands_on_dungeon=False)
+        res = task._apply_souls_from_secret_page('秘闻队', '烽火寄情')
+        self.assertIsNone(res)
+        self.assertEqual(task.home_calls, [1])   # 走了 Back_Home 重进兜底
 
 
 if __name__ == '__main__':

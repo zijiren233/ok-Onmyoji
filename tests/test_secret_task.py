@@ -42,9 +42,10 @@ if OK_AVAILABLE:
 class SecretBattleSwapTest(unittest.TestCase):
     """竞速战斗循环：首场解锁换式神、第二场上锁直进；未配队伍保持原流程。"""
 
-    def _task(self, preset=True, team="竞速队", battles=2):
+    def _task(self, preset=True, team="竞速队", battles=2, after_panel='ready'):
         """状态机：层表页（未通关+阵容锁）→点进入战斗→[解锁态:准备页→面板→准备]/
-        [锁定态:直进战斗]→结算→回层表页（打满 battles 场后不再出现未通关）。"""
+        [锁定态:直进战斗]→结算→回层表页（打满 battles 场后不再出现未通关）。
+        after_panel：面板关闭后的落页（ready=准备页 / layer=异常回落层表页）。"""
         class FakeSecret(FakePrimitives, SecretTask):
             frame = None
 
@@ -99,6 +100,9 @@ class SecretBattleSwapTest(unittest.TestCase):
                 task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
                 task.texts.append((0.047, 0.947, '预设'))
                 task.order.append('panel')
+                if after_panel == 'layer':
+                    task.texts = [t for t in task.texts if t[2] != '准备']
+                    task.texts.append((0.38, 0.30, '未通关'))
             elif key == '准备':   # 准备页 → 战斗开始
                 task.texts = [t for t in task.texts if t[2] != '准备']
                 task.texts.append((0.5, 0.92, '自动'))
@@ -145,6 +149,46 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertFalse(res)
         self.assertEqual(task.battles, 0)
         self.assertEqual(task.order, [])
+
+    def test_ready_fail_back_on_layer_fails_task(self):
+        """点准备未进战且已回落层表页（未通关在场）→ 探针判未进战，失败收尾（D-F2）。"""
+        task = self._task(after_panel='layer')
+        res = task.secret_battle()
+        self.assertFalse(res)
+        self.assertEqual(task.battles, 0)
+        self.assertEqual(task.order, ['panel'])
+
+    def test_ready_stuck_backs_off_and_fails(self):
+        """补点后「准备」仍在（准备页卡死）→ 盲点左上箭头退层表页收尾，不按已进战硬等（审计 C-F2）。"""
+        task = self._task()
+        original_on_click = task.on_click
+
+        def on_click(kind, key):
+            if kind == 'box' and key == '准备':
+                return   # 吞掉：准备页卡死，点击无响应
+            original_on_click(kind, key)
+        task.on_click = on_click
+        res = task.secret_battle()
+        self.assertFalse(res)
+        self.assertEqual(task.battles, 0)
+        self.assertEqual(task.order, ['panel'])
+        self.assertIn(('rel', (0.035, 0.05)), task.clicks)   # PREP_BACK_RECT 盲点退回层表页
+
+    def test_ready_fail_void_treated_as_in_battle(self):
+        """点准备未进战且层表页也不在（加载转场）→ 按已进战交结算识别接管（A-F4 对称）。"""
+        task = self._task(after_panel='layer', battles=1)
+        # 改为转场态：面板关闭后既无准备也无未通关
+        original_on_click = task.on_click
+
+        def on_click(kind, key):
+            original_on_click(kind, key)
+            if key == '出战':
+                task.texts = [t for t in task.texts if t[2] != '未通关']
+        task.on_click = on_click
+        res = task.secret_battle()
+        self.assertTrue(res)
+        self.assertEqual(task.battles, 1)
+        self.assertEqual(task.order, ['panel', 'auto', 'fight'])
 
     def test_preset_off_no_unlock(self):
         """预设换队关（有队伍名）：不解锁不换面板，走锁定直进原流程。"""

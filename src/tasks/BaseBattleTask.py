@@ -202,6 +202,9 @@ class BaseBattleTask(BaseOmjTask):
                                  box=self.box_of_screen(*go_box)))
 
         def close_panel():
+            # 面板已关（出战消失）就不碰入口：220 实测该类入口常显，误点会把面板重新打开
+            if not panel_open():
+                return True
             hit = self.wait_ocr(match=re.compile(entry_text),
                                 box=self.box_of_screen(*entry_box),
                                 raise_if_not_found=False, time_out=2)
@@ -358,16 +361,16 @@ class BaseBattleTask(BaseOmjTask):
     def _preset_tab_apply_souls(self, team_name: str):
         """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
         先搜当前列表，再按右栏 OCR 到的各分组依次过滤搜索，每组内自动翻页；应用时点
-        队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到「预设」页签时点返回
-        键收尾。返回是否应用成功；失败时调用方按失败收尾（失败即败口径）。"""
+        队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到「预设」页签时告警返回
+        False（不负责退出式神录：通用 Back 模板在此页实测全 MISS，由调用方按
+        SHIKIGAMI_BACK_RECT 盲点收尾）。返回是否应用成功；失败时调用方按失败收尾
+        （失败即败口径）。"""
         if not team_name:
             return False
         if not self.wait_click_ocr(match='预设',
                                    box=self.B('Home_Shikigami_Presets'),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning('找不到预设页签')
-            self.wait_click_feature('Back', threshold=0.7, box=self.B('Back'),
-                                    raise_if_not_found=False, time_out=3, after_sleep=1)
             return False
         self.sleep(1)
 
@@ -456,12 +459,14 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         found = self._preset_tab_apply_souls(team_name)
-        if self.wait_click_feature('Back', threshold=0.7,
-                                   box=self.B('Back'),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_info('御魂应用完成，返回主页')
-        else:
-            self.log_warning('找不到返回按钮')
+        # 式神录左上是灯笼罩式返回箭头，通用 Back 模板（浅黄横幅式）在此页实测全 MISS
+        # （审计 C-F1）：盲点箭头 + 主页特征复验，未回主页补点一次，再走 in_home_and_back 兜底
+        self.log_info('御魂应用完成，返回主页')
+        for _ in range(2):
+            self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
+            if self._home_visible(time_out=3):
+                break
+            self.log_info('返回后未见主页，补点返回一次')
         self.in_home_and_back()
         return found
 
@@ -521,15 +526,22 @@ class BaseBattleTask(BaseOmjTask):
     # ---- 通用准备页（全游戏同版式，219/220 普通秘闻准备页实测）----
     # 锁定=不出现准备页直进战斗（自动准备），解锁=出现准备页可换预设——Lock_team 文档口径。
     # 准备页右下鼓形「准备」conf 0.999 @(0.918,0.815)；左下「预设」conf 1.0 @(0.047,0.947)
-    # 点开=标准队伍预设面板（分组列 x≈0.078、队伍名 x≈0.218-0.239、「出战」conf 1.0
-    # @(0.332,0.925)），点出战无任何提示直接关闭；此面板只换式神不换御魂（御魂走式神录
-    # A 类），左下「加成」相邻但被名称框排除
+    # 常显（220 实测面板开启时仍可读出），点开=标准队伍预设面板（分组列 x≈0.078、队伍名
+    # x≈0.218-0.239、「出战」conf 1.0 @(0.332,0.925)），点出战无任何提示直接关闭——面板
+    # 开/合一律以「出战」出现/消失为判据，不以入口可见性判断；此面板只换式神不换御魂
+    # （御魂走式神录 A 类），左下「加成」相邻但被名称框排除
     PREP_READY_BOX = (0.84, 0.75, 1.0, 0.88)
     PREP_PANEL_ENTRY_BOX = (0.015, 0.90, 0.085, 1.0)
     PREP_PANEL_ENTRY_POINT = (0.047, 0.95)
     PREP_PANEL_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
     PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
     PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
+    # 返回箭头盲点区：通用 Back 模板是浅黄横幅式「＜」，在式神录（37/38/218 灯笼罩式，
+    # 亮区 x0.021-0.064/y0.021-0.104）与准备页（219 圆钩式，~(0.035,0.045)）实测全 MISS
+    # （审计 C-F1）——这两类页面的返回只能盲点左上箭头 + 落地复验；Back_Home 多级返回
+    # 同样穿不透这两页，收尾前必须先把现场带出来
+    SHIKIGAMI_BACK_RECT = (0.022, 0.028, 0.060, 0.095)
+    PREP_BACK_RECT = (0.015, 0.025, 0.055, 0.075)
 
     def prep_panel_swap(self, team_name, group_name=""):
         """准备页左下「预设」面板按队伍名换出战式神（点出战无提示直接关闭；只换式神
