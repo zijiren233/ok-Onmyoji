@@ -363,19 +363,19 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task._tier_bounds('elite')[1], 874)                          # 未知难度按极保守处理
 
     def test_default_targets_and_live_hp_scale(self):
-        """默认目标档位=各怪刚好拿满 3 次随机奖励的最低一档（极·倍率 1 下 6116/11760/8762 万）；
+        """默认目标档位=各怪刚好拿满 3 次随机奖励的最低一档（极·倍率 1 下 12232/11760/8762 万）；
         战斗内按主怪血量校准出的倍率优先于配置推算——极难度的线随血量倍率浮动。"""
         task = _fake_task()
         T = AbyssShadowsTask
         self.assertEqual([task._tier_target(t) for t in ('elite', 'general', 'boss')],
-                         [6116, 11760, 8762])
+                         [12232, 11760, 8762])
         for key, tier in T.DEFAULT_TIERS.items():
             draws = [r[2] for r in T.TIER_REWARDS[key]]
             self.assertEqual(int(tier[:-1]), draws.index(3) + 1, key)     # 3 次的最低一档
         task._tier_scale_live = 2.4
         self.assertEqual(task._tier_bounds('elite')[1], 1049)                 # 437×1.2
         self.assertEqual(task._tier_bounds('general')[2], 2018)               # 841×2.4
-        self.assertEqual(task._tier_target('elite'), 7339)                    # 4 档线 3058×2.4
+        self.assertEqual(task._tier_target('elite'), 14678)                   # 5 档线 6116×2.4
         self.assertEqual(task._scale_label(2.4), '极·血量倍率 1.2')
         self.assertEqual([task._scale_label(s) for s in (0.33, 0.66, 1.0)], ['易', '普', '难'])
 
@@ -413,7 +413,7 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task.config_type["Challenge Order"]["options"], task.TYPE_ORDERS)
         # 默认档位=各怪刚好拿满 3 次随机奖励的最低一档；下拉档数跟随档位表数据
         self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
-                         ["4档", "5档", "4档"])
+                         ["5档", "5档", "4档"])
         self.assertEqual(task.config_type["Elite Tier"]["options"], ["不打", "1档", "2档", "3档", "4档", "5档"])
         self.assertEqual(task.config_type["General Tier"]["options"],
                          ["不打", "1档", "2档", "3档", "4档", "5档", "6档"])
@@ -543,9 +543,10 @@ class PlanAndPickTest(unittest.TestCase):
                 self.assertEqual(row[2].split(' ')[0].split('–')[-1],
                                  str(bounds[n + 1] * 2) if n + 1 < len(bounds) else str(bounds[n] * 2))
                 self.assertEqual(row[3:], [str(gold), str(soul), str(draws)])
-        # 各档奖励数据与攻略图一致：随机次数按档位跳档（默认目标档=刚好拿满 3 次的最低一档）
+        # 各档奖励数据与攻略图一致：随机次数按档位跳档（默认目标档=刚好拿满 3 次的最低一档）。
+        # 精英的「3」只占 5 档一格、「2」跨 2-4 档——图上该列是合并格，按列内横格线量测定准
         draws = {k: [r[2] for r in v] for k, v in T.TIER_REWARDS.items()}
-        self.assertEqual(draws, {'elite': [1, 2, 2, 3, 3], 'general': [1, 1, 2, 2, 3, 3],
+        self.assertEqual(draws, {'elite': [1, 2, 2, 2, 3], 'general': [1, 1, 2, 2, 3, 3],
                                  'boss': [2, 2, 2, 3, 3, 3]})
         for key, tier in T.DEFAULT_TIERS.items():
             self.assertEqual(draws[key][int(tier[:-1]) - 1], 3)
