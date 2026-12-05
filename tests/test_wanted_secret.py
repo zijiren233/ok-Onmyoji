@@ -595,6 +595,15 @@ class PresetTabGroupSelectTest(unittest.TestCase):
         self.assertIn(('box', '分组2'), task.clicks)     # 分组列点击
         self.assertTrue(self._apply_icon_clicked(task))  # 应用御魂图标
 
+    def test_group_exact_name_preferred_over_prefix(self):
+        """分组列同时有「分组12」和「分组2」时点精确同名者，不误中排序更靠上的前缀相似项。"""
+        task = self._task(group="")
+        task.texts = [(0.31, 0.14, '预设'), (0.55, 0.30, '秘闻队'),
+                      (0.15, 0.35, '分组12'), (0.15, 0.42, '分组2')]
+        self.assertTrue(task._preset_tab_apply_souls('秘闻队', '分组2'))
+        self.assertIn(('box', '分组2'), task.clicks)
+        self.assertNotIn(('box', '分组12'), task.clicks)
+
     def test_group_missing_fails_without_apply(self):
         """分组列没有配置的分组名 → 即败返回 False，不碰应用御魂图标。"""
         task = self._task(group="")

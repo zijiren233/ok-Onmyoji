@@ -253,7 +253,9 @@ class BaseBattleTask(BaseOmjTask):
                 self.log_warning(f"「{entry_text}」面板里没有找到分组「{group_name}」，换队失败")
                 close_panel()
                 return False
-            self.click_box(grp[0], after_sleep=0.8)
+            # 精确同名优先（与队伍卡同口径）：搜「分组1」不应误中排序更靠上的「分组12」
+            self.click_box(next((b for b in grp if b.name.strip() == group_name), grp[0]),
+                           after_sleep=0.8)
 
         rx = re.compile(re.escape(team_name))
         name_region = self.box_of_screen(*name_box)
@@ -364,7 +366,7 @@ class BaseBattleTask(BaseOmjTask):
     def _preset_tab_apply_souls(self, team_name: str, group_name: str = ""):
         """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
         group_name 非空先在分组列定位该分组（与页面「队伍预设」面板同口径：正则子串
-        首个命中即点击，找不到即失败），再只在当前所选分组内翻页搜队伍——不跨分组
+        命中、精确同名优先点击，找不到即失败），再只在当前所选分组内翻页搜队伍——不跨分组
         自动搜索（2026-12 用户定版：分组由配置显式指定）；group_name 留空在当前分组
         直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
         「预设」页签时告警返回 False（不负责退出式神录：通用 Back 模板在此页实测全
@@ -387,7 +389,9 @@ class BaseBattleTask(BaseOmjTask):
             if not grp:
                 self.log_warning(f"式神录预设分组列中未找到分组「{group_name}」")
                 return False
-            self.click_box(grp[0], after_sleep=0.8)
+            # 精确同名优先（与队伍卡同口径）：搜「分组1」不应误中排序更靠上的「分组12」
+            self.click_box(next((b for b in grp if b.name.strip() == group_name), grp[0]),
+                           after_sleep=0.8)
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
