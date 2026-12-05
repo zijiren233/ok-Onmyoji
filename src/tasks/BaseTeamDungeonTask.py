@@ -164,6 +164,11 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     PANEL_GROUP_BOX: tuple[float, float, float, float] = (0.315, 0.21, 0.41, 0.81)
     PANEL_NAME_BOX: tuple[float, float, float, float] = (0.43, 0.215, 0.625, 0.685) # 面板右侧预设卡片名称列
     PANEL_GO_BOX: tuple[float, float, float, float] = (0.52, 0.66, 0.625, 0.745)    # 面板底部「出战」按钮
+    # 右侧预设卡片列滚动条（strip=窄亮缘带；track=滑块中心行程）。旧口径 strip(0.713,0.724)
+    # 量到的是列表卡片亮边而非滑块带，track_y0 0.282 又比真顶态滑块中心低 ~18px——顶态整段
+    # 出窗只剩 1 行亮缘（段长<5）读 None，即「仅顶态不可读」的根因；修正后实机三态
+    # （顶 0.025/中 0.514/底 0.980）与素材五帧全验证。只接回顶（同准备页口径：深处未必真底）。
+    PANEL_SCROLLBAR: tuple[float, float, float, float] = (0.725, 0.737, 0.265, 0.618)
 
     def _apply_alone_page_preset(self):
         """单人模式：进副本选层页后在页面「队伍预设」面板按预设选队出战（同时替换
@@ -181,7 +186,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
                 team_name, group_name,
                 entry_box=self.PANEL_ENTRY_BOX, entry_point=self.PANEL_ENTRY_POINT,
                 group_box=self.PANEL_GROUP_BOX, name_box=self.PANEL_NAME_BOX,
-                go_box=self.PANEL_GO_BOX):
+                go_box=self.PANEL_GO_BOX, scrollbar=self.PANEL_SCROLLBAR):
             return True
         self.log_warning(f"{self.PRESET_PAGE_NAME}页面「队伍预设」换队失败，结束任务")
         return False

@@ -364,7 +364,10 @@ class BaseBattleTask(BaseOmjTask):
         track(0.174,0.584)（旧口径 track(0.15,0.62) 顶/底态读 0.051/0.924 反推）；
         战斗准备左下预设面板 strip(0.534,0.560) track(0.387,0.824)（旧口径
         track(0.36,0.85) 顶/底态读 0.055/0.946 反推，单人/妖气组队准备页同版式）。
-        御魂页窄条 strip(0.714,0.734) 旧口径 track(0.20,0.66) 未接线。at-top 阈
+        御魂页窄条 strip(0.725,0.737) track(0.265,0.618)（已接线
+        `BaseTeamDungeonTask.PANEL_SCROLLBAR`，复验 顶 0.025/中 0.615/底 0.980；旧口径
+        strip(0.713,0.724) 量到列表卡片亮边、track_y0 0.282 使顶态整段出窗读 None——
+        「仅顶态可读」旧结论系标定错位，非滑块形态不可读）。at-top 阈
         ≤0.05 / at-bottom 阈 ≥0.95 对称，两侧余量真实（顶部态读数≈0）。"""
         frame = getattr(self, 'frame', None)
         if not isinstance(frame, np.ndarray):

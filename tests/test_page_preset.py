@@ -112,5 +112,35 @@ class PrepPanelScrollbarThreadTest(unittest.TestCase):
         self.assertEqual(calls["bottom"], 0)   # 目标在回顶后视口命中，不进下翻
 
 
+class DungeonPanelScrollbarThreadTest(unittest.TestCase):
+    """觉醒/御魂选层面板滑块标定接线：_apply_alone_page_preset 把 PANEL_SCROLLBAR
+    透传给共享面板入口（在顶部零滑动/一步拖滑块回顶）；开关关=不触碰面板。
+    到底 helper 不接标定（同准备页口径：深处未必真底）。"""
+
+    def _task(self):
+        from src.tasks.AwakeTask import AwakeTask
+        from tests.test_team_entry_q1 import _make_task
+        return _make_task(AwakeTask)
+
+    def test_apply_alone_preset_passes_calibration(self):
+        from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
+        t = self._task()
+        seen = {}
+        t.switch_team_by_page_panel = lambda *a, **k: seen.update(k) or True
+        t.config["Preset Enable"] = True
+        t.config["Team Name"] = "觉醒队"
+        self.assertTrue(t._apply_alone_page_preset())
+        self.assertEqual(seen.get("scrollbar"), BaseTeamDungeonTask.PANEL_SCROLLBAR)
+
+    def test_gate_off_skips_panel(self):
+        t = self._task()
+        calls = []
+        t.switch_team_by_page_panel = lambda *a, **k: calls.append(a) or True
+        t.config["Preset Enable"] = False
+        t.config["Team Name"] = "觉醒队"
+        self.assertTrue(t._apply_alone_page_preset())
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
