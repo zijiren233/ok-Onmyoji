@@ -50,7 +50,7 @@ class WantedQuestsTask(BaseBattleTask):
 - 碎片行战斗失败/超时直接结束任务；秘闻推荐战斗失败弃卡回列表继续（见上）；打完回主页收尾。"""
     FLOW_CHART = [
         ("start", "启动：日常-悬赏封印"),
-        ("step", "回主页 → 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
+        ("step", "回主页 → 点「悬赏封印」入口（双模板兜底，点击→2秒确认窗→被吞补点一次）→ OCR 标题验证列表页"),
         ("loop", "逐张悬赏卡（每屏 4 张，处理完按右缘「»」箭头翻页继续）", [
             ("step", "先收「领取」圆标已亮的可领奖励"),
             ("dec", "卡面描述=「线索」且进度 0/N（未解锁神秘妖怪预判）?", [
@@ -132,18 +132,35 @@ class WantedQuestsTask(BaseBattleTask):
         finally:
             self.log_summary(t0, "悬赏小结")
     def wanted_page(self):
-        """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（ (0.447,0.064,0.554,0.129)）。"""
-        # 合并双模板同帧扫描，避免仅 Wanted2 态时先空等 Wanted 3 秒超时
-        if self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7,
-                                   box=self.box_of_screen(0.15, 0.17, 0.27, 0.6),
-                                   raise_if_not_found=False, time_out=3):
+        """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（ (0.447,0.064,0.554,0.129)）。
+        入口点击按困28点怪同款「点击→确认窗→被吞补点」口径（任务开始与战斗后重进共用）：
+        点击后 2 秒确认窗内 0.2s 一帧轮询——标题出现=已进入，入口模板仍在=点击被吞
+        （列表页动画吞点/落点偏移），补点一次再给同长确认窗。模板 3 秒找不到（Back_Home
+        落点异常或已在列表页）直接落标题判据。"""
+        entry_box = self.box_of_screen(0.15, 0.17, 0.27, 0.6)
+        title_box = self.box_of_screen(0.43, 0.05, 0.57, 0.14)
+        for attempt in (1, 2):
+            if not self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7, box=entry_box,
+                                           raise_if_not_found=False, time_out=3):
+                break   # 模板不在（已在列表页/落点异常）：交给下方标题判据
             self.log_info('点击悬赏封印')
-        # 框架 wait_click_feature 默认 after_sleep=0，旧固定 sleep(1) 是纯加时：
-        # 列表页标题由紧随的 wait_ocr 3s 窗口等待出现（标题框），过渡帧多扫一次无害
-        if not self.wait_ocr(match=re.compile('悬赏|悬賞'),
-                             box=self.box_of_screen(0.43, 0.05, 0.57, 0.14),
+            entered = False
+            deadline = time.time() + 2
+            while time.time() < deadline:
+                if self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
+                                 raise_if_not_found=False, time_out=0.3):
+                    entered = True
+                    break
+                self.sleep(0.2)
+            if entered:
+                break
+            if attempt == 1:
+                self.log_info("悬赏入口首点未生效（按钮仍在），补点一次")
+        # 框架 wait_click_feature 默认 after_sleep=0：确认窗已按信号等待，最终 3s 标题窗
+        # 只兜「补点后转场稍慢」的尾差
+        if not self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
                              raise_if_not_found=False, time_out=3):
-            self.log_warning("找不到悬赏封印列表页")
+            self.log_warning("找不到悬赏封印列表页", screenshot=True)
             return False
         self.log_info("进入悬赏")
         return True

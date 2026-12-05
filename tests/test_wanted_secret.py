@@ -215,6 +215,72 @@ class ListLockedMysteryPrecheckTest(unittest.TestCase):
 
 
 @_requires_ok
+class WantedPageEntryTest(unittest.TestCase):
+    """悬赏入口点击（任务开始与战斗后重进共用 wanted_page）：困28点怪同款
+    「点击→2秒确认窗→被吞补点一次」口径；模板不在时直接落标题判据。"""
+
+    ENTRY = (0.20, 0.35, 'Wanted')
+    TITLE = (0.50, 0.09, '悬赏封印')
+
+    def _task(self, texts=(), features=()):
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.frame = FakeFrame()
+        task.texts = list(texts)
+        task.features = list(features)
+        task.warnings = []
+        task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        task.infos = []
+        task.log_info = lambda msg, **kw: task.infos.append(msg)
+        return task
+
+    def test_first_click_enters(self):
+        """首点生效（标题出现）→ True，入口只点一次。"""
+        task = self._task(features=[self.ENTRY])
+
+        def on_click(kind, key):
+            if kind == 'feature' and key == 'Wanted':
+                task.texts.append(self.TITLE)
+
+        task.on_click = on_click
+        self.assertTrue(task.wanted_page())
+        self.assertEqual([c for c in task.clicks if c[0] == 'feature'],
+                         [('feature', 'Wanted')])
+        self.assertNotIn('补点', ' '.join(task.infos))
+
+    def test_swallowed_first_click_reclicks(self):
+        """首点被吞（按钮仍在、标题不出）→ 补点一次生效，仍 True。"""
+        task = self._task(features=[self.ENTRY])
+        state = {'n': 0}
+
+        def on_click(kind, key):
+            if kind == 'feature' and key == 'Wanted':
+                state['n'] += 1
+                if state['n'] >= 2:   # 首点被吞：第二次才进入
+                    task.texts.append(self.TITLE)
+
+        task.on_click = on_click
+        self.assertTrue(task.wanted_page())
+        self.assertEqual([c for c in task.clicks if c[0] == 'feature'],
+                         [('feature', 'Wanted'), ('feature', 'Wanted')])
+        self.assertTrue(any('补点' in s for s in task.infos))
+
+    def test_already_on_list_page(self):
+        """模板不在但标题已在（落点异常落在列表页）→ 不点击直接 True。"""
+        task = self._task(texts=[self.TITLE])
+        self.assertTrue(task.wanted_page())
+        self.assertEqual(task.clicks, [])
+
+    def test_no_entry_no_title_fails(self):
+        """模板与标题都没有（主页落点异常）→ False + 告警取证。"""
+        task = self._task()
+        self.assertFalse(task.wanted_page())
+        self.assertTrue(any('找不到悬赏封印列表页' in w for w in task.warnings))
+
+
+@_requires_ok
 class SecretRecommendedBattleTest(unittest.TestCase):
     """秘闻推荐流程：验页/连打/退出与各失败分支。"""
 

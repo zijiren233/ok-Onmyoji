@@ -113,8 +113,9 @@ class FakePrimitives:
         return False
 
     def wait_click_feature(self, name, box=None, threshold=0, after_sleep=0, time_out=0, **kw):
+        want = [name] if isinstance(name, str) else list(name)   # 真实框架收 str 或列表
         for cx, cy, fname in self.features:
-            if fname == name and box[0] <= cx <= box[2] and box[1] <= cy <= box[3]:
+            if fname in want and box[0] <= cx <= box[2] and box[1] <= cy <= box[3]:
                 self.clicks.append(('feature', fname))
                 if self.on_click:
                     self.on_click('feature', fname)
