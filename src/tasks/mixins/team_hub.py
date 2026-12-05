@@ -333,6 +333,12 @@ class TeamHubNavigator:
         hits = self.ocr(match=self._name_regex(item), box=self.box_of_screen(*box)) or []
         return hits[0] if hits else None
 
+    def _still_in_room(self):
+        """房间存活判据：左上「协战队伍」标题（55/114/191/193 同框实测 conf 1.0）。
+        匹配连战循环的散房判定与建队路收尾共用（2026-12 连战定版单源）。"""
+        return bool(self.ocr(match=re.compile(self.ROOM_TITLE_PATTERN),
+                             box=self.box_of_screen(*self.ROOM_TITLE_BOX)))
+
     def _click_sub_item(self, sub_item, retries=2):
         """在二级列点选子项；列未展开/子项未出现时短暂重试（面板展开动画）。"""
         hit = None

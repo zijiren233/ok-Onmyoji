@@ -206,8 +206,9 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             if not self._hub_room():
                 return False
             if not self.Invitation():
-                self.log_warning("邀请好友失败")
-                return False
+                # 邀请失败记缺席照常开战（2026-12 定版，OAS「等太久直接开打」同款）：
+                # 建队链已成功，房间空位开局游戏侧容忍，下轮循环重新建队再邀请
+                self.log_warning("邀请好友失败，记缺席照常开战")
 
             # OCR 命中并点击队友栏位以确认到位，全部命中后才点击开战
             targets = self._invite_targets()
@@ -224,9 +225,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                     break
 
             if not all_ready:
-                self.log_info("等待队友到位超时，返回主页")
-                self.Back_Home()
-                return False
+                # 缺席队友记缺席，照常开战（2026-12 定版）：下一场循环会重新建队邀请
+                self.log_warning("部分队友未到位，照常开战（记缺席）")
 
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("点击开战，进入战斗")
@@ -287,8 +287,14 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         """队员模式循环：首场等待邀请入队，随后持续跟随开战与结算。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
-            if self._stamina_recent() and self.count > 1:
+            if self._stamina_recent():
+                # 体力收工按完成计（2026-12 定版：首轮生效，体力恢复后可再跑）
                 return self._stamina_quit("妖怪队员跟随")
+            if self.count > 1 and not self._still_in_room():
+                # 队伍已散（房主解散/打完散房）：队员收工按完成计，
+                # 不再空等下一场超时翻车（2026-12 定版）
+                self.log_info("队伍已散，队员收工")
+                break
             # 仅第一场战斗前需要接受队长邀请
             if self.count == 1:
                 self.log_info("等待邀请")
@@ -348,6 +354,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
         此处不得重复导航），返回 True=已进房间。"""
         return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS))
+    # 房间存活判据 _still_in_room 单源于 TeamHubNavigator（混入方均有）
 
     def _hub_create_dialog(self) -> bool:
         """两列创建弹窗（无副本/难度列、标题 y0.254、创建钮 (0.533,0.714)、
@@ -380,19 +387,22 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         return True
 
     def _matched_battle_loop(self) -> bool:
-        """匹配路队长循环（实为队员语义）：首轮经大厅匹配进房，之后每场等房主开打
-        （匹配房间约 5 分钟自动开始， 04分52秒后自动开始；准备页「预设|加成」
-        竖签出现=开打）→ 点准备跟随 → 等独立结算。与建队路的「邀请好友+确认到位 AND」
-        语义完全不同。收队 Back_Home 退出别人的房间。"""
+        """匹配路（队员语义）循环（2026-12 人体工学定版）：匹配房间通常一场即散——
+        每轮不在房间（首轮/散房）就回主页重新匹配进房；房主约 5 分钟不开打的超时
+        同样退房重配，均不再按任务失败收场（游戏机制背书：未开战退出无 CD 无惩罚）。
+        匹配本身失败（横幅超时/页面异常）才 False；体力收工恒 True。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
-            if self._stamina_recent() and self.count > 1:
-                # 匹配路正常耗尽的唯一出口是 Back_Home 退出别人的房间（下方循环后），
-                # 体力收工必须走同款出口，否则停在陌生人房间
+            if self._stamina_recent():
+                # 体力收工唯一出口是 Back_Home（可能仍在陌生人房间），按完成计
                 self._stamina_quit("妖怪匹配跟随")
                 break
-            if self.count == 1 and not self._hub_match_room():
-                return False
+            if not self._still_in_room():
+                if self.count > 1:
+                    self.log_info("战斗结束后已不在房间，回主页重新匹配")
+                    self.Back_Home()
+                if not self._hub_match_room():
+                    return False
             if not self.wait_ocr(
                 match=re.compile("预设|加成"),
                 box=self.box_of_screen(0.02, 0.87, 0.14, 1.0),
@@ -400,9 +410,12 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                 time_out=self.MATCH_ROOM_AUTO_START_TIMEOUT,
                 post_action=lambda: self.sleep(0.3),   # 5 分钟级等待必须节流（同 Member_battle 口径）
             ):
-                self.log_warning("等待房主开打超时")
+                # 房主不开打（匹配房间约 5 分钟自动开始，超时=房主挂机未点/已解散）：
+                # 退房重新匹配，不按失败收场（2026-12 定版）
+                self.log_warning("等待房主开打超时，退房重新匹配")
                 self.snapshot(f'{self.HUB_ITEM}-匹配房间未开打')
-                return False
+                self.Back_Home()
+                continue
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))
             self.log_info("检测是否为自动")
@@ -414,4 +427,5 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             else:
                 self.log_warning(f"{self.DUNGEON_LABEL}结算等待超时")
                 return False
-        return bool(self.Back_Home())
+        self.Back_Home()
+        return True

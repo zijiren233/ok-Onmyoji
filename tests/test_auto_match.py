@@ -284,7 +284,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t._hub_rotation_on())
 
     def test_matched_flow_wiring(self):
-        """自动匹配身份：auto_match('石距') → 匹配房间战斗循环；轮换开启时挂钩子。"""
+        """自动匹配身份：匹配连战循环接管（match 钩子装配 auto_match）；轮换开启时挂钩子。"""
         t = self._task()
         t.config['UserStatus'] = '自动匹配'
         t.config['Auto Rotation'] = True
@@ -292,11 +292,12 @@ class SekijiTaskTest(unittest.TestCase):
         t.in_home_and_back = lambda: True
         t.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
             calls.__setitem__('item', item), calls.__setitem__('on_selected', on_selected), True)[2]
-        t._matched_room_battle = lambda: calls.__setitem__('battle', 1) or 'MATCH_OK'
+        captured = {}
+        t._matched_room_battle = lambda match: (captured.__setitem__('match', match), 'MATCH_OK')[1]
         self.assertTrue(t._run_impl())
+        captured['match']()                              # 匹配钩子被装配且可调用
         self.assertEqual(calls['item'], '石距')
         self.assertIsNotNone(calls['on_selected'])       # 轮换开启 → 挂大厅轮换钩子
-        self.assertIn('battle', calls)                    # 进房后接匹配战斗循环
 
         t2 = self._task()
         t2.config['UserStatus'] = '自动匹配'
@@ -305,8 +306,10 @@ class SekijiTaskTest(unittest.TestCase):
         t2.in_home_and_back = lambda: True
         t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
             calls2.__setitem__('on_selected', on_selected), True)[1]
-        t2._matched_room_battle = lambda: calls2.__setitem__('battle', 1) or True
+        captured2 = {}
+        t2._matched_room_battle = lambda match: (captured2.__setitem__('match', match), True)[1]
         self.assertTrue(t2._run_impl())
+        captured2['match']()
         self.assertIsNone(calls2['on_selected'])          # 轮换关闭 → 无钩子
 
     def test_created_flow_wiring(self):
@@ -361,9 +364,10 @@ class NianBeastTaskTest(unittest.TestCase):
             self.assertNotIn(key, t.default_config, key)
 
     def test_run_impl_passes_match_wait(self):
-        """匹配等待上限透传 auto_match(wait=)；匹配失败直接 False 不进战斗。"""
+        """匹配等待上限透传 auto_match(wait=)（经 match 钩子装配进连战循环）。"""
         t = self._task()
         calls = {}
+        captured = {}
         t.in_home_and_back = lambda: True
         t.open_buff = lambda selected: True
 
@@ -373,23 +377,27 @@ class NianBeastTaskTest(unittest.TestCase):
             return True
 
         t.auto_match = _auto_match
-        t._matched_room_battle = lambda: calls.__setitem__('battle', 1) or 'MATCH_OK'
+        t._matched_room_battle = lambda match: (captured.__setitem__('match', match),
+                                                calls.__setitem__('battle', 1), 'MATCH_OK')[2]
         self.assertTrue(t._run_impl())
+        captured['match']()                     # match 钩子装配且可调用
         self.assertEqual(calls['item'], '年兽')
         self.assertEqual(calls['wait'], 120)
-        self.assertIn('battle', calls)
         t.config['Match Wait'] = 300
         self.assertTrue(t._run_impl())
+        captured['match']()
         self.assertEqual(calls['wait'], 300)
 
         t2 = self._task()
         t2.in_home_and_back = lambda: True
         t2.open_buff = lambda selected: False
         battle = []
-        t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: False
-        t2._matched_room_battle = lambda: battle.append(1)
-        self.assertFalse(t2._run_impl())
-        self.assertEqual(battle, [])
+        am_calls = []
+        t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: am_calls.append(1) or False
+        t2._matched_room_battle = lambda match: battle.append(1) or False
+        self.assertFalse(t2._run_impl())        # 连战循环桩返回 False
+        self.assertEqual(battle, [1])           # 循环桩被调用
+        self.assertEqual(am_calls, [])          # 匹配本体未触达（auto_match 已并入循环内）
 
     def test_matched_round_chain(self):
         """匹配房间单场：等队友 → 点挑战 → 准备链 → 检测自动 → 结算。"""

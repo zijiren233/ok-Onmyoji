@@ -21,7 +21,6 @@
 NEEDS LIVE（如实标注）：匹配进房后的队长/成员身份与房间持续时间未实证——
 「挑战」点不中按成员跟随处理、打完一场房间即散按收工处理，两头都兜住。
 """
-import re
 
 
 class MatchedRoomBattleMixin:
@@ -39,10 +38,14 @@ class MatchedRoomBattleMixin:
     # _wait_battle_result 快速失败不空等单场超时
     _round_entered = False
 
-    def _matched_room_battle(self):
-        """匹配进房后的战斗循环：等首个队友入房 → 点房间「挑战」（本方为队长位时；
-        成员位由队长开局，挑战按钮点不中按成员跟随处理）→ 等准备页/战斗界面 →
-        检测自动 → Find_finish 结算，循环直至次数/时限用完，最后退出房间回主页。
+    def _matched_room_battle(self, match):
+        """匹配连战循环（2026-12 人体工学定版）：房主不开打、打完房间散都不再是
+        任务失败——退房/回主页后重新匹配，直至 次数/时限/体力 兜底；只有「匹配」
+        本身失败（横幅超时/页面异常）才按任务失败收场。游戏机制背书：未开战的
+        组队退出无 CD 无惩罚（石距官方口径），同类 OAS 金币妖怪亦「等不满员照常
+        开局」。房间存续（打完不散）时直接跟随下一场不重配。
+        match：进房手段（零参调用，返回 True=已进匹配房间；内部自做进大厅/选目标/
+        点匹配/等横幅），首轮与每次重配都调用——任务入口不再自行匹配。
         NEEDS LIVE：匹配进房后身份（队长/成员）与房间持续时间未实证。"""
         self.count = 1
         self._lock_team()
@@ -50,15 +53,28 @@ class MatchedRoomBattleMixin:
             if self._stamina_recent():
                 self._stamina_quit("匹配连战")
                 break
-            if self.count > 1 and not self._still_in_room():
-                self.log_info("战斗结束后已不在房间，收工")
-                break
+            if not self._still_in_room() and not self._rejoin_matched_room(match):
+                return False
             if not self._matched_round():
+                if self._still_in_room():
+                    # 挑战/准备页等不到且房间仍在=房主未开打（本方非队长位）：
+                    # 退房重新匹配，不按失败收场（2026-12 定版）
+                    self.log_warning("房主未开打（房间仍在），退房重新匹配")
+                    self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
+                    self.in_home_and_back()
+                    continue
                 return False
             self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
             self.count += 1
             self.trigger_count += 1
         return self._exit_matched_room()
+
+    def _rejoin_matched_room(self, match):
+        """（重新）进匹配房：非首轮先回主页（战斗后落点不定）；匹配失败=任务失败。"""
+        if self.count > 1:
+            self.log_info("战斗结束后已不在房间，回主页重新匹配")
+            self.in_home_and_back()
+        return bool(match())
 
     def _matched_round(self):
         """匹配房间单场。"""
@@ -96,11 +112,6 @@ class MatchedRoomBattleMixin:
         else:
             self.log_info(f"等待 {self.MATCH_ROOM_READY_WAIT:g} 秒未见队友入房，照常尝试开局")
 
-    def _still_in_room(self):
-        """房间存活判据：左上「协战队伍」标题（55/114/193 同框实测 conf 1.0）。"""
-        return bool(self.ocr(match=re.compile(self.ROOM_TITLE_PATTERN),
-                             box=self.box_of_screen(*self.ROOM_TITLE_BOX)))
-
     def _matched_ready_up(self, wait):
         """等准备页出现并点「准备」→「自动准备」，或战斗界面已亮（妖术|普攻，
         队长开局被锁阵容直进时无准备页）。实现委托基类共享准备链（真蛇同款）；
@@ -115,7 +126,10 @@ class MatchedRoomBattleMixin:
         return super()._wait_battle_result()
 
     def _exit_matched_room(self):
-        """匹配流程收尾：仍在房间则 Back → 确认弹窗 → Home_Button，再统一回主页。"""
+        """匹配流程收尾：仍在房间则 Back → 确认弹窗，再统一回主页。打满/体力收工=
+        任务完成（2026-12 定版）：回主页失败不再把已完成场次翻成 FAIL，恒返回 True
+        （下轮任务入口 in_home_and_back 还会再兜一次）。"""
         if self._still_in_room():
             self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
-        return bool(self.in_home_and_back())
+        self.in_home_and_back()
+        return True

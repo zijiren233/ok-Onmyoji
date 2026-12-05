@@ -58,7 +58,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                  "（不公开默认已勾，复核一遍）"),
                 ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
+                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → 照常开战"),
                     ("step", "锁定阵容（第二场起重新上锁）", "否则停在准备界面等人工点开战"),
                     ("step", "点开战 → 首场检测自动，后续 click_green"),
                     ("step", "Find_finish 等结算", "失败/超时 → return False"),
@@ -70,7 +70,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                 ("title", "自动匹配流程"),
                 ("step", "庭院开加成 → 底栏「组队」进大厅 → 左列选御魂+所选层 → 点「智能匹配」→ 等匹配进房"),
                 ("step", "以队员身份等房主开打（约 5 分钟自动开始），跳过邀请",
-                 "进房确认/等开打超时或房主解散 → 留证 return False"),
+                 "房主不开打/打完散房 → 退房重新匹配（次数/时限兜底）；匹配本身失败才 return False"),
                 ("step", "Member_battle：跟随进战 → Find_finish 等结算", "失败/超时 → Back_Home → return False"),
             ]),
             ("单人", [
@@ -356,13 +356,12 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         return super().invitation()
 
     def leader_battle(self):
-        """匹配路=队员骨架：先等房主开打再交 Member_battle 跟随循环；大厅/场景
-        建队路保持基类队长循环（等全部好友到位才开战的 AND 语义不适用于匹配队）。"""
+        """匹配路=专属连战循环（2026-12 定版：散房/房主不开打退房重配，见
+        _matched_member_loop）；大厅/场景建队路保持基类队长循环（等全部好友到位
+        才开战的 AND 语义不适用于匹配队）。"""
         if getattr(self, "_hub_matched", False):
             self._hub_matched = False
-            if not self._wait_matched_room_start():
-                return False
-            return bool(self.Member_battle())
+            return self._matched_member_loop()
         return super().leader_battle()
 
     def _wait_matched_room_start(self):
@@ -384,3 +383,46 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
             return False
         self.log_info("房主已开打，以队员身份跟随战斗")
         return True
+
+    def _matched_member_loop(self):
+        """匹配身份连战（2026-12 人体工学定版）：匹配房间打完一场散房 → 回主页
+        重新匹配；房主约 5 分钟不开打 → 退房重新匹配——均不再按失败收场，由
+        次数/时限/体力兜底；匹配本身失败（横幅超时/进房复核失败）才 False。
+        房间存续（连续多场不散）时直接跟随下一场不重配。收工恒 True。"""
+        self.count = 1
+        while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
+            if self._stamina_recent():
+                self._stamina_quit("御魂匹配跟随")
+                break
+            if not self._still_in_room() and not self._rejoin_matched_room():
+                return False
+            if not self._wait_matched_room_start():
+                if self._still_in_room():
+                    # 房主未开打（标题仍在=未开战，含约 5 分钟自动开始超时）：
+                    # 退房重新匹配，不按失败收场（2026-12 定版）
+                    self.log_warning("房主未开打（房间仍在），退房重新匹配")
+                    self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
+                    self.Back_Home()
+                    continue
+                return False
+            if self.count == 1:
+                self.log_info("进入检测1")
+                self.log_info("检测是否为自动")
+                self.change_auto()
+            else:
+                self.click_green()
+            if not self._wait_battle_result():
+                return False
+            self.log_info(f"第 {self.count} 次战斗结束 总共{self._attack_total_text} 第 {self.trigger_count} 次战斗")
+            self.count += 1
+            self.trigger_count += 1
+        self.Back_Home()
+        return True
+
+    def _rejoin_matched_room(self):
+        """（重新）进匹配房：非首轮先回主页再走 auto_match 全链（内部自做
+        进大厅/选御魂+层/点匹配/等横幅）。"""
+        if self.count > 1:
+            self.log_info("战斗结束后已不在房间，回主页重新匹配")
+            self.Back_Home()
+        return bool(self.auto_match("御魂", self.config["Soul Zones"], wait=self.MATCH_WAIT_SECONDS))

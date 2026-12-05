@@ -71,8 +71,9 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
   好友配置被忽略。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
-- 队长模式全员到位才开战（等不齐 60 秒记缺席收队）；自动匹配等首个队友入房
-  后开打（队长位点「挑战」，成员位跟随）。
+- 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
+  下轮重新等）；自动匹配等首个队友入房后开打（队长位点「挑战」，成员位跟随），
+  房主不开打/打完散房会自动退房重新匹配，直到次数/时限/体力兜底（2026-12 定版）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
   处理谁；第二场起自动重新上锁。"""
     FLOW_CHART = [
@@ -86,7 +87,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                 ("step", "点「创建队伍」→ 复核弹窗预选继承+不公开已勾 → 创建进房"),
                 ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
                 ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → Back_Home → return False"),
+                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → 照常开战"),
                     ("step", "锁定阵容（第二场起重新上锁）→ 点开战 → 首场检测自动"),
                     ("step", "Find_finish 等结算", "失败/超时 → return False"),
                     ("step", "首场后：默认队伍确认弹窗"),
@@ -104,7 +105,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                     ("step", "等待超时（默认 120s）→ 点横幅 X 取消 → return False"),
                 ]),
                 ("step", "等首个队友入房（60s）→ 点房间「挑战」（队长位）→ 等准备页/战斗界面",
-                 "成员位跟随队长开局；等不到（120s）→ 本轮按失败处理"),
+                 "成员位跟随队长开局；房主不开打/散房 → 退房重新匹配（次数/时限兜底）"),
                 ("step", "检测自动 → Find_finish 等结算", "失败/超时 → return False"),
                 ("step", "打完回主页（房间已散 → 直接收工）"),
             ]),
@@ -157,10 +158,12 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                 self.log_info("open buff")
             else:
                 self.log_info("not open buff")
-            if not self.auto_match("石距",
-                                   on_selected=self._toggle_hub_rotation if self.config.get("Auto Rotation") else None):
-                return False
-            return bool(self._matched_room_battle())
+            # 匹配连战循环归 _matched_room_battle：房主不开打/散房的退房重配由其
+            # 内循环处理（2026-12 定版），匹配本身失败才任务失败
+            return bool(self._matched_room_battle(
+                match=lambda: self.auto_match(
+                    "石距",
+                    on_selected=self._toggle_hub_rotation if self.config.get("Auto Rotation") else None)))
         # 创建队伍（队长）：建房 → 邀请 → 循环开战
         if not self.dungeon_page():
             self.log_warning("进入石距组队房间失败")

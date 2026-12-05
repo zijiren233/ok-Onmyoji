@@ -31,6 +31,7 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
     - 战斗循环用匹配房间骨架（MatchedRoomBattleMixin）：等首个队友入房 → 点房间
       「挑战」（队长位）→ 等准备页/战斗界面 → 检测自动 → Find_finish 结算；
     - 「匹配等待上限」控制等横幅进房的超时（超时点横幅 X 取消，按失败收工）；
+  进房后房主不开打/打完散房会自动退房重新匹配，直到次数/时限兜底（2026-12 定版）；
     - 预设御魂仍在任务开始时于式神录应用（A 类口径，房间内没有换队入口）。
     """
 
@@ -117,7 +118,8 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
         # 式神录套御魂，失败即收尾，绝不拿错误御魂进组队流程（应用完成后已回主页）
         if self.config.get("Preset Enable") and not self._apply_preset_souls():
             return False
-        if not self.auto_match("年兽", wait=self.config.get("Match Wait")):
-            return False
-        return bool(self._matched_room_battle())
+        # 匹配连战循环归 _matched_room_battle（房主不开打/散房退房重配，2026-12 定版；
+        # 匹配本身失败才任务失败）
+        return bool(self._matched_room_battle(
+            match=lambda: self.auto_match("年兽", wait=self.config.get("Match Wait"))))
 

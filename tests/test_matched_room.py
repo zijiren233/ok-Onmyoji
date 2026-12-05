@@ -140,26 +140,63 @@ class MatchedRoomBattleTest(unittest.TestCase):
         rounds = []
         # 真身 _matched_round 不自带递增（轮次推进由主循环负责），桩同样只记录
         t._matched_round = lambda: rounds.append(t.count) or True
-        self.assertTrue(t._matched_room_battle())
+        self.assertTrue(t._matched_room_battle(match=lambda: True))
         self.assertEqual(rounds, [1, 2])
         self.assertEqual(t.in_home_calls, 1)
         self.assertEqual(t.lock_calls, 1)
 
-    def test_main_loop_stops_when_room_dissolved(self):
-        """打完一场房间即散：第二场不再开打，直接收工回主页。"""
-        t = self._room_task(in_room=True)  # 首场时房间在
+    def test_room_dissolved_rematches(self):
+        """打完一场房间即散：回主页重新匹配继续下一场（2026-12 定版：散房不再收工）。"""
+        t = self._room_task(in_room=True)
         t.config["AttackNumber"] = 0  # 不限次数
         rounds = []
+        matches = []
 
         def fake_round():
             rounds.append(t.count)
-            t.remove_text("协战队伍")  # 首场打完房间即散
+            t.remove_text("协战队伍")  # 本场打完房间即散
+            return True
+
+        def fake_match():
+            matches.append(1)
+            if len(matches) >= 2:
+                return False   # 第二次重配开始失败，收场（避免桩无限循环）
+            t.add_text(0.122, 0.057, "协战队伍")  # 重配进房
             return True
 
         t._matched_round = fake_round
-        self.assertTrue(t._matched_room_battle())
-        self.assertEqual(rounds, [1])
-        self.assertEqual(t.in_home_calls, 1)
+        self.assertFalse(t._matched_room_battle(match=fake_match))
+        self.assertEqual(rounds, [1, 2])          # 散房重配后打了第二场
+        self.assertEqual(len(matches), 2)         # 重配一次（重配失败才收场）
+        self.assertEqual(t.in_home_calls, 2)      # 两次重配尝试前各回主页一次
+
+    def test_owner_not_starting_exits_and_rematches(self):
+        """房主不开打（单场失败且房间仍在）：退房确认+回主页后重新匹配（2026-12 定版）。"""
+        t = self._room_task(in_room=True)
+        t.config["AttackNumber"] = 1
+        exits = []
+        matches = []
+
+        def fake_round():
+            return False   # 挑战/准备页都没等到=房主未开打
+
+        def fake_exit(box):
+            exits.append(1)
+            t.remove_text("协战队伍")   # 退房后房间不在
+
+        def fake_match():
+            matches.append(1)
+            if len(matches) >= 2:
+                return False   # 第二次匹配失败收场
+            t.add_text(0.122, 0.057, "协战队伍")   # 重配进房
+            return True
+
+        t._exit_with_back_confirm = fake_exit
+        t._matched_round = fake_round
+        self.assertFalse(t._matched_room_battle(match=fake_match))
+        self.assertEqual(len(exits), 2)           # 两轮房主不开打各退房一次
+        self.assertEqual(len(matches), 2)         # 重配一次
+        self.assertEqual(t.in_home_calls, 2)      # 两次退房回主页
 
     def test_exit_room_when_still_in(self):
         """仍在房间收尾：Back→确认弹窗→回主页。"""

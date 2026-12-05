@@ -224,13 +224,15 @@ class SoulZonesIdentityTest(unittest.TestCase):
         t.config['Friend 1'] = '好友甲'
         t._invite_one = lambda *a, **k: (_ for _ in ()).throw(AssertionError('匹配路不得邀请'))
         self.assertTrue(t.invitation())
-        # leader_battle：消费标志 → 等房主开打 → 队员骨架（bool 归一返回）
+        # leader_battle：消费标志 → 专属匹配连战循环（成员语义：无邀请、无好友等待）
+        t.add_text(0.122, 0.057, '协战队伍')   # 房间标题=在房
         t._wait_matched_room_start = lambda: calls.append('wait_start') or True
-        t.Member_battle = lambda: calls.append('member_battle') or 'MEMBER_OK'
+        t._wait_battle_result = lambda: calls.append('battle') or True
         self.assertTrue(t.leader_battle())
         self.assertNotIn('SCENE_SENTINEL', calls)
         self.assertIn('wait_start', calls)
-        self.assertIn('member_battle', calls)
+        self.assertIn('battle', calls)
+        self.assertNotIn('member_battle', calls)   # 不再复用队员骨架（2026-12 连战循环定版）
         self.assertFalse(t._hub_matched)  # 标志在 leader_battle 消费复位
 
     def test_leader_battle_scene_path_untouched(self):
@@ -493,9 +495,41 @@ class YoukaiIdentityTest(unittest.TestCase):
         t._hub_match_room = lambda: False
         self.assertFalse(t._matched_battle_loop())  # 匹配进房失败 → False
         t2 = self._youkai_task(GoldYoukaiTask, UserStatus='自动匹配')
-        t2._hub_match_room = lambda: True  # 房主迟迟不开打（无「预设|加成」信号）→ 超时失败
+        rooms = []
+
+        def fake_room():
+            rooms.append(1)
+            return len(rooms) < 2   # 第二次重配开始失败收场
+
+        t2._hub_match_room = fake_room  # 房主迟迟不开打（无「预设|加成」信号）→ 退房重配
         self.assertFalse(t2._matched_battle_loop())
         self.assertTrue(any('匹配房间未开打' in s for s in t2.snapshots))
+        self.assertEqual(len(rooms), 2)   # 房主不开打触发一次重配（不再直接失败）
+
+    def test_matched_battle_loop_rematches_after_room_dissolved(self):
+        """打完一场房间即散：回主页重新匹配继续下一场（2026-12 定版：散房不再收工）。"""
+        t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配', **{'AttackNumber': 0})
+        t.add_text(0.122, 0.057, '协战队伍')   # 初始在房
+        t.add_text(0.06, 0.93, '预设')         # 开打信号常驻（每轮立刻可读）
+        rooms = []
+        settles = []
+
+        def fake_room():
+            rooms.append(1)
+            t.remove_text('协战队伍')   # 每次匹配进的房打完即散
+            return len(rooms) < 3
+
+        def fake_settle(rect=None):
+            settles.append(t.count)
+            t.remove_text('协战队伍')
+            return True
+
+        t._hub_match_room = fake_room
+        t._wait_and_click_settle = fake_settle
+        self.assertFalse(t._matched_battle_loop())   # 第三次重配失败才收场
+        self.assertEqual(settles, [1, 2, 3])         # 每次重配进房都打了一场
+        self.assertEqual(len(rooms), 3)              # 三次重配（第三次失败收场）
+        self.assertEqual(t.back_home_calls, 3)       # 三次散房回主页
 
     def test_leader_invite_loop_uses_hub_room(self):
         """队长循环建队走 _hub_room（大厅）；建队失败即 False，不回落。"""

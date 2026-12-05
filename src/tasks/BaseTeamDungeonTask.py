@@ -257,7 +257,9 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     def _alone_exit(self):
         """单人模式结束：Back → 确定 → Home_Button → 回主页。"""
         self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
-        return bool(self.in_home_and_back())
+        # 打满/体力收工=任务完成（2026-12 定版）：回主页失败不翻已完成场次的账
+        self.in_home_and_back()
+        return True
 
     # ---------- 公共步骤 ----------
 
@@ -348,11 +350,14 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
         for i, friend in enumerate(self._invite_targets()):
             if i >= len(self.INVITE_SLOT_POINTS):
                 self.log_warning(f"好友{i + 1}超出房间空位数（{len(self.INVITE_SLOT_POINTS)}），跳过邀请")
-                return False
+                continue
             ok = self._invite_one(friend, self.INVITE_SLOT_POINTS[i], self.INVITE_CONFIRM_BOXES[i],
                                   findmode=self.config["FindMode"])
             if not ok:
-                return False
+                # 邀请失败记缺席照常开战（2026-12 定版）：不再整队失败，
+                # 空位开局游戏侧容忍（石距房间「+」空位可开战 193 实测）
+                self.log_warning(f"邀请好友「{friend}」失败，记缺席照常开战")
+                continue
         return True
 
     def _wait_teammates_ready(self, targets):
@@ -377,10 +382,10 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 self._stamina_quit("队长连战")
                 break
-            # 全员到位才开战，任一队友缺席则收队
+            # 记缺席照常开战（2026-12 定版，OAS「等太久直接开打」同款）：缺席队友
+            # 下轮循环会重新等（可能在等待窗口内迟到），空位开局游戏侧容忍
             if not self._wait_teammates_ready(targets):
-                self.Back_Home()
-                return False
+                self.log_warning("部分队友未到位，照常开战（记缺席）")
             self._prepare_and_start_battle()
 
             if self.count == 1:
@@ -407,9 +412,12 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             self.trigger_count += 1
 
         self._exit_with_back_confirm(self.box_of_screen(*self.EXIT_CONFIRM_BOX))
+        # 打满/体力收工=任务完成（2026-12 定版）：回主页失败不再把已完成场次翻成 FAIL
         if self.LEADER_EXIT_HOME_AND_BACK:
-            return bool(self.in_home_and_back())
-        return bool(self.Back_Home())
+            self.in_home_and_back()
+        else:
+            self.Back_Home()
+        return True
 
     # ---------- 单人 / 队员流程 ----------
 
@@ -437,6 +445,14 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 self._stamina_quit("队员跟随")
                 break
+            if self.count > 1:
+                # 队伍已散（房主解散/打完散房）：队员收工按完成计，不再空等下一场
+                # 翻车（2026-12 定版）；_still_in_room 仅混入 TeamHubNavigator 的
+                # 任务有（真蛇等场景路无此判据，保持原行为）
+                still = getattr(self, '_still_in_room', None)
+                if still is not None and not still():
+                    self.log_info("队伍已散，队员收工")
+                    break
             if self.count == 1:
                 self._first_round_switch()
             if self.MEMBER_FIRST_ROUND_GREEN or self.count >= 2:
@@ -464,4 +480,5 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             self.count += 1
             self.trigger_count += 1
 
-        return bool(self.Back_Home())
+        self.Back_Home()
+        return True
