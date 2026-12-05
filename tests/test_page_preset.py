@@ -61,5 +61,56 @@ class PagePresetContractTest(unittest.TestCase):
                                     (name, attr, box))
 
 
+@_requires_ok
+class PrepPanelScrollbarThreadTest(unittest.TestCase):
+    """妖气准备页滑块标定接线：prep_panel_swap 把 PREP_PANEL_SCROLLBAR 传给共享入口，
+    共享入口再透传给回顶 helper（已在顶部零滑动/拖滑块一步回顶）；到底 helper 不接
+    标定（深处未必真底，误判会早停漏扫）。"""
+
+    def _task(self):
+        from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+        from tests.test_team_entry_q1 import _make_task
+        return _make_task(GoldYoukaiTask)
+
+    def test_prep_panel_swap_passes_calibration(self):
+        from src.tasks.BaseBattleTask import BaseBattleTask
+        t = self._task()
+        seen = {}
+        t.switch_team_by_page_panel = lambda *a, **k: seen.update(k) or True
+        self.assertTrue(t.prep_panel_swap("金币", "常用"))
+        self.assertEqual(seen.get("scrollbar"), BaseBattleTask.PREP_PANEL_SCROLLBAR)
+        self.assertEqual(seen.get("entry_text"), "预设")
+
+    def test_switch_panel_threads_scrollbar_to_top_only(self):
+        from src.tasks.BaseBattleTask import BaseBattleTask
+        t = self._task()
+        t.add_text(0.05, 0.94, "预设")   # 入口（panel_open 直接由出战可见短路）
+        t.add_text(0.33, 0.92, "出战")   # 面板开启判据 + go 钮
+        calls = {"top_kwargs": None, "bottom": 0}
+
+        def fake_top(*a, **k):
+            calls["top_kwargs"] = k
+            t.add_text(0.25, 0.50, "金币")   # 回顶后目标视口出现
+
+        def fake_wait_click_ocr(*a, **k):
+            # 出战点击生效=面板收起（出战消失）
+            t.texts[:] = [tx for tx in t.texts if tx[2] != "出战"]
+            return True
+
+        t._swipe_list_to_top = fake_top
+        t._swipe_list_to_bottom = lambda *a, **k: calls.__setitem__("bottom", calls["bottom"] + 1)
+        t.wait_click_ocr = fake_wait_click_ocr
+        t.click_box = lambda *a, **k: None
+        t.click_relative = lambda *a, **k: None
+        ok = t.switch_team_by_page_panel(
+            "金币", entry_box=(0.015, 0.90, 0.085, 1.0), entry_point=(0.047, 0.95),
+            group_box=(0.02, 0.26, 0.135, 0.90), name_box=(0.20, 0.30, 0.31, 0.88),
+            go_box=(0.27, 0.88, 0.40, 0.97), entry_text="预设",
+            scrollbar=BaseBattleTask.PREP_PANEL_SCROLLBAR)
+        self.assertTrue(ok)
+        self.assertEqual(calls["top_kwargs"].get("scrollbar"), BaseBattleTask.PREP_PANEL_SCROLLBAR)
+        self.assertEqual(calls["bottom"], 0)   # 目标在回顶后视口命中，不进下翻
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -193,13 +193,16 @@ class BaseBattleTask(BaseOmjTask):
                                   entry_box, entry_point=None, group_box, name_box, go_box=None,
                                   open_re=None, open_box=None,
                                   confirm_box=(0.38, 0.52, 0.72, 0.72),
-                                  entry_text="队伍预设", go_text="出战", max_pages=4):
+                                  entry_text="队伍预设", go_text="出战", max_pages=4,
+                                  scrollbar=None):
         """在页面「队伍预设」面板中按名称选队并点「出战」（同时替换御魂和队伍）。
 
         需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字）时传固定 entry_point
         （OCR 框偏低会点空）；入口在底部图标行等整体可点区域时可不传 entry_point，
         直接点 OCR 命中框中心。选队先看当前视口，找不到先回滚到列表顶部（面板会
-        记住上次滚动位置）再逐页下翻。任一步识别失败都返回 False，由调用方按失败
+        记住上次滚动位置）再逐页下翻。scrollbar= 传面板列表滑块标定几何时，回顶
+        优先走「拖滑块一步回顶/已在顶部零滑动」（如妖气准备页 PREP_PANEL_SCROLLBAR），
+        未传走自适应滑块定位。任一步识别失败都返回 False，由调用方按失败
         收尾——绝不允许按当前阵容继续开打。
 
         两种面板形态：go_box 传框=标准面板（选队后点「出战」）；go_box=None 时为
@@ -288,12 +291,14 @@ class BaseBattleTask(BaseOmjTask):
         target = scan_visible()
         if target is None:
             # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
-            # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top
-            # （自适应滑块定位 list_box=name_box：御魂页/地域鬼王等未标定面板拖滑块
-            # 一步回顶；文本判据连续两轮无变化兜底，防滑动未生效误判；预算放大防
-            # 预算走全局「翻页上限」配置（默认 15；历史放大已配置化）
+            # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top：
+            # scrollbar= 标定几何（如妖气准备页 PREP_PANEL_SCROLLBAR）可读时拖滑块
+            # 一步回顶、已在顶部零滑动；未标定面板自适应滑块定位（list_box=name_box，
+            # 御魂页/地域鬼王等）拖滑块一步回顶；文本判据连续两轮无变化兜底，
+            # 防滑动未生效误判；预算走全局「翻页上限」配置（默认 15）
             self._swipe_list_to_top(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
+                scrollbar=scrollbar,
                 list_box=name_box, page_texts=page_texts,
                 stop=lambda: scan_visible() is not None)
             target = scan_visible()
@@ -355,8 +360,8 @@ class BaseBattleTask(BaseOmjTask):
         几何按面板实测：式神录预设列表 strip(0.806,0.826) track(0.15,0.62)（track
         排除顶部「智能整理」钮与底部装饰亮区）；御魂页队伍预设 strip(0.714,0.734)
         track(0.20,0.66)；战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)
-        （track 排除右上静态挂饰）。at-top 阈 ≤0.25 / at-bottom 阈 ≥0.80 两侧余量
-        实测均 ≥0.09。"""
+        （track 排除右上静态挂饰，单人/妖气组队准备页同版式）。at-top 阈 ≤0.25 /
+        at-bottom 阈 ≥0.95 两侧余量实测均 ≥0.09。"""
         frame = getattr(self, 'frame', None)
         if not isinstance(frame, np.ndarray):
             return None   # 无像素帧（测试桩 FakeFrame 等）fail-open，退回文本判据
@@ -798,8 +803,9 @@ class BaseBattleTask(BaseOmjTask):
                 names = [b.name for b in boxes]
                 if names == last:
                     # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉），补滑后仍无
-                    # 变化才计 stale-3；有标定滑块比例兜底（真到底 ratio≥0.95 会先
-                    # 触发），stale-3 只是滑块不可读时的保守文本判据
+                    # 变化才计 stale；连续两轮无变化即判到底（两次滚动无变化=真到底，
+                    # 与回顶/到底 helper 同阈值）；有标定滑块比例兜底（真到底
+                    # ratio≥0.95 会先触发），stale 只是滑块不可读时的保守文本判据
                     self._swipe(0.59, 0.70, 0.59, 0.32, 1.0)
                     self.sleep(random.uniform(1.2, 1.6))
                     boxes = self.ocr(box=name_box) or []
@@ -812,8 +818,8 @@ class BaseBattleTask(BaseOmjTask):
                         last = names
                         continue
                     stale += 1
-                    self.log_info(f"预设列表第 {page + 1} 轮无变化（stale {stale}/3）")
-                    if stale >= 3:
+                    self.log_info(f"预设列表第 {page + 1} 轮无变化（stale {stale}/2）")
+                    if stale >= 2:
                         self.log_info(f"预设列表连续 {stale} 轮无变化，判定到底（共翻 {page + 1} 轮）")
                         return None
                 else:
@@ -962,6 +968,12 @@ class BaseBattleTask(BaseOmjTask):
     PREP_PANEL_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
     PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
     PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
+    # 战斗准备页左下面板列表滑块标定（strip/track 三态 PASS 几何首次接线；单人准备页
+    # 与妖气组队准备页同版式，妖气四帧交叉复验：顶部态 0.055/0.055、深处态 0.945）。
+    # track_y0=0.36 避开面板顶缘装饰亮段（0.30-0.31 亮段会抢「最上连续亮段」致全帧
+    # 误读 0.01）。只接回顶判定，不接到底：深处态未必真底（0.945 贴底界，误判会
+    # 早停漏扫），到底走自适应钳底证据+stale
+    PREP_PANEL_SCROLLBAR = (0.534, 0.560, 0.36, 0.85)
     # 返回箭头盲点区：式神录（37/38/218 灯笼罩式，亮区 x0.021-0.064/y0.021-0.104）与
     # 准备页（219 圆钩式，~(0.035,0.045)）左上箭头无独立模板特征，返回走盲点 + 落地复验。
     # 离线复测更正（审计 C）：仓库 Back 模板裁片本身是灯笼罩式，对式神录三帧 HIT 0.937、
@@ -979,7 +991,8 @@ class BaseBattleTask(BaseOmjTask):
             team_name, group_name,
             entry_box=self.PREP_PANEL_ENTRY_BOX, entry_point=self.PREP_PANEL_ENTRY_POINT,
             group_box=self.PREP_PANEL_GROUP_BOX, name_box=self.PREP_PANEL_NAME_BOX,
-            go_box=self.PREP_PANEL_GO_BOX, entry_text="预设")
+            go_box=self.PREP_PANEL_GO_BOX, entry_text="预设",
+            scrollbar=self.PREP_PANEL_SCROLLBAR)
 
     def prep_enter_battle(self):
         """准备页点右下「准备」开战：以「准备」消失为进战判据，未生效补点（最多 3 次；
