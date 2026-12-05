@@ -469,8 +469,9 @@ class YoukaiIdentityTest(unittest.TestCase):
         t = self._youkai_task(GoldYoukaiTask, UserStatus='自动匹配')
         seq = []
 
-        def auto_match(item, sub_item=None, wait=0):
+        def auto_match(item, sub_item=None, wait=0, on_selected=None):
             seq.append(('auto_match', item, sub_item, wait))
+            seq.append(('hook', on_selected))
             return True
 
         t.open_hub = lambda: seq.append('open_hub') or True
@@ -478,7 +479,9 @@ class YoukaiIdentityTest(unittest.TestCase):
         t.auto_match = auto_match
         self.assertTrue(t._hub_match_room())
         # 匹配链由组件全程完成（内部自做 open_hub/select_target）：任务侧一次导航都不做
-        self.assertEqual(seq, [('auto_match', '金币妖怪', None, 120)])
+        self.assertEqual(seq[0], ('auto_match', '金币妖怪', None, 120))
+        # on_selected 挂大厅角标否决钩子（2026-12 幂等定版，选中后点匹配前复核）
+        self.assertIsNotNone(seq[1][1])
 
     def test_matched_battle_loop_member_semantics(self):
         """匹配身份战斗循环：首轮匹配进房后等房主开打（等「预设|加成」），点准备、

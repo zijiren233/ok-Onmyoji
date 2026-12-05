@@ -103,3 +103,14 @@ class YoukaiCardMixin:
             if self.ocr(match=self.COOLDOWN_BADGE_RE, box=band):
                 return True
         return False
+
+    def _hub_badge_veto(self, item):
+        """角标否决（检测+置位+日志单源）：可见 → 置位 `_attempts_exhausted`
+        返回 True（调用方按已打完收场）；不可见 False。建队路（_hub_room/
+        dungeon_page）直接消费返回值；匹配路经 auto_match 的 on_selected 钩子
+        调用（auto_match 复核标记后中止匹配，循环消费标记按完成收工）。"""
+        if self._hub_item_in_cooldown(item):
+            self.log_warning(f"{item}大厅倒计时角标可见，今日次数已用完")
+            self._attempts_exhausted = True
+            return True
+        return False

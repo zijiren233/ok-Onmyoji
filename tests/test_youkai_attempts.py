@@ -39,10 +39,12 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 if OK_AVAILABLE:
     from src.tasks.ExperienceYoukaiTask import ExperienceYoukaiTask
     from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+    from src.tasks.NianBeastTask import NianBeastTask
     from src.tasks.SekijiTask import SekijiTask
     from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
     from tests.test_team_entry_q1 import _make_task
+    from tests.test_team_hub import FakePrimitives
 
 
 @_requires_ok
@@ -360,6 +362,118 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         t.dungeon_page = fake_dungeon
         self.assertTrue(t._run_impl())
         self.assertFalse(t._attempts_exhausted)
+
+    def test_matched_hook_rotation_and_veto(self):
+        """匹配路合并钩子：轮换开启→先轮换再角标；轮换关闭→只角标复核。"""
+        t = self._task(weekend=False)
+        t.config['Auto Rotation'] = True
+        seq = []
+        t._toggle_hub_rotation = lambda: seq.append('rotation')
+        t._hub_badge_veto = lambda item: seq.append(('veto', item)) or False
+        t._matched_selected_hook()
+        self.assertEqual(seq, ['rotation', ('veto', '石距')])
+
+        t2 = self._task(weekend=False)
+        t2.config['Auto Rotation'] = False
+        seq2 = []
+        t2._toggle_hub_rotation = lambda: seq2.append('rotation')
+        t2._hub_badge_veto = lambda item: seq2.append(('veto', item)) or False
+        t2._matched_selected_hook()
+        self.assertEqual(seq2, [('veto', '石距')])
+
+
+@_requires_ok
+class MatchedBadgeVetoTest(unittest.TestCase):
+    """匹配路角标否决（2026-12 幂等定版）：on_selected 钩子 → auto_match 中止不点
+    匹配按钮 → 两条匹配循环消费标记按完成收工。金币/经验/石距/年兽同判据。"""
+
+    def _component_fake(self, cls):
+        """组件级桩（FakePrimitives + 真任务类，显式双链初始化）。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        task_cls = type('VetoFake', (FakePrimitives, cls), {'frame': None})
+        t = task_cls.__new__(task_cls)
+        FakePrimitives.__init__(t)
+        cls.__init__(t, stub, None)
+        t.config = dict(t.default_config)
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        return t
+
+    def test_auto_match_veto_before_match_button(self):
+        """钩子置位标记 → auto_match 中止，「自动匹配」按钮在位也不点。"""
+        t = self._component_fake(GoldYoukaiTask)
+        t.open_hub = lambda: True
+        t.select_target = lambda item, sub=None: True
+        t.add_text(0.617, 0.869, '自动匹配')   # 匹配按钮在位（若未否决会被点击）
+        t._hub_badge_veto = lambda item: setattr(t, '_attempts_exhausted', True) or True
+        self.assertFalse(t.auto_match('金币妖怪', None, wait=10,
+                                      on_selected=lambda: t._hub_badge_veto('金币妖怪')))
+        self.assertEqual(t.clicks, [])
+
+    def test_badge_veto_semantics(self):
+        """可见→True+置位；不可见→False+不置位（fail-open 不误伤）。"""
+        t = _make_task(GoldYoukaiTask)
+        t.texts = [(0.147, 0.436, '10时2分'), (0.199, 0.470, '经验妖怪')]
+        self.assertTrue(t._hub_badge_veto('经验妖怪'))
+        self.assertTrue(t._attempts_exhausted)
+        t2 = _make_task(GoldYoukaiTask)
+        t2.texts = [(0.199, 0.470, '经验妖怪')]
+        self.assertFalse(t2._hub_badge_veto('经验妖怪'))
+        self.assertFalse(getattr(t2, '_attempts_exhausted', False))
+
+    def test_matched_youkai_loop_consumes_flag(self):
+        """金币/经验匹配循环：匹配被否决 → break 收工 True、标记复位、回主页。"""
+        t = _make_task(GoldYoukaiTask, UserStatus='自动匹配', AttackNumber=1)
+
+        def fake_room():
+            t._attempts_exhausted = True
+            return False
+
+        t._hub_match_room = fake_room
+        t._stamina_recent = lambda: False
+        self.assertTrue(t._matched_battle_loop())
+        self.assertFalse(t._attempts_exhausted)
+        self.assertEqual(t.back_home_calls, 1)   # 循环收尾 Back_Home
+
+    def test_matched_room_battle_consumes_flag(self):
+        """石距/年兽共享匹配循环（MatchedRoomBattleMixin）：否决 → 收工 True。"""
+        t = self._component_fake(NianBeastTask)
+        t.trigger_count = 0
+        t._lock_team = lambda: None
+        t._stamina_recent = lambda: False
+        t._still_in_room = lambda: False
+        t.in_home_and_back = lambda: True
+
+        def match():
+            t._attempts_exhausted = True
+            return False
+
+        self.assertTrue(t._matched_room_battle(match))
+        self.assertFalse(t._attempts_exhausted)
+
+    def test_nian_beast_wiring_passes_badge_hook(self):
+        """年兽接线：auto_match(wait=120, on_selected=角标否决钩子)。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = NianBeastTask(stub, None)
+        t.config = dict(t.default_config)
+        t.in_home_and_back = lambda: True
+        t.open_buff = lambda selected: False
+        veto_items = []
+        t._hub_badge_veto = lambda item: veto_items.append(item) or False
+        hooks = []
+
+        def fake_auto_match(item, sub_item=None, wait=None, on_selected=None):
+            hooks.append((item, wait, on_selected))
+            return True
+
+        t.auto_match = fake_auto_match
+        t._matched_room_battle = lambda match: (match(), True)[1]
+        self.assertTrue(t._run_impl())
+        item, wait, hook = hooks[0]
+        self.assertEqual(item, '年兽')
+        self.assertEqual(wait, 120)
+        self.assertIsNotNone(hook)
+        hook()                                  # 钩子复核角标（否决单源）
+        self.assertEqual(veto_items, ['年兽'])
 
 
 if __name__ == '__main__':

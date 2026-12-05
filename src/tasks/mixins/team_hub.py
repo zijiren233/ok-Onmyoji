@@ -230,7 +230,9 @@ class TeamHubNavigator:
         - 匹配按钮双文案（186/187/188/189「自动匹配」、166 御魂「智能匹配」）一个
           正则覆盖；底行无匹配按钮时（如 155「全部」态）点击失败留证返回 False；
         - on_selected：目标选中后、点匹配按钮前的可选钩子（如石距的大厅「自动轮换」
-          开关按钮只在选中石距的大厅页出现）；
+          开关按钮只在选中石距的大厅页出现；YoukaiCardMixin 的 `_hub_badge_veto`
+          角标否决也走这里）。钩子置位 `_attempts_exhausted`（今日已打完）时
+          匹配在此中止返回 False，由调用方循环消费标记按完成收工（2026-12 幂等定版）；
         - 横幅出现前先查房间（秒匹配进房的竞态）；横幅消失给 BANNER_GONE_GRACE 秒
           进房动画宽限，宽限内无房间信号按匹配异常中断留证返回 False，不空等超时；
         - 超时取消：点 X → 容错确认弹窗 → 复核横幅消失，失败补点一次
@@ -246,6 +248,11 @@ class TeamHubNavigator:
             return False
         if on_selected is not None:
             on_selected()
+            # 入场幂等否决（2026-12 定版）：钩子置位收工标记=今日已打完，
+            # 不再点「自动匹配」（标记由调用方循环消费后按完成收工）
+            if getattr(self, '_attempts_exhausted', False):
+                self.log_info('入场检查否决匹配（今日次数已用完）')
+                return False
         self.info_set("步骤", "自动匹配")
         if not self.wait_click_ocr(match=re.compile(self.MATCH_BUTTON_PATTERN),
                                    box=self.box_of_screen(*self.MATCH_BUTTON_BOX),

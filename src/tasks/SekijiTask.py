@@ -87,9 +87,10 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 - 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
   0:00 和 12:00 各恢复 1 次（官方介绍 232/233），默认按当日玩法自动设置打满。
 - 入场幂等：周末开局先绕探索页遭遇卡读愤怒的石距「剩余挑战次数」（222 实拍），
-  0 次直接收工；周一~周五石距卡无次数行实拍，暂不做卡检。队长建队路另有大厅
-  左列倒计时角标检测（13-57-19 零态实拍「N时M分」小签），角标可见=今日已打完，
-  按完成收工不空建队；自动匹配路无此钩子（靠开局卡检兜底）。
+  0 次直接收工；周一~周五石距卡无次数行实拍，暂不做卡检。两条身份共用大厅左列
+  倒计时角标判据（13-57-19 零态实拍「N时M分」小签，周末=愤怒的石距子串兼容）：
+  队长建队路选中后复核、自动匹配路在 on_selected 钩子复核（轮换开关同钩），
+  角标可见=今日已打完，按完成收工不空建队/匹配。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
@@ -180,6 +181,14 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         愤怒的石距副本仅周六~日）；默认次数与入场幂等检查共用此单源。"""
         return datetime.datetime.now().weekday() >= 5
 
+    def _matched_selected_hook(self):
+        """匹配路选中后合并钩子（点「自动匹配」前）：自动轮换（按需，开启失败
+        容忍不中断）+ 大厅角标幂等否决（置位标记由 auto_match 复核后中止匹配、
+        _matched_room_battle 消费按完成收工，2026-12 幂等定版）。"""
+        if self.config.get("Auto Rotation"):
+            self._toggle_hub_rotation()
+        self._hub_badge_veto("石距")
+
     def _run_impl(self):
         self.in_home_and_back()
         # 入场幂等：周末愤怒的石距先读遭遇卡「剩余挑战次数」（222 实测行中心
@@ -201,11 +210,10 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
             else:
                 self.log_info("not open buff")
             # 匹配连战循环归 _matched_room_battle：房主不开打/散房的退房重配由其
-            # 内循环处理（2026-12 定版），匹配本身失败才任务失败
+            # 内循环处理（2026-12 定版），匹配本身失败才任务失败；on_selected 合并
+            # 钩子=自动轮换（按需、失败容忍）+ 大厅角标幂等否决（与建队路同判据）
             return bool(self._matched_room_battle(
-                match=lambda: self.auto_match(
-                    "石距",
-                    on_selected=self._toggle_hub_rotation if self.config.get("Auto Rotation") else None)))
+                match=lambda: self.auto_match("石距", on_selected=self._matched_selected_hook)))
         # 创建队伍（队长）：建房 → 邀请 → 循环开战
         if not self.dungeon_page():
             if getattr(self, '_attempts_exhausted', False):
@@ -237,11 +245,9 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
             return False
         if not self.select_target("石距"):
             return False
-        if self._hub_item_in_cooldown("石距"):
+        if self._hub_badge_veto("石距"):
             # 大厅左列倒计时角标（13-57-19 零态实拍，周末=愤怒的石距子串兼容）：
-            # 今日已打完 → 置位标记 False，由 _run_impl 消费后按完成收场
-            self.log_warning("石距大厅倒计时角标可见，今日次数已用完")
-            self._attempts_exhausted = True
+            # 置位标记 False，由 _run_impl 消费后按完成收场
             return False
         if self.config.get("Auto Rotation"):
             self._toggle_hub_rotation()

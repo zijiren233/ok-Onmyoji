@@ -54,6 +54,12 @@ class MatchedRoomBattleMixin:
                 self._stamina_quit("匹配连战")
                 break
             if not self._still_in_room() and not self._rejoin_matched_room(match):
+                if getattr(self, '_attempts_exhausted', False):
+                    # 匹配被入场幂等否决（大厅角标=今日已打完）：按完成收工
+                    # （2026-12 定版收工恒 PASS 口径），标记消费复位
+                    self._attempts_exhausted = False
+                    self.log_warning("今日次数已用完，匹配收工")
+                    break
                 return False
             if not self._matched_round():
                 if self._still_in_room():

@@ -209,9 +209,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             return False
         if not self.select_target(self.HUB_ITEM):
             return False
-        if self._hub_item_in_cooldown(self.HUB_ITEM):
-            self.log_warning(f"{self.HUB_ITEM}大厅倒计时角标可见，今日次数已用完")
-            self._attempts_exhausted = True
+        if self._hub_badge_veto(self.HUB_ITEM):
             return False
         return self._hub_create_dialog()
 
@@ -380,8 +378,10 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         """自动匹配身份：点「自动匹配」（按钮 (0.617,0.869)）→ 回主页等匹配
         成功自动进房（190 匹配横幅），进房即别人队伍的队员。
         匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
-        此处不得重复导航），返回 True=已进房间。"""
-        return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS))
+        此处不得重复导航），返回 True=已进房间；on_selected 挂大厅角标否决
+        （选中后、点匹配前复核，2026-12 幂等定版与建队路同判据）。"""
+        return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS,
+                                    on_selected=lambda: self._hub_badge_veto(self.HUB_ITEM)))
     # 房间存活判据 _still_in_room 单源于 TeamHubNavigator（混入方均有）
 
     def _hub_create_dialog(self) -> bool:
@@ -430,6 +430,11 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                     self.log_info("战斗结束后已不在房间，回主页重新匹配")
                     self.Back_Home()
                 if not self._hub_match_room():
+                    if getattr(self, '_attempts_exhausted', False):
+                        # 匹配被角标否决=今日已打完：按完成收工（2026-12 定版）
+                        self._attempts_exhausted = False
+                        self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
+                        break
                     return False
             if not self.wait_ocr(
                 match=re.compile("预设|加成"),

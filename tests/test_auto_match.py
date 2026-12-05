@@ -349,7 +349,9 @@ class SekijiTaskTest(unittest.TestCase):
         t2._matched_room_battle = lambda match: (captured2.__setitem__('match', match), True)[1]
         self.assertTrue(t2._run_impl())
         captured2['match']()
-        self.assertIsNone(calls2['on_selected'])          # 轮换关闭 → 无钩子
+        # on_selected 恒挂合并钩子（2026-12 幂等定版）：轮换（按需）+ 大厅角标否决，
+        # 轮换关闭时钩子仍在（只做角标复核）
+        self.assertIsNotNone(calls2['on_selected'])
 
     def test_created_flow_wiring(self):
         """创建队伍路：dungeon_page → leader_page → invitation → leader_battle。

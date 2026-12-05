@@ -15,15 +15,17 @@ NEEDS LIVE（如实标注，详见 README）：
 - 年兽匹配横幅版式（190 只实证经验妖怪横幅）；
 - 年兽协战房间内部（邀请框/成员名牌/准备页按钮/结算版式，全部沿用同族框）；
 - 匹配进房后的队长/成员身份与房间持续时间；
-- 年兽遭遇卡「剩余挑战次数」行形态（金币/经验/愤怒的石距卡已实证 222/223），
-  年兽入场不做次数检查。
+- 年兽遭遇卡「剩余挑战次数」行形态（金币/经验/愤怒的石距卡已实证 222/238），
+  年兽不做卡检；匹配路已挂大厅角标否决（机制 237 实证，年兽项角标形态未实拍，
+  fail-open 只在不否决时空查一次）。
 """
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 from src.tasks.mixins.matched_room import MatchedRoomBattleMixin
 from src.tasks.mixins.team_hub import TeamHubNavigator
+from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
 
-class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
+class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     """年兽挂机：大厅选年兽 → 自动匹配 → 等进房 → 战斗循环。
 
     与御魂/石距流程的差异：
@@ -58,11 +60,13 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
 - 匹配进房后等首个队友入房（60 秒）再开打：队长位点「挑战」，成员位跟随队长
   开局；房间内没有「挑战」（成员视角）时自动按跟随处理。
 - 年兽挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次，默认打满 2 次。
+- 入场幂等：匹配前在大厅复核左列倒计时角标（次数用完后项名上方「N时M分」小签），
+  角标可见=今日已打完，按完成收工不空匹配（机制 237 实证；年兽卡形态无实拍，
+  不做卡检）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
   处理谁；匹配房间通常打完一场即散，打完自动回主页。
 - NEEDS LIVE：年兽匹配横幅/房间内部/准备页按钮均为同族框移植（御魂/石距/真蛇
-  实测），首跑请留意日志与截图留证；探索页年兽遭遇卡的「剩余挑战次数」行形态
-  无实拍（金币/经验/愤怒的石距卡已实证），年兽暂不做入场次数检查。"""
+  实测），首跑请留意日志与截图留证；年兽角标/卡形态无实拍（NEEDS LIVE）。"""
     FLOW_CHART = [
         ("start", "启动：日常-年兽"),
         ("step", "回主页 → 开加成 → 开启预设时式神录套御魂（失败 → return False）"),
@@ -125,7 +129,9 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
         if self.config.get("Preset Enable") and not self._apply_preset_souls():
             return False
         # 匹配连战循环归 _matched_room_battle（房主不开打/散房退房重配，2026-12 定版；
-        # 匹配本身失败才任务失败）
+        # 匹配本身失败才任务失败）。on_selected 挂大厅角标幂等否决（选中后、点匹配前
+        # 复核；角标机制 13-57-19 经验妖怪零态实拍，年兽角标形态 NEEDS LIVE，fail-open）
         return bool(self._matched_room_battle(
-            match=lambda: self.auto_match("年兽", wait=self.config.get("Match Wait"))))
+            match=lambda: self.auto_match("年兽", wait=self.config.get("Match Wait"),
+                                          on_selected=lambda: self._hub_badge_veto("年兽"))))
 
