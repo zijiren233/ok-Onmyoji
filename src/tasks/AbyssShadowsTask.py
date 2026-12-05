@@ -212,9 +212,9 @@ class AbyssShadowsTask(BaseBattleTask):
 - **奖励=次数+档位**：个人前 6 只精英、4 只副将、2 只首领有奖励，按「只」计（同一只
   重复打成绩累计、只占一次名额）；档位看该怪的**累计伤害**，活动结束时没跨过档位线的
   进度不算数，所以高价值怪要一次打够。
-- **怪物血量全寮共享**：别人也在打同一只怪。按攻略口径，被别人打残的怪成绩上限低（血少
-  可打的就少，未实测），还可能在打到一半时被别人击杀导致战斗提前结束；人多的寮要抢先
-  打满血、高价值的怪。
+- **怪物血量全寮共享**：别人也在打同一只怪，血量实时变动；怪被别人打死时你这一场会立即
+  结算（成绩照算）。按攻略口径，被别人打残的怪成绩上限低（血少可打的就少，未实测）；
+  人多的寮要抢先打满血、高价值的怪。
 - **大寮/顺位寮的节奏**（攻略口径）：满血怪打到目标档位就退，残血怪只「摸一下」占住名额、
   不为它恋战；小寮没人抢怪，每场打满 3 分钟即可。前者用《挑战顺序》+《奖励挡位》（达标
   即退）+《低血量打法》实现，后者用《限时打满》。
@@ -250,11 +250,12 @@ class AbyssShadowsTask(BaseBattleTask):
   单档价值高、血量厚，先打）；小寮或想靠连协更快清场可改《精英→副将→首领》。
 - 《低血量延后》：怪物页血量低于该百分比先不打（按攻略口径，被别人打残的怪成绩上限低），
   所有区域都没得打时再回头补；默认 30%，0=不启用。血量只在打开怪物页时才读得到，所以是
-  「打到时才看、延后的最后补」，不做额外扫描。
+  「打到时才看、延后的最后补」，不做额外扫描。血量实时共享，延后的怪可能等不到回头就
+  被别人打死——人多的寮宜把阈值调低。
 - 《低血量打法》：轮到低血量怪时怎么打（仅《奖励挡位》《自定义成绩》两种模式生效）。
   默认《延后补打》：和其他奖励怪一样打到目标或战斗结束；《摸一下》：只打一下占住名额，
-  战斗内一出成绩就退出、之后也不回打——大寮抢伤害时把时间留给满血怪，每只能省出两三
-  分钟；若实测残血怪伤害并不受限，就不要开。
+  战斗内一出成绩就退出、之后也不回打——用这只怪的档位换时间，只在时间紧、这只怪反正
+  打不出高分时划算；残血怪常在战斗中被别人打死而提前结算，能省的时间有限。
 - 《同怪连打上限》：同一只怪整个活动最多打几场（默认 0=不限）。
 - 《档位表难度》：奖励档位的伤害下界按哪个难度的档位表算（怪物血量越低阈值越低）。
   默认《跟随挑战难度》；活动已由别人开启、或《极》血量动态调整后想精确控制时手动指定。
@@ -274,8 +275,8 @@ class AbyssShadowsTask(BaseBattleTask):
   「本次活动不再提醒」并确定继续；切区被迫触发的红蛋奖励弹窗只点掉不领取。
 - 任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打。
 - **活动收尾**：顶栏出现「挑战结束」即收工（每次切区落地、每场战后各查一次）。任务亲历
-  集结结束的，还会按 30 分钟挑战期推算截止，剩余不够再打一场（约 3 分半）就不再开新场——
-  所以《帮打》会比活动结束略早收工，属正常。
+  集结结束的，还会按 30 分钟挑战期推算截止，最后约 1 分钟不再开新场——挑战期在战斗中
+  结束也照常结算，所以不为一场预留整场时间；最后一场被打断属正常。
 - 怪物页「N人在挑战」、战报「×N人」（正在打这只怪的人数）任务不读取、不参与调度：其
   含义未实测，想避开人流请用《低血量延后》和《挑战顺序》。"""
 
@@ -299,7 +300,7 @@ class AbyssShadowsTask(BaseBattleTask):
         ]),
         ("step", "进所在暗域 → 集结期等「集结中」消失（顶栏「挑战结束」=活动已结束直接收工）"),
         ("note", "此后每次切区落地、每场战后都复查顶栏「挑战结束」；任务亲历集结结束的，"
-                 "另按 30 分钟挑战期推算截止，剩余不够再打一场即收工"),
+                 "另按 30 分钟挑战期推算截止，最后约 1 分钟不再开新场"),
         ("loop", "阶段一：每只奖励怪先打一轮（逐区环形推进）", [
             ("loop", "本区还有未占名额的奖励怪?", [
                 ("step", "按「挑战顺序」挑怪 → 点卡片开怪物页（打不开=已击败跳过）"),
@@ -434,10 +435,11 @@ class AbyssShadowsTask(BaseBattleTask):
     LOW_HP_TACTICS = ['延后补打', '摸一下']            # 低血量怪最终怎么打（摸一下=出成绩即退）
     ASSEMBLY_WAIT = 240                             # 集结期兜底上限（官方 3 分钟 + 余量）
     STALL_GIVEUP = 3                                # 回打连续 N 场无有效伤害即放弃该怪
-    # 官方挑战期 30 分钟。开一场前若剩余时间不够打完一场（单场 3 分钟 + 进场跑图余量）
-    # 就不再开新场——否则这一场会在挑战期结束时被中途打断，成绩只打出半截
+    # 官方挑战期 30 分钟。挑战期在战斗中结束也进同一结算页（成绩照算），所以不必给一场
+    # 留整场的时间，只求来得及走完进场导航并打出伤害：剩余不足 FIGHT_RESERVE 不再开新场
     CHALLENGE_SECS = 30 * 60
-    FIGHT_RESERVE = 200                             # 开新场所需剩余秒数（180s 单场 + 20s 余量）
+    FIGHT_RESERVE = 60                              # 开新场所需剩余秒数（进场导航 10-30s + 首轮出手）
+    ENDING_SLACK = 60                               # 收尾窗口=截止前 FIGHT_RESERVE+本值，其内进场失败按收工
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -720,17 +722,25 @@ class AbyssShadowsTask(BaseBattleTask):
 
     def wait_assembly(self):
         """集结期等待：「集结中 mm:ss」在顶栏即等待；「挑战结束」出现返回 'finish'
-        （活动已结束）；消失返回 'ready'；超时按 'ready' 放行（fail-open）。"""
+        （活动已结束）；连续两拍不见「集结中」才返回 'ready'（单帧漏读不致提前开打、
+        把活动截止算早）；超时按 'ready' 放行（fail-open）。"""
         deadline = time.time() + self.ASSEMBLY_WAIT
         texts = ''
+        clear = 0
         while time.time() < deadline and self.enabled:
             status = self.ocr(box=self.box_of_screen(*self.STATUS_BOX))
             texts = ' '.join(b.name for b in (status or []))
             if _FINISH_RE.search(texts):
                 return 'finish'
-            if not _ASSEMBLY_RE.search(texts):
-                return 'ready'
+            if _ASSEMBLY_RE.search(texts):
+                clear = 0
+            else:
+                clear += 1
+                if clear >= 2:
+                    return 'ready'
             self.sleep(2)
+        if clear:
+            return 'ready'        # 超时前最后一拍已不见「集结中」：够用，不算超时
         # fail-open 放行留证：这是唯一「判断错误会直接错误行动」的超时分支，
         # 带上当时顶栏文本便于事后复原
         self.log_warning(f"集结期等待超时（顶栏：{texts or '无识别'}），按可挑战放行", screenshot=True)
@@ -1390,6 +1400,11 @@ class AbyssShadowsTask(BaseBattleTask):
         t = card['type']
         status, damage = self.fight_card(card, key, defer_hp=defer_hp, early_exit=early_exit)
         if status == 'failed':
+            if self._ending():
+                # 多为跑图途中挑战期结束、点挑战无效：活动已到收尾，按结束收工而非任务失败
+                self.log_info(f"{key} 进场失败时挑战期已到收尾，按活动结束收工")
+                self._finish = True
+                return None
             return False
         if status == 'deferred':
             return 'deferred'
@@ -1431,6 +1446,12 @@ class AbyssShadowsTask(BaseBattleTask):
         if self._deadline and time.time() > self._deadline - self.FIGHT_RESERVE:
             self._finish = True
             self.log_info(f"挑战期剩余不足 {self.FIGHT_RESERVE} 秒，不再开新场，收工")
+
+    def _ending(self):
+        """挑战期收尾窗口（截止前 FIGHT_RESERVE+ENDING_SLACK 之内）：此时的进场失败按活动
+        结束收工。未设截止（崩溃恢复路径，只靠横幅判结束）恒 False，进场失败照旧判任务失败。"""
+        return bool(self._deadline and
+                    time.time() > self._deadline - self.FIGHT_RESERVE - self.ENDING_SLACK)
 
     def _progress(self, region):
         used = {t: self._ledger.used(t) for t in self.QUOTA}

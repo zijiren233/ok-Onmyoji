@@ -899,6 +899,22 @@ class LoopAndResumeTest(unittest.TestCase):
         task.ASSEMBLY_WAIT = 0
         self.assertEqual(task.wait_assembly(), 'ready')
 
+    def test_wait_assembly_ignores_single_frame_miss(self):
+        """「集结中」单帧漏读：下一拍又读到 → 继续等；连续两拍不见才放行
+        （单帧漏读就放行会提前开打、把活动截止算早）。"""
+        task = _fake_task()
+        polls = {'n': 0}
+        real_ocr = task.ocr
+
+        def flaky_ocr(box=None, match=None, **kw):
+            polls['n'] += 1
+            task.texts = [(0.51, 0.104, '集结中 02:25')] if polls['n'] in (2, 3) else []
+            return real_ocr(box=box, match=match, **kw)
+
+        task.ocr = flaky_ocr
+        self.assertEqual(task.wait_assembly(), 'ready')
+        self.assertEqual(polls['n'], 5)             # 漏读一拍 → 读到两拍 → 连续两拍不见
+
     def test_resume_battle_collects_then_continues(self):
         """崩溃恢复-战斗内：先收完接管场（无成绩提前退出）再从所在区环形续打。"""
         task = self._loop_task()
@@ -1147,8 +1163,9 @@ class LoopAndResumeTest(unittest.TestCase):
         return task, ab, FakeTime, clock
 
     def test_deadline_stops_help_stage(self):
-        """亲历集结结束 → 设 30 分钟截止；横幅从未出现时，剩余不够打一场即收工
-        （帮打不会再无限开新场）。"""
+        """亲历集结结束 → 设 30 分钟截止；横幅从未出现时，截止前 FIGHT_RESERVE 起不再开新场
+        （帮打不会再无限开新场），手头一场打完即收工。不为一场预留整场时间——挑战期在
+        战斗中结束照常结算。"""
         task, ab, FakeTime, clock = self._endless_task()
         real = ab.time
         ab.time = FakeTime
@@ -1156,9 +1173,9 @@ class LoopAndResumeTest(unittest.TestCase):
             self.assertTrue(task._hunt_loop())
         finally:
             ab.time = real
-        # 开场时刻 + 30 分钟 - 200 秒余量之后不再开新场：每场 60 秒 → 约 28 场
-        self.assertGreaterEqual(len([c for c in task.calls if c[0] == 'report']), 26)
-        self.assertLess(clock['t'] - 1_000_000.0, task.CHALLENGE_SECS)
+        # 每场 60 秒：截止前 60 秒起不再开新场 → 共开 30 场，最后一场恰好打到截止时刻
+        self.assertGreaterEqual(len([c for c in task.calls if c[0] == 'report']), 28)
+        self.assertLessEqual(clock['t'] - 1_000_000.0, task.CHALLENGE_SECS)
         self.assertTrue(task._finish)
 
     def test_no_deadline_on_resume_path(self):
@@ -1196,6 +1213,45 @@ class LoopAndResumeTest(unittest.TestCase):
         finally:
             ab.time = real
         self.assertEqual(task._deadline, 1_000_000.0 + task.CHALLENGE_SECS)
+
+    def test_failed_entry_in_ending_window_finishes(self):
+        """收尾窗口（截止前 FIGHT_RESERVE+ENDING_SLACK）内进场失败——多为跑图途中挑战期
+        结束、点挑战无效——按活动结束收工（任务 True），且不反复进场。"""
+        task, ab, FakeTime, clock = self._endless_task()
+        real = ab.time
+        ab.time = FakeTime
+        try:
+            window = 1_000_000.0 + task.CHALLENGE_SECS - task.FIGHT_RESERVE - task.ENDING_SLACK
+            inner = task.fight_card
+            failed = []
+
+            def fail_inside_window(card, key, **kw):
+                if clock['t'] > window:
+                    failed.append(key)
+                    return 'failed', None
+                return inner(card, key, **kw)
+
+            task.fight_card = fail_inside_window
+            self.assertTrue(task._hunt_loop())
+        finally:
+            ab.time = real
+        self.assertEqual(len(failed), 1)            # 只失败这一次就收工
+        self.assertTrue(task._finish)
+
+    def test_failed_entry_outside_window_fails_task(self):
+        """窗口之前的进场失败照旧判任务失败；崩溃恢复路径没设截止，同样不放宽。"""
+        for resume in (None, ('scene', '孔雀暗域')):
+            with self.subTest(resume=resume):
+                task, ab, FakeTime, clock = self._endless_task()
+                clock['t'] = 10_000_000.0       # 距开场很久：恢复路径下没有截止，不能据时间放宽
+                real = ab.time
+                ab.time = FakeTime
+                try:
+                    task.fight_card = lambda c, k, **kw: ('failed', None)
+                    self.assertFalse(task._hunt_loop(resume=resume))
+                    self.assertFalse(task._finish)
+                finally:
+                    ab.time = real
 
 
 @_requires_ok
