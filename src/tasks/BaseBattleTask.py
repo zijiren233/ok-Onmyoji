@@ -1010,19 +1010,26 @@ class BaseBattleTask(BaseOmjTask):
                                         raise_if_not_found=False, time_out=3, after_sleep=1))
 
     def click_entry_confirm(self, click, entered, window=2.0, attempts=2,
-                            poll_range=(0.3, 0.4), confirm_rounds=2, pre_check=True):
+                            poll_range=(0.3, 0.4), signal='appear', gone_rounds=2,
+                            pre_check=True):
         """入口点击通用确认口径（困28点怪 _explore_battle_once 同款，单源：悬赏封印
-        入口/阴界之门地图横幅/探索灯笼/探索点怪与 Boss 入口共用）。click() 执行一次
-        入口点击（含模板等待）；先探一次 entered() 连续 confirm_rounds 帧命中（已在
-        目标页零点击直通；pre_check=False 跳过——目标按钮已知在场时省 0.6s/次），
-        确认窗 window 秒内以 poll_range 随机间隔轮询：entered() 连续 confirm_rounds
-        帧命中才算确认进入（防转场单帧闪烁误判，中断即重计）；窗耗尽=点击疑似被吞 →
-        补点（共 attempts 次点击）。返回最终是否确认进入。"""
+        入口/阴界之门地图横幅/探索灯笼/探索点怪与 Boss 入口共用）。多轮确认按信号
+        方向拆分：
+        - signal='appear'（正向，默认）：entered()=目标页标题/锚点出现，**识别到
+          一轮即成功**——锚点出现本身就是强证据；
+        - signal='gone'（反向）：entered()=入口按钮消失，**连续 gone_rounds 轮
+          （默认 2）都不再出现才算进入**——防转场单帧闪烁把「还在」误判成「已进」。
+        click() 执行一次入口点击（含模板等待）；先探一次 settled（已在目标页零点击
+        直通；pre_check=False 跳过——目标按钮已知在场时省 0.6s/次）；确认窗 window
+        秒内以 poll_range 随机间隔轮询；窗耗尽=点击疑似被吞 → 补点（共 attempts 次
+        点击）。返回最终是否确认进入。"""
+        rounds = 1 if signal == 'appear' else gone_rounds
+
         def settled():
-            for i in range(confirm_rounds):
+            for i in range(rounds):
                 if not entered():
                     return False
-                if i < confirm_rounds - 1:
+                if i < rounds - 1:
                     self.sleep(random.uniform(*poll_range))
             return True
 
@@ -1034,7 +1041,7 @@ class BaseBattleTask(BaseOmjTask):
             streak = 0
             while time.time() < deadline:
                 streak = streak + 1 if entered() else 0
-                if streak >= confirm_rounds:
+                if streak >= rounds:
                     return True
                 self.sleep(random.uniform(*poll_range))
             if attempt < attempts:

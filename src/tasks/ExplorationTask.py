@@ -188,8 +188,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         本方法不再处理加成（探索大地图加成入口已彻底下岗）。
         """
         # 探索灯笼点击走基类 click_entry_confirm 单源（困28点怪同款确认窗+被吞补点，
-        # 连续 2 帧命中才算进入，轮询 0.3-0.4s 随机）：锚=大地图「二十八」章节入口
-        # （进入大地图即常驻可见）
+        # 正向口径：大地图锚识别到一轮即成功，轮询 0.3-0.4s 随机）：锚=大地图
+        # 「二十八」章节入口（进入大地图即常驻可见）
         self.click_entry_confirm(
             lambda: self.into_explore(),
             lambda: bool(self.ocr(match=re.compile('二十八'),
@@ -345,9 +345,10 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         """点击并完成 Boss 战，结算后领取小纸人清扫奖励（三模式共用）。
 
         使用与合并扫描一致的 0.7 阈值；未找到 Boss、战败或超时均返回 False，胜利并完成清扫返回 True。
-        点 Boss 后校验入口消失走基类 click_entry_confirm 单源（连续 2 轮消失才算进入，
-        被吞补点一次），仍不消失快速失败交外层 600s 轮询重试——点击可能未生效未开战
-        （Boss 不移动，具体机理待观察），不校验会空烧一个 BattleTime。
+        点 Boss 后校验入口消失走基类 click_entry_confirm 单源（反向口径：连续 2 轮
+        不再出现才算进入，被吞补点一次），仍不消失快速失败交外层 600s 轮询重试——
+        点击可能未生效未开战（Boss 不移动，具体机理待观察），不校验会空烧一个
+        BattleTime。
         """
         boss_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
         confirmed = self.click_entry_confirm(
@@ -355,7 +356,7 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                                             box=boss_box, raise_if_not_found=False,
                                             time_out=3, after_sleep=2),
             lambda: not self.find_feature('Exploration_Final_Battle', threshold=0.7, box=boss_box),
-            window=2.0, pre_check=False)
+            window=2.0, signal='gone', pre_check=False)
         if not confirmed:
             self.log_warning("补点后 Boss 入口仍未消失，快速失败重试", screenshot=True)
             return False
@@ -390,13 +391,13 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
                 self.sleep(random.uniform(0.3, 0.4))
         if target is not None:
             battle_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
-            # 进战确认走基类 click_entry_confirm 单源：连续 2 轮按钮消失才算进入
-            # （0.3-0.4s 随机轮询防单帧闪烁），被吞补点一次；pre_check=False——
-            # 目标按钮刚找到必在场，前置探测省 0.6s/场
+            # 进战确认走基类 click_entry_confirm 单源（反向口径）：按钮连续 2 轮
+            # 不再出现才算进入（0.3-0.4s 随机轮询防单帧闪烁），被吞补点一次；
+            # pre_check=False——目标按钮刚找到必在场，前置探测省 0.6s/场
             confirmed = self.click_entry_confirm(
                 lambda: self.click(target, after_sleep=0.4),
                 lambda: not self.find_feature('Exploration_Battle', threshold=0.7, box=battle_box),
-                window=2.0, pre_check=False)
+                window=2.0, signal='gone', pre_check=False)
             if not confirmed:
                 # 快速失败：避免在体力不足或上限拦截时干等 BattleTime
                 self._entry_fail_streak += 1
