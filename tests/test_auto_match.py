@@ -8,6 +8,7 @@
 
     python -m unittest discover tests
 """
+import datetime
 import os
 import sys
 import unittest
@@ -225,9 +226,11 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('UserStatus'), '队长')
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配'])
         self.assertFalse(t.default_config.get('Auto Rotation'))
-        # 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，222/223 实拍口径）——默认打满
-        self.assertEqual(t.default_config.get('AttackNumber'), 2)
-        self.assertIn('0 点/12 点各恢复 1 次', t.config_description['AttackNumber'])
+        # 石距（周一~周五）次数储存上限 2 次、愤怒的石距（周六~周日）1 次（官方介绍
+        # 232/233）——默认按当日玩法自动设置
+        cap = 1 if datetime.datetime.now().weekday() >= 5 else 2
+        self.assertEqual(t.default_config.get('AttackNumber'), cap)
+        self.assertIn('储存上限', t.config_description['AttackNumber'])
         # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
         for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
             self.assertNotIn(key, t.default_config, key)
@@ -386,9 +389,9 @@ class NianBeastTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('Match Wait'), 120)
         self.assertEqual(t.config_type['Match Wait']['min'], 30)
         self.assertEqual(t.config_type['Match Wait']['max'], 600)
-        # 年兽每日可挑战 2 次（0 点/12 点各恢复 1 次）——默认打满
+        # 年兽挑战次数储存上限 2 次（0:00/12:00 各恢复 1 次）——默认打满
         self.assertEqual(t.default_config.get('AttackNumber'), 2)
-        self.assertIn('0 点/12 点各恢复 1 次', t.config_description['AttackNumber'])
+        self.assertIn('储存上限', t.config_description['AttackNumber'])
         # A 类预设御魂保留（房间内没有换队入口）；分组名恢复保留——式神录套御魂
         # 经 _apply_preset_souls 消费它与队伍名配套定位分组（审计 E-F3）
         self.assertIn('Preset Enable', t.default_config)

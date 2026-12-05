@@ -74,8 +74,9 @@ class GoldYoukaiTask(BaseYoukaiTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-金币妖怪"
-        # 金币妖怪每日可挑战 2 次（0 点/12 点各恢复 1 次，用户实机口径 222 实拍 2/2）
-        # ——默认打满 2 次（OAS 同类项目同款硬编码口径）
+        # 官方介绍口径（230）：挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次；
+        # 战斗限时 150 秒（含准备时间）、失败不扣次数——默认打满 2 次
         self.default_config["AttackNumber"] = 2
-        self.config_description["AttackNumber"] = ("挑战次数：金币妖怪每日可挑战 2 次（0 点/12 点各恢复 1 次），"
-                                                   "默认打满 2 次；0 或留空表示不限次数（超出无收益，不推荐）")
+        self.config_description["AttackNumber"] = ("挑战次数：金币妖怪副本次数储存上限 2 次，每日 0:00 和 "
+                                                   "12:00 各恢复 1 次（官方介绍口径），默认打满 2 次；"
+                                                   "0 或留空表示不限次数（超出无收益，不推荐）")

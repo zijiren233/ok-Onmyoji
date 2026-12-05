@@ -22,6 +22,7 @@ NEEDS LIVE（如实标注，详见 README）：
 - 房间邀请确认框/成员名牌、准备页「准备/自动准备」按钮（沿用御魂/真蛇同族框）；
 - 匹配进房后的队长/成员身份与结算版式（公共 Find_finish 四分支兜底）。
 """
+import datetime
 import re
 
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
@@ -82,7 +83,8 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 - 身份=自动匹配：大厅选中石距 → 点「自动匹配」→ 自动回主页等顶部匹配横幅
   （190；愤怒的石距横幅 229 实测同框）→ 匹配成功自动进房开打；等待超时
   （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
-- 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，周末愤怒的石距 1 次），默认打满 2 次。
+- 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
+  0:00 和 12:00 各恢复 1 次（官方介绍 232/233），默认按当日玩法自动设置打满。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
@@ -138,16 +140,19 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         # 恒禁用（TEAM_SESSION=True 时 humanize_allowed 恒 False，「Humanize Enable」
         # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
+        # 官方介绍口径（232/233）：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距
+        # 副本（周六~周日）1 次，均每日 0:00 和 12:00 各恢复 1 次——默认按当日玩法自动设置
+        cap = 1 if datetime.datetime.now().weekday() >= 5 else 2
         self.default_config.update({
             "Auto Rotation": False,
-            # 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，222/223 实拍口径）——默认打满
-            "AttackNumber": 2,
+            "AttackNumber": cap,
         })
         self.config_description.update({
             "UserStatus": "身份：队长=大厅选「石距」建队并邀请好友；自动匹配=大厅点「自动匹配」"
                           "匹配路人队伍（好友配置被忽略）；石距必须多人，无单人/队员模式",
-            "AttackNumber": "挑战次数：石距每日可挑战 2 次（0 点/12 点各恢复 1 次），默认打满 2 次；"
-                            "0 或留空表示不限次数（超出无收益，不推荐）",
+            "AttackNumber": "挑战次数：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本"
+                            "（周六~周日）1 次，每日 0:00 和 12:00 各恢复 1 次（官方介绍口径）——"
+                            "默认按当日玩法自动设置；0 或留空表示不限次数（超出无收益，不推荐）",
             "Auto Rotation": "大厅石距页「自动轮换」开关：选中石距后自动点开（192），"
                              "开启失败（如未配置轮换式神）只告警不中断流程",
             # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
