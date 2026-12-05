@@ -1,4 +1,4 @@
-"""日常-年兽：春节限定组队玩法，仅自动匹配（无法主动创建队伍）。
+"""日常-年兽：组队玩法，仅自动匹配（无法主动创建队伍）。
 
 素材实证（tools/ocr_audit.py 真实引擎 + 像素量测，spec/report 存 agentP）：
 - 大厅左列「年兽」项选中态（187）：底行 刷新(0.395)/自动匹配(0.617)/创建队伍
@@ -11,8 +11,6 @@
 - 协战房间骨架与御魂（55）/经验妖怪（114）/石距（193）同族：右下「挑战」模板
   Challenge_Featrue 跨房间实测 0.965-0.997。
 
-活动期玩法（春节限定）：素材为当期版本；活动结束后入口可能调整，
-界面判据以当期实测为准。
 NEEDS LIVE（如实标注，详见 README）：
 - 年兽匹配横幅版式（190 只实证经验妖怪横幅）；
 - 年兽协战房间内部（邀请框/成员名牌/准备页按钮/结算版式，全部沿用同族框）；
@@ -24,7 +22,7 @@ from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
 class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
-    """年兽（春节限定）挂机：大厅选年兽 → 自动匹配 → 等进房 → 战斗循环。
+    """年兽挂机：大厅选年兽 → 自动匹配 → 等进房 → 战斗循环。
 
     与御魂/石距流程的差异：
     - 只有自动匹配一条组队路（187 实证创建队伍置灰，无法主动建队、无邀请环节）；
@@ -46,8 +44,8 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-年兽（春节限定活动玩法）：只能「自动匹配」组队（187 实证创建队伍置灰，无法主动
-建队），匹配成功自动进房开打；战斗循环复用组队骨架。活动期玩法，素材为当期版本。
+年兽：只能「自动匹配」组队（187 实证创建队伍置灰，无法主动建队），匹配成功
+自动进房开打；战斗循环复用组队骨架。
 ## 要点
 - 流程：组队大厅左列选「年兽」→ 点「自动匹配」→ 自动回主页等顶部匹配横幅（190）
   → 匹配成功自动进房；等待超时（「匹配等待上限」，默认 120 秒）自动点横幅 X
@@ -63,7 +61,7 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
 - NEEDS LIVE：年兽匹配横幅/房间内部/准备页按钮均为同族框移植（御魂/石距/真蛇
   实测），首跑请留意日志与截图留证。"""
     FLOW_CHART = [
-        ("start", "启动：日常-年兽（春节限定）"),
+        ("start", "启动：日常-年兽"),
         ("step", "回主页 → 开加成 → 开启预设时式神录套御魂（失败 → return False）"),
         ("step", "底栏「组队」进大厅 → 左列选「年兽」"),
         ("step", "点「自动匹配」→ 自动回主页等匹配横幅（190 排队文案+项名标题）"),
@@ -82,8 +80,8 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-年兽"
-        self.description = ("年兽（春节限定活动玩法）自动匹配挂机：大厅选年兽等系统匹配"
-                            "路人进房开打，无法主动创建队伍")
+        self.description = ("年兽自动匹配挂机：大厅选年兽等系统匹配路人进房开打，"
+                            "无法主动创建队伍")
         # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；多人玩法 Humanize 恒禁用
         # （TEAM_SESSION=True，humanize_allowed 恒 False，「Humanize Enable」开关零效果
         # 一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）。「分组名」保留：

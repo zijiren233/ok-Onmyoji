@@ -441,6 +441,15 @@ class MigrationAndBootstrapTest(unittest.TestCase):
             self.assertNotIn("FindMode", t.default_config,
                              f"{cls.__name__} 无邀请流程不应声明 FindMode")
 
+    def test_hunt_battletime_covers_3min_round(self):
+        """狩猎战单局限时 3 分钟：BattleTime 必须 >180（默认 210），防打满时长被误判超时。"""
+        from src.tasks.HuntTask import HuntTask
+
+        t = HuntTask(_stub_executor(), None)
+        self.assertEqual(t.default_config["BattleTime"], 210)
+        self.assertGreater(t.config_type["BattleTime"]["min"], 0)
+        self.assertIn("3 分钟", t.config_description["BattleTime"])
+
     def test_bootstrap_ui_patch_entrypoints(self):
         import src.bootstrap  # noqa: F401
         from src.ui.diagnosis_patch import install_diagnosis_patch
