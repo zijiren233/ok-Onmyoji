@@ -1,9 +1,10 @@
-"""战斗入口单测：change_auto 胜利探针 + 探索进战确认合并循环。
+"""战斗入口单测：change_auto 胜利探针 + 探索进战确认（基类 click_entry_confirm 单源）。
 
 - change_auto 每轮先探 Battle_Success：检测窗内战斗已打完（横幅顶掉底栏）时
   跳过 OCR 立即收工，不再白烧 5s 超时窗（速通队反馈）。
-- _explore_battle_once 的补点/进战确认两循环合并为 entry_confirmed 两次调用
-  （同一模板、互补条件），0.2s 一帧、点击停顿 0.4s。
+- _explore_battle_once / _explore_final_battle 的进战确认收编基类
+  click_entry_confirm：连续 confirm_rounds（默认 2）帧按钮消失才算进入，
+  0.3-0.4s 随机间隔轮询，被吞补点一次。
 需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
@@ -34,6 +35,7 @@ except ImportError:
 _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 if OK_AVAILABLE:
+    import src.tasks.BaseBattleTask as base_battle_module
     import src.tasks.ExplorationTask as exploration_module
     from src.tasks.BaseBattleTask import BaseBattleTask
     from src.tasks.ExplorationTask import ExplorationTask
@@ -48,10 +50,8 @@ class _Box:
 
 
 class _Clock:
-    """脚本时钟：每次 time() 返回当前值并 +step，替代真实 2s 等待窗。
-    一步=一轮扫描（未建模真实 OCR/取帧每轮 ~10-50ms 延迟，2s 窗约 8-10 次
-    find，与桩的 9 次吻合）；窗界边界用例见
-    test_vanish_on_last_window_scan_single_click。"""
+    """脚本时钟：每次 time() 返回当前值并 +step，替代真实确认窗等待。
+    helper 每轮轮询消耗 1 步（2s 窗=10 轮），窗界行为确定可断言。"""
 
     def __init__(self, step=0.2, start=1000.0):
         self.now = start
@@ -125,11 +125,12 @@ class ChangeAutoVictoryTest(unittest.TestCase):
 
 @_requires_ok
 class ExploreEntryConfirmTest(unittest.TestCase):
-    """进战确认合并循环：首点生效单确认 / 超时补点再确认 / 双窗超时走快速失败。"""
+    """进战确认（click_entry_confirm 单源）：连续 2 帧消失才算进入；首点被吞补点；
+    双窗超时快速失败；单帧闪烁重置连续计数。"""
 
-    def _run(self, present_until):
-        """present_until=前 N 次 find_feature 返回按钮在场（1 次是选目标，其后是确认窗扫描）。"""
-        # 框架只读属性遮蔽：frame + _attack_total_text（战斗小结日志 f-string 引用）
+    def _run(self, presence):
+        """presence: {find 调用序号: 按钮是否在场}，缺省不在场（点击生效）。
+        时钟打点驱动确认窗（每轮 1 步），不做真实等待。"""
         class FakeExplore(FakePrimitives, ExplorationTask):
             frame = None
             _attack_total_text = 'x1'
@@ -144,7 +145,7 @@ class ExploreEntryConfirmTest(unittest.TestCase):
 
         def fake_find_feature(name, box=None, threshold=0, **kw):
             task.ff_calls += 1
-            return [_Box()] if task.ff_calls <= present_until else []
+            return [_Box()] if presence.get(task.ff_calls, False) else []
 
         task.find_feature = fake_find_feature
         task.click = lambda *a, **k: task.clicks.append(('box', getattr(a[0], 'name', a[0])))
@@ -153,13 +154,14 @@ class ExploreEntryConfirmTest(unittest.TestCase):
         task._explore_block_reason = lambda **k: None
 
         clock = _Clock()
-        with mock.patch.object(exploration_module, 'time', clock):
+        with mock.patch.object(exploration_module, 'time', clock), \
+             mock.patch.object(base_battle_module, 'time', clock):
             task._explore_battle_once(0.3)
         return task
 
     def test_first_click_confirmed(self):
-        """首点即生效（按钮首帧消失）：单次点击，检测自动后进 Find_finish。"""
-        task = self._run(present_until=1)
+        """首点即生效（按钮连续 2 帧消失）：单次点击，检测自动后进 Find_finish。"""
+        task = self._run({1: True})          # 仅选目标时在场，点击后消失
         self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 1)
         self.assertEqual(task.change_auto_calls, [1])   # count==1 首场检测自动
         self.assertEqual(len(task.find_finish_calls), 1)
@@ -167,25 +169,26 @@ class ExploreEntryConfirmTest(unittest.TestCase):
         self.assertEqual(task._entry_fail_streak, 0)
 
     def test_reclick_then_confirmed(self):
-        """首点未生效 → 补点一次 → 补点生效进战：共 2 次点击，不进快速失败。"""
-        task = self._run(present_until=10)
+        """首点未生效（整窗在场）→ 补点一次 → 补点生效进战：共 2 次点击。"""
+        task = self._run({i: True for i in range(1, 12)})   # 选目标+窗1 全程在场
         self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 2)
         self.assertEqual(len(task.find_finish_calls), 1)
         self.assertEqual(task._entry_fail_streak, 0)
 
-    def test_vanish_on_last_window_scan_single_click(self):
-        """窗1 末次扫描（第 10 次 find）才消失：仍判首点生效，单次点击（窗界锁死）。"""
-        task = self._run(present_until=9)
-        self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 1)
-        self.assertEqual(len(task.find_finish_calls), 1)
-
     def test_both_windows_timeout_fast_fail(self):
         """两窗都超时（始终在场）：3 次点击（首点+补点+失败链刷新点），计数入账。"""
-        task = self._run(present_until=999)
+        task = self._run({i: True for i in range(1, 500)})
         self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 3)
         self.assertEqual(task._entry_fail_streak, 1)
         self.assertEqual(task.find_finish_calls, [])
         self.assertEqual(task.count, 1)
+
+    def test_transient_flicker_resets_streak(self):
+        """单帧闪烁（消失→复现）重置连续计数，重新累计 2 帧才确认——多轮消失口径。"""
+        task = self._run({1: True, 2: False, 3: True, 4: False, 5: False})
+        self.assertEqual(len([c for c in task.clicks if c[0] == 'box']), 1)
+        self.assertEqual(len(task.find_finish_calls), 1)
+        self.assertEqual(task._entry_fail_streak, 0)
 
 
 if __name__ == '__main__':

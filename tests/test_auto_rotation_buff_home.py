@@ -225,6 +225,7 @@ class BuffEarlyOpenTest(unittest.TestCase):
             return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
 
         t.ocr = fake_ocr
+        t.sleep = lambda s: None   # 两轮确认的轮询间隔不走真实 humanize sleep
         self.assertTrue(t.Exploration_page())
         self.assertEqual(order, ["into_explore", "hard"])
 
@@ -243,6 +244,7 @@ class BuffEarlyOpenTest(unittest.TestCase):
             return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
 
         t.ocr = fake_ocr
+        t.sleep = lambda s: None   # 两轮确认的轮询间隔不走真实 humanize sleep
         self.assertTrue(t.Exploration_page(hard=False))
 
     def test_exploration_page_no_en_route_buff(self):
@@ -260,6 +262,7 @@ class BuffEarlyOpenTest(unittest.TestCase):
             return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
 
         t.ocr = fake_ocr
+        t.sleep = lambda s: None   # 两轮确认的轮询间隔不走真实 humanize sleep
         self.assertTrue(t.Exploration_page())
 
     def test_run_impl_opens_buff_at_home_before_modes(self):

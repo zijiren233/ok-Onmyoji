@@ -188,7 +188,8 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         本方法不再处理加成（探索大地图加成入口已彻底下岗）。
         """
         # 探索灯笼点击走基类 click_entry_confirm 单源（困28点怪同款确认窗+被吞补点，
-        # 轮询 0.4-0.6s 随机）：锚=大地图「二十八」章节入口（进入大地图即常驻可见）
+        # 连续 2 帧命中才算进入，轮询 0.3-0.4s 随机）：锚=大地图「二十八」章节入口
+        # （进入大地图即常驻可见）
         self.click_entry_confirm(
             lambda: self.into_explore(),
             lambda: bool(self.ocr(match=re.compile('二十八'),
@@ -340,37 +341,24 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
         return bool(self.find_feature('Exploration_Final_Battle', threshold=0.7,
                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)))
 
-    def _boss_entry_gone(self, time_out=2):
-        """点 Boss 后入口消失校验：入口泡仍在=该次点击未触发开战（机理未定，快失败时留证）。"""
-        deadline = time.time() + time_out
-        while time.time() < deadline:
-            if not self.find_feature('Exploration_Final_Battle', threshold=0.7,
-                                     box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)):
-                return True
-            self.sleep(0.2)
-        return False
-
     def _explore_final_battle(self):
         """点击并完成 Boss 战，结算后领取小纸人清扫奖励（三模式共用）。
 
         使用与合并扫描一致的 0.7 阈值；未找到 Boss、战败或超时均返回 False，胜利并完成清扫返回 True。
-        点 Boss 后校验入口消失，未消失补点一次、仍不消失快速失败交外层 600s 轮询重试
-        ——点击可能未生效未开战（Boss 不移动，具体机理待观察），不校验会空烧一个
-        BattleTime。
+        点 Boss 后校验入口消失走基类 click_entry_confirm 单源（连续 2 轮消失才算进入，
+        被吞补点一次），仍不消失快速失败交外层 600s 轮询重试——点击可能未生效未开战
+        （Boss 不移动，具体机理待观察），不校验会空烧一个 BattleTime。
         """
-        if not self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                       raise_if_not_found=False, time_out=3, after_sleep=2):
+        boss_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
+        confirmed = self.click_entry_confirm(
+            lambda: self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
+                                            box=boss_box, raise_if_not_found=False,
+                                            time_out=3, after_sleep=2),
+            lambda: not self.find_feature('Exploration_Final_Battle', threshold=0.7, box=boss_box),
+            window=2.0, pre_check=False)
+        if not confirmed:
+            self.log_warning("补点后 Boss 入口仍未消失，快速失败重试", screenshot=True)
             return False
-        if not self._boss_entry_gone():
-            self.log_warning("点 Boss 后入口未消失（未开战），补点一次")
-            if not self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
-                                           box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
-                                           raise_if_not_found=False, time_out=2, after_sleep=2):
-                return False
-            if not self._boss_entry_gone():
-                self.log_warning("补点后 Boss 入口仍未消失，快速失败重试", screenshot=True)
-                return False
         res = self.Find_finish(self.BattleTime)
         if res == 2:
             self.log_warning("战斗失败！！")
@@ -399,50 +387,39 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
             if cands:
                 target = random.choice(cands)
             else:
-                self.sleep(0.2)
+                self.sleep(random.uniform(0.3, 0.4))
         if target is not None:
-            self.click(target, after_sleep=0.4)
-
-            def entry_confirmed(time_out):
-                """轮询怪按钮消失（0.2s 一帧）：消失=点击生效、战斗转场已开始。
-                确认等待与开场动画重叠，不增加额外总耗时。"""
-                deadline = time.time() + time_out
-                while time.time() < deadline:
-                    if not self.find_feature('Exploration_Battle', threshold=0.7,
-                                             box=self.box_of_screen(0.16, 0.22, 1.0, 0.88)):
-                        return True
-                    self.sleep(0.2)
-                return False
-
-            if entry_confirmed(2.0):
-                self.log_info("第一次点到")
-            else:
-                # 首点 2 秒未生效 → 补点一次，再给同样 2 秒确认窗
-                self.click(target, after_sleep=0.4)
-                self.log_info("第一次没点到")
-                if not entry_confirmed(2.0):
-                    # 快速失败：避免在体力不足或上限拦截时干等 BattleTime
-                    self._entry_fail_streak += 1
-                    self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
-                    if self._entry_fail_streak in (3, 8, 20, 40):
-                        self.snapshot("点怪未进战斗")
-                    # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」；
-                    # 门禁刚关过体力弹窗（标记新鲜）时不补点——会把刚关掉的弹窗再点开，
-                    # 提示也降级为 info（门禁已推送过，避免一次耗尽事件连发多条告警）
-                    if self._stamina_recent():
-                        self.log_info("识别到体力不足（门禁已处置），本圈转入空扫描兜底链")
-                    else:
-                        self.click(target, after_sleep=0.4)
-                        reason = self._explore_block_reason(time_out=1.5)
-                        if reason == 'cap':
-                            self._mark_daily_capped('探索')
-                        elif reason == 'stamina':
-                            self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
-                                             notify=True, screenshot=True)
-                    if self._entry_fail_streak == 5:
-                        self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
+            battle_box = self.box_of_screen(0.16, 0.22, 1.0, 0.88)
+            # 进战确认走基类 click_entry_confirm 单源：连续 2 轮按钮消失才算进入
+            # （0.3-0.4s 随机轮询防单帧闪烁），被吞补点一次；pre_check=False——
+            # 目标按钮刚找到必在场，前置探测省 0.6s/场
+            confirmed = self.click_entry_confirm(
+                lambda: self.click(target, after_sleep=0.4),
+                lambda: not self.find_feature('Exploration_Battle', threshold=0.7, box=battle_box),
+                window=2.0, pre_check=False)
+            if not confirmed:
+                # 快速失败：避免在体力不足或上限拦截时干等 BattleTime
+                self._entry_fail_streak += 1
+                self.log_warning(f"点怪后按钮仍在（战斗未开始，连续第 {self._entry_fail_streak} 次），跳过本场等待")
+                if self._entry_fail_streak in (3, 8, 20, 40):
+                    self.snapshot("点怪未进战斗")
+                # 重新点击目标以刷新一闪而过的上限 toast，再通过单次合并 OCR 区分「本日上限」与「体力不足」；
+                # 门禁刚关过体力弹窗（标记新鲜）时不补点——会把刚关掉的弹窗再点开，
+                # 提示也降级为 info（门禁已推送过，避免一次耗尽事件连发多条告警）
+                if self._stamina_recent():
+                    self.log_info("识别到体力不足（门禁已处置），本圈转入空扫描兜底链")
+                else:
+                    self.click(target, after_sleep=0.4)
+                    reason = self._explore_block_reason(time_out=1.5)
+                    if reason == 'cap':
+                        self._mark_daily_capped('探索')
+                    elif reason == 'stamina':
+                        self.log_warning("识别到体力不足提示：探索无法继续战斗，请恢复体力后重试",
                                          notify=True, screenshot=True)
-                    return
+                if self._entry_fail_streak == 5:
+                    self.log_warning("连续 5 次点怪未进战斗（可能有弹窗挡住或体力耗尽），转入空扫描兜底链",
+                                     notify=True, screenshot=True)
+                return
             self._entry_fail_streak = 0
             self.log_info("进入战斗")
             if self.count == 1:
