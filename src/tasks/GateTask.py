@@ -165,7 +165,8 @@ class GateTask(BaseBattleTask):
         return self._to_gate_main()
 
     def _to_gate_main(self):
-        """寮活动地图 → 点右下「阴界之门 攻打中」横幅 → 主界面（标题复核）。"""
+        """寮活动地图 → 点右下「阴界之门 攻打中」横幅 → 主界面（标题复核）。
+        横幅点击走基类 click_entry_confirm 单源（转场 2-4s，确认窗 4s；被吞补点一次）。"""
         self.info_set("步骤", "寮活动地图")
         if not self.wait_ocr(match=re.compile('攻打中'), box=self.box_of_screen(*self.MAP_BANNER_BOX),
                              raise_if_not_found=False, time_out=8):
@@ -173,16 +174,22 @@ class GateTask(BaseBattleTask):
             return False
         banner = self.ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAP_BANNER_BOX))
         if banner:
-            self.click_box(banner[0], after_sleep=0.5)
+            def click():
+                self.click_box(banner[0], after_sleep=0.5)
         else:
             # 横幅 OCR 命中失败时按横幅带内固定点矩形随机兜底
-            self.click_rect_random(self.MAP_BANNER_FALLBACK_RECT, after_sleep=0.5)
-        if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
-                         raise_if_not_found=False, time_out=6):
-            self.log_info("进入阴界之门主界面")
-            return True
-        self.log_warning("点了入口横幅但没等到主界面标题", screenshot=True)
-        return False
+            def click():
+                self.click_rect_random(self.MAP_BANNER_FALLBACK_RECT, after_sleep=0.5)
+        if not self.click_entry_confirm(
+                click,
+                lambda: bool(self.wait_ocr(match=_TITLE_RE,
+                                           box=self.box_of_screen(*self.MAIN_TITLE_BOX),
+                                           raise_if_not_found=False, time_out=0.3)),
+                window=4.0):
+            self.log_warning("点了入口横幅但没等到主界面标题", screenshot=True)
+            return False
+        self.log_info("进入阴界之门主界面")
+        return True
 
     def battle(self):
         """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。

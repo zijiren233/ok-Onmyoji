@@ -1009,6 +1009,25 @@ class BaseBattleTask(BaseOmjTask):
                                         box=self.box_of_screen(*(confirm_box or self.POPUP_OK_BOX)),
                                         raise_if_not_found=False, time_out=3, after_sleep=1))
 
+    def click_entry_confirm(self, click, entered, window=2.0, attempts=2, poll_range=(0.4, 0.6)):
+        """入口点击通用确认口径（困28点怪 _explore_battle_once 同款，单源：悬赏封印
+        入口/阴界之门地图横幅/探索灯笼共用）。click() 执行一次入口点击（含模板等待）；
+        先探一次 entered()（已在目标页零点击直通），确认窗 window 秒内以 poll_range
+        随机间隔轮询 entered()（目标页标题/锚点出现=已进入）；窗耗尽=点击疑似被吞 →
+        补点（共 attempts 次点击）。返回最终 entered() 是否确认进入。"""
+        if entered():
+            return True
+        for attempt in range(1, attempts + 1):
+            click()
+            deadline = time.time() + window
+            while time.time() < deadline:
+                if entered():
+                    return True
+                self.sleep(random.uniform(*poll_range))
+            if attempt < attempts:
+                self.log_info("入口首点未生效，补点一次")
+        return entered()
+
     def prep_panel_swap(self, team_name, group_name=""):
         """准备页左下「预设」面板按队伍名换出战式神（点出战无提示直接关闭；只换式神
         不换御魂，御魂走式神录 A 类）。复用 switch_team_by_page_panel（与突破/狩猎战

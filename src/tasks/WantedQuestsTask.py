@@ -133,31 +133,18 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_summary(t0, "悬赏小结")
     def wanted_page(self):
         """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（ (0.447,0.064,0.554,0.129)）。
-        入口点击按困28点怪同款「点击→确认窗→被吞补点」口径（任务开始与战斗后重进共用）：
-        点击后 2 秒确认窗内 0.2s 一帧轮询——标题出现=已进入，入口模板仍在=点击被吞
-        （列表页动画吞点/落点偏移），补点一次再给同长确认窗。模板 3 秒找不到（Back_Home
-        落点异常或已在列表页）直接落标题判据。"""
+        入口点击走基类 click_entry_confirm 单源（困28点怪同款「点击→确认窗→被吞补点」，
+        任务开始与战斗后重进共用）：确认窗内 0.4-0.6s 随机间隔轮询标题，标题出现=已进入，
+        窗耗尽=点击被吞（列表页动画吞点/落点偏移）补点一次。模板 3 秒找不到（落点异常
+        或已在列表页）由补点轮询的标题判据直通。"""
         entry_box = self.box_of_screen(0.15, 0.17, 0.27, 0.6)
         title_box = self.box_of_screen(0.43, 0.05, 0.57, 0.14)
-        for attempt in (1, 2):
-            if not self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7, box=entry_box,
-                                           raise_if_not_found=False, time_out=3):
-                break   # 模板不在（已在列表页/落点异常）：交给下方标题判据
-            self.log_info('点击悬赏封印')
-            entered = False
-            deadline = time.time() + 2
-            while time.time() < deadline:
-                if self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
-                                 raise_if_not_found=False, time_out=0.3):
-                    entered = True
-                    break
-                self.sleep(0.2)
-            if entered:
-                break
-            if attempt == 1:
-                self.log_info("悬赏入口首点未生效（按钮仍在），补点一次")
-        # 框架 wait_click_feature 默认 after_sleep=0：确认窗已按信号等待，最终 3s 标题窗
-        # 只兜「补点后转场稍慢」的尾差
+        self.click_entry_confirm(
+            lambda: self.wait_click_feature(['Wanted', 'Wanted2'], threshold=0.7, box=entry_box,
+                                            raise_if_not_found=False, time_out=3),
+            lambda: bool(self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
+                                       raise_if_not_found=False, time_out=0.3)))
+        # 最终 3 秒标题窗只兜「补点后转场稍慢」的尾差
         if not self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
                              raise_if_not_found=False, time_out=3):
             self.log_warning("找不到悬赏封印列表页", screenshot=True)

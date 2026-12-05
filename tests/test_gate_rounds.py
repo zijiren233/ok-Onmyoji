@@ -95,6 +95,19 @@ class GateReadyLoopTest(unittest.TestCase):
         self.assertIn(('rel', CONTINUE_CENTER), task.clicks)
         self.assertEqual(task.warnings, [])
 
+    def test_gate_map_banner_click_confirms(self):
+        """寮活动地图横幅点击走 click_entry_confirm：点击后主界面标题出现即收口。"""
+        task = self._task([])
+        task.texts.append((0.92, 0.90, '阴界之门 攻打中'))   # 寮活动地图横幅（MAP_BANNER_BOX 内）
+
+        def on_click(kind, key):
+            if kind == 'box' and key == '阴界之门 攻打中':
+                task.texts.append(TITLE)   # 点击横幅后进主界面
+
+        task.on_click = on_click
+        self.assertTrue(task._to_gate_main())
+        self.assertIn(('box', '阴界之门 攻打中'), task.clicks)
+
     def test_title_return_finishes_without_fights(self):
         """主界面标题直接回归（异常兜底口径）→ True，零战斗零退出点击。"""
         task = self._task([TITLE])

@@ -217,6 +217,14 @@ class BuffEarlyOpenTest(unittest.TestCase):
         t.into_explore = lambda: order.append("into_explore") or True
         t.ocr_and_click = lambda *a, **k: True
         t.select_hard_mode = lambda: order.append("hard") or True
+        # 入口确认轮询：首查未进（触发灯笼点击），点击后进入
+        ocr_calls = {'n': 0}
+
+        def fake_ocr(*a, **k):
+            ocr_calls['n'] += 1
+            return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
+
+        t.ocr = fake_ocr
         self.assertTrue(t.Exploration_page())
         self.assertEqual(order, ["into_explore", "hard"])
 
@@ -228,6 +236,13 @@ class BuffEarlyOpenTest(unittest.TestCase):
         t.into_explore = lambda: True
         t.ocr_and_click = lambda *a, **k: True
         t.wait_ocr = lambda *a, **k: [FakeOcrBox("探索")]
+        ocr_calls = {'n': 0}
+
+        def fake_ocr(*a, **k):
+            ocr_calls['n'] += 1
+            return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
+
+        t.ocr = fake_ocr
         self.assertTrue(t.Exploration_page(hard=False))
 
     def test_exploration_page_no_en_route_buff(self):
@@ -238,6 +253,13 @@ class BuffEarlyOpenTest(unittest.TestCase):
         t.into_explore = lambda: True
         t.ocr_and_click = lambda *a, **k: True
         t.select_hard_mode = lambda: True
+        ocr_calls = {'n': 0}
+
+        def fake_ocr(*a, **k):
+            ocr_calls['n'] += 1
+            return [FakeOcrBox('二十八')] if ocr_calls['n'] > 1 else []
+
+        t.ocr = fake_ocr
         self.assertTrue(t.Exploration_page())
 
     def test_run_impl_opens_buff_at_home_before_modes(self):
