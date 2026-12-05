@@ -341,6 +341,27 @@ class RetiredGlobalConfigTest(unittest.TestCase):
         with open(path, 'w', encoding='utf-8') as f:
             f.write(text)
 
+    def test_day_state_file_with_the_old_account_stamp_still_loads(self):
+        """填过角色名的窗口，账本文件上盖着 account 戳：下线后不再比对它，当天的存档照常续用。"""
+        from src.tasks.mixins.daily_state import DailyStateMixin
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'abyss_ledger.json')
+            day = '2030-01-05'
+            DailyStateMixin.save_day_state(path, {'monsters': {'k': 1}}, day, version=1, account='zijiren')
+            loaded = DailyStateMixin.load_day_state(path, day, version=1)
+            self.assertEqual(loaded['monsters'], {'k': 1})
+            self.assertEqual(loaded['account'], 'zijiren')        # 文件原样，键还在，只是不再参与比对
+            self.assertIsNone(DailyStateMixin.load_day_state(path, '2030-01-06', version=1))   # 隔日照旧失效
+
+    def test_filled_file_is_never_touched_by_the_cleanup(self):
+        from src.globals import remove_retired_global_configs
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, '角色信息.json')
+            self._write(path, '{\n    "角色": "zijiren"\n}')
+            self.assertEqual(remove_retired_global_configs(d), 0)
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(json.load(f), {'角色': 'zijiren'})
+
 
 @_requires_ok
 class InstanceLockTest(_LockCase):
