@@ -339,12 +339,27 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(len(task.close_page_calls), 1)
         self.assertNotIn(('box', '挑战'), task.clicks)
 
-    def test_battle_fail_fails_task_without_exit(self):
-        """中途战败（Find_finish=2）→ False 任务失败收尾，不走退出路径。"""
+    def test_battle_fail_abandons_card_to_list(self):
+        """中途战败（Find_finish=2）→ 判定当前阵容打不过：等战后落地（副本页）
+        退出回列表跳卡（None），不重试该卡也不结束任务。"""
         task = self._task(find_finish_results=(1, 2))
         res = task._secret_recommended_battle(dict(self.PICK))
-        self.assertIs(res, False)
+        self.assertIsNone(res)
         self.assertEqual(len(task.find_finish_inputs), 2)
+        self.assertEqual(task.exit_calls, [False])   # 副本页落地，on_prep=False
+
+    def test_battle_fail_on_prep_page_exits_via_back(self):
+        """战败后直接落回准备页（on_prep）→ 先点返回箭头再走退出链。"""
+        task = self._task(find_finish_results=(1, 2), post_battle_landing='ready')
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIsNone(res)
+        self.assertEqual(task.exit_calls, [True])
+
+    def test_battle_timeout_still_fails_task(self):
+        """战斗超时（Find_finish=3）→ 落点不可控不弃卡，保持任务失败收尾口径。"""
+        task = self._task(find_finish_results=(3,))
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, False)
         self.assertEqual(task.exit_calls, [])
 
     def test_page_lost_after_battle_accepts_partial(self):
