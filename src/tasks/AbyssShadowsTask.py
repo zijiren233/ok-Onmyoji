@@ -182,9 +182,9 @@ class _AbyssLedger:
     """狭间暗域个人账本：纯数据容器，不碰框架（落盘/读盘由任务经基类按日状态文件单源完成，
     文件 <配置目录>/abyss_ledger.json，与寮突破失败名单同一套机制）。
 
-    多开隔离：配置目录按实例分（configs / configs/instance_N，多开助手一实例一进程），
-    同实例换号靠全局「角色信息」区分——只认「同日 + 同角色」的账本，其余从空账本起步；
-    运行中再以游戏侧怪物页「奖励剩余 N/M」校验名额，不符即按游戏侧余量重建（见任务
+    多开隔离：配置目录按实例分（configs / configs/instance_N，多开助手一实例一窗口），
+    账本只认同日的那一份，隔日从空账本起步；运行中再以游戏侧怪物页「奖励剩余 N/M」
+    校验名额，不符（同一个窗口换了号、当天第二场）即按游戏侧余量重建（见任务
     _note_reward_left）。记录粒度=每只怪（键 '区名#卡位'）：场次、逐场伤害（万）、最近
     血量、是否已计入奖励名额；slots 记各类型奖励名额 used/total。
     """
@@ -359,8 +359,9 @@ class AbyssShadowsTask(BaseBattleTask):
 ## 账本、多开与收尾
 - 进度（每只怪的场次/伤害/血量、各类型已占名额）记在**配置目录**下的 abyss_ledger.json，
   崩溃或停止后重启接着算，隔日自动失效。
-- 多开各实例的配置目录本来就分开；同一实例换号时靠全局设置里的「角色信息」区分账本，
-  所以多开多号请把角色名填上。
+- 多开时每个窗口（在「多开助手」里起的名字）各有一份配置目录和账本，一个账号固定用
+  一个窗口即可。同一个窗口当天换号：账本会被「奖励剩余」校验并按实际余量重建，但
+  逐怪成绩记的还是前一个号的，回打目标可能因此偏低。
 - 运行中用怪物页的「奖励剩余」校验账本，对不上就按游戏侧余量重建并回头补打，不会超打
   或漏打名额（重复打同一只怪，「奖励剩余」不会减少）。
 - 任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打。
@@ -603,7 +604,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self.name = "日常-寮内-狭间暗域"
         # 游戏侧「奖励剩余」读出 0 的类型本轮整类跳过（游戏权威，防空打无奖励怪）
         self._type_exhausted = set()
-        # 个人账本（_hunt_loop 入口按需从磁盘载入同日同角色的那一份）
+        # 个人账本（_hunt_loop 入口按需从磁盘载入当日的那一份）
         self._ledger = _AbyssLedger()
         self._ledger_fresh = False     # 本任务刚开启活动：账本从空起步
         self._reopen = False           # 名额被按游戏侧重建：回头补一轮
@@ -1445,23 +1446,14 @@ class AbyssShadowsTask(BaseBattleTask):
             self._back_home_after_task()
 
     # ---- 账本 ----
-    def _account_key(self):
-        """账本账号键=全局「角色信息」的角色名（未填=空串）。多开各实例配置目录已隔离，
-        同实例换号时靠它区分；读不到全局配置（测试桩）按空串。"""
-        try:
-            return str((self.get_global_config('角色信息') or {}).get('角色') or '').strip()
-        except (RuntimeError, AttributeError):
-            return ''
-
     def _ledger_load(self):
-        """载入账本：只认同日同角色的那一份（按日状态文件单源，隔日/换号/损坏/结构版本
-        不符都从空账本起步）；本任务刚开启活动=新一场，同样从空账本起步。"""
+        """载入账本：只认同日的那一份（按日状态文件单源，隔日/损坏/结构版本不符都从
+        空账本起步）；本任务刚开启活动=新一场，同样从空账本起步。"""
         self._ledger_day = self._game_day()
-        self._ledger_owner = self._account_key()
         data = None
         if not self._ledger_fresh:
             data = self.load_day_state(self.day_state_path('abyss_ledger.json'), self._ledger_day,
-                                       version=_AbyssLedger.VERSION, account=self._ledger_owner)
+                                       version=_AbyssLedger.VERSION)
         self._ledger_fresh = False
         if not (data and isinstance(data.get('monsters'), dict)):
             self._ledger = _AbyssLedger()
@@ -1474,11 +1466,11 @@ class AbyssShadowsTask(BaseBattleTask):
                       f"{'直接进入回打/帮打' if data.get('p1_done') else '继续打一轮'}")
 
     def _ledger_save(self):
-        """账本落盘（按日状态文件单源：原子写，盖同日同角色戳）；失败只告警（本次运行
+        """账本落盘（按日状态文件单源：原子写，盖同日戳）；失败只告警（本次运行
         继续按内存账本执行）。"""
         try:
             self.save_day_state(self.day_state_path('abyss_ledger.json'), self._ledger.data,
-                                self._ledger_day, account=self._ledger_owner)
+                                self._ledger_day)
         except Exception as e:
             self.log_warning(f"写入狭间账本失败，本次运行继续按内存账本执行: {e}")
 

@@ -1,8 +1,8 @@
 """按日状态文件 Mixin（DailyStateMixin）：任务把「今天进行到哪」落盘，崩溃/停止重启后续算。
 
 记录存 <配置目录>/<文件名> 的 JSON，隔日自动失效（0 点换日，游戏日口径同 DailyCapMixin._game_day）。
-多开隔离靠配置目录按实例分（configs / configs/instance_N，多开助手一实例一进程）；同实例换号
-等更细的身份由调用方以 owner 字段区分，读盘时逐一相符才算有效存档。
+多开隔离靠配置目录按实例分（configs / configs/instance_N，多开助手一实例一进程）；调用方
+自己的戳（如存档结构版本）以 stamp 字段带上，读盘时逐一相符才算有效存档。
 """
 import json
 import os
@@ -14,7 +14,7 @@ class DailyStateMixin:
     """按日状态文件能力（定位/读/写）。
 
     纯机制 Mixin（不声明配置）：寮突破当日失败名单、狭间暗域个人账本共用。
-    读盘宽容——文件缺失/损坏/隔日/身份不符一律视同没有存档（从空状态起步，不抛）；
+    读盘宽容——文件缺失/损坏/隔日/戳不符一律视同没有存档（从空状态起步，不抛）；
     写盘原子——先写临时文件再替换，崩溃/断电不留半截文件。
     """
 
@@ -25,21 +25,21 @@ class DailyStateMixin:
         return os.path.join(Config.config_folder, name)
 
     @staticmethod
-    def load_day_state(path, day, **owner):
-        """读当日状态：存档的 day 等于 day 且 owner 各字段逐一相符才返回其 dict，否则 None。"""
+    def load_day_state(path, day, **stamp):
+        """读当日状态：存档的 day 等于 day 且 stamp 各字段逐一相符才返回其 dict，否则 None。"""
         try:
             data = read_json_file(path)        # 缺失/JSON 损坏 → None
         except Exception:
             return None                        # 读不了的文件（被占用/非文本）同按缺失处理
         if (isinstance(data, dict) and data.get('day') == day
-                and all(data.get(k) == v for k, v in owner.items())):
+                and all(data.get(k) == v for k, v in stamp.items())):
             return data
         return None
 
     @staticmethod
-    def save_day_state(path, data, day, **owner):
-        """当日状态原子落盘，盖上 day 与 owner 戳；异常交调用方记告警。"""
-        data = dict(data, day=day, **owner)
+    def save_day_state(path, data, day, **stamp):
+        """当日状态原子落盘，盖上 day 与 stamp；异常交调用方记告警。"""
+        data = dict(data, day=day, **stamp)
         ensure_dir_for_file(path)
         tmp = f'{path}.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:

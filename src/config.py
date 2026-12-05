@@ -5,6 +5,8 @@ import sys
 import numpy as np
 from ok import ConfigOption
 
+from src.instances import config_folder as _instance_config_folder
+from src.instances import load_instance_name, window_title
 from src.tasks.VerifyTasks import VERIFY_CLASSES
 
 logger = logging.getLogger(__name__)
@@ -28,11 +30,9 @@ def _get_instance_id():
 
 
 _instance_id = _get_instance_id()
-_instance_suffix = f"/instance_{_instance_id}" if _instance_id > 1 else ""
-
-character_config = ConfigOption('角色信息', {
-    '角色': '',
-}, description='当前控制哪个角色，所有任务共用。设置一次即可。')
+# 窗口标题用的实例名，启动时读定（configs/instance.json，见 src/instances.py）；
+# 运行中改名由多开助手即时改写 gui_title
+_instance_name = load_instance_name(_instance_id)
 
 # 协助悬赏封印邀请弹窗（好友邀请协战）的处理方式：探索图/突破页等任意挂机页面都可能
 # 弹出，按任务各自声明会出现配置多真源与漏配，收为全局设置一次，所有任务共用
@@ -69,9 +69,9 @@ config = {
     'custom_tasks': True,  # 允许创建和编辑自定义任务
     'debug': False,
     'use_gui': True,
-    'config_folder': f'configs{_instance_suffix}',  # 多开时各自使用 configs/instance_N
+    'config_folder': _instance_config_folder(_instance_id),  # 多开时各自使用 configs/instance_N
     'instance_id': _instance_id,  # 多开实例编号，用于日志等分目录
-    'global_configs': [character_config, coop_invite_config],
+    'global_configs': [coop_invite_config],
     # 'screenshot_processor': make_bottom_right_black,  # 需要遮挡右下角 UID 时启用
     'gui_icon': 'icons/icon.png',
     'wait_until_before_delay': 0,
@@ -121,7 +121,7 @@ config = {
     'custom_tabs': [['src.ui.MyTab', 'MyTab'], ['src.ui.ScheduleTab', 'ScheduleTab'],
                     ['src.ui.BatchTab', 'BatchTab'], ['src.ui.BackupTab', 'BackupTab'],
                     ['src.ui.UpdateTab', 'UpdateTab']],
-    'gui_title': f'ok-Onmyoji #{_instance_id}',
+    'gui_title': window_title(_instance_name),
     'template_matching': {
         'coco_feature_json': os.path.join('assets', 'coco_annotations.json'),
         'default_horizontal_variance': 0.002,

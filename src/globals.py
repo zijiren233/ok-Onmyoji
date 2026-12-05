@@ -217,6 +217,42 @@ def migrate_packed_task_configs(configs_dir):
     return migrated
 
 
+# 已下线的全局配置文件（文件名 → 发布时的缺省内容）：全局「角色信息」随多开改为按名字
+# 管理一并下线（账本一窗口一份，不再按角色名区分）。只清从未改过的那一份；填过值的
+# 文件是使用者自己的数据，原样保留。
+_RETIRED_GLOBAL_CONFIGS = {
+    "角色信息.json": {"角色": ""},
+}
+
+
+def remove_retired_global_configs(configs_dir):
+    """删除已下线且从未改过的全局配置文件（configs 根与多开实例子目录都看）。
+
+    幂等：文件不在或内容被改过都原样跳过；读不了的文件跳过并记日志，不阻断启动。
+    返回删除的文件数。
+    """
+    removed = 0
+    if not os.path.isdir(configs_dir):
+        return 0
+    for folder, _dirs, files in os.walk(configs_dir):
+        for name in files:
+            if name not in _RETIRED_GLOBAL_CONFIGS:
+                continue
+            path = os.path.join(folder, name)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    untouched = json.load(f) == _RETIRED_GLOBAL_CONFIGS[name]
+                # 文件关掉再删：Windows 不许删除被占用的文件
+                if untouched:
+                    os.remove(path)
+                    removed += 1
+            except (OSError, ValueError) as e:
+                logger.warning(f"已下线配置清理失败（跳过）：{path}: {e}")
+    if removed:
+        logger.info(f"已下线的全局配置清理完成，共删除 {removed} 个文件")
+    return removed
+
+
 class Globals(QObject):
 
     def __init__(self, exit_event):

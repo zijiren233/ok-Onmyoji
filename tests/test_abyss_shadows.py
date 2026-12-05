@@ -975,13 +975,12 @@ class SharedSourceWiringTest(unittest.TestCase):
 
 @_requires_ok
 class LedgerTest(unittest.TestCase):
-    """个人账本：经基类按日状态文件单源落盘/读盘、同日同角色限定、名额与身份作废。"""
+    """个人账本：经基类按日状态文件单源落盘/读盘、同日限定、名额与身份作废。"""
 
-    def _ledger_task(self, folder, day, account):
-        """账本落盘走真实文件（临时目录）；游戏日与角色名由测试给定。"""
+    def _ledger_task(self, folder, day):
+        """账本落盘走真实文件（临时目录）；游戏日由测试给定。"""
         task = _fake_task()
         task.day_state_path = lambda name: os.path.join(folder, name)
-        task.get_global_config = lambda group: {'角色': account}
         task._game_day = lambda: day
         task._ledger_fresh = False
         task._ledger_save = lambda: AbyssShadowsTask._ledger_save(task)   # 撤掉夹具的「不落盘」桩
@@ -991,7 +990,7 @@ class LedgerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             today = date(2030, 1, 1).isoformat()          # 账本键：任意固定「今日」
             tomorrow = date(2030, 1, 2).isoformat()
-            task = self._ledger_task(d, today, '甲')
+            task = self._ledger_task(d, today)
             task._ledger_load()
             led = task._ledger                                   # 文件缺失=空账本
             self.assertTrue(led.fought('神龙暗域#1', 'elite', 312, reward=True))
@@ -1007,12 +1006,9 @@ class LedgerTest(unittest.TestCase):
             rec = again.monsters['神龙暗域#1']
             self.assertEqual((rec['fights'], _AbyssLedger.total(rec), rec['rw']), (2, 610, True))
             self.assertTrue(again.data['p1_done'])
-            other = self._ledger_task(d, tomorrow, '甲')
+            other = self._ledger_task(d, tomorrow)
             other._ledger_load()
             self.assertEqual(other._ledger.used('elite'), 0)   # 隔日失效
-            other = self._ledger_task(d, today, '乙')
-            other._ledger_load()
-            self.assertEqual(other._ledger.used('elite'), 0)   # 换号失效
             path = os.path.join(d, 'abyss_ledger.json')
             with open(path, 'w', encoding='utf-8') as f:
                 f.write('{bad')
@@ -1025,10 +1021,10 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(task._ledger.used('elite'), 0)    # 旧结构存档按无效处理
 
     def test_fresh_flag_starts_empty_even_with_valid_file(self):
-        """本任务刚开启活动=新一场：盘上有同日同角色的有效账本也不沿用，从空起步。"""
+        """本任务刚开启活动=新一场：盘上有当日的有效账本也不沿用，从空起步。"""
         with tempfile.TemporaryDirectory() as d:
             today = date(2030, 1, 1).isoformat()
-            task = self._ledger_task(d, today, '甲')
+            task = self._ledger_task(d, today)
             task._ledger_load()
             task._ledger.fought('神龙暗域#1', 'elite', 312, reward=True)
             task._ledger_save()

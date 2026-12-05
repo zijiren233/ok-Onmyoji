@@ -66,7 +66,7 @@ def _taps(task):
 
 @_requires_ok
 class DailyStateTest(unittest.TestCase):
-    """按日状态文件：同日同身份才有效、原子落盘、读盘宽容。"""
+    """按日状态文件：同日同戳才有效、原子落盘、读盘宽容。"""
 
     DAY = '2030-01-05'
 
@@ -75,14 +75,14 @@ class DailyStateTest(unittest.TestCase):
             path = os.path.join(d, 'nested', 'state.json')      # 子目录不存在：写盘时建
             self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY))
             data = {'names': ['甲寮'], 'count': 2}
-            DailyStateMixin.save_day_state(path, data, self.DAY, account='甲')
+            DailyStateMixin.save_day_state(path, data, self.DAY, version=1)
             self.assertEqual(data, {'names': ['甲寮'], 'count': 2})   # 不改调用方的 dict
             self.assertFalse(os.path.exists(path + '.tmp'))          # 原子写不留临时文件
-            loaded = DailyStateMixin.load_day_state(path, self.DAY, account='甲')
-            self.assertEqual(loaded, {'names': ['甲寮'], 'count': 2, 'day': self.DAY, 'account': '甲'})
+            loaded = DailyStateMixin.load_day_state(path, self.DAY, version=1)
+            self.assertEqual(loaded, {'names': ['甲寮'], 'count': 2, 'day': self.DAY, 'version': 1})
             self.assertIsNone(DailyStateMixin.load_day_state(path, '2030-01-06'))     # 隔日失效
-            self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY, account='乙'))
-            self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY, account='甲', kind='boss'))
+            self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY, version=2))   # 戳不符（结构版本变了）
+            self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY, version=1, kind='boss'))
 
     def test_unreadable_or_foreign_file_reads_as_empty(self):
         with tempfile.TemporaryDirectory() as d:

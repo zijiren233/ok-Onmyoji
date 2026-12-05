@@ -10,9 +10,13 @@ main.py（正常启动）与 main_debug.py（调试模式）共用这份装配�
   日志 → 诊断页复制路径 → 截图保留），顺序敏感：flow_patch 会在「流程」页签短路
   profile_patch 的页签钩子，调整顺序前先阅读 src/ui/flow_patch.py 与
   src/ui/profile_patch.py 中的说明。
+
+装配之前先过单实例守卫（guard_single_instance）：同一个多开实例只允许一个进程。
 """
+import ctypes
 import logging
 import os
+import sys
 import time
 
 import ok
@@ -20,6 +24,10 @@ from ok import get_path_relative_to_exe
 from src.config import config
 
 logger = logging.getLogger("ok")
+
+# 单实例守卫等上一进程退出的秒数：更新后的「重启生效」是先起新进程再退旧进程，
+# 新进程启动时旧的还在收尾，得给它放锁的时间
+INSTANCE_LOCK_WAIT = 30
 
 
 def install_log_filter():
@@ -144,12 +152,40 @@ def install_multi_window_devices():
     DeviceManager.update_pc_device = update_pc_device_per_window
 
 
+def _show_startup_message(title, text):
+    """启动早期还没有窗口可当父窗口：直接弹系统消息框（警告图标 + 置顶 + 抢前台）。"""
+    if sys.platform == 'win32':
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x30 | 0x1000 | 0x10000)
+    else:
+        print(text, file=sys.stderr)
+
+
+def guard_single_instance():
+    """同一个多开实例只跑一个进程：配置目录和游戏窗口都不能两个进程共用
+    （框架的单实例互斥在本应用里是关着的，多开全靠这里按实例各锁各的）。
+
+    锁被占着时先等上一进程退出（重启生效是先起新进程再退旧进程）；等不到说明这个
+    实例的窗口还开着——提示后退出，不带着同一份配置再开一个。"""
+    from src.instances import hold_instance_lock, load_instance_name, window_title
+    instance_id = config['instance_id']
+    if hold_instance_lock(instance_id, wait=INSTANCE_LOCK_WAIT):
+        return
+    name = load_instance_name(instance_id)
+    _show_startup_message(window_title(name), (
+        f'窗口「{name}」已经在运行了。\n\n'
+        '要多开，请到已打开窗口的「多开助手」里新建或打开别的窗口。\n'
+        '如果它其实已经关了，多半是进程没退干净：在任务管理器里结束残留的 '
+        'python / pythonw 进程后再试。'))
+    raise SystemExit(2)
+
+
 def install_config_migration():
-    """启动早期迁移任务配置文件里的旧版打包字符串键（详见 src/globals）。"""
-    from src.globals import migrate_packed_task_configs
+    """启动早期迁移任务配置文件里的旧版打包字符串键、清理已下线的全局配置（详见 src/globals）。"""
+    from src.globals import migrate_packed_task_configs, remove_retired_global_configs
     configs_dir = get_path_relative_to_exe(
         os.path.join(getattr(ok.Config, "config_folder", "configs")))
     migrate_packed_task_configs(configs_dir)
+    remove_retired_global_configs(configs_dir)
 
 
 # require_bg 校验灰名单（框架 capture_methods/interaction_methods 的类名，随框架升级需复核）：
@@ -232,6 +268,7 @@ def install_background_guard():
 
 def main(debug=False):
     """装配全部补丁并启动应用。debug=True 时开启框架调试模式。"""
+    guard_single_instance()
     install_log_filter()
     try:
         install_config_migration()

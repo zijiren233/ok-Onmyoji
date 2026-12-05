@@ -11,12 +11,15 @@
 - preserve_missing_task(combo, task) / parse_task_combo(text)：编辑行引用了已移除任务时
   以「{任务}（已移除）」占位保留，绝不静默落到第一项（改其他字段保存会静默篡改任务）；
 - sanitize_profile_default(name)：默认档案名清洗（任务名可含「、」等非法字符）；
-- prompt_name(parent, title, default)：名称输入弹窗，取消/空白返回 None。
+- prompt_name(parent, title, default, validator)：名称输入弹窗，取消/空白返回 None；
+  validator(文本) 返回 None 表示合法、否则返回原因——点「确定」时不合法不关框，原因
+  直接显示在输入框下面。
 """
 import re
 
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog
-from qfluentwidgets import LineEdit, MessageBoxBase
+from qfluentwidgets import CaptionLabel, LineEdit, MessageBoxBase, SubtitleLabel
 
 from src.task_profiles import profile_store
 
@@ -27,24 +30,43 @@ _NAME_KEEP_RE = re.compile(r"[^0-9A-Za-z \u4e00-\u9fff_\-()]")
 
 
 class _NamePrompt(MessageBoxBase):
-    """单行名称输入对话框。"""
+    """单行名称输入对话框。
 
-    def __init__(self, parent=None, title="", default=""):
+    标题要自己画：MessageBoxBase 是盖住父窗口的无边框弹窗，setWindowTitle 设的窗口
+    标题用户看不到——不画出来，弹出的就只有一个没有说明的输入框。
+    """
+
+    def __init__(self, parent=None, title="", default="", validator=None):
         super().__init__(parent)
         self.setWindowTitle(title)
+        self.validator = validator
         self.yesButton.setText("确定")
         self.cancelButton.setText("取消")
-        edit = LineEdit()
-        edit.setText(default)
-        self.viewLayout.addWidget(edit)
-        self.edit = edit
+        if title:
+            self.viewLayout.addWidget(SubtitleLabel(title))
+        self.edit = LineEdit()
+        self.edit.setText(default)
+        self.viewLayout.addWidget(self.edit)
+        self.error_label = CaptionLabel("")
+        self.error_label.setWordWrap(True)
+        self.error_label.setTextColor(QColor('#c42b1c'), QColor('#ff99a4'))
+        self.error_label.hide()
+        self.viewLayout.addWidget(self.error_label)
+
+    def validate(self):
+        """点「确定」时校验：不合法留在框里，把原因显示出来。"""
+        reason = self.validator(self.edit.text().strip()) if self.validator else None
+        self.error_label.setText(reason or "")
+        self.error_label.setVisible(bool(reason))
+        return not reason
 
 
-def prompt_name(parent, title, default=""):
-    """弹出名称输入；取消或空白返回 None。"""
-    dlg = _NamePrompt(parent, title, default)
-    if dlg.exec() == QDialog.Accepted and dlg.edit.text().strip():
-        return dlg.edit.text().strip()
+def prompt_name(parent, title, default="", validator=None):
+    """弹出名称输入；取消或空白返回 None。validator(文本) 返回 None 表示合法、否则返回
+    不合法的原因（点「确定」时不关框，原因显示在输入框下面）。"""
+    dlg = _NamePrompt(parent, title, default, validator)
+    if dlg.exec() == QDialog.Accepted:
+        return dlg.edit.text().strip() or None
     return None
 
 
