@@ -269,7 +269,10 @@ class TeamHubNavigator:
             return bool(self.ocr(match=re.compile(self.MATCH_BANNER_PATTERN),
                                  box=self.box_of_screen(*self.MATCH_BANNER_BOX)))
 
-        # 横幅出现窗口：先查房间（秒匹配竞态），横幅一直不出现按异常留证失败
+        # 横幅出现窗口：先查房间（秒匹配竞态）与「今日已打完」toast（角标识别失败
+        # 时的兜底，YoukaiCardMixin._attempts_toast_veto；御魂等未混入任务无此方法
+        # 自动跳过），横幅一直不出现按异常留证失败
+        _toast_veto = getattr(self, '_attempts_toast_veto', None)
         appear_deadline = time.time() + self.BANNER_APPEAR_WAIT
         while True:
             if _room():
@@ -277,6 +280,9 @@ class TeamHubNavigator:
                 return True
             if _banner():
                 break
+            if _toast_veto is not None and _toast_veto():
+                self.log_info('入场检查否决匹配（toast：今日次数已用完）')
+                return False
             if time.time() >= appear_deadline:
                 self.snapshot(f'自动匹配-横幅未出现{item}{sub_item or ""}')
                 self.log_warning('点击匹配后未见匹配横幅（页面可能异常）')
@@ -284,7 +290,7 @@ class TeamHubNavigator:
                 return self._cancel_match() if _banner() else False
             self.sleep(0.5)
 
-        # 主等待：房间信号=成功；横幅消失=给进房动画宽限；到点取消
+        # 主等待：房间信号=成功；横幅消失=给进房动画宽限；toast 兜底；到点取消
         deadline = time.time() + wait
         grace_at = None
         while True:
@@ -298,6 +304,9 @@ class TeamHubNavigator:
             elif time.time() >= grace_at:
                 self.snapshot(f'自动匹配-横幅消失且未进房{item}{sub_item or ""}')
                 self.log_warning('匹配横幅消失且未进入房间（匹配可能被服务端中断）')
+                return False
+            if _toast_veto is not None and _toast_veto():
+                self.log_info('入场检查否决匹配（toast：今日次数已用完）')
                 return False
             if time.time() >= deadline:
                 self.log_warning(f'匹配等待 {wait:g} 秒超时，取消匹配')

@@ -68,3 +68,22 @@ class YoukaiCardMixin:
             self._attempts_exhausted = True
             return True
         return False
+
+    # ── 「今日已打完」toast 兜底（角标识别失败时的第二道闸）──
+    # 14-47-49（大厅点匹配）/14-48-46（探索点卡）实拍：次数用完时点击会弹
+    # 「你还需要N小时M分钟才可以再次进入」——与「体力不足」同槽位的专属措辞，
+    # 中心 (0.501,0.331) 框 (0.325,0.308,0.677,0.353)，倒计时同样指向 0:00/12:00
+    ATTEMPTS_TOAST_RE = re.compile(r'才可以再次进入')
+    ATTEMPTS_TOAST_BOX = (0.30, 0.29, 0.70, 0.37)
+
+    def _attempts_toast_veto(self):
+        """toast 否决：命中专属措辞 → 置位标记返回 True（fail-open：读不到 False）。
+        auto_match 点匹配后的等待循环内调用（约 0.5s 节流），命中即快速失败，
+        不再空等匹配横幅超时。"""
+        hits = self.ocr(match=self.ATTEMPTS_TOAST_RE,
+                        box=self.box_of_screen(*self.ATTEMPTS_TOAST_BOX))
+        if not hits:
+            return False
+        self.log_warning(f"今日次数已用完（toast：{hits[0].name}）")
+        self._attempts_exhausted = True
+        return True

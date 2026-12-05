@@ -2,6 +2,8 @@ import re
 import time
 import random
 
+import numpy as np
+
 from ok import TaskDisabledException
 
 from src.tasks.BaseOmjTask import BaseOmjTask
@@ -15,6 +17,13 @@ class BaseBattleTask(BaseOmjTask):
     # 类属性默认 True（配置了加成的任务收尾一律尝试关闭）；确认关闭成功后置 False 去重。
     # 声明 Buff Enable 的任务族（BuffBattleTask 下游）在任务开头早开加成时也会置位。
     _buffs_may_be_on = True
+    # ── 竖向滚动条滑块识别（239-258 批次面板上中下实拍校准，2026-12）──
+    # 式神录预设列表：strip(0.806,0.826) track(0.15,0.62)——track 排除顶部「智能整理」
+    # 钮（0.08-0.095）与底部装饰亮区（0.66-0.825）；at-top ≤0.25 / at-bottom ≥0.80
+    # 阈值两侧余量实测均 ≥0.09。其他已实测面板几何（御魂页队伍预设 strip(0.714,0.734)
+    # track(0.20,0.66)、战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)）
+    # 见素材库 README 239 批次，后续按页接线
+    SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.15, 0.62)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -279,21 +288,20 @@ class BaseBattleTask(BaseOmjTask):
         target = scan_visible()
         if target is None:
             # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
-            # 否则位于当前视口上方的队伍永远扫不到。回滚以画面文本不再变化判到顶。
-            seen = page_texts()
-            for _ in range(max_pages):
-                swipe(scroll_down=False)
-                now = page_texts()
-                target = scan_visible()
-                if target is not None or now == seen:
-                    break
-                seen = now
+            # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top
+            # （文本判据连续两轮无变化才算到顶，防滑动未生效误判；预算放大防
+            # 预设特别多时旧 max_pages 轮数回不到顶，239 用户反馈）
+            self._swipe_list_to_top(
+                mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
+                page_texts=page_texts, stop=lambda: scan_visible() is not None,
+                max_rounds=max(max_pages * 2, 8))
+            target = scan_visible()
         if target is None:
-            for page in range(max_pages):
+            for page in range(max_pages * 2):
                 target = scan_visible()
                 if target is not None:
                     break
-                if page < max_pages - 1:         # 逐页下翻，停稳后再认
+                if page < max_pages * 2 - 1:      # 逐页下翻，停稳后再认；文本不变即到底
                     swipe(scroll_down=True)
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
@@ -336,6 +344,77 @@ class BaseBattleTask(BaseOmjTask):
         close_panel()
         return False
 
+    def _scrollbar_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1):
+        """竖向滚动条滑块位置比例（0=轨道顶，1=轨道底）；识别不出返回 None（fail-open）。
+
+        判据（239-258 批次三面板上中下实拍校准）：strip x 带内逐行取亮度中值，
+        在 track y 范围内找**最上连续亮段**（滑块亮于轨道底/面板底色）取其中心。
+        几何按面板实拍：式神录预设列表 strip(0.806,0.826) track(0.15,0.62)（track
+        排除顶部「智能整理」钮与底部装饰亮区）；御魂页队伍预设 strip(0.714,0.734)
+        track(0.20,0.66)；战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)
+        （track 排除右上静态挂饰）。at-top 阈 ≤0.25 / at-bottom 阈 ≥0.80 两侧余量
+        实测均 ≥0.09。"""
+        frame = getattr(self, 'frame', None)
+        if not isinstance(frame, np.ndarray):
+            return None   # 无像素帧（测试桩 FakeFrame 等）fail-open，退回文本判据
+        fh, fw = frame.shape[:2]
+        strip = frame[int(track_y0 * fh):int(track_y1 * fh),
+                      int(strip_x0 * fw):int(strip_x1 * fw)].astype(int)
+        if strip.size == 0:
+            return None
+        prof = np.median((strip[..., 0] + 2 * strip[..., 1] + strip[..., 2]) // 4, axis=1)
+        base = np.percentile(prof, 30)
+        hi = np.percentile(prof, 90)
+        on = prof > base + max(8, (hi - base) * 0.45)
+        start = None
+        for i, v in enumerate(on):
+            if v and start is None:
+                start = i
+            elif not v and start is not None:
+                break   # 最上亮段即滑块（track 范围已排除静态装饰）
+        if start is None:
+            return None
+        end = start
+        while end < len(on) and on[end]:
+            end += 1
+        if end - start < 5:
+            return None
+        center = (start + end) / 2 / len(on)
+        return float(min(1.0, max(0.0, center)))
+
+    def _swipe_list_to_top(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
+                           page_texts=None, stop=None, max_rounds=8):
+        """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
+
+        验收优先级：① scrollbar=(x0,x1,y0,y1) 提供且滑块可读——滑块中心比例
+        ≤0.25 即到顶（滚动条识别，239 批次实拍校准）；② 否则文本不变判据，且
+        **连续两轮**无变化才算到顶——单轮无变化可能是滑动未生效，旧口径单轮即停
+        会把停在列表中部的面板误判成顶（239 用户反馈「预设多时回不到顶漏扫」）。
+        stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
+        seen = page_texts() if page_texts is not None else None
+        stale = 0
+        for _ in range(max_rounds):
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
+            self.sleep(0.9)
+            if stop is not None and stop():
+                return True
+            if scrollbar is not None:
+                ratio = self._scrollbar_thumb_ratio(*scrollbar)
+                if ratio is not None:
+                    if ratio <= 0.25:
+                        return True
+                    continue    # 滑块可读且未到顶：继续滑（文本判据仅在滑块不可读时兜底）
+            if page_texts is not None:
+                now = page_texts()
+                if now == seen:
+                    stale += 1
+                    if stale >= 2:
+                        return True
+                else:
+                    stale = 0
+                    seen = now
+        return False
+
     def _locate_in_column(self, name, box, max_rounds=3):
         r"""在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
         误中「分组12」）；未命中先滚回列顶再逐屏下翻——面板/页签会记住上次滚动位置，
@@ -359,15 +438,11 @@ class BaseBattleTask(BaseOmjTask):
         hit = scan()
         if hit is not None:
             return hit
-        # 滚回列顶：手指下滑（视口向上），画面文字不再变化=已到顶
-        seen = texts()
-        for _ in range(max_rounds):
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
-            self.sleep(0.9)
-            now = texts()
-            if now == seen:
-                break
-            seen = now
+        # 滚回列顶：手指下滑（视口向上）；文本判据连续两轮无变化才算到顶
+        # （单轮无变化可能是滑动未生效，239 用户反馈「分组多时回不到顶漏扫」）
+        self._swipe_list_to_top(mid_x, y_near_top, y_near_bottom,
+                                page_texts=texts, stop=lambda: scan() is not None,
+                                max_rounds=max(max_rounds * 2, 6))
         # 逐屏下翻扫描（手指上滑=视口向下），到底仍无返回 None
         for _ in range(max_rounds + 1):
             hit = scan()
@@ -436,13 +511,19 @@ class BaseBattleTask(BaseOmjTask):
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
+        def page_names():
+            return tuple(b.name for b in (self.ocr(box=name_box) or []))
+
         def search_current_view():
-            # 下滑回到列表顶部，待滚动惯性停止后再 OCR
-            for _ in range(2):
-                self._swipe(0.59, 0.30, 0.59, 0.74, 0.4)
-                self.sleep(random.uniform(0.9, 1.2))
+            # 下滑回到列表顶部：滚动条验收（239 批次实拍 strip/track），读不出退回
+            # 文本不变判据（连续两轮）；预算 8 次防「预设特别多回不到顶漏扫」
+            self._swipe_list_to_top(
+                0.59, 0.30, 0.74, scrollbar=self.SHIKIGAMI_PRESET_SCROLLBAR,
+                page_texts=page_names,
+                stop=lambda: next(((b) for b in (self.ocr(box=name_box) or [])
+                                   if rx.search(b.name.strip())), None) is not None)
             last = None
-            for _ in range(5):
+            for _ in range(12):
                 boxes = self.ocr(box=name_box) or []
                 for b in boxes:
                     if rx.search(b.name.strip()):
@@ -451,6 +532,10 @@ class BaseBattleTask(BaseOmjTask):
                 if names == last:
                     return None
                 last = names
+                # 滑块到低（比例 ≥0.80）即到底，不再翻页（预设特别多时旧 5 页上限漏底部）
+                ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
+                if ratio is not None and ratio >= 0.80:
+                    return None
                 # 上滑向后翻页，等待列表停稳
                 self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)
                 self.sleep(random.uniform(1.0, 1.4))

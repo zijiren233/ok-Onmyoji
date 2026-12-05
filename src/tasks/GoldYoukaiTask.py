@@ -84,4 +84,4 @@ class GoldYoukaiTask(BaseYoukaiTask):
         self.default_config["AttackNumber"] = 2
         self.config_description["AttackNumber"] = ("挑战次数：金币妖怪副本次数储存上限 2 次，每日 0:00 和 "
                                                    "12:00 各恢复 1 次（官方介绍口径），默认打满 2 次；"
-                                                   "0 或留空表示不限次数（超出无收益，不推荐）")
+                                                   "0 或留空表示不限（超出上限游戏不允许进入，脚本会自动检测并停止）")
