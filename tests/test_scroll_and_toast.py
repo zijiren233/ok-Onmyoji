@@ -1,6 +1,6 @@
 """滚动条滑块识别、列表回顶 helper 与「今日已打完」toast 兜底单测。
 
-不启动窗口、不连接游戏：滑块判定用合成帧复现 239-258 批次实测几何
+不启动窗口、不连接游戏：滑块判定用合成帧复现 批次实测几何
 （式神录预设列表/御魂页面板/战斗准备面板的 strip/track 三态），
 toast 用实测文案与槽位，断言：
 - _scrollbar_thumb_ratio：滑块在轨道上/中/下的比例判定与阈值余量，无滑块 None；
@@ -62,7 +62,7 @@ def _frame_with_thumb(strip_x0, strip_x1, thumb_y0, thumb_y1):
 
 
 LIST_BOX = (0.40, 0.20, 0.70, 0.85)      # 行区：右缘 0.70（滑块带 = 0.705~0.855）
-THUMB_STRIP = (0.714, 0.734)             # 御魂页面板实测滑块条（243-245 批次）
+THUMB_STRIP = (0.714, 0.734)             # 御魂页面板实测滑块条（批次）
 ICON_COL = (0.74, 0.79)                  # 行尾图标列（多段亮块，应在检测中被淘汰）
 
 
@@ -87,7 +87,7 @@ def _panel_frame(thumb_y0, thumb_y1, rows_shift=0.0):
 
 @_requires_ok
 class ScrollbarThumbRatioTest(unittest.TestCase):
-    """滑块比例判定：合成帧复现三面板实测几何（审计量测 239-258 批次）。"""
+    """滑块比例判定：合成帧复现三面板实测几何（审计量测 批次）。"""
 
     def _ratio(self, frame, geom):
         t = _make_task(GoldYoukaiTask)
@@ -347,7 +347,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
 
     def test_riding_band_finds_hex_thumb(self):
         """跨骑带：六边形滑块紧贴/跨骑行区右缘（地域鬼王页 0.883-0.897 vs 右缘
-        0.90，247-255 实测）——带左扩 0.05 后命中；行区文字列（全高超限段）淘汰。"""
+        0.90，实测）——带左扩 0.05 后命中；行区文字列（全高超限段）淘汰。"""
         t = _make_task(GoldYoukaiTask)
         box = (0.55, 0.22, 0.90, 0.84)        # 地域鬼王行区右缘 0.90
 

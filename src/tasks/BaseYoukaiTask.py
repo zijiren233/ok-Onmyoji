@@ -26,7 +26,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
     # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""
     # 组队大厅左列目标项名（金币/经验妖怪无御魂式层选二级列——选中态右上是详情卡
-    # 「经验妖怪+等级+加入」，189 实测；选中标题 y 0.214 与御魂/觉醒同位）
+    # 「经验妖怪+等级+加入」，实测；选中标题 y 0.214 与御魂/觉醒同位）
     HUB_ITEM: str = ""
     # 运行小结标题：子类可覆盖
     SUMMARY_TITLE = "妖气小结"
@@ -215,7 +215,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 if getattr(self, '_attempts_exhausted', False):
                     self._attempts_exhausted = False
                     # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）；
-                    # 统一落点回主页（审计 A-F7：与匹配路收尾口径一致）
+                    # 统一落点回主页（与匹配路收尾口径一致）
                     self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
                     self.Back_Home()
                     return True
@@ -276,7 +276,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 if getattr(self, '_attempts_exhausted', False):
                     self._attempts_exhausted = False
                     # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）；
-                    # 统一落点回主页（审计 A-F7：与匹配路收尾口径一致）
+                    # 统一落点回主页（与匹配路收尾口径一致）
                     self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
                     self.Back_Home()
                     return True

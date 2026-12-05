@@ -184,7 +184,7 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         t.calls = []
         t._is_weekend = lambda: weekend   # 实例属性遮蔽 staticmethod（测试缝）
         t.in_home_and_back = lambda: t.calls.append('home') or True
-        t.Back_Home = lambda: t.calls.append('back') or True   # 建队路否决收工落点（审计 A-F7）
+        t.Back_Home = lambda: t.calls.append('back') or True   # 建队路否决收工落点
         t.open_buff = lambda selected: t.calls.append('buff') or False
         return t
 
@@ -234,7 +234,7 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         t.dungeon_page = fake_dungeon
         self.assertTrue(t._run_impl())
         self.assertFalse(t._attempts_exhausted)
-        self.assertIn('back', t.calls)   # 统一落点回主页（审计 A-F7）
+        self.assertIn('back', t.calls)   # 统一落点回主页
 
     def test_matched_hook_rotation_and_veto(self):
         """匹配路合并钩子：轮换开启→先轮换再角标；轮换关闭→只角标复核。"""
@@ -257,7 +257,7 @@ class SekijiWeekendEntryTest(unittest.TestCase):
 
 @_requires_ok
 class StaminaQuitBranchTest(unittest.TestCase):
-    """三循环体力收工分支（审计 E-F3：定版口径此前无测试锚点）。"""
+    """三循环体力收工分支（定版口径此前无测试锚点）。"""
 
     def test_matched_room_stamina_quit(self):
         """石距/年兽共享匹配循环：体力窗内收工，不再匹配进房。"""
@@ -397,7 +397,7 @@ class MatchedBadgeVetoTest(unittest.TestCase):
 
 @_requires_ok
 class CancelMatchAndRotationTest(unittest.TestCase):
-    """组件编排补盲（审计 E-F4/E-F5/E-F6）：取消匹配成功分支、轮换开关编排、
+    """组件编排补盲：取消匹配成功分支、轮换开关编排、
     石距建队失败留证。"""
 
     def _component_fake(self, cls):
@@ -411,7 +411,7 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         return t
 
     def test_cancel_match_success_with_confirm_dialog(self):
-        """点横幅 X → 容错确认弹窗命中并确认 → 横幅消失（审计 E-F4 成功分支）。"""
+        """点横幅 X → 容错确认弹窗命中并确认 → 横幅消失（成功分支）。"""
         t = self._component_fake(GoldYoukaiTask)
         t.add_text(0.401, 0.099, '前方约有0排队......')   # 匹配横幅副行（190）
         t.add_text(0.5, 0.65, '确定')                     # 确认弹窗按钮（MATCH_CONFIRM_BAND 内）
@@ -427,7 +427,7 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         self.assertNotIn('自动匹配-取消后横幅仍在', t.snapshots)
 
     def test_toggle_rotation_already_on_no_click(self):
-        """已开启 → 不点按钮直接返回（审计 E-F5 编排段一）。"""
+        """已开启 → 不点按钮直接返回（编排段一）。"""
         stub = type('StubExecutor', (), {'scene': None})()
         t = SekijiTask(stub, None)
         t.config = dict(t.default_config)
@@ -469,13 +469,13 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         self.assertIn('不影响流程继续', warns[0][0])
 
     def test_sekiji_create_team_missing_button_snapshots(self):
-        """大厅无「创建队伍」钮 → 留证 False（审计 E-F6 失败分支）。"""
+        """大厅无「创建队伍」钮 → 留证 False（失败分支）。"""
         t = self._component_fake(SekijiTask)
         self.assertFalse(t.create_team('石距'))
         self.assertIn('石距大厅-找不到创建队伍按钮', t.snapshots)
 
     def test_matched_loop_round_fail_room_gone_direct_false(self):
-        """单场失败且房间已散：不经退房确认直接 False（审计 E-F9①）。"""
+        """单场失败且房间已散：不经退房确认直接 False。"""
         t = _make_task(NianBeastTask, AttackNumber=1)
         t.trigger_count = 0
         t._lock_team = lambda: None
@@ -490,7 +490,7 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         self.assertEqual(homes, [])              # 直接失败收场，不做收尾回主页
 
     def test_youkai_matched_loop_settle_timeout_false(self):
-        """匹配路结算等待超时 → 任务 False（审计 E-F9③）。"""
+        """匹配路结算等待超时 → 任务 False。"""
         t = _make_task(GoldYoukaiTask, UserStatus='自动匹配', AttackNumber=1)
         t.add_text(0.06, 0.93, '预设')           # 开打信号常驻
         t._hub_match_room = lambda: True
@@ -498,7 +498,7 @@ class CancelMatchAndRotationTest(unittest.TestCase):
         self.assertFalse(t._matched_battle_loop())
 
     def test_hub_room_open_hub_fail_no_select(self):
-        """进大厅失败即 False，不触目标选择（审计 E-F9④）。"""
+        """进大厅失败即 False，不触目标选择。"""
         t = _make_task(GoldYoukaiTask)
         t.count = 1
         t.open_hub = lambda: False

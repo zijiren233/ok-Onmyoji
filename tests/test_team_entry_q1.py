@@ -131,15 +131,15 @@ class EntryConfigRemovedTest(unittest.TestCase):
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配', '队员', '单人'])
 
     def test_awake_identity_no_match(self):
-        """觉醒身份锁定：仅 队长/队员/单人（大厅无匹配按钮 165 实测），防误加自动匹配回归；
-        描述覆写为本任务口径，不带基类共享描述的匹配注记（审计 E-F10/E-F9）。"""
+        """觉醒身份锁定：仅 队长/队员/单人（大厅无匹配按钮，实测），防误加自动匹配回归；
+        描述覆写为本任务口径，不带基类共享描述的匹配注记。"""
         t = _make_task(AwakeTask)
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '队员', '单人'])
         self.assertEqual(t.default_config.get('UserStatus'), '队长')
         self.assertIn('觉醒大厅无匹配入口', t.config_description['UserStatus'])
 
     def test_removed_keys_in_startup_migration(self):
-        """Team Entry/Team Mode 进启动迁移清单：旧档案 JSON 加载即剥除（审计 F-F2）。"""
+        """Team Entry/Team Mode 进启动迁移清单：旧档案 JSON 加载即剥除。"""
         from src.globals import _REMOVED_CONFIG_KEYS, _migrate_task_config
         self.assertIn('Team Entry', _REMOVED_CONFIG_KEYS)
         self.assertIn('Team Mode', _REMOVED_CONFIG_KEYS)
@@ -302,7 +302,7 @@ class AwakeIdentityTest(unittest.TestCase):
         t, calls = self._hub_task(awake='火')
         self.assertTrue(t.dungeon_page())
         self.assertTrue(t._hub_room_ready)
-        self.assertIn(('觉醒业火轮', '拾层'), calls)  # 165 实测左列项+层列二级
+        self.assertIn(('觉醒业火轮', '拾层'), calls)  # 实测左列项+层列二级
         self.assertIn('create_team', calls)
         t2, calls2 = self._hub_task(awake='风', layer='壹层')
         self.assertTrue(t2.dungeon_page())
@@ -437,7 +437,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         frame[int(y1 * 1080):int(y2 * 1080), int(x1 * 1920):int(x2 * 1920)] = (255, 40, 20)  # BGR 蓝勾
         t.frame = frame
         t.add_text(0.499, 0.254, '创建队伍')
-        t.add_text(0.424, 0.593, '不公开（仅邀请）')  # 无 ✅ 前缀（163 实测）
+        t.add_text(0.424, 0.593, '不公开（仅邀请）')  # 无 ✅ 前缀（实测）
         t.add_text(0.533, 0.714, '创建')
 
         def on_click(kind, key):

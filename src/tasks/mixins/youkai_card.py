@@ -30,12 +30,12 @@ class YoukaiCardMixin:
     """
 
     # ── 大厅左列倒计时角标（零次态实测）──
-    # 左玩法列单源 TeamHubNavigator.LEFT_COL_BOX（审计 C-F4：0.29/0.30 双框在全部
+    # 左玩法列单源 TeamHubNavigator.LEFT_COL_BOX（0.29/0.30 双框在全部
     # 素材命中集相同——左列字形 ≤0.275、右面板 ≥0.305，两值都落在空带，单源防漂移）
     HUB_LEFT_COL_BOX = TeamHubNavigator.LEFT_COL_BOX
     COOLDOWN_BADGE_RE = re.compile(r'\d{1,2}时\d{1,2}分')   # 角标「10时2分」
-    # 角标相对项名中心的 y 偏移带（237 实测角标 y 跨 0.417-0.453、中心 delta 0.0357；
-    # 带 [cy-0.056, cy-0.016] 两侧余量各 ~0.020 对准实测中心——审计 A-F3 收紧 0.018 旧值
+    # 角标相对项名中心的 y 偏移带（实测角标 y 跨 0.417-0.453、中心 delta 0.0357；
+    # 带 [cy-0.056, cy-0.016] 两侧余量各 ~0.020 对准实测中心——审计收紧 0.018 旧值
     # 下缘与角标字形底边相切；项距 0.102，邻项角标 -0.136 不入带）
     COOLDOWN_BADGE_BAND = (0.056, 0.016)
 

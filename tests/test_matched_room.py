@@ -113,7 +113,7 @@ class MatchedRoomBattleTest(unittest.TestCase):
         self.assertGreaterEqual(t.change_auto_calls, 1)
 
     def test_round_leader_clicks_challenge(self):
-        """队长位：房间右下「挑战」点中（193 实测位）+ 准备页置位，链路标记成立。"""
+        """队长位：房间右下「挑战」点中（实测位）+ 准备页置位，链路标记成立。"""
         t = self._room_task(in_room=True)
         t.features.append((0.93, 0.83, "Challenge_Featrue"))  # ROOM_CHALLENGE_BOX 内
         t.add_text(0.9, 0.8, "准备")

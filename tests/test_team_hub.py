@@ -85,7 +85,7 @@ class FakePrimitives:
         if isinstance(match, str):
             # 真实框架对 str match 是全等语义（ok/feature/Box.py find_boxes_by_name，
             # 且**不去空白**）；子串/模式搜索必须传 re.compile——桩保持同一口径防假
-            # 阳性（已知轻微漂移，审计 E-F7：此处 strip 比真实宽松，植入带空格文本+
+            # 阳性（已知轻微漂移：此处 strip 比真实宽松，植入带空格文本+
             # str match 会假绿；排序纯按 y，真实为行内相交先比 x 的行列序——现行
             # 消费（hits[0] 单列/正则拼接）不受影响）
             out = [FakeBox(cx, cy, text) for cx, cy, text in self.texts
@@ -132,7 +132,7 @@ class FakePrimitives:
 
     def ocr_and_click(self, match, sleep=0.5, time_out=6, box=None, **kw):
         if isinstance(match, re.Pattern):
-            # 保真约束（审计 E-F1）：直传 re.Pattern 曾被本桩宽容放行，掩蔽了生产
+            # 保真约束：直传 re.Pattern 曾被本桩宽容放行，掩蔽了生产
             # TypeError（石距「45 创建」）——统一列表形态，Pattern 传参显式炸出
             raise AssertionError('ocr_and_click 只收 str/list[str]，不得直传 re.Pattern')
         pattern = '|'.join(match) if isinstance(match, (list, tuple)) else match
@@ -199,7 +199,7 @@ def _hub_page_state(task):
         (0.2, 0.725, '觉醒天雷鼓'),
         (0.2, 0.827, '御魂'),
         (0.837, 0.868, '创建队伍'),
-        (0.41, 0.214, '全部'),  # 标题（158/164-167 实测选中标题位）
+        (0.41, 0.214, '全部'),  # 标题（实测选中标题位）
     ]
 
 
@@ -224,7 +224,7 @@ class TeamHubSelectTargetTest(unittest.TestCase):
 
         def on_click(kind, key):
             if kind == 'box' and key == '御魂':
-                set_title(task, '御魂悲鸣')  # 158 实测：点御魂后标题=御魂悲鸣
+                set_title(task, '御魂悲鸣')  # 实测：点御魂后标题=御魂悲鸣
 
         task.on_click = on_click
         self.assertTrue(task.select_target('御魂'))
@@ -233,7 +233,7 @@ class TeamHubSelectTargetTest(unittest.TestCase):
     def test_first_click_only_collapses_other_submenu(self):
         """实测机制：别的项二级展开时首击只收起，复核失败后二击才选中。"""
         task = self._task()
-        set_title(task, '觉醒业火轮拾层')  # 167 实测：收起态标题仍是旧目标
+        set_title(task, '觉醒业火轮拾层')  # 实测：收起态标题仍是旧目标
         clicks = []
 
         def on_click(kind, key):
@@ -247,7 +247,7 @@ class TeamHubSelectTargetTest(unittest.TestCase):
         self.assertEqual(len(clicks), 2)
 
     def test_select_with_sub_and_glyph_variant(self):
-        """有二级项：点主项开二级列，再点子项；「虚无」繁体「虛无」（158/166 实测）可命中。"""
+        """有二级项：点主项开二级列，再点子项；「虚无」繁体「虛无」（实测）可命中。"""
         sub_column = [(0.4, 0.273, '捌层'), (0.4, 0.366, '玖层'), (0.4, 0.46, '拾层'),
                       (0.4, 0.552, '悲鸣'), (0.4, 0.648, '神罚'), (0.4, 0.74, '虛无')]
 
@@ -403,7 +403,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
     def _dialog_state(self, task, band='inherited'):
         if band == 'inherited':
             rows = [(0.317, 0.415, '御魂'), (0.499, 0.415, '悲鸣'),
-                    (0.644, 0.417, '1'), (0.721, 0.418, '60')]  # 159 实测
+                    (0.644, 0.417, '1'), (0.721, 0.418, '60')]  # 实测
         else:
             rows = [(0.27, 0.418, '探索'), (0.329, 0.417, '（困难'), (0.5, 0.416, '第一章'),
                     (0.644, 0.418, '1'), (0.721, 0.417, '60')]  # 156 默认值实测
@@ -441,8 +441,8 @@ class TeamHubCreateTeamTest(unittest.TestCase):
         self.assertTrue(any('弹窗未继承预选' in s for s in task.snapshots))
 
     def test_preselection_variant_tolerated(self):
-        """继承行读作繁体「虛无」（166 实测读法摆动）仍判继承——校验与 _target_confirmed
-        同口径（形近字变体正则），不再误点取消导致建队失败（审计 A-F1）。"""
+        """继承行读作繁体「虛无」（实测读法摆动）仍判继承——校验与 _target_confirmed
+        同口径（形近字变体正则），不再误点取消导致建队失败。"""
         task = _make_fake(TeamHubNavigator)
         task.add_text(0.837, 0.868, '创建队伍')
 

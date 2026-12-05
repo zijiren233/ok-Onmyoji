@@ -231,7 +231,7 @@ class SekijiTaskTest(unittest.TestCase):
         cap = 1 if datetime.datetime.now().weekday() >= 5 else 2
         self.assertEqual(t.default_config.get('AttackNumber'), cap)
         self.assertIn('储存上限', t.config_description['AttackNumber'])
-        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
+        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果）
         for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
             self.assertNotIn(key, t.default_config, key)
         # 邀请好友属于队长建队路：继承保留
@@ -257,7 +257,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t._hub_room_ready)
 
     def test_sekiji_create_dialog_two_column(self):
-        """石距大厅创建弹窗两列版式（227 实测）：无预选继承行/取消钮——蓝勾复核后
+        """石距大厅创建弹窗两列版式（实测）：无预选继承行/取消钮——蓝勾复核后
         直接点「45 创建」（体力数字与按钮文字合并成条，str 全等会失配，须正则子串）。"""
         from tests.test_team_hub import FakePrimitives
 
@@ -271,7 +271,7 @@ class SekijiTaskTest(unittest.TestCase):
         x1, y1, x2, y2 = t.SEKIJI_PRIVATE_CHECK_PATCH
         frame[int(y1 * 1080):int(y2 * 1080), int(x1 * 1920):int(x2 * 1920)] = (255, 40, 20)  # BGR 蓝勾
         t.frame = frame
-        t.add_text(0.685, 0.869, '创建队伍')   # 大厅创建队伍按钮（226 实测位）
+        t.add_text(0.685, 0.869, '创建队伍')   # 大厅创建队伍按钮（实测位）
 
         def on_click(kind, key):
             if kind == 'ocr' and key == '创建队伍':
@@ -397,12 +397,12 @@ class NianBeastTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('AttackNumber'), 2)
         self.assertIn('储存上限', t.config_description['AttackNumber'])
         # A 类预设御魂保留（房间内没有换队入口）；分组名恢复保留——式神录套御魂
-        # 经 _apply_preset_souls 消费它与队伍名配套定位分组（审计 E-F3）
+        # 经 _apply_preset_souls 消费它与队伍名配套定位分组
         self.assertIn('Preset Enable', t.default_config)
         self.assertIn('Team Name', t.default_config)
         self.assertIn('Group Name', t.default_config)
         self.assertIn('Group Name', t.config_description)
-        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
+        # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果）
         for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
             self.assertNotIn(key, t.default_config, key)
 

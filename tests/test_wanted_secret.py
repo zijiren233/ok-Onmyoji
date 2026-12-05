@@ -83,7 +83,7 @@ class ClusterClueRowsTest(unittest.TestCase):
         return task
 
     def test_rows_from_214_material(self):
-        """214 实测项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
+        """实测项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
         task = self._task(_rows_214_texts())
         rows, conclusive = task._parse_clue_rows()
         self.assertTrue(conclusive)
@@ -151,9 +151,9 @@ class SecretRecommendedBattleTest(unittest.TestCase):
               ready_stuck=False, challenge_left=None):
         """战斗链桩状态机：挑战→准备页（准备出现）→准备→战斗（准备消失）→
         结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。
-        post_challenge：点「挑战」后的落页（prep/dungeon/void，审计 D-F2 分支覆盖）；
-        ready_needs_two_clicks：首次点「准备」未生效需补点（审计 D-F2 补点路径）；
-        ready_stuck：「准备」点击始终无响应=准备页卡死（审计 C-F2 分支）；
+        post_challenge：点「挑战」后的落页（prep/dungeon/void 分支覆盖）；
+        ready_needs_two_clicks：首次点「准备」未生效需补点（补点路径）；
+        ready_stuck：「准备」点击始终无响应=准备页卡死分支；
         challenge_left：进副本后挑战钮 xN 剩余次数角标文本。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
@@ -174,7 +174,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
                 task.order.remove('补点')   # 新场次补点标记复位
             names = [t[2] for t in task.texts]
             if post_battle_landing == 'none':
-                pass   # 战后两页都不在（落点异常，审计 D-F1）
+                pass   # 战后两页都不在（落点异常）
             elif post_battle_landing == 'dungeon':
                 if '挑战' not in names:
                     task.texts.append((0.863, 0.820, '挑战'))
@@ -265,7 +265,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
     def test_final_landing_none_blind_clicks_prep_back(self):
         """战后落点异常（副本页/准备页都不在）：先补一拍准备页返回盲点再走兜底退出
-        （审计 D-F1），退出仍按非准备页口径。"""
+        ，退出仍按非准备页口径。"""
         task = self._task(post_battle_landing='none')
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
@@ -424,7 +424,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertIn(('秘闻队', '烽火寄情', '分组2'), task.apply_calls)
 
     def test_ready_needs_reclick_then_fights(self):
-        """首点「准备」未生效 → 补点一次成功：两准备点击、正常连打（审计 D-F2 补点路径）。"""
+        """首点「准备」未生效 → 补点一次成功：两准备点击、正常连打（补点路径）。"""
         task = self._task(ready_needs_two_clicks=True)
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
@@ -442,7 +442,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertTrue(any('未能进入战斗' in w for w in task.warnings))
 
     def test_void_transition_treated_as_in_battle(self):
-        """副本页/准备页都不在（加载转场）→ 按已进战交 Find_finish 接管不弃场（审计 A-F4）。"""
+        """副本页/准备页都不在（加载转场）→ 按已进战交 Find_finish 接管不弃场。"""
         task = self._task(post_challenge='void')
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
@@ -450,7 +450,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertTrue(any('按已进战处理' in m for m in task.infos))
 
     def test_ready_stuck_backs_off_and_exits(self):
-        """补点后「准备」仍在（准备页卡死）→ 退回副本页取消剩余场次并正常退出（审计 C-F2）。"""
+        """补点后「准备」仍在（准备页卡死）→ 退回副本页取消剩余场次并正常退出。"""
         task = self._task(ready_stuck=True)
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
@@ -526,7 +526,7 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
 
 @_requires_ok
 class ApplySoulsFromSecretPageTest(unittest.TestCase):
-    """副本页内式神录套御魂本体直测（D-F3）：式神录入口→预设页签→搜索/应用→返回复验。
+    """副本页内式神录套御魂本体直测：式神录入口→预设页签→搜索/应用→返回复验。
     桩的 str match 已对齐真实框架全等语义（test_team_hub.ocr）。"""
 
     def _task(self, preset_tab=True, team_found=True, back_lands_on_dungeon=True):
@@ -540,7 +540,7 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
         task.texts = [(0.863, 0.820, '挑战'), (0.920, 0.643, '式神录'),
                       (0.497, 0.110, '烽火寄情')]
         # Back 模板故意留在场：证明返回链不依赖模板命中（盲点+复验；离线复测模板在
-        # 式神录实可命中 0.937，审计 C 复测更正 C-F1）
+        # 式神录实可命中 0.937，审计复测更正）
         task.features = [(0.03, 0.04, 'Back')]
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True

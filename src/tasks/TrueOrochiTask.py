@@ -113,7 +113,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         self.config_type["BattleTime"] = {"min": 60, "max": 3600}
         # 真蛇换御魂走式神录预设：「分组名」保留与各 A 类任务一致——_apply_preset_souls
         # 统一消费该键与队伍名配套定位分组（留空=不切分组当前组直接找），
-        # 「无分组过滤」旧说有误（审计 E-F3）
+        # 「无分组过滤」旧说有误
         self.config_description.update({
             "BattleTime": "单场（十层连战）的超时时间：真蛇整场耗时较长，默认 1800 秒；"
                           "队伍强度高可调低，超时会按战斗超时结束任务",

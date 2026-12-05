@@ -4,7 +4,7 @@
   机会换式神）→ 准备页预设面板换式神（出战无提示直接关闭，只换式神）→ 点准备开战；
   第二场重新上锁走自动准备直进（定版流程）。
 - 未配队伍：保持原流程（首场即上锁，逐层直进，无准备页）。
-- 准备页/面板几何与悬赏秘闻同源（219/220 实测，BaseBattleTask.PREP_* 常量）。
+- 准备页/面板几何与悬赏秘闻同源（实测，BaseBattleTask.PREP_* 常量）。
 需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
@@ -151,7 +151,7 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertEqual(task.order, [])
 
     def test_ready_fail_back_on_layer_fails_task(self):
-        """点准备未进战且已回落层表页（未通关在场）→ 探针判未进战，失败收尾（D-F2）。"""
+        """点准备未进战且已回落层表页（未通关在场）→ 探针判未进战，失败收尾。"""
         task = self._task(after_panel='layer')
         res = task.secret_battle()
         self.assertFalse(res)
@@ -159,7 +159,7 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertEqual(task.order, ['panel'])
 
     def test_ready_stuck_backs_off_and_fails(self):
-        """补点后「准备」仍在（准备页卡死）→ 盲点左上箭头退层表页收尾，不按已进战硬等（审计 C-F2）。"""
+        """补点后「准备」仍在（准备页卡死）→ 盲点左上箭头退层表页收尾，不按已进战硬等。"""
         task = self._task()
         original_on_click = task.on_click
 
@@ -173,10 +173,10 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertEqual(task.battles, 0)
         self.assertEqual(task.order, ['panel'])
         self.assertIn(('rel', (0.035, 0.05)), task.clicks)   # PREP_BACK_RECT 盲点退回层表页
-        self.assertIn(('rel', (0.045, 0.063)), task.clicks)  # 失败收尾沿成功出口退层表页（审计 D-F6）
+        self.assertIn(('rel', (0.045, 0.063)), task.clicks)  # 失败收尾沿成功出口退层表页
 
     def test_ready_fail_void_treated_as_in_battle(self):
-        """点准备未进战且层表页也不在（加载转场）→ 按已进战交结算识别接管（A-F4 对称）。"""
+        """点准备未进战且层表页也不在（加载转场）→ 按已进战交结算识别接管（对称口径）。"""
         task = self._task(after_panel='layer', battles=1)
         # 改为转场态：面板关闭后既无准备也无未通关
         original_on_click = task.on_click

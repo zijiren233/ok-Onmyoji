@@ -164,13 +164,13 @@ class SecretTask(BaseBattleTask):
                 if not self.prep_panel_swap(team_name, str(self.config.get("Group Name") or "").strip()):
                     self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束秘闻竞速")
                     # 仍在准备页：盲点左上箭头退回层表页再收尾，别把 Back_Home 留在
-                    # 准备页死角（Back_Home 穿不透准备页，审计 C-F2）
+                    # 准备页死角（Back_Home 穿不透准备页）
                     self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                     return self._layer_table_fail_exit()
                 if not self.prep_enter_battle():
                     if self.ocr(match=re.compile('^准备$'),
                                 box=self.box_of_screen(*self.PREP_READY_BOX)):
-                        # 补点后「准备」仍在=准备页卡死：盲点箭头退层表页收尾（审计 C-F2）
+                        # 补点后「准备」仍在=准备页卡死：盲点箭头退层表页收尾
                         self.log_warning("点「准备」未进战斗且准备页未响应，退回层表页结束秘闻竞速")
                         self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                         return self._layer_table_fail_exit()
@@ -206,7 +206,7 @@ class SecretTask(BaseBattleTask):
             return False
 
     def _layer_table_fail_exit(self):
-        """失败收尾（审计 D-F6）：沿成功路径同款出口把现场带回主页——层表页左上
+        """失败收尾：沿成功路径同款出口把现场带回主页——层表页左上
         箭头退秘闻列表页 → Back_Home 点主页按钮——再返回 False。Back_Home 从层表页
         全链 MISS（无 Home_Button、Back 横幅模板不命中蓝箭头），不先退出的话下轮
         任务只能走重启恢复。退出本身失败不影响失败结论。"""

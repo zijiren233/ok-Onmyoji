@@ -112,7 +112,7 @@ class WantedQuestsTask(BaseBattleTask):
         t0 = time.time()
         try:
             self.in_home_and_back()
-            # 秘闻队伍御魂在进入秘闻副本后于页内式神录应用（218 实测同版式）；
+            # 秘闻队伍御魂在进入秘闻副本后于页内式神录应用（实测同版式）；
             # 没有神秘妖怪卡的悬赏不再白跑一趟式神录
             if not self.wanted_page():
                 self.log_warning("找不到悬赏封印页面")
@@ -167,7 +167,7 @@ class WantedQuestsTask(BaseBattleTask):
     _ROW_TYPE_RE = re.compile(r'^(?:式神碎片|秘闻|妖气|探索|勾玉)$')
     _QTY_RE = re.compile(r'数量[:：](\d+)')
     # 秘闻行内容如「烽火寄情·叁(数量:2)」：副本名 = 分隔符前缀，用于前往后的
-    # 副本页标题核对（214-217 实测标题与行名前缀一致，conf≥0.999）
+    # 副本页标题核对（实测标题与行名前缀一致，conf≥0.999）
     _LAYER_SEP_RE = re.compile(r'[·.．•]')
 
     def _parse_clue_rows(self):
@@ -243,7 +243,7 @@ class WantedQuestsTask(BaseBattleTask):
     # 秘闻副本页（实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
     # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮；
     # 右栏「式神录」入口 conf 1.0 @(0.920,0.643)（左邻「特典」x≈0.826 被框排除）。
-    # 准备页（219 实测，普通秘闻点「挑战」后落此，无锁定/自动准备——那是竞速秘闻
+    # 准备页（实测，普通秘闻点「挑战」后落此，无锁定/自动准备——那是竞速秘闻
     # 专属）：鼓形「准备」conf 0.999 @(0.918,0.815)，左下「预设/加成」为禁手区不碰；
     # 返回箭头盲点区用基类 PREP_BACK_RECT（准备页 Back 模板真 MISS 0.544，审计 C 复测）
     _SECRET_TITLE_BOX = (0.36, 0.07, 0.64, 0.15)
@@ -290,7 +290,7 @@ class WantedQuestsTask(BaseBattleTask):
         return name
 
     def _apply_souls_from_secret_page(self, team_name, dungeon, group_name=""):
-        """秘闻副本页内换御魂（218 实测：页内式神录与主页完全同版式，预设页签可应用）：
+        """秘闻副本页内换御魂（实测：页内式神录与主页完全同版式，预设页签可应用）：
         右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心（group_name
         可选先定位分组）→ 盲点左上箭头回副本页（以副本标题复验，必要时补点）。
         返回 True=已应用且回到副本页；False=应用失败（入口/页签/找不到分组或队伍，
@@ -305,7 +305,7 @@ class WantedQuestsTask(BaseBattleTask):
         found = self._preset_tab_apply_souls(team_name, group_name)
         if not found:
             # 应用失败（页签/分组/队伍，配置类问题失败即败）：仍要退回副本页交调用方
-            # 统一收尾——盲点箭头+副本标题复验两轮，与成功分支同口径（审计 D-F2）；
+            # 统一收尾——盲点箭头+副本标题复验两轮，与成功分支同口径；
             # 两轮都验不上也返回 False，调用方 _exit_secret_page 的 Back_Home 兜底恢复
             for _attempt, time_out in ((1, 4), (2, 3)):
                 self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
@@ -330,7 +330,7 @@ class WantedQuestsTask(BaseBattleTask):
         return None
 
     def _secret_recommended_battle(self, pick):
-        """秘闻推荐流程（214-220 实测）：
+        """秘闻推荐流程（实测）：
         场次=ceil(剩余/数量)，进副本后受挑战钮 xN 剩余次数角标封顶（x0=次数用尽
         跳过该卡）；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
         （副本页标题=行名分隔符前缀，作为进页判据）→ 进副本先在页内式神录套御魂
@@ -386,16 +386,16 @@ class WantedQuestsTask(BaseBattleTask):
             if left < runs:
                 self.log_info(f"秘闻挑战次数仅剩 {left}，本场计划 {runs}→{left} 场")
                 runs = left
-        # 进副本后在页内式神录套御魂（218 实测同版式）。每张秘闻卡进入时都重新应用
+        # 进副本后在页内式神录套御魂（实测同版式）。每张秘闻卡进入时都重新应用
         # 一次：碎片面板换队会覆盖御魂，重应用保证秘闻场次吃到的一定是秘闻队伍的
-        # 配置；出战式神则由每场准备页的预设面板换（220 实测只换式神）。
+        # 配置；出战式神则由每场准备页的预设面板换（实测只换式神）。
         # 开关关或秘闻队伍名空=不换队直接打
         if team_name := self._secret_preset_team():
             applied = self._apply_souls_from_secret_page(
                 team_name, dungeon, str(self.config.get("Secret Group Name") or "").strip())
             if applied is False:
                 self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
-                # 仍在副本页：先退出回列表再收尾，别把 Back_Home 留在副本页死角（审计 C-F2）
+                # 仍在副本页：先退出回列表再收尾，别把 Back_Home 留在副本页死角
                 self._exit_secret_page(False)
                 return False
             if applied is None:
@@ -421,14 +421,14 @@ class WantedQuestsTask(BaseBattleTask):
                 # 每场都在准备页换一次式神（面板记住上次位置，重选幂等；御魂已套不重套）
                 if self._stamina_recent():
                 # 「挑战」点击被体力弹窗挡下（门禁已关窗，未进准备页故「预设」入口不在）：
-                # 面板自然找不到，按体力收场而非任务失败（审计 A-F1）
+                # 面板自然找不到，按体力收场而非任务失败
                     self._stamina_quit("悬赏秘闻推荐")
                     if not self._exit_secret_page(True):
                         return False
                     return 'stamina'
                 self.log_warning("准备页「预设」面板换队失败（找不到队伍或面板未响应），结束悬赏封印")
                 # 仍在准备页：先点左上箭头退副本页再走 X 退出，别把 Back_Home 留在
-                # 准备页死角（Back_Home 穿不透准备页，审计 C-F2）
+                # 准备页死角（Back_Home 穿不透准备页）
                 self._exit_secret_page(True)
                 return False
             if not self.prep_enter_battle():
@@ -444,12 +444,12 @@ class WantedQuestsTask(BaseBattleTask):
                     break
                 if self.ocr(match=re.compile('^准备$'),
                             box=self.box_of_screen(*self.PREP_READY_BOX)):
-                    # 补点后「准备」仍在=准备页卡死：退回副本页取消剩余场次（审计 C-F2）
+                    # 补点后「准备」仍在=准备页卡死：退回副本页取消剩余场次
                     self.log_warning("点「准备」未进战斗且准备页未响应，退回副本页取消剩余场次",
                                      screenshot=True)
                     self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                     break
-                # 副本页/准备页都不在：多半是已开战的加载转场（审计 A-F4），按已进战
+                # 副本页/准备页都不在：多半是已开战的加载转场，按已进战
                 # 交 change_auto/Find_finish 接管，不弃场
                 self.log_info("准备页已过且副本页未见，按已进战处理")
             self.log_info(f"第 {i}/{runs} 场开打")
@@ -479,7 +479,7 @@ class WantedQuestsTask(BaseBattleTask):
         if landing is None:
             # 落点异常：先补一拍准备页返回盲点再走 X——若异常落点实为准备页（渲染
             # 死角读不出「准备」），跳过这拍会让 X 落空、Back_Home 穿不透准备页
-            # （审计 D-F1）；两页均安全（准备页→退副本页，副本页左上为纯场景 216 像素实证）
+            # ）；两页均安全（准备页→退副本页，副本页左上为纯场景像素实证）
             self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
             self.log_warning("战后未回到副本页/准备页，走兜底退出", screenshot=True)
         if not self._exit_secret_page(on_prep):
@@ -491,7 +491,7 @@ class WantedQuestsTask(BaseBattleTask):
         可能的确认弹窗（全游戏同版式，有「确定/确认」就点掉）→ 必落探索侧秘闻列表页
         （标题复验；该页左上有主页按钮，Home_Button 模板离线实测命中 0.958）→
         Back_Home 点主页按钮回主页 → wanted_page 重进悬赏封印。
-        on_prep=战后停在准备页：先盲点左上返回箭头（PREP_BACK_RECT，219 实测；
+        on_prep=战后停在准备页：先盲点左上返回箭头（PREP_BACK_RECT，实测；
         Back 模板在准备页实测 MISS）回副本页再走 X。
         标题验不上（落地异常）也走同一兜底链（Back_Home 从任何页面都能恢复）。
         返回 False=兜底也失败（调用方按失败收尾）。"""
@@ -572,7 +572,7 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _close_detail_or_back(self):
         """关闭目标详情回列表；连续点 X 未生效时走 Back_Home 重进兜底——详情页不关
-        就点下一张卡会误触「前往」列（审计 A-F3）。"""
+        就点下一张卡会误触「前往」列。"""
         if self.close_target_page():
             return True
         self.log_info("关闭详情未生效，走 Back_Home 重进兜底")

@@ -29,7 +29,7 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
     """年兽挂机：大厅选年兽 → 自动匹配 → 等进房 → 战斗循环。
 
     与御魂/石距流程的差异：
-    - 只有自动匹配一条组队路（187 实证创建队伍置灰，无法主动建队、无邀请环节）；
+    - 只有自动匹配一条组队路（实证创建队伍置灰，无法主动建队、无邀请环节）；
     - 战斗循环用匹配房间骨架（MatchedRoomBattleMixin）：等首个队友入房 → 点房间
       「挑战」（队长位）→ 等准备页/战斗界面 → 检测自动 → Find_finish 结算；
     - 「匹配等待上限」控制等横幅进房的超时（超时点横幅 X 取消，按失败收工）；
@@ -48,13 +48,13 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-年兽：只能「自动匹配」组队（187 实证创建队伍置灰，无法主动建队），匹配成功
+年兽：只能「自动匹配」组队（实证创建队伍置灰，无法主动建队），匹配成功
 自动进房开打；战斗循环复用组队骨架。
 ## 要点
 - 流程：组队大厅左列选「年兽」→ 点「自动匹配」→ 自动回主页等顶部匹配横幅（190）
   → 匹配成功自动进房；等待超时（「匹配等待上限」，默认 120 秒）自动点横幅 X
   取消收工。
-- 年兽无法主动创建队伍（187 实证创建按钮置灰），本任务也不含邀请好友环节；
+- 年兽无法主动创建队伍（实证创建按钮置灰），本任务也不含邀请好友环节；
   想和固定好友组队请由好友建房邀请你（队员跟随不在本任务覆盖范围）。
 - 房间内没有换队入口，预设御魂在任务开始时于式神录应用（失败即结束任务）。
 - 匹配进房后等首个队友入房（60 秒）再开打：队长位点「挑战」，成员位跟随队长
@@ -94,9 +94,9 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
                             "无法主动创建队伍")
         # 年兽只有匹配一条路：裁掉队伍角色与邀请相关配置；多人玩法 Humanize 恒禁用
         # （TEAM_SESSION=True，humanize_allowed 恒 False，「Humanize Enable」开关零效果
-        # 一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）。「分组名」保留：
+        # 一并裁掉——对齐 HuntTask/GateTask 口径）。「分组名」保留：
         # 式神录套御魂经 _apply_preset_souls 消费它与队伍名配套定位分组（留空=不切
-        # 分组在当前组直接找），「无消费者」旧说有误（审计 E-F3）
+        # 分组在当前组直接找），「无消费者」旧说有误
         self._drop_config_keys("UserStatus", "Friend 1", "Friend 2", "FindMode",
                                "Humanize Min", "Humanize Max", "Humanize Enable")
         self.default_config.update({
@@ -114,7 +114,7 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
                              "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
             # A 类口径：分组定位消费在式神录（BaseBattleTask._apply_preset_souls），
-            # 覆写基类 B 类「队伍预设分组名」措辞（审计 D-F5）
+            # 覆写基类 B 类「队伍预设分组名」措辞
             "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
                           "留空在当前分组里直接找",
         })

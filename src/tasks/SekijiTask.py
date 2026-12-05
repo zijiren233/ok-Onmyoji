@@ -36,7 +36,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     """石距（妖气首领）组队挂机：身份=队长（大厅建队邀请好友）/自动匹配（匹配路人）。
 
     与御魂/真蛇流程的差异通过类属性与钩子覆写表达：
-    - 身份（UserStatus）：队长=大厅左列选石距建队+邀请好友（186 实证创建可用，
+    - 身份（UserStatus）：队长=大厅左列选石距建队+邀请好友（实证创建可用，
       组队入口配置删除、建队一律走大厅）；自动匹配=底行「自动匹配」
       → 回主页等匹配横幅（190）→ 进房直接开打（无邀请）——匹配并入身份配置；
     - 自动轮换（Auto Rotation）：大厅石距页「自动轮换」开关（186/192），失败容忍；
@@ -50,7 +50,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     # 多人玩法（HumanizeMixin 口径）：休息/摸鱼/等待抖动一律不做——TEAM_SESSION=True
     # 时 humanize_allowed 恒 False（humanize.py:194）；UserStatus 仅 队长/自动匹配，
-    # 无「单人」选项本就不会被当单人放行（审计 B-F2 更正旧注）
+    # 无「单人」选项本就不会被当单人放行（推翻旧注）
     TEAM_SESSION = True
     # 创建队伍路等全部队友到位的单个等待上限（README 口径 60 秒；基类默认 30 偏短）
     TEAM_WAIT_TIMEOUT = 60
@@ -58,9 +58,9 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
     # ── 石距页面几何 ──
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
     ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0/blue 0.159 / 192 开
-                                                        # white 0.164/blue 0.280；愤怒的石距周末皮 228 实测
+                                                        # white 0.164/blue 0.280；愤怒的石距周末皮 实测
                                                         # 开启态 white 0.164/blue 0.278 同签名——跨皮余量坐实）
-    # ── 石距大厅创建弹窗（227 实测**两列版式**：队伍公开权限三选+等级，无预选继承行、
+    # ── 石距大厅创建弹窗（实测**两列版式**：队伍公开权限三选+等级，无预选继承行、
     #    无取消钮——与御魂三列 156/159 不同族，Navigator 通用链的继承校验不适用 →
     #    create_team 覆写）──
     SEKIJI_DLG_TITLE_BOX = (0.38, 0.21, 0.62, 0.30)          # 「创建队伍」@(0.499,0.253) conf 0.999
@@ -78,12 +78,12 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 变为「愤怒的石距」，脚本按子串匹配（石距 ⊂ 愤怒的石距）天然兼容，无需配置
 （实测）；周末消耗 45 体力、次数储存上限 1 次（官方口径）。
 ## 要点
-- 身份=队长（默认）：组队大厅左列选「石距」→ 点「创建队伍」（227 实测弹窗为
+- 身份=队长（默认）：组队大厅左列选「石距」→ 点「创建队伍」（实测弹窗为
   两列版式：权限三选+等级，无预选行无取消钮，蓝勾像素复核后直接创建）→
   邀请第一/第二个好友 → 全员到位开战循环（等不齐记缺席照常开战）；
   房间内没有换队入口，预设御魂在任务开始时于式神录应用（失败即结束任务）。
 - 身份=自动匹配：大厅选中石距 → 点「自动匹配」→ 自动回主页等顶部匹配横幅
-  （190；愤怒的石距横幅 229 实测同框）→ 匹配成功自动进房开打；等待超时
+  （石距与愤怒的石距横幅实测同框）→ 匹配成功自动进房开打；等待超时
   （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
 - 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
   0:00 和 12:00 各恢复 1 次（官方介绍），默认按当日玩法自动设置打满。
@@ -146,7 +146,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
         # 石距必须多人：单人/队员模式不可用，UserStatus 仅提供 队长/自动匹配（匹配并入
         # 身份）；分组名保留（式神录套御魂按其定位分组）；多人玩法 Humanize
         # 恒禁用（TEAM_SESSION=True 时 humanize_allowed 恒 False，「Humanize Enable」
-        # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径，审计 E-F2）
+        # 开关零效果一并裁掉——对齐 HuntTask/GateTask 口径）
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
         # 官方介绍口径（232/233）：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距
         # 副本（周六~周日）1 次，均每日 0:00 和 12:00 各恢复 1 次——默认按当日玩法自动设置
@@ -168,7 +168,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
                              "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
             # A 类口径：分组定位消费在式神录（BaseBattleTask._apply_preset_souls），
-            # 覆写基类 B 类「队伍预设分组名」措辞（审计 D-F5）
+            # 覆写基类 B 类「队伍预设分组名」措辞
             "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
                           "留空在当前分组里直接找",
         })
@@ -217,7 +217,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
             if getattr(self, '_attempts_exhausted', False):
                 self._attempts_exhausted = False
                 # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）；
-                # 统一落点回主页（审计 A-F7：与匹配路收尾口径一致）
+                # 统一落点回主页（与匹配路收尾口径一致）
                 self.log_warning("石距今日次数已用完，收工", notify=True)
                 self.Back_Home()
                 return True
@@ -267,7 +267,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     def create_team(self, item, sub_item=None):
         """石距大厅建队（周末项名=愤怒的石距，子串匹配天然兼容）。「创建队伍」弹窗为
-        **两列版式**（队伍公开权限三选+等级，无预选继承行、无取消钮——227 实测，推翻
+        **两列版式**（队伍公开权限三选+等级，无预选继承行、无取消钮——实测，推翻
         御魂三列 156/159 同族假设），故不走 Navigator 通用链的继承校验：蓝勾像素复核
         「不公开」后直接点「N 创建」→ 等「协战队伍」房间（193/224 同位实测）。
         任一步失败留证返回 False。"""
@@ -290,8 +290,8 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
                                            patch=self.SEKIJI_PRIVATE_CHECK_PATCH):
                 self.snapshot('石距大厅-权限设不上不公开')
                 return False
-        # 创建钮 OCR 读作「45 创建」（体力数字与按钮文字合并成一条，227 实测）：
-        # ocr_and_click 的 list 形参合成子串正则命中合并条目（审计 E-F1：曾直传
+        # 创建钮 OCR 读作「45 创建」（体力数字与按钮文字合并成一条，实测）：
+        # ocr_and_click 的 list 形参合成子串正则命中合并条目（曾直传
         # re.Pattern，仓库 helper 只特判 str/list，生产必 TypeError；列表是全仓统一形态）
         if not self.ocr_and_click(['创建'], box=self.box_of_screen(*self.SEKIJI_CREATE_BTN_BOX),
                                   time_out=4, after_sleep=1.5):

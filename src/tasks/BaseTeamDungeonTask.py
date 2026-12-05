@@ -355,7 +355,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
                                   findmode=self.config["FindMode"])
             if not ok:
                 # 邀请失败记缺席照常开战：不再整队失败，
-                # 空位开局游戏侧容忍（石距房间「+」空位可开战 193 实测）
+                # 空位开局游戏侧容忍（石距房间「+」空位可开战，实测）
                 self.log_warning(f"邀请好友「{friend}」失败，记缺席照常开战")
                 continue
         return True
