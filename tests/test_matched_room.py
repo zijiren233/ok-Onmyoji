@@ -170,6 +170,20 @@ class MatchedRoomBattleTest(unittest.TestCase):
         self.assertEqual(len(matches), 2)         # 重配一次（重配失败才收场）
         self.assertEqual(t.in_home_calls, 2)      # 两次重配尝试前各回主页一次
 
+    def test_badge_veto_consume_returns_pass(self):
+        """匹配被入场幂等否决（角标置位标记）：消费复位后按完成收工恒 PASS
+        （2026-12 幂等定版；无标记的匹配失败照旧 False，见阴性对照用例）。"""
+        t = self._room_task(in_room=False)
+        t.config["AttackNumber"] = 1
+
+        def fake_match():
+            t._attempts_exhausted = True
+            return False
+
+        self.assertTrue(t._matched_room_battle(match=fake_match))
+        self.assertFalse(t._attempts_exhausted)
+        self.assertEqual(t.in_home_calls, 1)      # 收尾统一回主页一次
+
     def test_owner_not_starting_exits_and_rematches(self):
         """房主不开打（单场失败且房间仍在）：退房确认+回主页后重新匹配（2026-12 定版）。"""
         t = self._room_task(in_room=True)

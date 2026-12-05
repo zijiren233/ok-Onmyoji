@@ -176,11 +176,17 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
                       random_click: bool = True, raise_if_not_found=False,
                       post_action=None) -> bool:
         """在指定区域 OCR 模糊匹配文字并点击，命中返回 True，否则返回 False。
-        match 可为 str 或 list[str]（合并为单个正则一次扫描）；random_click=True 时在识别框内随机点击。
+        match 可为 str / list[str]（合并为单个正则一次扫描）或 re.Pattern（直通——
+        审计 C-F1：石距「45 创建」合并读法曾直传 Pattern，旧实现只特判 str/list
+        会 TypeError 崩任务）；random_click=True 时在识别框内随机点击。
         raise_if_not_found=True 时未命中会透传框架异常；post_action 透传给内部 wait_ocr 做轮询节流。"""
-        if isinstance(match, str):
-            match = [match]
-        results = self.wait_ocr(match=re.compile('|'.join(match)), box=box, threshold=0.7,
+        if isinstance(match, re.Pattern):
+            pattern = match
+        else:
+            if isinstance(match, str):
+                match = [match]
+            pattern = re.compile('|'.join(match))
+        results = self.wait_ocr(match=pattern, box=box, threshold=0.7,
                                 time_out=time_out, raise_if_not_found=raise_if_not_found,
                                 post_action=post_action)
         if results:

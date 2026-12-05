@@ -58,7 +58,7 @@ class MatchedRoomBattleMixin:
                     # 匹配被入场幂等否决（大厅角标=今日已打完）：按完成收工
                     # （2026-12 定版收工恒 PASS 口径），标记消费复位
                     self._attempts_exhausted = False
-                    self.log_warning("今日次数已用完，匹配收工")
+                    self.log_warning("今日次数已用完，匹配收工", notify=True)
                     break
                 return False
             if not self._matched_round():

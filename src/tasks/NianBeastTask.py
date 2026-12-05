@@ -64,13 +64,15 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
   角标可见=今日已打完，按完成收工不空匹配（机制 237 实证；年兽卡形态无实拍，
   不做卡检）。
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
-  处理谁；匹配房间通常打完一场即散，打完自动回主页。
+  处理谁；匹配房间通常打完一场即散，散房自动回主页重新匹配，直至次数/时限兜底
+  （匹配连战循环，2026-12 定版）。
 - NEEDS LIVE：年兽匹配横幅/房间内部/准备页按钮均为同族框移植（御魂/石距/真蛇
   实测），首跑请留意日志与截图留证；年兽角标/卡形态无实拍（NEEDS LIVE）。"""
     FLOW_CHART = [
         ("start", "启动：日常-年兽"),
         ("step", "回主页 → 开加成 → 开启预设时式神录套御魂（失败 → return False）"),
         ("step", "底栏「组队」进大厅 → 左列选「年兽」"),
+        ("step", "选中后复核倒计时角标（可见=今日已打完 → 收工）"),
         ("step", "点「自动匹配」→ 自动回主页等匹配横幅（190 排队文案+项名标题）"),
         ("loop", "轮询（匹配等待上限，默认 120s）", [
             ("step", "「协战队伍」标题出现 → 进房成功"),
@@ -80,7 +82,8 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
         ("step", "等首个队友入房（60s）→ 点房间「挑战」（队长位）→ 等准备页/战斗界面",
          "成员位跟随队长开局；等不到（120s）→ 本轮按失败处理"),
         ("step", "检测自动 → Find_finish 等结算", "失败/超时 → return False"),
-        ("step", "打完回主页（房间已散 → 直接收工）"),
+        ("step", "打完散房 → 回主页重新匹配（匹配连战循环，次数/时限兜底）"),
+        ("step", "打满收工：回主页（恒按完成计）"),
         ("end", "结束"),
     ]
 
@@ -110,6 +113,10 @@ class NianBeastTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, B
             "Preset Enable": "预设御魂：任务开始时按「队伍名」于式神录应用御魂"
                              "（组队房间内没有换队入口，只套御魂不换出战式神），应用失败即结束任务",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
+            # A 类口径：分组定位消费在式神录（BaseBattleTask._apply_preset_souls），
+            # 覆写基类 B 类「队伍预设分组名」措辞（审计 D-F5）
+            "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
+                          "留空在当前分组里直接找",
         })
         self.config_type.update({
             "Match Wait": {"min": 30, "max": 600},

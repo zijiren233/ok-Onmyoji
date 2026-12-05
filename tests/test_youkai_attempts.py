@@ -295,6 +295,7 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         t.calls = []
         t._is_weekend = lambda: weekend   # 实例属性遮蔽 staticmethod（测试缝）
         t.in_home_and_back = lambda: t.calls.append('home') or True
+        t.Back_Home = lambda: t.calls.append('back') or True   # 建队路否决收工落点（审计 A-F7）
         t.open_buff = lambda selected: t.calls.append('buff') or False
         return t
 
@@ -380,6 +381,77 @@ class SekijiWeekendEntryTest(unittest.TestCase):
         t2._hub_badge_veto = lambda item: seq2.append(('veto', item)) or False
         t2._matched_selected_hook()
         self.assertEqual(seq2, [('veto', '石距')])
+
+
+@_requires_ok
+class EntryCheckNavTest(unittest.TestCase):
+    """_enter_youkai_card_page 全身回归（审计 E-F2：入口第一步此前零执行）。"""
+
+    def test_success_clicks_youkai_entry(self):
+        t = _make_task(GoldYoukaiTask)
+        t.into_explore = lambda: True
+        t.features.append((0.5, 0.9, 'Exploration_Youkai'))
+        self.assertTrue(t._enter_youkai_card_page())
+        self.assertIn(('feature', 'Exploration_Youkai'), t.clicks)
+
+    def test_explore_fail_returns_false(self):
+        t = _make_task(GoldYoukaiTask)
+        t.into_explore = lambda: False
+        t.features.append((0.5, 0.9, 'Exploration_Youkai'))   # 入口在也不该点到
+        self.assertFalse(t._enter_youkai_card_page())
+        self.assertEqual(t.clicks, [])
+
+    def test_entry_missing_returns_false(self):
+        """探索进了但底栏「妖气探索」特征不在 → False（fail-open 由调用方兜）。"""
+        t = _make_task(GoldYoukaiTask)
+        t.into_explore = lambda: True
+        self.assertFalse(t._enter_youkai_card_page())
+
+
+@_requires_ok
+class StaminaQuitBranchTest(unittest.TestCase):
+    """三循环体力收工分支（审计 E-F3：定版口径此前无测试锚点）。"""
+
+    def test_matched_room_stamina_quit(self):
+        """石距/年兽共享匹配循环：体力窗内收工，不再匹配进房。"""
+        t = _make_task(NianBeastTask, AttackNumber=0)
+        t.trigger_count = 0
+        t._lock_team = lambda: None
+        t._stamina_recent = lambda: True
+        t._still_in_room = lambda: False
+        t.in_home_and_back = lambda: True
+
+        def _no_match(*a, **k):
+            raise AssertionError('体力收工不得再匹配')
+
+        self.assertTrue(t._matched_room_battle(match=_no_match))
+
+    def test_youkai_matched_loop_stamina_quit(self):
+        t = _make_task(GoldYoukaiTask, UserStatus='自动匹配')
+        t._stamina_recent = lambda: True
+
+        def _no_room():
+            raise AssertionError('体力收工不得再匹配')
+
+        t._hub_match_room = _no_room
+        self.assertTrue(t._matched_battle_loop())
+        self.assertEqual(t.back_home_calls, 1)   # 退出可能仍在的陌生人房间
+
+    def test_leader_loop_stamina_quit(self):
+        t = _make_task(GoldYoukaiTask, AttackNumber=1)
+        t._stamina_recent = lambda: True
+
+        def _no_room():
+            raise AssertionError('体力收工不得再建队')
+
+        t._hub_room = _no_room
+        self.assertTrue(t._leader_battle_invite_loop())
+
+    def test_alone_loop_stamina_quit(self):
+        t = _make_task(ExperienceYoukaiTask, AttackNumber=1)
+        t._stamina_recent = lambda: True
+        t._hub_room = lambda: (_ for _ in ()).throw(AssertionError('体力收工不得再建队'))
+        self.assertTrue(t.Alone_battle())
 
 
 @_requires_ok
@@ -474,6 +546,121 @@ class MatchedBadgeVetoTest(unittest.TestCase):
         self.assertIsNotNone(hook)
         hook()                                  # 钩子复核角标（否决单源）
         self.assertEqual(veto_items, ['年兽'])
+
+
+@_requires_ok
+class CancelMatchAndRotationTest(unittest.TestCase):
+    """组件编排补盲（审计 E-F4/E-F5/E-F6）：取消匹配成功分支、轮换开关编排、
+    石距建队失败留证。"""
+
+    def _component_fake(self, cls):
+        stub = type('StubExecutor', (), {'scene': None})()
+        task_cls = type('CmpFake', (FakePrimitives, cls), {'frame': None})
+        t = task_cls.__new__(task_cls)
+        FakePrimitives.__init__(t)
+        cls.__init__(t, stub, None)
+        t.config = dict(t.default_config)
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        return t
+
+    def test_cancel_match_success_with_confirm_dialog(self):
+        """点横幅 X → 容错确认弹窗命中并确认 → 横幅消失（审计 E-F4 成功分支）。"""
+        t = self._component_fake(GoldYoukaiTask)
+        t.add_text(0.401, 0.099, '前方约有0排队......')   # 匹配横幅副行（190）
+        t.add_text(0.5, 0.65, '确定')                     # 确认弹窗按钮（MATCH_CONFIRM_BAND 内）
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '确定':
+                t.remove_text('前方约有0排队......')      # 确认后横幅消失
+
+        t.on_click = on_click
+        self.assertFalse(t._cancel_match())               # 取消语义=未进房 False
+        self.assertIn(('ocr', '确定'), t.clicks)          # 容错确认弹窗被点到
+        self.assertNotIn('前方约有0排队......', [x[2] for x in t.texts])
+        self.assertNotIn('自动匹配-取消后横幅仍在', t.snapshots)
+
+    def test_toggle_rotation_already_on_no_click(self):
+        """已开启 → 不点按钮直接返回（审计 E-F5 编排段一）。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = SekijiTask(stub, None)
+        t.config = dict(t.default_config)
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        clicks = []
+        t.ocr_and_click = lambda match, **k: clicks.append(match) or True
+        t._hub_rotation_on = lambda: True
+        self.assertTrue(t._toggle_hub_rotation())
+        self.assertEqual(clicks, [])
+
+    def test_toggle_rotation_click_then_confirmed(self):
+        """未开 → 点一次复核开启 → True。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = SekijiTask(stub, None)
+        t.config = dict(t.default_config)
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        clicks = []
+        t.ocr_and_click = lambda match, **k: clicks.append(match) or True
+        states = iter([False, True])
+        t._hub_rotation_on = lambda: next(states)
+        self.assertTrue(t._toggle_hub_rotation())
+        self.assertEqual(clicks, [['自动轮换']])
+
+    def test_toggle_rotation_click_but_still_off_warns_only(self):
+        """点了仍没开（未配置轮换式神）：只告警返回 False，流程不中断。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        t = SekijiTask(stub, None)
+        t.config = dict(t.default_config)
+        t.box_of_screen = lambda *a, **k: (0, 0, 1, 1)
+        clicks = []
+        t.ocr_and_click = lambda match, **k: clicks.append(match) or True
+        states = iter([False, False])
+        t._hub_rotation_on = lambda: next(states)
+        warns = []
+        t.log_warning = lambda *a, **k: warns.append(a)
+        self.assertFalse(t._toggle_hub_rotation())
+        self.assertEqual(clicks, [['自动轮换']])
+        self.assertEqual(len(warns), 1)
+        self.assertIn('不影响流程继续', warns[0][0])
+
+    def test_sekiji_create_team_missing_button_snapshots(self):
+        """大厅无「创建队伍」钮 → 留证 False（审计 E-F6 失败分支）。"""
+        t = self._component_fake(SekijiTask)
+        self.assertFalse(t.create_team('石距'))
+        self.assertIn('石距大厅-找不到创建队伍按钮', t.snapshots)
+
+    def test_matched_loop_round_fail_room_gone_direct_false(self):
+        """单场失败且房间已散：不经退房确认直接 False（审计 E-F9①）。"""
+        t = _make_task(NianBeastTask, AttackNumber=1)
+        t.trigger_count = 0
+        t._lock_team = lambda: None
+        t._stamina_recent = lambda: False
+        t._still_in_room = lambda: False
+        homes = []
+        t.in_home_and_back = lambda: homes.append('home') or True
+        exits = []
+        t._exit_with_back_confirm = lambda box=None: exits.append(1) or True
+        self.assertFalse(t._matched_room_battle(match=lambda: True))
+        self.assertEqual(exits, [])              # 房间已散：无退房确认
+        self.assertEqual(homes, [])              # 直接失败收场，不做收尾回主页
+
+    def test_youkai_matched_loop_settle_timeout_false(self):
+        """匹配路结算等待超时 → 任务 False（审计 E-F9③）。"""
+        t = _make_task(GoldYoukaiTask, UserStatus='自动匹配', AttackNumber=1)
+        t.add_text(0.06, 0.93, '预设')           # 开打信号常驻
+        t._hub_match_room = lambda: True
+        t._wait_and_click_settle = lambda rect=None: False
+        self.assertFalse(t._matched_battle_loop())
+
+    def test_hub_room_open_hub_fail_no_select(self):
+        """进大厅失败即 False，不触目标选择（审计 E-F9④）。"""
+        t = _make_task(GoldYoukaiTask)
+        t.count = 1
+        t.open_hub = lambda: False
+
+        def _no_select(*a, **k):
+            raise AssertionError('进大厅失败不得选目标')
+
+        t.select_target = _no_select
+        self.assertFalse(t._hub_room())
 
 
 if __name__ == '__main__':

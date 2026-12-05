@@ -83,8 +83,11 @@ class FakePrimitives:
 
     def ocr(self, box=None, match=None, **kw):
         if isinstance(match, str):
-            # 真实框架对 str match 是全等语义（ok/feature/Box.py find_boxes_by_name），
-            # 子串/模式搜索必须传 re.compile——桩保持同一口径防假阳性
+            # 真实框架对 str match 是全等语义（ok/feature/Box.py find_boxes_by_name，
+            # 且**不去空白**）；子串/模式搜索必须传 re.compile——桩保持同一口径防假
+            # 阳性（已知轻微漂移，审计 E-F7：此处 strip 比真实宽松，植入带空格文本+
+            # str match 会假绿；排序纯按 y，真实为行内相交先比 x 的行列序——现行
+            # 消费（hits[0] 单列/正则拼接）不受影响）
             out = [FakeBox(cx, cy, text) for cx, cy, text in self.texts
                    if box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
                    and text.strip() == match]
@@ -128,6 +131,10 @@ class FakePrimitives:
         return hits[0] if hits else None
 
     def ocr_and_click(self, match, sleep=0.5, time_out=6, box=None, **kw):
+        if isinstance(match, re.Pattern):
+            # 保真约束（审计 E-F1）：直传 re.Pattern 曾被本桩宽容放行，掩蔽了生产
+            # TypeError（石距「45 创建」）——统一列表形态，Pattern 传参显式炸出
+            raise AssertionError('ocr_and_click 只收 str/list[str]，不得直传 re.Pattern')
         pattern = '|'.join(match) if isinstance(match, (list, tuple)) else match
         return self.wait_click_ocr(box=box, match=re.compile(pattern))
 

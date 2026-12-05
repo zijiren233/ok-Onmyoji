@@ -222,8 +222,10 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             if not self._hub_room():
                 if getattr(self, '_attempts_exhausted', False):
                     self._attempts_exhausted = False
-                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）
+                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）；
+                    # 统一落点回主页（审计 A-F7：与匹配路收尾口径一致）
                     self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
+                    self.Back_Home()
                     return True
                 return False
             if not self.Invitation():
@@ -281,8 +283,10 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             if not self._hub_room():
                 if getattr(self, '_attempts_exhausted', False):
                     self._attempts_exhausted = False
-                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）
+                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）；
+                    # 统一落点回主页（审计 A-F7：与匹配路收尾口径一致）
                     self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
+                    self.Back_Home()
                     return True
                 return False
             self.sleep(1)

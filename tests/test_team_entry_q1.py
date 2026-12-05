@@ -162,7 +162,7 @@ class SoulZonesIdentityTest(unittest.TestCase):
         t.open_hub = lambda: calls.append('open_hub') or True
         t.select_target = lambda item, sub=None: calls.append((item, sub)) or True
 
-        def auto_match(item, sub_item=None, wait=0):
+        def auto_match(item, sub_item=None, wait=0, on_selected=None):
             calls.append(('auto_match', item, sub_item, wait))
             return True
 
