@@ -225,6 +225,9 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('UserStatus'), '队长')
         self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配'])
         self.assertFalse(t.default_config.get('Auto Rotation'))
+        # 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，222/223 实拍口径）——默认打满
+        self.assertEqual(t.default_config.get('AttackNumber'), 2)
+        self.assertIn('0 点/12 点各恢复 1 次', t.config_description['AttackNumber'])
         # 多人恒禁用玩法：Humanize 三键全裁（TEAM_SESSION=True 下 Enable 零效果，审计 E-F2）
         for key in ('Humanize Enable', 'Humanize Min', 'Humanize Max'):
             self.assertNotIn(key, t.default_config, key)
@@ -249,6 +252,36 @@ class SekijiTaskTest(unittest.TestCase):
         # leader_page 消费置位标志 → 直接进邀请阶段
         self.assertTrue(t.leader_page())
         self.assertFalse(t._hub_room_ready)
+
+    def test_sekiji_create_dialog_two_column(self):
+        """石距大厅创建弹窗两列版式（227 实测）：无预选继承行/取消钮——蓝勾复核后
+        直接点「45 创建」（体力数字与按钮文字合并成条，str 全等会失配，须正则子串）。"""
+        from tests.test_team_hub import FakePrimitives
+
+        stub = type('StubExecutor', (), {'scene': None})()
+        task_cls = type('SekijiDlgFake', (FakePrimitives, SekijiTask), {'frame': None})
+        t = task_cls.__new__(task_cls)
+        FakePrimitives.__init__(t)
+        SekijiTask.__init__(t, stub, None)
+        t.config = dict(t.default_config)
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        x1, y1, x2, y2 = t.SEKIJI_PRIVATE_CHECK_PATCH
+        frame[int(y1 * 1080):int(y2 * 1080), int(x1 * 1920):int(x2 * 1920)] = (255, 40, 20)  # BGR 蓝勾
+        t.frame = frame
+        t.add_text(0.685, 0.869, '创建队伍')   # 大厅创建队伍按钮（226 实测位）
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '创建队伍':
+                t.add_text(0.499, 0.253, '创建队伍')          # 弹窗标题（227）
+                t.add_text(0.419, 0.594, '不公开（仅邀请）')   # 无 ✅ 前缀（227 同 163 口径）
+                t.add_text(0.510, 0.713, '45 创建')           # 体力数字合并条目
+            elif kind == 'ocr' and key == '45 创建':
+                t.add_text(0.122, 0.057, '协战队伍')          # 193/224 房间标题
+
+        t.on_click = on_click
+        self.assertTrue(t.create_team('石距'))
+        self.assertIn(('ocr', '45 创建'), t.clicks)   # 正则子串命中合并条目
+        self.assertNotIn(('ocr', '取消'), t.clicks)   # 两列弹窗无取消钮
 
     def test_rotation_disabled_skips_toggle(self):
         t = self._task()
@@ -353,6 +386,9 @@ class NianBeastTaskTest(unittest.TestCase):
         self.assertEqual(t.default_config.get('Match Wait'), 120)
         self.assertEqual(t.config_type['Match Wait']['min'], 30)
         self.assertEqual(t.config_type['Match Wait']['max'], 600)
+        # 年兽每日可挑战 2 次（0 点/12 点各恢复 1 次）——默认打满
+        self.assertEqual(t.default_config.get('AttackNumber'), 2)
+        self.assertIn('0 点/12 点各恢复 1 次', t.config_description['AttackNumber'])
         # A 类预设御魂保留（房间内没有换队入口）；分组名恢复保留——式神录套御魂
         # 经 _apply_preset_souls 消费它与队伍名配套定位分组（审计 E-F3）
         self.assertIn('Preset Enable', t.default_config)

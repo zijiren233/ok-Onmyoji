@@ -75,11 +75,11 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-经验妖怪"
-        # 经验妖怪每日仅前 2 场有奖励（攻略共识口径；多打无收益）——默认打满 2 次
-        # （OAS 同类项目同款硬编码口径）
+        # 经验妖怪每日可挑战 2 次（0 点/12 点各恢复 1 次，用户实机口径 222 实拍 2/2）
+        # ——默认打满 2 次（OAS 同类项目同款硬编码口径）
         self.default_config["AttackNumber"] = 2
-        self.config_description["AttackNumber"] = ("挑战次数：经验妖怪每日仅前 2 场有奖励，默认打满 2 次；"
-                                                   "0 或留空表示不限次数（超出无收益，不推荐）")
+        self.config_description["AttackNumber"] = ("挑战次数：经验妖怪每日可挑战 2 次（0 点/12 点各恢复 1 次），"
+                                                   "默认打满 2 次；0 或留空表示不限次数（超出无收益，不推荐）")
 
     def _wait_and_click_settle(
         self,

@@ -54,21 +54,35 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     # ── 石距页面几何 ──
     ROTATION_BTN_BOX = (0.78, 0.80, 0.97, 0.94)     # 大厅石距页「自动轮换」按钮（186/192 conf 0.99）
-    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0/blue 0.159 / 192 开 white 0.164/blue 0.280，_orig 复测）
+    ROTATION_KNOB_PATCH = (0.806, 0.854, 0.832, 0.892)  # 旋钮色块（186 关 white 0.0/blue 0.159 / 192 开
+                                                        # white 0.164/blue 0.280；愤怒的石距周末皮 228 实测
+                                                        # 开启态 white 0.164/blue 0.278 同签名——跨皮余量坐实）
+    # ── 石距大厅创建弹窗（227 实测**两列版式**：队伍公开权限三选+等级，无预选继承行、
+    #    无取消钮——与御魂三列 156/159 不同族，Navigator 通用链的继承校验不适用 →
+    #    create_team 覆写）──
+    SEKIJI_DLG_TITLE_BOX = (0.38, 0.21, 0.62, 0.30)          # 「创建队伍」@(0.499,0.253) conf 0.999
+    SEKIJI_PRIVATE_BOX = (0.30, 0.55, 0.55, 0.65)            # 「不公开（仅邀请）」@(0.419,0.594) conf 0.999
+    SEKIJI_PRIVATE_CHECK_PATCH = (0.308, 0.572, 0.336, 0.618)  # 蓝勾色块：选中 blue 0.423 / 未选圆点 0.0
+    SEKIJI_CREATE_BTN_BOX = (0.42, 0.66, 0.62, 0.78)         # 「45 创建」@(0.510,0.713)（周末体力 45；
+                                                             # 周一~周五为石距副本 30 体力，同钮位）
     # 匹配房间战斗链常量（房间挑战/准备页/等队友窗口）见 MatchedRoomBattleMixin
 
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 石距（妖气首领）：身份「队长」建队邀请好友、「自动匹配」匹配路人两种玩法；
 战斗循环/邀请/结算复用组队骨架。石距必须多人挑战，不支持单人/队员模式。
-周五至周日游戏自动变为疯狂石距（同一页面，无需配置，正常挂机即可）。
+周五至周日游戏自动变为愤怒的石距（官方名，此前误记「疯狂石距」）：大厅左列
+项名随之变为「愤怒的石距」，脚本按子串匹配（石距 ⊂ 愤怒的石距）天然兼容，
+无需配置（222/226/227 实拍）；周末消耗 45 体力、每日 1 次（223/226 实拍 剩余 1/1）。
 ## 要点
-- 身份=队长（默认）：组队大厅左列选「石距」→ 点「创建队伍」（186 实证
-  可用，2026-12 定版建队一律走大厅）→ 邀请第一/第二个好友 → 全员到位开战循环；
+- 身份=队长（默认）：组队大厅左列选「石距」→ 点「创建队伍」（227 实测弹窗为
+  两列版式：权限三选+等级，无预选行无取消钮，蓝勾像素复核后直接创建）→
+  邀请第一/第二个好友 → 全员到位开战循环（等不齐记缺席照常开战）；
   房间内没有换队入口，预设御魂在任务开始时于式神录应用（失败即结束任务）。
 - 身份=自动匹配：大厅选中石距 → 点「自动匹配」→ 自动回主页等顶部匹配横幅
-  （190）→ 匹配成功自动进房开打；等待超时（默认 120 秒）自动点横幅 X 取消收工；
-  好友配置被忽略。
+  （190；愤怒的石距横幅 229 实测同框）→ 匹配成功自动进房开打；等待超时
+  （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
+- 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，周末愤怒的石距 1 次），默认打满 2 次。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
@@ -126,10 +140,14 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
         self.default_config.update({
             "Auto Rotation": False,
+            # 石距每日可挑战 2 次（0 点/12 点各恢复 1 次，222/223 实拍口径）——默认打满
+            "AttackNumber": 2,
         })
         self.config_description.update({
             "UserStatus": "身份：队长=大厅选「石距」建队并邀请好友；自动匹配=大厅点「自动匹配」"
                           "匹配路人队伍（好友配置被忽略）；石距必须多人，无单人/队员模式",
+            "AttackNumber": "挑战次数：石距每日可挑战 2 次（0 点/12 点各恢复 1 次），默认打满 2 次；"
+                            "0 或留空表示不限次数（超出无收益，不推荐）",
             "Auto Rotation": "大厅石距页「自动轮换」开关：选中石距后自动点开（192），"
                              "开启失败（如未配置轮换式神）只告警不中断流程",
             # 无单人模式：基类预设描述里「单人进副本选层页换队」分支不适用，覆写为本任务口径
@@ -205,6 +223,45 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
             self.log_info("石距已在协战房间，跳过场景建队链")
             return True
         return super().leader_page()
+
+    def create_team(self, item, sub_item=None):
+        """石距大厅建队（周末项名=愤怒的石距，子串匹配天然兼容）。「创建队伍」弹窗为
+        **两列版式**（队伍公开权限三选+等级，无预选继承行、无取消钮——227 实测，推翻
+        御魂三列 156/159 同族假设），故不走 Navigator 通用链的继承校验：蓝勾像素复核
+        「不公开」后直接点「N 创建」→ 等「协战队伍」房间（193/224 同位实测）。
+        任一步失败留证返回 False。"""
+        if not self.wait_click_ocr(match=re.compile('创建队伍'),
+                                   box=self.box_of_screen(*self.CREATE_TEAM_BOX),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1):
+            self.snapshot('石距大厅-找不到创建队伍按钮')
+            return False
+        if not self.wait_ocr(match=re.compile('创建队伍'),
+                             box=self.box_of_screen(*self.SEKIJI_DLG_TITLE_BOX),
+                             raise_if_not_found=False, time_out=4):
+            self.snapshot('石距大厅-创建队伍弹窗未打开')
+            return False
+        if not self._private_confirmed(box=self.SEKIJI_PRIVATE_BOX,
+                                       patch=self.SEKIJI_PRIVATE_CHECK_PATCH):
+            self.log_info('权限未勾「不公开」，补点一次')
+            self.ocr_and_click(['不公开', '仅邀请'], box=self.box_of_screen(*self.SEKIJI_PRIVATE_BOX),
+                               time_out=2, after_sleep=0.6)
+            if not self._private_confirmed(box=self.SEKIJI_PRIVATE_BOX,
+                                           patch=self.SEKIJI_PRIVATE_CHECK_PATCH):
+                self.snapshot('石距大厅-权限设不上不公开')
+                return False
+        # 创建钮 OCR 读作「45 创建」（体力数字与按钮文字合并成一条，227 实测）：
+        # 框架 str match 全等语义会失配，必须正则子串
+        if not self.ocr_and_click(re.compile('创建'), box=self.box_of_screen(*self.SEKIJI_CREATE_BTN_BOX),
+                                  time_out=4, after_sleep=1.5):
+            self.snapshot('石距大厅-找不到创建按钮')
+            return False
+        if not self.wait_ocr(match=re.compile(self.ROOM_TITLE_PATTERN),
+                             box=self.box_of_screen(*self.ROOM_TITLE_BOX),
+                             raise_if_not_found=False, time_out=8):
+            self.snapshot('石距大厅-创建后未进房间')
+            return False
+        self.log_info('已进入协战房间')
+        return True
 
     def _prepare_and_start_battle(self):
         """创建队伍模式：全员到位后点房间右下「挑战」（193 与御魂同位实测）。
