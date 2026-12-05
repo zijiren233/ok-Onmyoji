@@ -231,6 +231,7 @@ class BondlingTask(BaseBattleTask):
             "Preset Enable": False,
             "Group Name": "",
             "Team Name": "",
+            "Explore Preset Enable": False,
             "Explore Group Name": "",
             "Explore Team Name": "",
             "Spell Link": "不切换",
@@ -256,6 +257,8 @@ class BondlingTask(BaseBattleTask):
                              "只刷探查模式不使用预设",
             "Group Name": "结契页队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "结契页队伍预设名字（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
+            "Explore Preset Enable": "探索预设换队开关：开启后探查阶段在契灵之境「队伍预设」面板按「探索队伍名」选队"
+                                     "并出战（完整周期补全）；关/留空探索队伍名=不换队按当前阵容点「探查」",
             "Explore Group Name": "探索分组名（探查阶段契灵之境「队伍预设」面板的分组，留空则不切换分组）",
             "Explore Team Name": "探索队伍名（完整周期补全 2026-12）：探查阶段在契灵之境「队伍预设」面板按此"
                                  "名字选队并点「出战」（出战=直接以该队开战，替代本轮点「探查」）；留空=不换队"
@@ -466,7 +469,8 @@ class BondlingTask(BaseBattleTask):
             started = False
             team = str(self.config.get("Explore Team Name") or "").strip()
             group = str(self.config.get("Explore Group Name") or "").strip()
-            if team and self._explore_team_ready != (group, team):
+            if (self.config.get("Explore Preset Enable") and team
+                    and self._explore_team_ready != (group, team)):
                 if self.switch_team_by_page_panel(
                         team, group,
                         entry_box=self._EXPLORE_PRESET_ENTRY_BOX,

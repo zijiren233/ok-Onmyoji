@@ -213,6 +213,9 @@ msgstr "无球自动探查补球"
 msgid "Explore Team Name"
 msgstr "探索队伍名"
 
+msgid "Explore Preset Enable"
+msgstr "探索预设换队"
+
 msgid "Explore Group Name"
 msgstr "探索队伍分组名"
 
