@@ -160,6 +160,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         task.trigger_count = 1
         task._wanted_remaining = lambda: remaining
         task.find_finish_inputs = []
+        task.order = []
         results = list(find_finish_results)
 
         def fake_find_finish(bt):
@@ -189,11 +190,22 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
         def on_click(kind, key):
             names = [t[2] for t in task.texts]
+            team = str(task.config.get("Secret Team Name") or "").strip()
             if key == '前往' and '烽火寄情' not in names:
                 task.texts.append((0.497, 0.110, '烽火寄情'))
-            elif key == '挑战':   # 副本页 → 准备页
+            elif key == '挑战':   # 副本页 → 准备页（含左下「预设」入口）
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
                 task.texts.append((0.918, 0.815, '准备'))
+                task.texts.append((0.047, 0.947, '预设'))
+            elif key == (0.047, 0.95):   # 预设入口 → 面板打开（入口被遮住）
+                task.texts = [t for t in task.texts if t[2] != '预设']
+                task.texts.append((0.332, 0.925, '出战'))
+                if team:
+                    task.texts.append((0.218, 0.338, team))
+            elif key == '出战':   # 面板关闭（无提示），入口复现
+                task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
+                task.texts.append((0.047, 0.947, '预设'))
+                task.order.append('panel')
             elif key == '准备':   # 准备页 → 战斗开始
                 task.texts = [t for t in task.texts if t[2] != '准备']
         task.on_click = on_click
@@ -287,13 +299,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(len(task.close_page_calls), 1)
         self.assertNotIn(('box', '挑战'), task.clicks)
 
-    def _task_with_souls(self, apply_result, team="秘闻队", preset=True):
-        """在基础桩上挂御魂应用桩：apply_calls 记参数，order 记「应用/开打」时间线。"""
+    def _task_with_souls(self, apply_result=True, team="秘闻队", preset=True):
+        """在基础桩上挂御魂应用桩：apply_calls 记参数，order 记「应用/换面板/开打」时间线。"""
         task = self._task()
         task.config["Secret Team Name"] = team
         task.config["Preset Enable"] = preset
         task.apply_calls = []
-        task.order = []
         orig_find = task.Find_finish
 
         def fake_find(bt):
@@ -311,12 +322,29 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         return task
 
     def test_souls_applied_in_dungeon_before_first_fight(self):
-        """进副本先在页内式神录套御魂（每张秘闻卡重套一次），再开始连打。"""
+        """进副本先在页内式神录套御魂，随后每场准备页预设面板换式神再点准备开打。"""
         task = self._task_with_souls(True)
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
         self.assertEqual(task.apply_calls, [('秘闻队', '烽火寄情')])
-        self.assertEqual(task.order, ['apply', 'fight', 'fight', 'fight'])
+        self.assertEqual(task.order, ['apply', 'panel', 'fight', 'panel', 'fight', 'panel', 'fight'])
+        clicks = [c for c in task.clicks if c[0] == 'box']
+        self.assertEqual(clicks.count(('box', '挑战')), 3)
+        self.assertEqual(clicks.count(('box', '准备')), 3)
+        self.assertEqual(clicks.count(('box', '秘闻队')), 3)   # 面板选卡
+        ocr_clicks = [c for c in task.clicks if c[0] == 'ocr']
+        self.assertEqual(ocr_clicks.count(('ocr', '出战')), 3)  # 出战关面板（wait_click_ocr 链路）
+
+    def test_prep_panel_fail_ends_task_before_fights(self):
+        """准备页预设面板换队失败 → 失败即败，零战斗（挑战已点、未进战）。"""
+        task = self._task_with_souls(True)
+        task._secret_prep_panel_swap = lambda name: False
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, False)
+        self.assertEqual(task.order, ['apply'])
+        self.assertEqual(task.find_finish_inputs, [])
+        ocr_clicks = [c for c in task.clicks if c[0] == 'ocr']
+        self.assertEqual(ocr_clicks.count(('ocr', '出战')), 0)
 
     def test_souls_apply_fail_ends_task_before_fights(self):
         """页内套御魂失败（入口/页签/找不到队伍）→ 失败即败，零战斗。"""
