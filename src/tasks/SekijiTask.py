@@ -87,11 +87,11 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
   （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
 - 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
   0:00 和 12:00 各恢复 1 次（官方介绍 232/233），默认按当日玩法自动设置打满。
-- 入场幂等：周末开局先绕探索页遭遇卡读愤怒的石距「剩余挑战次数」（222 实拍），
-  0 次直接收工；周一~周五石距卡无次数行实拍，暂不做卡检。两条身份共用大厅左列
-  倒计时角标判据（13-57-19 零态实拍「N时M分」小签，周末=愤怒的石距子串兼容）：
-  队长建队路选中后复核、自动匹配路在 on_selected 钩子复核（轮换开关同钩），
-  角标可见=今日已打完，按完成收工不空建队/匹配。
+- 入场幂等（2026-12 用户定版：开局不绕探索页）：两条身份共用大厅左列倒计时
+  角标判据（237 零态实拍「N时M分」小签，周末=愤怒的石距子串兼容）：队长建队路
+  选中后复核、自动匹配路在 on_selected 钩子复核（轮换开关同钩），角标可见=
+  今日已打完，按完成收工不空建队/匹配。探索遭遇卡的「剩余挑战次数」判据几何
+  已实测留档（素材库 README），主流程不再绕卡页。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
@@ -101,8 +101,7 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
   处理谁；第二场起自动重新上锁。"""
     FLOW_CHART = [
         ("start", "启动：战斗-石距"),
-        ("step", "回主页 → 周末：探索遭遇卡读愤怒的石距「剩余挑战次数」（0 次 → 收工）"),
-        ("step", "开启预设时式神录套御魂（失败 → return False）"),
+        ("step", "回主页 → 开启预设时式神录套御魂（失败 → return False）"),
         ("dec", "身份?", [
             ("队长", [
                 ("title", "队长流程"),
@@ -198,14 +197,6 @@ class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, Base
 
     def _run_impl(self):
         self.in_home_and_back()
-        # 入场幂等：周末愤怒的石距先读遭遇卡「剩余挑战次数」（222 实测行中心
-        # (0.524,0.701)），0 次直接收工；周一~周五石距卡无次数行实拍，不检查
-        # （NEEDS LIVE）。队长/自动匹配两身份都从主页出发建队/匹配，均做检查。
-        if self._is_weekend() and self._daily_attempts_exhausted(
-                [("愤怒的石距", self.ANGRY_SEKIJI_ATTEMPTS_BOX)]):
-            self.log_warning("愤怒的石距今日次数已用完，收工"
-                             "（每日 0:00 和 12:00 各恢复 1 次）", notify=True)
-            return True
         # A 类口径：组队房间没有换队入口（55/㉒ 定论），预设=任务开始时在式神录套御魂，
         # 失败即收尾，绝不拿错误御魂进组队流程
         if self.config.get("Preset Enable") and not self._apply_preset_souls():

@@ -373,7 +373,6 @@ class YoukaiIdentityTest(unittest.TestCase):
         t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配',
                               **{'Buff Enable': ['金币增加50']})
         t.in_home_and_back = lambda: seq.append('home') or True
-        t._daily_attempts_exhausted = lambda cards: None
         t._open_buff_logged = lambda: seq.append('buff')
         t._matched_battle_loop = lambda: seq.append('matched') or True
         self.assertTrue(t._run_impl())
@@ -381,14 +380,12 @@ class YoukaiIdentityTest(unittest.TestCase):
 
         t2 = self._youkai_task(ExperienceYoukaiTask, UserStatus='队长')
         t2.in_home_and_back = lambda: True
-        t2._daily_attempts_exhausted = lambda cards: None
         t2._open_buff_logged = lambda: None
         t2._leader_battle_invite_loop = lambda: True
         self.assertTrue(t2._run_impl())
 
         t3 = self._youkai_task(ExperienceYoukaiTask, UserStatus='单人')
         t3.in_home_and_back = lambda: True
-        t3._daily_attempts_exhausted = lambda cards: None
         t3._open_buff_logged = lambda: None
         t3.Alone_battle = lambda: True
         self.assertTrue(t3._run_impl())

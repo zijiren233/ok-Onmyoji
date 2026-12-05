@@ -28,9 +28,6 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
     # 组队大厅左列目标项名（金币/经验妖怪无御魂式层选二级列——选中态右上是详情卡
     # 「经验妖怪+等级+加入」，189 实测；选中标题 y 0.214 与御魂/觉醒同位）
     HUB_ITEM: str = ""
-    # 探索页遭遇卡「剩余挑战次数」读框（入场幂等检查用，None=不检查）：
-    # 子类声明（卡名, 读框），见 mixins/youkai_card.py 几何注释
-    ATTEMPTS_CARD: tuple[str, tuple[float, float, float, float]] | None = None
     # 运行小结标题：子类可覆盖
     SUMMARY_TITLE = "妖气小结"
 
@@ -125,14 +122,6 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
     def _run_impl(self):
         self.in_home_and_back()
         status = self.config["UserStatus"]
-        # 入场幂等（2026-12 定版）：队长/自动匹配/单人开局先读探索页遭遇卡「剩余
-        # 挑战次数」，0 次直接收工（已完成计，每日 0:00/12:00 各恢复 1 次）；
-        # 队员跟随邀请不走本检查（在探索页等被拉，不经过遭遇卡页）
-        if (status != "队员" and self.ATTEMPTS_CARD is not None
-                and self._daily_attempts_exhausted([self.ATTEMPTS_CARD])):
-            self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工"
-                             f"（每日 0:00 和 12:00 各恢复 1 次）", notify=True)
-            return True
         self.count = 1
         # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
         # 套用失败按失败收尾，不拿错误御魂带队友开打（未填队伍名=不套直接打）
@@ -140,6 +129,9 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             self.log_warning("预设御魂应用失败，结束妖气组队")
             return False
 
+        # 入场幂等（2026-12 用户定版：开局不绕探索页）——「已打完/冷却」统一在
+        # 建队/匹配选中目标后复核大厅左列倒计时角标（_hub_room / _hub_match_room
+        # 的 _hub_badge_veto），可见=今日已打完，循环消费后按完成收工
         if status == "队员":
             if self.config["Buff Enable"]:
                 # buff 主页化：此刻仍在主页（庭院），加成在此开启；面板没开成也回主页

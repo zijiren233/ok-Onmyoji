@@ -470,8 +470,9 @@ class HomeNavMixin:
 
     def in_home_and_back(self):
         if self.In_Home():
-            # 皮肤区分（In_Home 识别后 home_ui=1 经典 / 2 狐栖归处焕新）：日志可见当前庭院形态
-            skin = "焕新庭院" if getattr(self, "home_ui", 1) == 2 else "经典庭院"
+            # 皮肤区分（In_Home 识别后 home_ui=1 经典 / 2 狐栖归处）：日志可见当前庭院
+            # 形态（术语对齐仓库口径：焕新/原始镜头态是经典庭院的两种镜头，非皮肤名）
+            skin = "狐栖归处" if getattr(self, "home_ui", 1) == 2 else "经典庭院"
             self.log_info(f"在主页（{skin}）")
         else:
             self.log_info("不在主页")
