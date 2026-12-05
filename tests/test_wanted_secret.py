@@ -580,7 +580,8 @@ class PresetTabGroupSelectTest(unittest.TestCase):
         task.frame = FakeFrame()
         texts = [(0.31, 0.14, '预设'), (0.55, 0.30, '秘闻队')]
         if group:
-            texts.insert(1, (0.15, 0.40, group))
+            # 分组列真实几何 BOX['Home_Shikigami_Group']=(0.85,0.10,0.98,0.90)，桩文本落框内
+            texts.insert(1, (0.91, 0.40, group))
         task.texts = texts
         return task
 
@@ -599,7 +600,7 @@ class PresetTabGroupSelectTest(unittest.TestCase):
         """分组列同时有「分组12」和「分组2」时点精确同名者，不误中排序更靠上的前缀相似项。"""
         task = self._task(group="")
         task.texts = [(0.31, 0.14, '预设'), (0.55, 0.30, '秘闻队'),
-                      (0.15, 0.35, '分组12'), (0.15, 0.42, '分组2')]
+                      (0.91, 0.35, '分组12'), (0.91, 0.42, '分组2')]
         self.assertTrue(task._preset_tab_apply_souls('秘闻队', '分组2'))
         self.assertIn(('box', '分组2'), task.clicks)
         self.assertNotIn(('box', '分组12'), task.clicks)
@@ -616,6 +617,54 @@ class PresetTabGroupSelectTest(unittest.TestCase):
         self.assertTrue(task._preset_tab_apply_souls('秘闻队'))
         self.assertFalse(any(k[0] == 'box' and k[1] == '分组2' for k in task.clicks))
         self.assertTrue(self._apply_icon_clicked(task))
+
+
+@_requires_ok
+class ColumnLocateScrollTest(unittest.TestCase):
+    """分组列回顶+下翻定位（列会记住上次滚动位置：目标在视口上方时先回顶再下翻）。"""
+
+    def _task(self):
+        class FakeBattle(FakePrimitives, BaseBattleTask):
+            frame = None
+
+        task = FakeBattle()
+        task.frame = FakeFrame()
+        pages = {
+            0: [(0.91, 0.20, '分组1'), (0.91, 0.40, '分组2'), (0.91, 0.60, '分组3')],
+            1: [(0.91, 0.30, '分组5'), (0.91, 0.50, '分组6')],
+        }
+        state = {'page': 1, 'top': False}
+
+        def on_swipe():
+            # 首滑回顶并停住；此后下翻到底停住（真实列表的到顶/到底行为）
+            if not state['top']:
+                state.update(page=0, top=True)
+            task.texts = pages[state['page']]
+        task.on_swipe = on_swipe
+        task.texts = pages[1]
+        return task
+
+    def test_rolls_to_top_then_scans(self):
+        """列停在底屏、目标「分组3」在视口上方：先回顶再扫到，不误中底屏内容。"""
+        task = self._task()
+        hit = task._locate_in_column('分组3', (0.85, 0.10, 0.98, 0.90))
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit.name, '分组3')
+
+    def test_bottom_without_hit_returns_none(self):
+        """回顶+逐屏下翻到底仍无「分组9」：返回 None 不死循环。"""
+        task = self._task()
+        self.assertIsNone(task._locate_in_column('分组9', (0.85, 0.10, 0.98, 0.90)))
+
+    def test_visible_first_scan_skips_rolling(self):
+        """目标就在当前视口：首扫命中，零滑动（常用路径不付回顶成本）。"""
+        task = self._task()
+        task.texts = [(0.91, 0.40, '分组2'), (0.31, 0.14, '预设')]
+        before = task.swipes
+        hit = task._locate_in_column('分组2', (0.85, 0.10, 0.98, 0.90))
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit.name, '分组2')
+        self.assertEqual(task.swipes, before)
 
 
 @_requires_ok

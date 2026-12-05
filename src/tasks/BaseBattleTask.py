@@ -246,16 +246,12 @@ class BaseBattleTask(BaseOmjTask):
                 return False
 
         if group_name:
-            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
-                                box=self.box_of_screen(*group_box),
-                                raise_if_not_found=False, time_out=2)
-            if not grp:
+            grp = self._locate_in_column(group_name, group_box)
+            if grp is None:
                 self.log_warning(f"「{entry_text}」面板里没有找到分组「{group_name}」，换队失败")
                 close_panel()
                 return False
-            # 精确同名优先（与队伍卡同口径）：搜「分组1」不应误中排序更靠上的「分组12」
-            self.click_box(next((b for b in grp if b.name.strip() == group_name), grp[0]),
-                           after_sleep=0.8)
+            self.click_box(grp, after_sleep=0.8)
 
         rx = re.compile(re.escape(team_name))
         name_region = self.box_of_screen(*name_box)
@@ -340,6 +336,47 @@ class BaseBattleTask(BaseOmjTask):
         close_panel()
         return False
 
+    def _locate_in_column(self, name, box, max_rounds=3):
+        """在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
+        误中「分组12」）；未命中先滚回列顶再逐屏下翻——面板/页签会记住上次滚动位置，
+        不回顶就扫不到视口上方的分组。画面文字不再变化=到顶/到底。
+        box 传归一化 (x1, y1, x2, y2)。返回命中框或 None（到底仍未命中）。"""
+        rx = re.compile(re.escape(name))
+        region = self.box_of_screen(*box)
+        mid_x = (box[0] + box[2]) / 2
+        y_near_top, y_near_bottom = box[1] + 0.06, box[3] - 0.08
+
+        def texts():
+            return tuple(b.name for b in (self.ocr(box=region) or []))
+
+        def scan():
+            hits = [b for b in (self.ocr(match=rx, box=region) or []) if re.search(rx, b.name)]
+            return next((b for b in hits if b.name.strip() == name), hits[0]) if hits else None
+
+        hit = scan()
+        if hit is not None:
+            return hit
+        # 滚回列顶：手指下滑（视口向上），画面文字不再变化=已到顶
+        seen = texts()
+        for _ in range(max_rounds):
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
+            self.sleep(0.9)
+            now = texts()
+            if now == seen:
+                break
+            seen = now
+        # 逐屏下翻扫描（手指上滑=视口向下），到底仍无返回 None
+        for _ in range(max_rounds + 1):
+            hit = scan()
+            if hit is not None:
+                return hit
+            before = texts()
+            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.4)
+            self.sleep(0.9)
+            if texts() == before:
+                break   # 到底仍无命中
+        return hit
+
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
 
@@ -366,7 +403,8 @@ class BaseBattleTask(BaseOmjTask):
     def _preset_tab_apply_souls(self, team_name: str, group_name: str = ""):
         """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
         group_name 非空先在分组列定位该分组（与页面「队伍预设」面板同口径：正则子串
-        命中、精确同名优先点击，找不到即失败），再只在当前所选分组内翻页搜队伍——不跨分组
+        命中、精确同名优先，列内先扫当前视口、未命中回列顶再逐屏下翻，找不到即失败），
+        再只在当前所选分组内翻页搜队伍——不跨分组
         自动搜索（2026-12 用户定版：分组由配置显式指定）；group_name 留空在当前分组
         直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
         「预设」页签时告警返回 False（不负责退出式神录：通用 Back 模板在此页实测全
@@ -383,15 +421,12 @@ class BaseBattleTask(BaseOmjTask):
 
         group_name = str(group_name or "").strip()
         if group_name:
-            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
-                                box=self.B('Home_Shikigami_Group'),
-                                raise_if_not_found=False, time_out=2)
-            if not grp:
+            from src.feature_boxes import BOX
+            grp = self._locate_in_column(group_name, BOX['Home_Shikigami_Group'])
+            if grp is None:
                 self.log_warning(f"式神录预设分组列中未找到分组「{group_name}」")
                 return False
-            # 精确同名优先（与队伍卡同口径）：搜「分组1」不应误中排序更靠上的「分组12」
-            self.click_box(next((b for b in grp if b.name.strip() == group_name), grp[0]),
-                           after_sleep=0.8)
+            self.click_box(grp, after_sleep=0.8)
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
