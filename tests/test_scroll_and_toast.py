@@ -95,28 +95,28 @@ class ScrollbarThumbRatioTest(unittest.TestCase):
         return t._scrollbar_thumb_ratio(*geom)
 
     def test_shikigami_three_states(self):
-        """式神录预设列表 strip(0.806,0.826) track(0.15,0.62)：上/中/下三态。"""
-        geom = (0.806, 0.826, 0.15, 0.62)
+        """式神录预设列表 strip(0.806,0.826) track(0.174,0.584)（滑块中心行程）：三态。"""
+        geom = (0.806, 0.826, 0.174, 0.584)
         top = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.157, 0.191), geom)
         mid = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.474, 0.510), geom)
         bot = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.572, 0.595), geom)
         self.assertIsNotNone(top)
-        self.assertLessEqual(top, 0.25)                 # at-top
-        self.assertGreater(mid, 0.25)
-        self.assertLess(mid, 0.80)                      # middle
-        self.assertGreaterEqual(bot, 0.80)              # at-bottom
+        self.assertLessEqual(top, 0.05)                 # at-top（行程标定顶部态≈0）
+        self.assertGreater(mid, 0.05)
+        self.assertLess(mid, 0.95)                      # middle
+        self.assertGreaterEqual(bot, 0.95)              # at-bottom
 
     def test_battle_prep_panel_three_states(self):
-        """战斗准备面板 strip(0.534,0.560) track(0.36,0.85)（顶上静态挂饰在 track 外）。"""
-        geom = (0.534, 0.560, 0.36, 0.85)
+        """战斗准备面板 strip(0.534,0.560) track(0.387,0.824)（滑块中心行程；顶上静态挂饰在 track 外）。"""
+        geom = (0.534, 0.560, 0.387, 0.824)
         top = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.370, 0.402), geom)
         bot = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.807, 0.840), geom)
-        self.assertLessEqual(top, 0.25)
-        self.assertGreaterEqual(bot, 0.80)
+        self.assertLessEqual(top, 0.05)
+        self.assertGreaterEqual(bot, 0.95)
 
     def test_no_thumb_returns_none(self):
         """轨道内无亮段 → None（fail-open，调用方退回文本判据）。"""
-        geom = (0.806, 0.826, 0.15, 0.62)
+        geom = (0.806, 0.826, 0.174, 0.584)
         self.assertIsNone(self._ratio(np.full((1080, 1920, 3), 18, dtype=np.uint8), geom))
 
     def test_no_frame_returns_none(self):
@@ -134,9 +134,9 @@ class SwipeListToTopTest(unittest.TestCase):
         return t
 
     def test_scrollbar_mode_verified_top(self):
-        """初始停在列表中部：第一步拖滑块到顶（0.6 慢拖）→ 复核 ≤0.25 → True。"""
+        """初始停在列表中部：第一步拖滑块到顶（0.6 慢拖）→ 复核 ≤0.05 → True。"""
         t = self._task()
-        geom = (0.806, 0.826, 0.15, 0.62)
+        geom = (0.806, 0.826, 0.174, 0.584)
         states = iter([(0.474, 0.510), (0.157, 0.191)])
         t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
         gestures = []
@@ -156,7 +156,7 @@ class SwipeListToTopTest(unittest.TestCase):
     def test_drag_fails_falls_back_to_swipes(self):
         """拖 2 次滑块仍不动（拖偏）：退回逐屏滑动，滑到顶后 True。"""
         t = self._task()
-        geom = (0.806, 0.826, 0.15, 0.62)
+        geom = (0.806, 0.826, 0.174, 0.584)
         t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)   # 拖不动：帧恒中部
         gestures = []
 
@@ -400,7 +400,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
     def test_explicit_scrollbar_suppresses_auto(self):
         """scrollbar+list_box 双参且标定可读 → 自适应层不跑（无 0.4 探测滑）。"""
         t = _make_task(GoldYoukaiTask)
-        geom = (0.806, 0.826, 0.15, 0.62)
+        geom = (0.806, 0.826, 0.174, 0.584)
         t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)
         gestures = []
 
