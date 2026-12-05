@@ -19,13 +19,15 @@ class BaseBattleTask(BaseOmjTask):
     _buffs_may_be_on = True
     # ── 竖向滚动条滑块识别（三面板实测校准）──
     # 式神录预设列表：strip(0.806,0.826) track(0.15,0.62)——track 排除顶部「智能整理」
-    # 钮（0.08-0.095）与底部装饰亮区（0.66-0.825）；at-top ≤0.25 / at-bottom ≥0.80
+    # 钮（0.08-0.095）与底部装饰亮区（0.66-0.825）；at-top ≤0.25 / at-bottom ≥0.95
     # 阈值两侧余量实测均 ≥0.09。其他已实测面板几何（御魂页队伍预设 strip(0.714,0.734)
     # track(0.20,0.66)、战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)）
     SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.15, 0.62)
-    # 标定滑块到顶/到底比例阈值（三处判定共用，实测两侧余量均 ≥0.09）
+    # 标定滑块到顶/到底比例阈值（三处判定共用）；底界取 0.95——实机出现过真底前
+    # 一页读 0.92（惯性步进未贴轨底），0.80 会把接近底/误报读数当到底漏扫末页，
+    # 到底判定的主力是补滑交叉验证与文本 stale，比例只收严不做宽
     AT_TOP_RATIO = 0.25
-    AT_BOTTOM_RATIO = 0.80
+    AT_BOTTOM_RATIO = 0.95
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -296,7 +298,7 @@ class BaseBattleTask(BaseOmjTask):
                 stop=lambda: scan_visible() is not None)
             target = scan_visible()
         if target is None:
-            # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.80 / 自适应钳底证据 / 文本
+            # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.95 / 自适应钳底证据 / 文本
             # stale-2，_swipe_list_to_bottom）——预算已配置化为全局「翻页上限」；
             # 预设多时浪费、迟滞页单轮误判风险与回顶同构
             self._swipe_list_to_bottom(
@@ -574,7 +576,7 @@ class BaseBattleTask(BaseOmjTask):
             prev = getattr(self, 'frame', None)
             prev = prev.copy() if isinstance(prev, np.ndarray) else None
             # 慢速受控步进：每滑≈一视口（stop 逐步采样不跳页），滑动位移供差分定位
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 1.2)
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.8)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -594,7 +596,7 @@ class BaseBattleTask(BaseOmjTask):
         stale = 0
         for _ in range(max_rounds):
             # 慢速受控步进：每滑≈一视口，stop 逐步采样不跳页（快甩跨多页会漏采样）
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 1.2)
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.8)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -619,7 +621,7 @@ class BaseBattleTask(BaseOmjTask):
                               list_box=None, page_texts=None, stop=None, max_rounds=None):
         """上滑翻到列表底（视口向尾），返回是否判定到底。与 `_swipe_list_to_top` 对称
         的三层 fallback：
-        ① scrollbar 标定几何可读 → 滑块比例 ≥0.80 即到底（式神录实测轨道）；
+        ① scrollbar 标定几何可读 → 滑块比例 ≥0.95 即到底（式神录实测轨道）；
         ② list_box 自适应**钳底证据**：逐轮翻页前后帧差分找滑块——曾命中过（滑块
         存在证据）后某轮 detect None 且**行文本仍在变** → 滑块停在轨道底钳制=到底。
         不受「轨道底≠列表底」影响（式神录 track 底 0.62 vs 列表底 0.90 实测，
@@ -637,7 +639,7 @@ class BaseBattleTask(BaseOmjTask):
         prev = prev.copy() if isinstance(prev, np.ndarray) else None
         for _ in range(max_rounds):
             # 手指上滑=视口下移；慢速受控步进：每滑≈一视口，stop 逐步采样不跳页
-            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 1.2)
+            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.8)
             self.sleep(0.9)
             if stop is not None and stop():
                 return True
@@ -785,7 +787,7 @@ class BaseBattleTask(BaseOmjTask):
             def flip_once():
                 # 慢速受控翻页：拖动阶段列表跟手 1:1、抬手速度≈0 不触发惯性连翻
                 # ——快速甩动一次跨多页时中间页从未被采样，目标恰落在页隙即漏扫
-                self._swipe(0.59, 0.68, 0.59, 0.34, 1.8)
+                self._swipe(0.59, 0.68, 0.59, 0.34, 1.0)
                 self.sleep(random.uniform(1.0, 1.4))
 
             for page in range(rounds):
@@ -796,9 +798,9 @@ class BaseBattleTask(BaseOmjTask):
                 names = [b.name for b in boxes]
                 if names == last:
                     # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉），补滑后仍无
-                    # 变化才计 stale-3；有标定滑块比例兜底（真到底 ratio≥0.80 会先
+                    # 变化才计 stale-3；有标定滑块比例兜底（真到底 ratio≥0.95 会先
                     # 触发），stale-3 只是滑块不可读时的保守文本判据
-                    self._swipe(0.59, 0.70, 0.59, 0.32, 1.6)
+                    self._swipe(0.59, 0.70, 0.59, 0.32, 1.0)
                     self.sleep(random.uniform(1.2, 1.6))
                     boxes = self.ocr(box=name_box) or []
                     hit = find_in(boxes)
