@@ -549,8 +549,15 @@ class BaseBattleTask(BaseOmjTask):
 
     def prep_enter_battle(self):
         """准备页点右下「准备」开战：以「准备」消失为进战判据，未生效补点（最多 3 次；
-        「已准备」态不匹配 ^准备$，同样按已进战收口）。"""
+        「已准备」态不匹配 ^准备$，同样按已进战收口）。
+        首击前先落定 0.8 秒再识别：实跑日志「点了准备未进战斗」高频——刚进准备页
+        （挑战/进入战斗转场，按钮还在入场动画中位置未稳）或预设面板刚关闭（遮罩盖到
+        y>=0.26，准备钮在遮罩区内，淡出略滞后于「出战」消失判据）时，检测即点容易点空；
+        点空一次要烧满 5 秒消失等待才补点，落定半秒多换首击即中是净赚。补点轮页面已稳
+        不再等待。"""
         for _try in range(3):
+            if _try == 0:
+                self.sleep(0.8)
             ready = self.wait_ocr(match=re.compile('^准备$'),
                                   box=self.box_of_screen(*self.PREP_READY_BOX),
                                   raise_if_not_found=False, time_out=6)
