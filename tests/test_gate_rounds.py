@@ -118,5 +118,60 @@ class GateReadyLoopTest(unittest.TestCase):
         self.assertNotIn(('rel', EXIT_CENTER), task.clicks)
 
 
+class GateEntryTest(unittest.TestCase):
+    """gate_page 入口编排（HomeNavMixin.enter_lodge_schedule_card 单源，与狭间暗域共用）：
+    寮首页入口横幅直达 / 兜底底栏神社排期卡 / 两路都找不到按失败收。"""
+
+    LODGE = (0.5, 0.917, 'YinYang_Lodge')
+    SHRINE = (0.705, 0.91, 'YinYang_Shrine')
+    ENTRY = (0.3, 0.3, '阴界之门')       # 寮首页入口横幅
+    CARD = (0.27, 0.6, '阴界之门')       # 神社排期卡（GATE_CARD_BOX 内）
+
+    def _task(self, features, texts):
+        class FakeGate(FakePrimitives, GateTask):
+            frame = None
+
+        task = FakeGate()
+        task.features = list(features)
+        task.texts = list(texts)
+        task.order = []
+        task.warnings = []
+        task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        task._to_gate_main = lambda: task.order.append('main') or True
+        return task
+
+    def test_direct_from_guild_home(self):
+        """寮首页 OCR 到「阴界之门」入口直接点入：不进神社、不上滑。"""
+        task = self._task([self.LODGE], [self.ENTRY])
+        self.assertTrue(task.gate_page())
+        self.assertEqual(task.order, ['main'])
+        self.assertIn(('feature', 'YinYang_Lodge'), task.clicks)
+        self.assertLess(task.clicks.index(('feature', 'YinYang_Lodge')),
+                        task.clicks.index(('ocr', '阴界之门')))
+        self.assertNotIn(('feature', 'YinYang_Shrine'), task.clicks)
+        self.assertEqual(task.swipes, 0)
+
+    def test_shrine_board_fallback(self):
+        """寮首页无入口：底栏神社 → 排期卡点入 → 主界面。"""
+        task = self._task([self.LODGE, self.SHRINE], [])
+
+        def on_click(kind, key):
+            if kind == 'feature' and key == 'YinYang_Shrine':
+                task.texts.append(self.CARD)       # 进神社后才看得见排期卡
+
+        task.on_click = on_click
+        self.assertTrue(task.gate_page())
+        self.assertEqual(task.order, ['main'])
+        self.assertLess(task.clicks.index(('feature', 'YinYang_Shrine')),
+                        task.clicks.index(('ocr', '阴界之门')))
+
+    def test_no_card_anywhere_fails(self):
+        """寮首页与神社排期板都没有（不在开放时段）：告警一次、不进主界面、False。"""
+        task = self._task([self.LODGE, self.SHRINE], [])
+        self.assertFalse(task.gate_page())
+        self.assertEqual((task.order, len(task.warnings)), ([], 1))
+        self.assertNotIn(('ocr', '阴界之门'), task.clicks)
+
+
 if __name__ == "__main__":
     unittest.main()

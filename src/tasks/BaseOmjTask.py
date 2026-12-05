@@ -1,5 +1,5 @@
-"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证、后台消息滑动、统计小结与每日上限记账，
-提供安全执行与通用工具。"""
+"""阴阳师任务公共基类：组合主页导航/门禁、拟人化/留证、后台消息滑动、统计小结、每日上限记账与
+按日状态文件，提供安全执行与通用工具。"""
 import random
 import re
 import time
@@ -8,6 +8,7 @@ from ok import BaseTask, og, TaskDisabledException
 
 from src.tasks.mixins import (
     DailyCapMixin,
+    DailyStateMixin,
     HomeNavMixin,
     HumanizeMixin,
     StatsMixin,
@@ -15,17 +16,20 @@ from src.tasks.mixins import (
 )
 
 
-class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeBackendMixin, BaseTask):
+class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, DailyStateMixin, HumanizeMixin, SwipeBackendMixin,
+                  BaseTask):
     """阴阳师所有业务任务的统一基类。
 
     能力构成见 mixins/：导航与门禁 HomeNavMixin、运行统计 StatsMixin（_bump/超时记账/
-    log_summary）、每日上限记账 DailyCapMixin、拟人化与留证 HumanizeMixin、后台消息
-    滑动 SwipeBackendMixin；本类只保留安全执行包装、全局对象代理与通用工具。"""
+    log_summary）、每日上限记账 DailyCapMixin、按日状态文件 DailyStateMixin、拟人化与留证
+    HumanizeMixin、后台消息滑动 SwipeBackendMixin；本类只保留安全执行包装、全局对象代理与
+    通用工具。"""
 
     @staticmethod
     def _first_int(text, default=None):
-        """从 OCR 文本里取第一个整数；读不到返回 default（调用方按保守策略传 0/None）。"""
-        nums = re.findall(r'\d+', text or '')
+        """从 OCR 文本里取第一个整数；读不到返回 default（调用方按保守策略传 0/None）。
+        千分位逗号（半角/全角）先剥掉再取：大数 OCR 成 '3,083,419' 时不剥只抓到 '3'。"""
+        nums = re.findall(r'\d+', (text or '').replace(',', '').replace('，', ''))
         return int(nums[0]) if nums else default
 
     def _drop_config_keys(self, *keys):
@@ -54,6 +58,16 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
     CONTINUE_TIP_RE = re.compile('点击屏幕继续')
     CONTINUE_TIP_BOX = (0.34, 0.87, 0.67, 1)       # 底部 tip 条带（与 Find_finish 的 tip_box 同框）
     CONTINUE_TAP_RECT = (0.72, 0.82, 0.88, 0.92)   # tip 在场时的盲点区（弹窗层全屏吃点击）
+
+    # 「获得奖励」通用弹窗（领取类动作后弹出）的统一判据与动作区，放基类单源：礼包屋/邮件/
+    # 悬赏/探索清扫/契灵购盘/活动首进领票/狭间红蛋此前各写一份，框与正则各不相同。弹窗是
+    # 压暗遮罩的全屏模态，面板外任意空白点击都只关弹窗（到不了底下的页面）。标题有两种
+    # 竖直位置——高卷轴型靠上（邮件/狭间）、矮面板型居中（悬赏/地域鬼王）——框取并集：
+    # 真实帧 OCR 五张正样本全命中（多数任务原框只认自己那一页）。门控必须全词「获得奖励」：
+    # 宽松的「奖励」会误中奖励页表头、领取确认弹窗等宿主文字
+    REWARD_SCROLL_RE = re.compile('获得奖励')
+    REWARD_SCROLL_BOX = (0.30, 0.17, 0.72, 0.42)
+    REWARD_SCROLL_TAP_RECT = (0.15, 0.18, 0.25, 0.28)  # 面板外左上空白
 
     # ---------- 全局对象属性代理 ----------
     @property
@@ -214,3 +228,25 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
         from src.feature_boxes import BOX
         coords = BOX.get(name, BOX["full"])
         return self.box_of_screen(*coords)
+
+    # ---------- 通用弹窗收口 ----------
+    def dismiss_reward_scroll(self, time_out=0.0, tap_rect=None, attempts=2, what="获得奖励卷轴"):
+        """「获得奖励」弹窗在场则点面板外空白关掉，点到标题消失为止（最多 attempts 次）。
+
+        time_out>0 先等它弹出（领取动作到弹窗渲染有延迟）；=0 单帧探测（调用方已知状态）。
+        tap_rect 缺省点左上空白；调用方想固定点本场景的空白位时自带动作区。
+        返回 True=已关；None=不在场；False=点了 attempts 次仍在（已告警留证）。"""
+        box = self.box_of_screen(*self.REWARD_SCROLL_BOX)
+        hit = (self.wait_ocr(match=self.REWARD_SCROLL_RE, box=box, raise_if_not_found=False,
+                             time_out=time_out) if time_out > 0
+               else self.ocr(match=self.REWARD_SCROLL_RE, box=box))
+        if not hit:
+            return None
+        rect = tap_rect or self.REWARD_SCROLL_TAP_RECT
+        for _ in range(attempts):
+            self.click_rect_random(rect, after_sleep=1)
+            if not self.ocr(match=self.REWARD_SCROLL_RE, box=box):
+                return True
+        self.log_warning(f"{what}点了 {attempts} 次仍未关闭", screenshot=True)
+        self.snapshot(f"{what}-未关")
+        return False

@@ -210,7 +210,6 @@ class BondlingTask(BaseBattleTask):
     # 探查首页 4 个契灵槽位中心
     BALL_SLOTS = [(0.19, 0.72), (0.35, 0.75), (0.55, 0.69), (0.74, 0.70)]
     CAP_RESULT_BOX = (0.20, 0.30, 0.96, 0.94)  # 结契失败（放弃/再次结契）与结契成功展示页（联结成功/升至 N 级解锁）合并框
-    REWARD_BOX = (0.35, 0.25, 0.65, 0.42)      # 「获得奖励」卷轴
 
     # 结契结算合并正则（覆盖：成功展示页/失败放弃/式盘不足）
     CAP_RESULT_RE = re.compile('结契成功|捕获成功|升至10级解锁|升至20级解锁|联结成功|结契失败|捕获失败|再次结契|放弃结契|放弃|获得奖励|式盘不足')
@@ -830,11 +829,8 @@ class BondlingTask(BaseBattleTask):
             return False
         # 默认数量为 1，直接点底部购买按钮
         self.click_rect_random((0.44, 0.76, 0.56, 0.84), after_sleep=0.8)
-        if self.wait_ocr(match=re.compile('获得奖励'),
-                         box=self.box_of_screen(*self.REWARD_BOX),
-                         raise_if_not_found=False, time_out=2.5):
-            # 点左上空白关闭「获得奖励」卷轴，再点一次关闭购买框回结契页
-            self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
+        if self.dismiss_reward_scroll(time_out=2.5) is not None:
+            # 「获得奖励」卷轴已点左上空白关掉（基类单源）；再点一次关闭购买框回结契页
             self.click_rect_random((0.15, 0.18, 0.25, 0.28), after_sleep=0.6)
             after = self._plate_left()
             if after == 0:
@@ -988,9 +984,8 @@ class BondlingTask(BaseBattleTask):
                 self.click_rect_random((0.1, 0.1, 0.9, 0.47))
                 win = False
                 return True
-            if self.ocr(match=re.compile("获得奖励"), box=self.box_of_screen(*self.REWARD_BOX)):
-                self.click_rect_random((0.2, 0.2, 0.3, 0.3))   # 禁点屏幕中心（会弹物品详情），点左上空白
-                return True
+            if self.dismiss_reward_scroll(tap_rect=(0.2, 0.2, 0.3, 0.3)) is not None:
+                return True     # 禁点屏幕中心（会弹物品详情），点左上空白
             return False
 
         if self.wait_until(check, time_out=self.BattleTime, settle_time=0,

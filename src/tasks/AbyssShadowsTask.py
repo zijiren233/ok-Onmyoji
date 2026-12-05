@@ -1,8 +1,5 @@
-import json
-import os
 import re
 import time
-from datetime import datetime
 
 import cv2
 import numpy as np
@@ -11,6 +8,9 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 _TITLE_RE = re.compile('暗域')
 _SELECT_TITLE_RE = re.compile('^狭间暗域$')
+_SELECT_RE = re.compile('狭间暗域')
+_REPORT_BTN_RE = re.compile('^战报$')
+_OK_RE = re.compile('^确定$')
 _ASSEMBLY_RE = re.compile('集结中')
 _FINISH_RE = re.compile('挑战结束')
 _REPORT_ANCHOR_RE = re.compile('怪物分布')
@@ -18,10 +18,8 @@ _TYPE_TAG_RE = re.compile('精英|副将|首领')
 _GO_RE = re.compile('^前往$|^挑战$')
 _REWARD_LEFT_RE = re.compile(r'奖励剩余(\d+)/(\d+)')
 _SETTLE_RE = re.compile('本次伤害|刷新最高成绩')
-_DAMAGE_RE = re.compile(r'\d{3,}')
 _NO_REWARD_RE = re.compile('无法获得奖励')
 _GOTO_RE = re.compile('是否前往.+挑战该怪物')
-_GAIN_RE = re.compile('获得奖励')
 _SCORE_NUM_RE = re.compile(r'^\d{1,12}$')
 _BATTLE_BAR_RE = re.compile(r'\d{14,}|\d{4,}\s*/\s*\d{6,}')   # 战斗 HUD 顶栏 boss 血条「59532328/67200000」
 # （仅作「在战斗中」的识别锚：它只是 boss 自身血量，成绩另含小怪伤害，不代表可打伤害上限；
@@ -41,9 +39,9 @@ def _seal_binary(mat):
 
 
 def _hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
-    """怪物页血条红色填充占比（0-1），条上文字被特效/伤害数字遮挡致 OCR 失败时的兜底；
-    定位不到血条返回 None。真实帧实测与条上文字读数一致（误差 ≤1px；五帧
-    100.00×3/81.35%/11.50% ↔ 1.0000/0.8135/0.1149），非怪物页 15 帧恒定位不到。
+    """怪物页血条红色填充占比（百分数 0-100），条上文字被特效/伤害数字遮挡致 OCR 失败时的
+    兜底；定位不到血条返回 None。真实帧实测与条上文字读数一致（误差 ≤1px；五帧
+    100.00×3/81.35%/11.50% ↔ 填充比 1.0000/0.8135/0.1149），非怪物页 15 帧恒定位不到。
     结构（1080p）：[金芯] [暗线] [内轨 x576..1358] [暗线] [金芯]，填充右缘为 1px 竖直突变；
     空轨 BGR≈(20,17,38)，金边 BGR≈(95,159,196)，填充色左右段色相略异（跨 0/180）。"""
     ih, iw = mat.shape[:2]
@@ -93,45 +91,21 @@ def _hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
 
 
 class _AbyssLedger:
-    """狭间暗域个人账本（落盘 <配置目录>/abyss_ledger.json，寮突破 ryou_failed.json 同款位置）。
+    """狭间暗域个人账本：纯数据容器，不碰框架（落盘/读盘由任务经基类按日状态文件单源完成，
+    文件 <配置目录>/abyss_ledger.json，与寮突破失败名单同一套机制）。
 
     多开隔离：配置目录按实例分（configs / configs/instance_N，多开助手一实例一进程），
     同实例换号靠全局「角色信息」区分——只认「同日 + 同角色」的账本，其余从空账本起步；
     运行中再以游戏侧怪物页「奖励剩余 N/M」校验名额，不符即按游戏侧余量重建（见任务
     _note_reward_left）。记录粒度=每只怪（键 '区名#卡位'）：场次、逐场伤害（万）、最近
-    血量、是否已计入奖励名额；slots 记各类型奖励名额 used/total。纯数据容器，不碰框架。
+    血量、是否已计入奖励名额；slots 记各类型奖励名额 used/total。
     """
 
-    VERSION = 1
+    VERSION = 1     # 存档结构版本：结构变更时递增，旧版存档按无效处理
 
     def __init__(self, data=None):
         self.data = data or {'version': self.VERSION, 'monsters': {}, 'slots': {},
                              'p1_done': False}
-
-    @classmethod
-    def load(cls, path, day, account):
-        """读盘：缺失/损坏/非同日同角色 → (空账本, False)。"""
-        try:
-            with open(path, encoding='utf-8') as f:
-                d = json.load(f)
-            if (isinstance(d, dict) and d.get('version') == cls.VERSION and d.get('day') == day
-                    and d.get('account') == account and isinstance(d.get('monsters'), dict)):
-                d.setdefault('slots', {})
-                d.setdefault('p1_done', False)
-                return cls(d), True
-        except Exception:
-            pass
-        return cls(), False
-
-    def save(self, path, day, account):
-        """原子落盘（临时文件 + 替换）；异常交调用方记告警。"""
-        self.data['day'] = day
-        self.data['account'] = account
-        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        tmp = f'{path}.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(self.data, f, ensure_ascii=False)
-        os.replace(tmp, path)
 
     # ---- 奖励名额 ----
     def rec(self, key, card_type):
@@ -426,7 +400,10 @@ class AbyssShadowsTask(BaseBattleTask):
     # 旧点 (0.451,0.505) 恰压框右缘（框宽仅 0.031），点击抖动下命中率不足半，
     # 复审计几何复测更正
     NO_REMEMBER_POINT = (0.436, 0.504)
-    GAIN_BOX = (0.30, 0.20, 0.72, 0.36)            # 「获得奖励」弹窗标题（红蛋/一键领取）
+    # 「获得奖励」弹窗（切区路过全灭暗域被迫触发的红蛋/一键领取）判据与关闭走基类
+    # dismiss_reward_scroll 单源；动作区沿用本场景的底部空白（面板下方压暗区）——基类缺省的
+    # 左上空白正压着底下战报左列的暗域条目，不往那儿点
+    GAIN_TAP_RECT = (0.45, 0.88, 0.75, 0.97)
 
     # 个人奖励配额（官方口径：按「只」计；怪物页「奖励剩余 6/6、4/4、2/2」实测印证）
     QUOTA = {'elite': 6, 'general': 4, 'boss': 2}
@@ -441,6 +418,8 @@ class AbyssShadowsTask(BaseBattleTask):
     }
     TIER_SCALE = {'极': 1.0, '难': 0.5, '普': 0.34, '易': 0.17}
     TYPE_ZH = {'elite': '精英', 'general': '副将', 'boss': '首领'}
+    TIER_KEYS = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}
+    SCORE_KEYS = {'elite': 'Elite Score', 'general': 'General Score', 'boss': 'Boss Score'}
     # 「挑战顺序」可选项（类型优先级，同类型内按卡位先后）；首项为默认 首领→副将→精英——
     # 大寮抢伤害口径：首领名额少、单档价值高、血量厚；一场上限 3 分钟，30 分钟约 8-9 场
     # 打不满 12 个名额，高价值的先打。连协只削小怪血且「不影响最终奖励结算」，不是
@@ -606,26 +585,18 @@ class AbyssShadowsTask(BaseBattleTask):
         if mode == "限时打满" or mode == "打死为止":
             return None
         if mode == "自定义成绩":
-            key = {'elite': 'Elite Score', 'general': 'General Score', 'boss': 'Boss Score'}[card_type]
-            try:
-                return int(self.config.get(key) or 0)
-            except (TypeError, ValueError):
-                # 手编 config.json 填非数字的防御（对齐 GreenNum 钳制口径）：按不打处理
-                self.log_warning(f"自定义成绩配置 {key} 不是数字，按 0（不打）处理")
-                return 0
-        tier_key = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}[card_type]
+            return self._int_config(self.SCORE_KEYS[card_type])
         n = self._tier_index(card_type)
         if not n:
-            tier = str(self.config.get(tier_key) or '不打')
+            tier = str(self.config.get(self.TIER_KEYS[card_type]) or '不打')
             if tier != '不打':
-                self.log_warning(f"档位配置 {tier_key}={tier!r} 无法识别，按不打处理")
+                self.log_warning(f"档位配置 {self.TIER_KEYS[card_type]}={tier!r} 无法识别，按不打处理")
             return 0
         return self._tier_bounds(card_type)[n - 1]
 
     def _tier_index(self, card_type):
         """挡位配置解析成档序（1 起）；不打/非法返回 0。"""
-        tier_key = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}[card_type]
-        tier = str(self.config.get(tier_key) or '不打').strip()
+        tier = str(self.config.get(self.TIER_KEYS[card_type]) or '不打').strip()
         try:
             n = int(tier[:-1]) if tier.endswith('档') else 0
         except ValueError:
@@ -634,33 +605,17 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # ---- 入口导航 ----
     def abyss_select_page(self):
-        """进阴阳寮 → 神社排期卡「狭间暗域」→ 选择页（标题复核，入口点击走
-        click_entry_confirm 单源：被吞补点一次）。寮入口/神社原子步复用
-        HomeNavMixin 单源（与阴界之门共用）。"""
-        self.info_set("步骤", "进入阴阳寮")
-        self.enter_lodge()
-        if self.wait_click_ocr(match=re.compile('狭间暗域'),
-                               box=self.box_of_screen(0.0, 0.10, 0.60, 0.75),
-                               raise_if_not_found=False, time_out=3, after_sleep=1):
-            self.log_info("寮首页找到狭间暗域入口")
-            return self._to_select_page()
-        # 兜底：底栏神社 → 排期板卡片（板可能在首屏未露出，先下滑一屏再找）
-        if not self.enter_shrine():
-            return False
-        if self.wait_click_ocr(match=re.compile('狭间暗域'), box=self.box_of_screen(*self.BOARD_CARD_BOX),
-                               raise_if_not_found=False, time_out=4, after_sleep=1):
-            return self._to_select_page()
-        self.swipe_relative(0.5, 0.75, 0.5, 0.45, duration=0.8, settle_time=1)
-        if not self.wait_click_ocr(match=re.compile('狭间暗域'), box=self.box_of_screen(*self.BOARD_CARD_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1):
-            self.log_warning("神社排期板上没有狭间暗域（可能不在开放时段）", screenshot=True)
-            return False
-        return self._to_select_page()
+        """进阴阳寮 → 神社排期卡「狭间暗域」→ 选择页。入口编排走 HomeNavMixin
+        enter_lodge_schedule_card 单源（与阴界之门共用）；排期卡排在板底部，首屏未露出时
+        上滑一屏再找；目标页由 _to_select_page 复核标题（click_entry_confirm：点击被吞
+        补点一次）。"""
+        return self.enter_lodge_schedule_card(_SELECT_RE, self.BOARD_CARD_BOX,
+                                              self._to_select_page, scroll_board=True)
 
     def _to_select_page(self):
         """排期卡点击 → 选择页标题复核。"""
         return self.click_entry_confirm(
-            click=lambda: self.wait_click_ocr(match=re.compile('狭间暗域'),
+            click=lambda: self.wait_click_ocr(match=_SELECT_RE,
                                               box=self.box_of_screen(*self.BOARD_CARD_BOX),
                                               raise_if_not_found=False, time_out=2, after_sleep=0.6),
             entered=lambda: bool(self.ocr(match=_SELECT_TITLE_RE,
@@ -690,7 +645,7 @@ class AbyssShadowsTask(BaseBattleTask):
             self.log_warning("开启按钮没等到（可能已在弹层下）", screenshot=True)
         self.click_relative(0.911, 0.874, after_sleep=1)
         # 开启确认弹窗（「是否消耗900寮勋章开启 狭间暗域·极?」）点确定
-        if not self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
+        if not self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
                                    raise_if_not_found=False, time_out=4, after_sleep=1):
             self.log_warning("开启确认弹窗没出现（可能无开启权限）", screenshot=True)
             return False
@@ -731,18 +686,20 @@ class AbyssShadowsTask(BaseBattleTask):
             entered=lambda: bool(self.ocr(match=re.compile(f'^{region}$'),
                                           box=self.box_of_screen(*self.SCENE_TITLE_BOX))),
             window=8.0)
-        self._dismiss_gain_popup()
+        self._dismiss_gain_popup(time_out=3)
         if not ok:
             self.log_warning(f"切区没到 {region}", screenshot=True)
         return ok
 
-    def _dismiss_gain_popup(self):
-        """「获得奖励」弹窗（切区路过全灭暗域被迫触发/红蛋）：点空白关闭。"""
-        if self.wait_ocr(match=_GAIN_RE, box=self.box_of_screen(*self.GAIN_BOX),
-                         raise_if_not_found=False, time_out=3):
+    def _dismiss_gain_popup(self, time_out=0):
+        """「获得奖励」弹窗（切区路过全灭暗域被迫触发的红蛋奖励等）在场则点掉——判据与
+        「点到标题消失为止」走基类 dismiss_reward_scroll 单源，动作区用本场景的底部空白。
+        time_out>0 用于刚切区、弹窗可能还在渲染的时候；=0 单帧探测。返回弹窗是否在场。"""
+        shown = self.dismiss_reward_scroll(time_out=time_out, tap_rect=self.GAIN_TAP_RECT,
+                                           what="暗域获得奖励弹窗")
+        if shown is not None:
             self.log_info("「获得奖励」弹窗（暗域全灭红蛋），点掉")
-            self.click_rect_random((0.45, 0.88, 0.75, 0.97), after_sleep=1)
-            self.click_rect_random((0.45, 0.88, 0.75, 0.97), after_sleep=1)
+        return shown
 
     def wait_assembly(self):
         """集结期等待：「集结中 mm:ss」在顶栏即等待；「挑战结束」出现返回 'finish'
@@ -772,18 +729,18 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # ---- 战报 ----
     def _open_report(self):
-        """点右缘「战报」→ 「怪物分布」锚复核。已在战报页则直通。"""
-        if self.ocr(match=_REPORT_ANCHOR_RE, box=self.box_of_screen(*self.REPORT_ANCHOR_BOX)):
+        """点右缘「战报」→ 战报页（「怪物分布」锚复核）。已在战报页则一次 OCR 直通；入口
+        点击走 click_entry_confirm 单源：确认窗内轮询锚点，点击被吞自动补点一次。"""
+        if self.click_entry_confirm(
+                click=lambda: self.wait_click_ocr(match=_REPORT_BTN_RE,
+                                                  box=self.box_of_screen(*self.BTN_REPORT_BOX),
+                                                  raise_if_not_found=False, time_out=3, after_sleep=1),
+                entered=lambda: bool(self.ocr(match=_REPORT_ANCHOR_RE,
+                                              box=self.box_of_screen(*self.REPORT_ANCHOR_BOX))),
+                window=4.0):
             return True
-        if not self.wait_click_ocr(match=re.compile('^战报$'), box=self.box_of_screen(*self.BTN_REPORT_BOX),
-                                   raise_if_not_found=False, time_out=5, after_sleep=1):
-            self.log_warning("找不到战报按钮", screenshot=True)
-            return False
-        if not self.wait_ocr(match=_REPORT_ANCHOR_RE, box=self.box_of_screen(*self.REPORT_ANCHOR_BOX),
-                             raise_if_not_found=False, time_out=5):
-            self.log_warning("战报页没打开（没看到怪物分布）", screenshot=True)
-            return False
-        return True
+        self.log_warning("战报页打不开（点「战报」后没看到怪物分布）", screenshot=True)
+        return False
 
     def _card_sealed(self, card):
         """战报卡片是否盖「已击败」章：Abyss_Sealed（预二值化模板）+ 搜索区同款
@@ -973,13 +930,7 @@ class AbyssShadowsTask(BaseBattleTask):
                 return 'failed', None
         else:
             # 零奖励配额弹窗（「无法获得奖励，是否继续挑战？」）：勾「本次活动不再提醒」后确定
-            if self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
-                             raise_if_not_found=False, time_out=3):
-                self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
-                self._close_type(card['type'], "零奖励确认弹窗")
-                self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
-                self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                    raise_if_not_found=False, time_out=4, after_sleep=1)
+            self._confirm_no_reward(card['type'], 3)
         # 解锁阵容时点挑战会先落准备页：出现「准备」即点（锁定阵容直进战斗无此页）
         if self.wait_ocr(match=re.compile('^准备$'), box=self.box_of_screen(*self.PREP_READY_BOX),
                          raise_if_not_found=False, time_out=4):
@@ -990,10 +941,21 @@ class AbyssShadowsTask(BaseBattleTask):
         self.change_auto()
         # 摸一下的目标=最低一档（1 万）；否则按成绩模式（不做提前退出的场传 None）
         target = 1 if tap else self._tier_target(card['type'])
-        damage = self._battle_watch(card, region_key, target=target if early_exit else None)
-        if damage is None and not self._wait_settle_click_through():
-            return 'failed', None
-        return 'ok', damage
+        settled, damage = self._battle_watch(card, region_key, target=target if early_exit else None)
+        return ('ok', damage) if settled else ('failed', None)
+
+    def _confirm_no_reward(self, card_type, time_out):
+        """零奖励配额弹窗（「无法获得奖励，是否继续挑战？」）：出现则该类型名额记为已用完，
+        勾「本次活动不再提醒」后确定继续。返回弹窗是否出现。"""
+        if not self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
+                             raise_if_not_found=False, time_out=time_out):
+            return False
+        self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
+        self._close_type(card_type, "零奖励确认弹窗")
+        self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
+        self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
+                            raise_if_not_found=False, time_out=4, after_sleep=1)
+        return True
 
     def _await_challenge(self, card, region_key):
         """点「前往」后等走图完成（按钮变「挑战」即点）：零奖励弹窗勾选后确定、
@@ -1001,18 +963,12 @@ class AbyssShadowsTask(BaseBattleTask):
         （同区走图数秒/跨区跳转+走图十余秒，25s 含慢机余量）。"""
         deadline = time.time() + 25
         while time.time() < deadline and self.enabled:
-            if self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
-                             raise_if_not_found=False, time_out=1):
-                self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
-                self._close_type(card['type'], "零奖励确认弹窗")
-                self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
-                self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                    raise_if_not_found=False, time_out=4, after_sleep=1)
+            if self._confirm_no_reward(card['type'], 1):
                 continue
             if self.wait_ocr(match=_GOTO_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
                              raise_if_not_found=False, time_out=1):
                 self.log_warning("出现跨暗域前往确认（照常确定）", screenshot=True)
-                self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
+                self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
                                     raise_if_not_found=False, time_out=4, after_sleep=1)
                 continue
             challenge = self.ocr(match=re.compile('^挑战$'), box=self.box_of_screen(*self.GO_BOX))
@@ -1028,14 +984,16 @@ class AbyssShadowsTask(BaseBattleTask):
 
     def _battle_watch(self, card, region_key, target=_TARGET_UNSET):
         """战斗内看护：挡位/自定义模式「当前成绩」（游戏侧按怪累计，同怪重复打累加）
-        达标即左上退出+确认；限时/打死模式等到结算自然出现。返回结算伤害（万），
-        读不到 None。target 显式传 None=不做成绩提前退出（崩溃恢复接管场：怪物类型
-        未知）。「挑战结束」在战斗中不会出现（顶栏属场景 HUD），退出后由主循环复核。
-        成绩读数即游戏侧累计值，无需任务侧再叠历史账本（本怪历史账本仅用于回页后的
-        补打判定，见 _pick_refight）。"""
+        达标即左上退出+确认；限时/打死模式等到结算自然出现。见到结算即读「本次伤害」、
+        点屏幕继续。返回 (是否结算, 结算伤害万)：伤害读不到为 None 但仍算结算（这场照常
+        打完了，记账按 0 处理，不能当失败）；False=等到上限、超时后再补等一轮仍没见到
+        结算，调用方按本场失败收。target 显式传 None=不做成绩提前退出（崩溃恢复接管场：
+        怪物类型未知）。「挑战结束」在战斗中不会出现（顶栏属场景 HUD），退出后由主循环
+        复核。成绩读数即游戏侧累计值，无需任务侧再叠历史账本（本怪历史账本仅用于回页后
+        的补打判定，见 _pick_refight）。"""
         if target is self._TARGET_UNSET:
             target = self._tier_target(card['type'])
-        deadline = time.time() + max(60, int(self.config.get("BattleTime") or 240)) + 30
+        deadline = time.time() + max(60, self.BattleTime) + 30
         exited = False
         while time.time() < deadline and self.enabled:
             if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
@@ -1055,9 +1013,13 @@ class AbyssShadowsTask(BaseBattleTask):
             self.sleep(1)
         else:
             self._bump('timeout_fight')
-            self.log_warning("战斗等待超时未见到结算", screenshot=True)
-            return None
-        return self._settle_click_through()
+            self.log_warning("战斗等待超时未见到结算，再补等一轮", screenshot=True)
+            # 超时兜底：慢机转场/结算页渲染迟时再给一小段，仍没有才按失败收
+            if not self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
+                                 raise_if_not_found=False, time_out=15):
+                self.log_warning("补等后仍未见结算页", screenshot=True)
+                return False, None
+        return True, self._settle_click_through()
 
     def _read_score(self):
         """读战斗内「当前成绩」数字（万，向下取整）；读不到返回 0。"""
@@ -1067,20 +1029,12 @@ class AbyssShadowsTask(BaseBattleTask):
             except ValueError:
                 continue
         for b in self.ocr(box=self.box_of_screen(*self.SCORE_BOX)):
-            # 兜底读法与结算口径一致先剥逗号（'3,083,419' 不剥只抓到 '3' → 误判 0 万）
-            m = re.search(r'\d+', b.name.replace(',', '').replace('，', ''))
-            if m:
-                return int(m.group()) // 10000
+            # 兜底读法：任意文本块里取首个整数（千分位逗号由 _first_int 统一剥——
+            # '3,083,419' 不剥只抓到 '3' → 误判 0 万）
+            n = self._first_int(b.name)
+            if n is not None:
+                return n // 10000
         return 0
-
-    def _wait_settle_click_through(self):
-        """等结算（本次伤害）出现并点屏幕继续（提前退出路径 _battle_watch 内已等不到
-        时的兜底；也服务限时模式超时兜底）。"""
-        if not self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
-                             raise_if_not_found=False, time_out=15):
-            self.log_warning("结算页没等到", screenshot=True)
-            return False
-        return self._settle_click_through()
 
     def _settle_click_through(self):
         """结算页读「本次伤害」数字 → 点屏幕继续点掉。返回伤害（万）或 None。"""
@@ -1090,11 +1044,12 @@ class AbyssShadowsTask(BaseBattleTask):
         return damage
 
     def _read_settle_damage(self):
-        """结算页「本次伤害」数字（万）；读不到 None。"""
+        """结算页「本次伤害」数字（万）；读不到 None。至少三位数才算伤害数字（滤掉零星
+        误读的单个数字）。"""
         for b in self.ocr(box=self.box_of_screen(*self.DAMAGE_BOX)):
-            m = _DAMAGE_RE.search(b.name.replace(',', '').replace('，', ''))
-            if m:
-                return int(m.group()) // 10000
+            n = self._first_int(b.name)
+            if n is not None and n >= 100:
+                return n // 10000
         return None
 
     # ---- 主流程 ----
@@ -1181,8 +1136,8 @@ class AbyssShadowsTask(BaseBattleTask):
             if collect:
                 # 接管崩溃残留战斗：怪物类型未知，不做成绩提前退出
                 self.log_info("收完接管中的战斗")
-                damage = self._battle_watch({'type': 'elite'}, '恢复场', target=None)
-                if damage is None and not self._wait_settle_click_through():
+                settled, _ = self._battle_watch({'type': 'elite'}, '恢复场', target=None)
+                if not settled:
                     self.log_warning("恢复场战斗收尾失败，交 Back_Home 兜底",
                                      screenshot=True, notify=True)
                     return False
@@ -1232,11 +1187,6 @@ class AbyssShadowsTask(BaseBattleTask):
             self._back_home_after_task()
 
     # ---- 账本 ----
-    @staticmethod
-    def _ledger_path():
-        from ok.util.config import Config
-        return os.path.join(Config.config_folder, 'abyss_ledger.json')
-
     def _account_key(self):
         """账本账号键=全局「角色信息」的角色名（未填=空串）。多开各实例配置目录已隔离，
         同实例换号时靠它区分；读不到全局配置（测试桩）按空串。"""
@@ -1246,24 +1196,31 @@ class AbyssShadowsTask(BaseBattleTask):
             return ''
 
     def _ledger_load(self):
-        """载入账本：只认同日同角色那一份；本任务刚开启活动=新一场，从空账本起步。"""
-        self._ledger_day = datetime.now().strftime('%Y-%m-%d')
+        """载入账本：只认同日同角色的那一份（按日状态文件单源，隔日/换号/损坏/结构版本
+        不符都从空账本起步）；本任务刚开启活动=新一场，同样从空账本起步。"""
+        self._ledger_day = self._game_day()
         self._ledger_owner = self._account_key()
+        data = None
         if not self._ledger_fresh:
-            ledger, ok = _AbyssLedger.load(self._ledger_path(), self._ledger_day, self._ledger_owner)
-            if ok:
-                self._ledger = ledger
-                used = sum(ledger.used(t) for t in self.QUOTA)
-                self.log_info(f"载入今日狭间账本：奖励名额已用 {used}，"
-                              f"{'直接进入回打/帮打' if ledger.data.get('p1_done') else '继续打一轮'}")
-                return
-        self._ledger = _AbyssLedger()
+            data = self.load_day_state(self.day_state_path('abyss_ledger.json'), self._ledger_day,
+                                       version=_AbyssLedger.VERSION, account=self._ledger_owner)
         self._ledger_fresh = False
+        if not (data and isinstance(data.get('monsters'), dict)):
+            self._ledger = _AbyssLedger()
+            return
+        data.setdefault('slots', {})
+        data.setdefault('p1_done', False)
+        self._ledger = _AbyssLedger(data)
+        used = sum(self._ledger.used(t) for t in self.QUOTA)
+        self.log_info(f"载入今日狭间账本：奖励名额已用 {used}，"
+                      f"{'直接进入回打/帮打' if data.get('p1_done') else '继续打一轮'}")
 
     def _ledger_save(self):
-        """账本落盘；失败只告警（本次运行继续按内存账本执行）。"""
+        """账本落盘（按日状态文件单源：原子写，盖同日同角色戳）；失败只告警（本次运行
+        继续按内存账本执行）。"""
         try:
-            self._ledger.save(self._ledger_path(), self._ledger_day, self._ledger_owner)
+            self.save_day_state(self.day_state_path('abyss_ledger.json'), self._ledger.data,
+                                self._ledger_day, account=self._ledger_owner)
         except Exception as e:
             self.log_warning(f"写入狭间账本失败，本次运行继续按内存账本执行: {e}")
 
@@ -1502,18 +1459,17 @@ class AbyssShadowsTask(BaseBattleTask):
     def _kill_mode(self):
         return self.config.get("Score Mode") == "打死为止"
 
+    def _int_config(self, key):
+        """非负整数配置项（万/场/%）；留空或手编成非数字、负数一律按 0（_num_config 容错）。"""
+        return max(0, int(self._num_config(key, 0)))
+
     def _refight_cap(self):
-        try:
-            return max(0, int(self.config.get("Refight Cap") or 0))
-        except (TypeError, ValueError):
-            return 0
+        """「同怪连打上限」（场），0=不限。"""
+        return self._int_config("Refight Cap")
 
     def _low_hp_threshold(self):
-        """「低血量延后阈值」（%），0=不启用；手编配置非数字按不启用。"""
-        try:
-            return max(0, int(self.config.get("Low HP Skip") or 0))
-        except (TypeError, ValueError):
-            return 0
+        """「低血量延后阈值」（%），0=不启用。"""
+        return self._int_config("Low HP Skip")
 
     def _is_low_hp(self, hp):
         """血量是否低于「低血量延后」阈值；阈值 0（未启用）或读不出（None）恒 False。"""

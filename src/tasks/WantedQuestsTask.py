@@ -559,7 +559,7 @@ class WantedQuestsTask(BaseBattleTask):
 
     def _claim_ready(self):
         """领取进度已满的悬赏奖励：卡上红色「领取」圆标（85 号 (0.375,0.552,0.423,0.601)），
-        点击后弹「获得奖励」面板（86 号标题 (0.40,0.28,0.60,0.39)），点面板外空白关闭。
+        点击后弹「获得奖励」面板（通用版式，基类 dismiss_reward_scroll 点面板外空白关闭）。
         单帧扫描无可领立即返回（避免空等）。"""
         claimed = False
         for _ in range(4):
@@ -570,11 +570,7 @@ class WantedQuestsTask(BaseBattleTask):
             self.click_box(hits[0], after_sleep=1)
             claimed = True
             self.log_info("领取悬赏奖励")
-            self.wait_ocr(match=re.compile('获得奖励'),
-                          box=self.box_of_screen(0.35, 0.26, 0.65, 0.42),
-                          raise_if_not_found=False, time_out=3)
-            self.click_rect_random((0.10, 0.13, 0.30, 0.20))
-            self.sleep(1)
+            self.dismiss_reward_scroll(time_out=3)
         return claimed
 
     @staticmethod

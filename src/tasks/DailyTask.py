@@ -172,14 +172,12 @@ class DailyTask(BaseOmjTask):
         return False
 
     def _claim_reward_scroll(self):
-        """领取后的「获得奖励」卷轴：等到则点左上空白关闭；等不到按直接发放处理。"""
-        if self.wait_ocr(match=re.compile('获得|奖励'),
-                         box=self.box_of_screen(0.35, 0.24, 0.65, 0.37),
-                         raise_if_not_found=False, time_out=5):
+        """领取后的「获得奖励」卷轴：等到则点左上空白关闭（基类 dismiss_reward_scroll 单源）；
+        等不到按直接发放处理。"""
+        scroll = self.dismiss_reward_scroll(time_out=5)
+        if scroll is True:
             self.log_info("找到获得奖励卷轴，点击左上空白关闭")
-            self.sleep(0.5)
-            self.click_relative(0.2, 0.2, after_sleep=0.5)
-        else:
+        elif scroll is None:
             self.log_info("未检测到获得奖励卷轴（奖励可能已直接发放）")
 
     def _gift_list_claim(self, card):

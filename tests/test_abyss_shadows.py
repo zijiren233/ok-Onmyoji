@@ -5,10 +5,12 @@
 
     python -m unittest discover tests
 """
+import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import date
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,6 +94,30 @@ def _fake_task():
     task._back_home_after_task = lambda: task.clicks.append(('nav', 'back_home'))
     task.in_home_and_back = lambda: task.clicks.append(('nav', 'home'))
     return task
+
+
+@contextmanager
+def _window_clock(task):
+    """click_entry_confirm 的确认窗按 BaseBattleTask 模块里的 time.time() 计时：换成假时钟，
+    并让桩的 sleep 推进它——窗耗尽/补点路径不必空转真实秒数。"""
+    import src.tasks.BaseBattleTask as bbt
+    real_time, real_sleep = bbt.time, task.sleep
+
+    class Clock:
+        t = 1000.0
+
+        @staticmethod
+        def time():
+            return Clock.t
+
+    def sleep(seconds):
+        Clock.t += seconds
+
+    bbt.time, task.sleep = Clock, sleep
+    try:
+        yield Clock
+    finally:
+        bbt.time, task.sleep = real_time, real_sleep
 
 
 @_requires_ok
@@ -450,32 +476,158 @@ class PlanAndPickTest(unittest.TestCase):
 
 
 @_requires_ok
+class SharedSourceWiringTest(unittest.TestCase):
+    """狭间接入共享单源的回归：战报入口走 click_entry_confirm、奖励弹窗走基类公共框、
+    整数配置走 _num_config 容错。"""
+
+    REPORT_ANCHOR = (0.305, 0.236, '怪物分布')
+    REPORT_BTN = (0.954, 0.588, '战报')
+
+    def _report_task(self, texts):
+        task = _fake_task()
+        task.texts = list(texts)
+        task.warnings = []
+        task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        return task
+
+    def test_open_report_already_open_passes_through(self):
+        task = self._report_task([self.REPORT_ANCHOR])
+        self.assertTrue(task._open_report())
+        self.assertEqual(task.clicks, [])          # 已在战报页：零点击直通
+
+    def test_open_report_clicks_then_confirms_anchor(self):
+        task = self._report_task([self.REPORT_BTN])
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '战报':
+                task.texts.append(self.REPORT_ANCHOR)
+
+        task.on_click = on_click
+        self.assertTrue(task._open_report())
+        self.assertEqual(task.clicks, [('ocr', '战报')])
+
+    def test_open_report_swallows_first_click_then_reclicks(self):
+        """首点被吞（确认窗内锚点没出现）→ 自动补点一次，第二次生效。"""
+        task = self._report_task([self.REPORT_BTN])
+        clicks = {'n': 0}
+
+        def on_click(kind, key):
+            if kind == 'ocr' and key == '战报':
+                clicks['n'] += 1
+                if clicks['n'] == 2:
+                    task.texts.append(self.REPORT_ANCHOR)
+
+        task.on_click = on_click
+        with _window_clock(task):
+            self.assertTrue(task._open_report())
+        self.assertEqual((clicks['n'], task.warnings), (2, []))
+
+    def test_open_report_never_opens_fails(self):
+        """补点后战报页仍不出现 → False 告警；战报按钮本身不在则一次不点直接 False。"""
+        task = self._report_task([self.REPORT_BTN])
+        with _window_clock(task):
+            self.assertFalse(task._open_report())
+        self.assertEqual(task.clicks.count(('ocr', '战报')), 2)
+        self.assertEqual(len(task.warnings), 1)
+        task = self._report_task([])
+        with _window_clock(task):
+            self.assertFalse(task._open_report())
+        self.assertEqual(task.clicks, [])
+
+    def test_dismiss_gain_popup_shared_box_bottom_tap(self):
+        """「获得奖励」弹窗（切区被迫触发的红蛋）：标题在卷轴型（靠上）/面板型（居中）两种
+        竖直位置都认——基类公共框；点本场景底部空白，关掉即停。不在场不点。"""
+        task = _fake_task()
+        self.assertIsNone(task._dismiss_gain_popup(time_out=3))
+        self.assertEqual(task.clicks, [])
+        for cy in (0.217, 0.345):
+            task.texts = [(0.5, cy, '获得奖励')]
+            task.on_click = lambda kind, key: setattr(task, 'texts', [])
+            self.assertTrue(task._dismiss_gain_popup(time_out=3))
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', (0.6, 0.925))] * 2)
+        task.texts = [(0.5, 0.217, '奖励')]             # 宿主页的「奖励」类文字：不算弹窗
+        task.on_click = None
+        self.assertIsNone(task._dismiss_gain_popup(time_out=3))
+
+    def test_int_config_tolerant(self):
+        """整数配置项：留空/非数字/负数按 0（_num_config 容错单源），正常值照读。"""
+        task = _fake_task()
+        for raw, want in ((30, 30), ('45', 45), (0, 0), (None, 0), ('abc', 0), (-5, 0)):
+            task.config["Low HP Skip"] = raw
+            self.assertEqual(task._low_hp_threshold(), want, raw)
+            task.config["Refight Cap"] = raw
+            self.assertEqual(task._refight_cap(), want, raw)
+        task.config.update({"Score Mode": "自定义成绩", "Elite Score": "abc"})
+        self.assertEqual(task._tier_target('elite'), 0)        # 非数字=不打该类型
+        task.config["Elite Score"] = 312
+        self.assertEqual(task._tier_target('elite'), 312)
+
+
+@_requires_ok
 class LedgerTest(unittest.TestCase):
-    """个人账本：落盘/读盘、同日同角色限定、名额与身份作废。"""
+    """个人账本：经基类按日状态文件单源落盘/读盘、同日同角色限定、名额与身份作废。"""
+
+    def _ledger_task(self, folder, day, account):
+        """账本落盘走真实文件（临时目录）；游戏日与角色名由测试给定。"""
+        task = _fake_task()
+        task.day_state_path = lambda name: os.path.join(folder, name)
+        task.get_global_config = lambda group: {'角色': account}
+        task._game_day = lambda: day
+        task._ledger_fresh = False
+        task._ledger_save = lambda: AbyssShadowsTask._ledger_save(task)   # 撤掉夹具的「不落盘」桩
+        return task
 
     def test_round_trip_and_scope(self):
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, 'abyss_ledger.json')
             today = date(2030, 1, 1).isoformat()          # 账本键：任意固定「今日」
             tomorrow = date(2030, 1, 2).isoformat()
-            led, ok = _AbyssLedger.load(path, today, '甲')
-            self.assertFalse(ok)                                       # 文件缺失=空账本
+            task = self._ledger_task(d, today, '甲')
+            task._ledger_load()
+            led = task._ledger                                   # 文件缺失=空账本
             self.assertTrue(led.fought('神龙暗域#1', 'elite', 312, reward=True))
             self.assertFalse(led.fought('神龙暗域#1', 'elite', 298, reward=True))   # 同怪不重复占名额
             led.fought('神龙暗域#2', 'elite', 100, reward=False)
             led.data['p1_done'] = True
-            led.save(path, today, '甲')
-            again, ok = _AbyssLedger.load(path, today, '甲')
-            self.assertTrue(ok)
+            task._ledger_save()
+            self.assertNotIn('day', led.data)                    # 日戳只进文件，不混进内存账本
+            self.assertFalse(os.path.exists(os.path.join(d, 'abyss_ledger.json.tmp')))   # 原子写不留临时文件
+            task._ledger_load()
+            again = task._ledger
             self.assertEqual((again.used('elite'), again.open_slots('elite', 6)), (1, 5))
             rec = again.monsters['神龙暗域#1']
             self.assertEqual((rec['fights'], _AbyssLedger.total(rec), rec['rw']), (2, 610, True))
             self.assertTrue(again.data['p1_done'])
-            self.assertFalse(_AbyssLedger.load(path, tomorrow, '甲')[1])    # 隔日失效
-            self.assertFalse(_AbyssLedger.load(path, today, '乙')[1])       # 换号失效
+            other = self._ledger_task(d, tomorrow, '甲')
+            other._ledger_load()
+            self.assertEqual(other._ledger.used('elite'), 0)   # 隔日失效
+            other = self._ledger_task(d, today, '乙')
+            other._ledger_load()
+            self.assertEqual(other._ledger.used('elite'), 0)   # 换号失效
+            path = os.path.join(d, 'abyss_ledger.json')
             with open(path, 'w', encoding='utf-8') as f:
                 f.write('{bad')
-            self.assertFalse(_AbyssLedger.load(path, today, '甲')[1])       # 损坏从空起步
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 0)    # 损坏从空起步
+            stale = dict(again.data, version=999)              # 内容有效但结构版本不符
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(stale, f, ensure_ascii=False)
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 0)    # 旧结构存档按无效处理
+
+    def test_fresh_flag_starts_empty_even_with_valid_file(self):
+        """本任务刚开启活动=新一场：盘上有同日同角色的有效账本也不沿用，从空起步。"""
+        with tempfile.TemporaryDirectory() as d:
+            today = date(2030, 1, 1).isoformat()
+            task = self._ledger_task(d, today, '甲')
+            task._ledger_load()
+            task._ledger.fought('神龙暗域#1', 'elite', 312, reward=True)
+            task._ledger_save()
+            task._ledger_fresh = True
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 0)
+            self.assertFalse(task._ledger_fresh)
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 1)    # 标志只清一次，之后照常续算
 
     def test_identity_lost_and_close(self):
         led = _AbyssLedger()
@@ -563,6 +715,41 @@ class FightFlowTest(unittest.TestCase):
         self.assertNotIn(('ocr', '确定'), task.clicks)
         self.assertIn(('box', '挑战'), task.clicks)
         self.assertIn(('rel', CONTINUE_CENTER), task.clicks)
+
+    def test_settle_damage_unreadable_still_ok(self):
+        """结算页「本次伤害」读不到（特效遮挡/OCR 抖动）：这场照常算打完（'ok', None），
+        既不补等也不判失败——伤害读不到与没等到结算是两回事，两者不能共用一个返回值。"""
+        task = self._battle_task(mode="限时打满")
+        task.texts = [TAG, CHALLENGE_BTN]
+        waits = []
+        real_wait = task.wait_ocr
+
+        def record_wait(box=None, match=None, time_out=0, **kw):
+            waits.append(time_out)
+            return real_wait(box=box, match=match, time_out=time_out, **kw)
+
+        task.wait_ocr = record_wait
+
+        def on_click(kind, key):
+            if kind == 'box' and key == '挑战':
+                task.texts.extend([SETTLE_TXT, TIP])     # 有结算页，但伤害数字读不出
+            elif kind == 'rel' and key == CONTINUE_CENTER:
+                task.remove_text(TIP)
+                task.remove_text(SETTLE_TXT)
+
+        task.on_click = on_click
+        status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
+        self.assertEqual((status, damage), ('ok', None))
+        self.assertNotIn(15, waits)                      # 读不到伤害 ≠ 没等到结算：不触发超时补等
+
+    def test_read_settle_damage_reads_big_numbers(self):
+        """结算伤害：千分位逗号（半角/全角）照读，零星单个数字不算伤害。"""
+        task = _fake_task()
+        NUM = (0.508, 0.657)
+        for text, want in (('64363257', 6436), ('64,363,257', 6436), ('64，363，257', 6436),
+                           ('本次伤害 1', None), ('', None)):
+            task.texts = [(*NUM, text)] if text else []
+            self.assertEqual(task._read_settle_damage(), want, text)
 
     def test_battle_timeout_marks_failed(self):
         """战斗看护超时（结算永不出现）→ fight ('failed', None)，超时记账。"""
@@ -1014,7 +1201,7 @@ class LoopAndResumeTest(unittest.TestCase):
         """崩溃恢复-战斗内：先收完接管场（无成绩提前退出）再从所在区环形续打。"""
         task = self._loop_task()
         watched = []
-        task._battle_watch = lambda card, key, target=None: watched.append((card, key, target)) or 55
+        task._battle_watch = lambda card, key, target=None: watched.append((card, key, target)) or (True, 55)
         self.assertTrue(task._hunt_loop(resume=('battle', '孔雀暗域')))
         self.assertEqual(watched, [({'type': 'elite'}, '恢复场', None)])
         # 所在区（孔雀）不切区；其后环形 白藏主 → 黑豹 → 神龙（回到首区补未占的名额）

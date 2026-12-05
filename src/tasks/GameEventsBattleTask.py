@@ -71,9 +71,8 @@ class GameEventsBattleTask(BaseBattleTask):
     PRESET_NAME_BOX = (0.49, 0.19, 0.83, 0.68)     # 预设面板队伍卡片区
     PRESET_NOTE_BOX = (0.50, 0.68, 0.82, 0.76)     # 面板「必须满5人才能出战」提示（开面板判据）
     # ── 每日首进自动领票（归席补给，实测）──
-    CLAIM_REWARD_BOX = (0.38, 0.26, 0.62, 0.42)    # 「获得奖励」结算弹窗标题带（conf 0.999；弹窗无按钮，
-                                                   # 点击弹窗内空白处即收）
-    CLAIM_REWARD_CLICK = (0.42, 0.57, 0.58, 0.63)  # 弹窗内下方空白条（避开奖励图标列，点击确认领取）
+    CLAIM_REWARD_CLICK = (0.42, 0.57, 0.58, 0.63)  # 「获得奖励」弹窗内下方空白条（避开奖励图标列，
+                                                   # 点击确认领取；弹窗无按钮，判据走基类单源）
     SUPPLY_TITLE_BOX = (0.06, 0.24, 0.44, 0.48)    # 「归席补给」页大标题（conf 0.999，领完奖励停在该页）
     SUPPLY_CLOSE_RECT = (0.82, 0.15, 0.88, 0.24)   # 该页右上角紫粉光 X（粉光主簇 center 0.856,0.197，
                                                    # 与购买体力弹窗 X 同素材系，勿混用两套坐标）
@@ -174,20 +173,14 @@ class GameEventsBattleTask(BaseBattleTask):
         return False
 
     def _dismiss_daily_entry_claim(self):
-        """每日首进活动的自动领票收尾：点掉「获得奖励」结算弹窗 → 关「归席补给」页右上 X，
-        回到活动首页。只在对应锚点出现时动作（职责留在本任务：navigation 的
-        _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，但那是印记弹窗的职责，
-        活动入场副作用不上提共享层）。失败不抛——下方主界面确认会兜底留证，
-        调度重试一次（领票态当日只出现一次，重试即常态路径）。"""
-        if self.wait_ocr(match=re.compile('获得奖励'),
-                         box=self.box_of_screen(*self.CLAIM_REWARD_BOX),
-                         raise_if_not_found=False, time_out=1.5):
+        """每日首进活动的自动领票收尾：点掉「获得奖励」结算弹窗（基类 dismiss_reward_scroll
+        单源；本活动点弹窗内下方空白条确认领取）→ 关「归席补给」页右上 X，回到活动首页。
+        只在对应锚点出现时动作；归席补给页的关闭是本活动入场的副作用，职责留在本任务
+        （navigation 的 _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，但那是印记弹窗）。
+        失败不抛——下方主界面确认会兜底留证，调度重试一次（领票态当日只出现一次，重试即
+        常态路径）。"""
+        if self.dismiss_reward_scroll(time_out=1.5, tap_rect=self.CLAIM_REWARD_CLICK) is not None:
             self.log_info("每日首次进活动，领取归席补给奖励")
-            for _ in range(2):
-                if not self.ocr(match=re.compile('获得奖励'),
-                                box=self.box_of_screen(*self.CLAIM_REWARD_BOX)):
-                    break
-                self.click_rect_random(self.CLAIM_REWARD_CLICK, after_sleep=1)
         if not self.wait_ocr(match=re.compile('归席补给'),
                              box=self.box_of_screen(*self.SUPPLY_TITLE_BOX),
                              raise_if_not_found=False, time_out=2):

@@ -7,7 +7,6 @@ from src.tasks.mixins.invite import FriendInviterMixin
 
 # 高频 OCR 目标词预编译：循环/轮询内复用，避免每圈重复 compile（行为不变）
 _RE_EXPLORE_LANDING = re.compile('探索|二十八')  # 章节落地页（详情页右下角「探索」/大地图「第二十八章」）
-_RE_REWARD_SCROLL = re.compile('获得奖励')       # 掉落/清扫奖励卷轴
 _RE_ROTATION = re.compile('轮换')                # 章节场景左下角「自动轮换」
 
 
@@ -285,12 +284,10 @@ class ExplorationTask(FriendInviterMixin, BuffBattleTask):
 
     def _dismiss_sweep_popups(self):
         """清扫奖励过程的弹窗收口阶梯（先于纸人扫描：弹窗盖屏时纸人模板只会有幻影匹配）。
-        「获得奖励」卷轴点左上空白关闭；「点击屏幕继续」结算复用 BaseBattleTask 共享收口。
-        返回 True 表示本轮处理过弹窗（含共享收口判失败时的留证），应继续循环。"""
-        if self.ocr(match=_RE_REWARD_SCROLL,
-                    box=self.box_of_screen(0.35, 0.25, 0.65, 0.42)):
-            self.log_info("关闭获得奖励卷轴")
-            self.click_relative(0.2, 0.2, after_sleep=0.5)
+        「获得奖励」卷轴走基类 dismiss_reward_scroll 单源点左上空白关闭；「点击屏幕继续」
+        结算复用 BaseBattleTask 共享收口。返回 True 表示本轮处理过弹窗（含共享收口判失败
+        时的留证），应继续循环。"""
+        if self.dismiss_reward_scroll(what="清扫奖励卷轴") is not None:
             return True
         if self.ocr(match=self.CONTINUE_TIP_RE,
                     box=self.box_of_screen(*self.CONTINUE_TIP_BOX)):

@@ -1,5 +1,3 @@
-import json
-import os
 import re
 import random
 import time
@@ -1066,27 +1064,11 @@ class RealmRaidTask(BaseBattleTask):
             return ''
         return re.sub(r'\s+', '', max(hits, key=lambda b: b.confidence).name or '')
 
-    @staticmethod
-    def _ryou_game_day(now=None):
-        """返回寮突破按 0 点换日口径的游戏日字符串（YYYY-MM-DD）。
-        阴阳师每日 0 点刷新（用户定论，与基类 _game_day 口径一致；保留 now 注入便于测试）。"""
-        return (now or datetime.now()).strftime('%Y-%m-%d')
-
-    @staticmethod
-    def _ryou_failed_path():
-        from ok.util.config import Config
-        return os.path.join(Config.config_folder, 'ryou_failed.json')
-
     def _ryou_failed_today(self):
-        """今天（按 0 点换日）打输过的寮名；文件缺失/是别的日子的/损坏 → 空集。"""
-        try:
-            with open(self._ryou_failed_path(), encoding='utf-8') as f:
-                data = json.load(f)
-            if data.get('day') == self._ryou_game_day():
-                return {str(n) for n in data.get('names') or []}
-        except Exception:
-            pass
-        return set()
+        """今天（按 0 点换日）打输过的寮名；文件缺失/是别的日子的/损坏 → 空集
+        （存取走基类 DailyStateMixin 按日状态文件单源，与狭间暗域账本共用）。"""
+        data = self.load_day_state(self.day_state_path('ryou_failed.json'), self._game_day())
+        return {str(n) for n in (data or {}).get('names') or []}
 
     def _ryou_failed_add(self, name):
         """把打输的寮名记进今日名单（名字为空就不记）。"""
@@ -1097,10 +1079,8 @@ class RealmRaidTask(BaseBattleTask):
             if name in names:
                 return
             names.add(name)
-            path = self._ryou_failed_path()
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump({'day': self._ryou_game_day(), 'names': sorted(names)}, f, ensure_ascii=False, indent=2)
+            self.save_day_state(self.day_state_path('ryou_failed.json'),
+                                {'names': sorted(names)}, self._game_day())
             self.log_info(f"已记入今日寮突破失败名单：{name}")
         except Exception as e:
             self.log_warning(f"写入寮突破失败名单失败: {e}")

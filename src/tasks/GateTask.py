@@ -141,21 +141,9 @@ class GateTask(BaseBattleTask):
             self.log_summary(t0, "阴界之门小结")
 
     def gate_page(self):
-        """进阴阳寮并到达阴界之门主界面；落位可能是寮首页或神社页，两态都兼容。"""
-        self.enter_lodge()
-        self.info_set("步骤", "进入阴阳寮")
-        # 寮首页入口横幅与神社排期卡都宽框先试 OCR「阴界之门」
-        if self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(0.0, 0.10, 0.60, 0.75),
-                               raise_if_not_found=False, time_out=3, after_sleep=1):
-            self.log_info("寮内找到阴界之门入口")
-            return self._to_gate_main()
-        # 兜底：底栏神社 → 排期板卡片（神社没点到也照原口径继续试卡 OCR，两态兼容）
-        self.enter_shrine()
-        if not self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.GATE_CARD_BOX),
-                                   raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("神社排期板上没有阴界之门（可能不在开放时段）", screenshot=True)
-            return False
-        return self._to_gate_main()
+        """进阴阳寮并到达阴界之门主界面；落位可能是寮首页或神社页，两态都兼容
+        （入口编排走 HomeNavMixin.enter_lodge_schedule_card 单源，与狭间暗域共用）。"""
+        return self.enter_lodge_schedule_card(_TITLE_RE, self.GATE_CARD_BOX, self._to_gate_main)
 
     def _to_gate_main(self):
         """寮活动地图 → 点右下「阴界之门 攻打中」横幅 → 主界面（标题复核）。

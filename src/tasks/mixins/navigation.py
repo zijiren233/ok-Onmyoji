@@ -249,7 +249,7 @@ class HomeNavMixin:
         else:
             return False
 
-    # ---- 寮活动入口（阴界之门/狭间暗域等寮神社排期卡玩法共用原子步）----
+    # ---- 寮活动入口（阴界之门/狭间暗域等寮神社排期卡玩法共用：原子步 + 入口编排）----
     def enter_lodge(self):
         """点「阴阳寮」入口进寮（失败仅告警不阻断——寮首页宽框直查仍可能命中）。"""
         if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
@@ -265,6 +265,31 @@ class HomeNavMixin:
             self.log_warning("找不到神社入口")
             return False
         return True
+
+    def enter_lodge_schedule_card(self, title_re, card_box, entered, scroll_board=False):
+        """寮神社排期卡玩法的入口编排（阴界之门/狭间暗域共用）：寮首页入口横幅 → 兜底底栏
+        「寮神社」→ 排期卡；两路点到后都交 entered() 复核目标页，返回其结果。
+
+        落位可能是寮首页或神社页，两态都兼容：神社没点到也照原口径继续试卡 OCR。
+        scroll_board=True：排期卡可能排在板底部、首屏露不出，找不到就上滑一屏再找。"""
+        self.enter_lodge()
+        self.info_set("步骤", "进入阴阳寮")
+        if self.wait_click_ocr(match=title_re, box=self.box_of_screen(0.0, 0.10, 0.60, 0.75),
+                               raise_if_not_found=False, time_out=3, after_sleep=1):
+            self.log_info("寮首页找到活动入口")
+            return bool(entered())
+        self.enter_shrine()
+        box = self.box_of_screen(*card_box)
+        found = self.wait_click_ocr(match=title_re, box=box, raise_if_not_found=False,
+                                    time_out=6, after_sleep=1)
+        if not found and scroll_board:
+            self.swipe_relative(0.5, 0.75, 0.5, 0.45, duration=0.8, settle_time=1)
+            found = self.wait_click_ocr(match=title_re, box=box, raise_if_not_found=False,
+                                        time_out=4, after_sleep=1)
+        if not found:
+            self.log_warning(f"神社排期板上没有「{title_re.pattern}」（可能不在开放时段）", screenshot=True)
+            return False
+        return bool(entered())
 
     def _settle_gate_nudge(self):
         """base_scene 等待轮间的停靠面救援：结算「点击屏幕继续」tip 在场即盲点点掉，

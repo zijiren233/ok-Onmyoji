@@ -44,9 +44,7 @@ class MailTask(BaseOmjTask):
     CLAIM_SIGN_BOX = (0.0, 0.70, 0.20, 1.0)    # 左下「一键领取」木牌（Email_Finish 181=0.996）
     CLAIM_OCR_BOX = (0.03, 0.78, 0.14, 0.92)   # 木牌文字 OCR 兜底（一键 conf 0.995；184 负样本）
     DIALOG_OK_BOX = (0.30, 0.70, 0.72, 0.90)   # 弹窗按钮带（182「确定」conf 1.0 center 0.595,0.796）
-    REWARD_SCROLL_BOX = (0.30, 0.17, 0.70, 0.30)  # 「获得奖励」卷轴标题（183 conf 1.0 center 0.499,0.217）
     CLOSE_X_BOX = (0.85, 0.08, 0.98, 0.25)     # 右上 X（Mail_Close 181/184 = 1.000）
-    BLANK_CLOSE_POS = (0.2, 0.2)               # 卷轴空白关闭点（礼包屋同口径）
     MAX_CLAIM_ROUNDS = 3                        # 一键领取循环上限（防异常页死循环）
 
     def __init__(self, *args, **kwargs):
@@ -126,20 +124,12 @@ class MailTask(BaseOmjTask):
                 self.log_info("全部领取弹窗按「确定」")
             else:
                 self.log_info("未弹全部领取确认框（可能直接领取）")
-            # 「获得奖励」卷轴（conf 1.0）：点左上空白关闭，复核关闭成功
-            if self.wait_ocr(match=re.compile('获得奖励'),
-                             box=self.box_of_screen(*self.REWARD_SCROLL_BOX),
-                             raise_if_not_found=False, time_out=6):
-                self.log_info("获得奖励卷轴出现，点击空白关闭")
-                for _ in range(3):
-                    self.click_relative(*self.BLANK_CLOSE_POS, after_sleep=1)
-                    if not self.ocr(match=re.compile('获得奖励'),
-                                    box=self.box_of_screen(*self.REWARD_SCROLL_BOX)):
-                        break
-                else:
-                    self.log_warning("获得奖励卷轴未能关闭")
-                    return False
-            else:
+            # 「获得奖励」卷轴：点左上空白关闭（基类 dismiss_reward_scroll 单源），关不掉按失败收
+            scroll = self.dismiss_reward_scroll(time_out=6, attempts=3)
+            if scroll is False:
+                self.log_warning("获得奖励卷轴未能关闭")
+                return False
+            if scroll is None:
                 self.log_info("未出现获得奖励卷轴")
             if not self._claim_sign_visible():
                 self.log_info("一键领取木牌已消失，全部邮件领取完成")

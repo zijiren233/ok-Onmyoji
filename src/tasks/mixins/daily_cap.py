@@ -21,10 +21,10 @@ class DailyCapMixin:
     _daily_capped_areas = None   # {area: 'YYYY-MM-DD'}：按玩法记录游戏日，换日自动失效
 
     @staticmethod
-    def _game_day():
+    def _game_day(now=None):
         """返回游戏日字符串（YYYY-MM-DD）。阴阳师每日 0 点刷新（用户定论，曾误作 05:00——
-        否则 0:00-5:00 之间运行时误用昨天的上限记录）。"""
-        return datetime.now().strftime('%Y-%m-%d')
+        否则 0:00-5:00 之间运行时误用昨天的上限记录）。now 仅供测试注入。"""
+        return (now or datetime.now()).strftime('%Y-%m-%d')
 
     def _daily_capped(self, area):
         """判断当前游戏日内该玩法是否已达上限（读取类属性跨实例共享，换日自动失效）。"""
