@@ -24,6 +24,9 @@ class BaseBattleTask(BaseOmjTask):
     # track(0.20,0.66)、战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)）
     # 见素材库 README 239 批次，后续按页接线
     SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.15, 0.62)
+    # 标定滑块到顶/到底比例阈值（三处判定共用，实测两侧余量均 ≥0.09）
+    AT_TOP_RATIO = 0.25
+    AT_BOTTOM_RATIO = 0.80
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -278,13 +281,6 @@ class BaseBattleTask(BaseOmjTask):
             # 当前视口全部文本，用于翻页前后对比（内容不变 = 触底/到顶）
             return tuple(b.name for b in (self.ocr(box=name_region) or []))
 
-        def swipe(scroll_down):
-            # True：手指上滑，视口向列表尾部移动；False：反向回滚
-            y_near_bottom, y_near_top = name_box[3] - 0.08, name_box[1] + 0.06
-            y0, y1 = (y_near_bottom, y_near_top) if scroll_down else (y_near_top, y_near_bottom)
-            self._swipe(mid_x, y0, mid_x, y1, 0.4)
-            self.sleep(0.9)
-
         target = scan_visible()
         if target is None:
             # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
@@ -299,12 +295,15 @@ class BaseBattleTask(BaseOmjTask):
                 max_rounds=max(max_pages * 2, 8))
             target = scan_visible()
         if target is None:
-            for page in range(max_pages * 2):
-                target = scan_visible()
-                if target is not None:
-                    break
-                if page < max_pages * 2 - 1:      # 逐页下翻，停稳后再认；文本不变即到底
-                    swipe(scroll_down=True)
+            # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.80 / 自适应钳底证据 / 文本
+            # stale-2，_swipe_list_to_bottom）——旧口径翻满 max_pages*2 预算，
+            # 预设多时浪费、迟滞页单轮误判风险同 239 回顶
+            self._swipe_list_to_bottom(
+                mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
+                list_box=name_box, page_texts=page_texts,
+                stop=lambda: scan_visible() is not None,
+                max_rounds=max(max_pages * 2, 8))
+            target = scan_visible()
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
                              screenshot=True)
@@ -432,12 +431,13 @@ class BaseBattleTask(BaseOmjTask):
             return (img[..., 0].astype(int) + 2 * img[..., 1].astype(int)
                     + img[..., 2].astype(int)) // 4
 
-        cur, prv = lum(frame)[y0:y1], lum(prev_frame)[y0:y1]
+        # 性能（P2）：先裁行区间+检测带再算亮度——全帧 lum 有 150MB+ 内存流量，
+        # 裁剪后（带高×带宽 ≈ 500×400）成本降约 95%，结果完全等价
+        xa, xb = int(x0 * fw), int(x1 * fw) + 1
+        cur, prv = lum(frame[y0:y1, xa:xb]), lum(prev_frame[y0:y1, xa:xb])
         moved = np.abs(cur - prv) > 22
         colmoved = moved.mean(axis=0)
-        band_mask = np.zeros(fw, dtype=bool)
-        band_mask[int(x0 * fw):int(x1 * fw) + 1] = True     # 只在检测带内找列簇
-        on = np.nonzero((colmoved > 0.015) & band_mask)[0]
+        on = np.nonzero(colmoved > 0.015)[0]
         if not len(on):
             return None
         clusters = []
@@ -475,6 +475,7 @@ class BaseBattleTask(BaseOmjTask):
                 continue    # 行文本/装饰强差分簇（峰 0.5-0.9），滑块簇峰实测 ≤0.19
             cands.append((g0, g1, 1.0))
         best = None
+        band_w = max(1.0, float(xb - xa))   # 簇索引均为带内坐标，映射回全屏时加 xa
         for g0, g1, penalty in cands:
             width = g1 - g0 + 1
             if width < min_w or width > max_w:
@@ -486,11 +487,12 @@ class BaseBattleTask(BaseOmjTask):
             prof = np.percentile(cur[:, g0:g1 + 1], 75, axis=1)
             vals = prof[mrows]
             cand = mrows[vals >= np.percentile(vals, 85)]   # 差分行中最亮 15% ≈ 滑块现位置
-            cy = (y0 + (cand[0] + cand[-1]) / 2) / fh
-            near = 1.0 - (g0 - (x0 * fw)) / max(1.0, (x1 - x0) * fw)
+            cy = float((y0 + (cand[0] + cand[-1]) / 2) / fh)
+            near = 1.0 - g0 / band_w
             score = (colmoved[g0:g1 + 1].max() * 2 + near * 0.3) * penalty
             if best is None or score > best[0]:
-                best = (score, (g0 / fw, g1 / fw, cy))
+                # float() 收口对齐 _scrollbar_thumb_ratio（np.float64 不可 JSON 序列化）
+                best = (score, (float((xa + g0) / fw), float((xa + g1) / fw), cy))
         if best is None:
             return None
         _, (sx0, sx1, cy) = best
@@ -544,14 +546,14 @@ class BaseBattleTask(BaseOmjTask):
                 if ratio is None:
                     break
                 explicit = True
-                if ratio <= 0.25:
+                if ratio <= self.AT_TOP_RATIO:
                     return True
                 self._drag_scrollbar_thumb_to_top(scrollbar, ratio)
                 self.sleep(0.9)
                 if stop is not None and stop():
                     return True
                 ratio2 = self._scrollbar_thumb_ratio(*scrollbar)
-                if ratio2 is not None and ratio2 <= 0.25:
+                if ratio2 is not None and ratio2 <= self.AT_TOP_RATIO:
                     return True
         if not explicit and list_box is not None:
             # ② 自适应滑块定位：留存滑动前帧 → 一次下滑 → 两帧差分找滑块细条
@@ -585,11 +587,59 @@ class BaseBattleTask(BaseOmjTask):
             if scrollbar is not None:
                 ratio = self._scrollbar_thumb_ratio(*scrollbar)
                 if ratio is not None:
-                    if ratio <= 0.25:
+                    if ratio <= self.AT_TOP_RATIO:
                         return True
                     continue    # 滑块可读且未到顶：继续滑（文本判据仅在滑块不可读时兜底）
             if page_texts is not None:
                 now = page_texts()
+                if now == seen:
+                    stale += 1
+                    if stale >= 2:
+                        return True
+                else:
+                    stale = 0
+                    seen = now
+        return False
+
+    def _swipe_list_to_bottom(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
+                              list_box=None, page_texts=None, stop=None, max_rounds=8):
+        """上滑翻到列表底（视口向尾），返回是否判定到底。与 `_swipe_list_to_top` 对称
+        的三层 fallback（2026-12 用户定版「到底的 fallback 与到顶同构优化」）：
+        ① scrollbar 标定几何可读 → 滑块比例 ≥0.80 即到底（式神录实测轨道）；
+        ② list_box 自适应**钳底证据**：逐轮翻页前后帧差分找滑块——曾命中过（滑块
+        存在证据）后某轮 detect None 且**行文本仍在变** → 滑块停在轨道底钳制=到底。
+        不受「轨道底≠列表底」影响（式神录 track 底 0.62 vs 列表底 0.90 实测，
+        绝对位置贴底判定不可用）；从未命中（无可见滑块面板，如页面B/C）不判滑块
+        到底，落 ③；
+        ③ 文本 stale-2 兜底：**连续两轮**无变化才算到底——单轮无变化可能是滑动
+        未生效，旧单轮即停会在迟滞页提前误判到底漏扫（与 239 回顶问题同构）。
+        stop() 每轮手势后检查（如途中扫到目标），命中立即 True。"""
+        seen = page_texts() if page_texts is not None else None
+        stale = 0
+        thumb_seen = False
+        prev = getattr(self, 'frame', None)
+        prev = prev.copy() if isinstance(prev, np.ndarray) else None
+        for _ in range(max_rounds):
+            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.4)   # 手指上滑=视口下移
+            self.sleep(0.9)
+            if stop is not None and stop():
+                return True
+            now = page_texts() if page_texts is not None else None
+            if scrollbar is not None:
+                ratio = self._scrollbar_thumb_ratio(*scrollbar)
+                if ratio is not None:
+                    if ratio >= self.AT_BOTTOM_RATIO:
+                        return True
+                    continue    # 标定可读且未到底：继续翻（文本兜底仅在不可读时）
+            cur = getattr(self, 'frame', None)
+            if list_box is not None and isinstance(cur, np.ndarray) and prev is not None:
+                hit = self._detect_scrollbar_thumb(list_box, prev)
+                if hit is not None:
+                    thumb_seen = True
+                elif thumb_seen and now is not None and now != seen:
+                    return True     # 行文本在滚而滑块未动 → 轨道底钳制=到底
+                prev = cur.copy()
+            if now is not None:
                 if now == seen:
                     stale += 1
                     if stale >= 2:
@@ -629,17 +679,13 @@ class BaseBattleTask(BaseOmjTask):
                                 list_box=box, page_texts=texts,
                                 stop=lambda: scan() is not None,
                                 max_rounds=max(max_rounds * 2, 6))
-        # 逐屏下翻扫描（手指上滑=视口向下），到底仍无返回 None
-        for _ in range(max_rounds + 1):
-            hit = scan()
-            if hit is not None:
-                return hit
-            before = texts()
-            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.4)
-            self.sleep(0.9)
-            if texts() == before:
-                break   # 到底仍无命中
-        return hit
+        # 逐屏下翻扫描到底（手指上滑=视口向下）：自适应钳底证据 + 文本 stale-2
+        # 到底早停（_swipe_list_to_bottom），到底仍无命中返回 None
+        self._swipe_list_to_bottom(mid_x, y_near_top, y_near_bottom,
+                                   list_box=box, page_texts=texts,
+                                   stop=lambda: scan() is not None,
+                                   max_rounds=max(max_rounds + 1, 6))
+        return scan()
 
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
@@ -713,6 +759,7 @@ class BaseBattleTask(BaseOmjTask):
                 stop=lambda: next(((b) for b in (self.ocr(box=name_box) or [])
                                    if rx.search(b.name.strip())), None) is not None)
             last = None
+            stale = 0
             for _ in range(12):
                 boxes = self.ocr(box=name_box) or []
                 for b in boxes:
@@ -720,11 +767,17 @@ class BaseBattleTask(BaseOmjTask):
                         return b
                 names = [b.name for b in boxes]
                 if names == last:
-                    return None
-                last = names
+                    # stale-2（与回顶同构）：单轮无变化可能是滑动未生效（239 同构），
+                    # 连续两轮无变化才算到底
+                    stale += 1
+                    if stale >= 2:
+                        return None
+                else:
+                    stale = 0
+                    last = names
                 # 滑块到低（比例 ≥0.80）即到底，不再翻页（预设特别多时旧 5 页上限漏底部）
                 ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
-                if ratio is not None and ratio >= 0.80:
+                if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
                     return None
                 # 上滑向后翻页，等待列表停稳
                 self._swipe(0.59, 0.68, 0.59, 0.34, 0.5)

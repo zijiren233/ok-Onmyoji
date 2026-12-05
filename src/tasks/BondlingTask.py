@@ -195,6 +195,16 @@ class BondlingTask(BaseBattleTask):
     _PRESET_NAME_BOX = (0.43, 0.20, 0.62, 0.65)
     _PRESET_GROUP_BOX = (0.33, 0.21, 0.42, 0.68)
     _PRESET_CONFIRM_BOX = (0.38, 0.55, 0.72, 0.70)
+    # 探查首页（契灵之境）「队伍预设」面板几何（15-53 系列实拍 1920x1080，面板整体
+    # 比结契页偏右）：分组列 x≈0.465-0.555；卡名列（①葛叶土单…行名文字 0.602-0.672）
+    # 右缘 0.85（滑槽 0.867-0.885 实测差分，R3 真图自适应命中 cx 0.876）；出战
+    # (0.694-0.733, 0.666-0.707)；底栏入口文字条「契灵录队伍预设式神录」(0.656-0.849,
+    # 0.829-0.866)（OCR 为合并条，子串命中后点固定图标中心防点偏）
+    _EXPLORE_PRESET_ENTRY_BOX = (0.65, 0.80, 0.87, 0.88)
+    _EXPLORE_PRESET_ENTRY_POINT = (0.752, 0.795)
+    _EXPLORE_PRESET_GROUP_BOX = (0.46, 0.21, 0.56, 0.70)
+    _EXPLORE_PRESET_NAME_BOX = (0.565, 0.20, 0.85, 0.70)
+    _EXPLORE_PRESET_GO_BOX = (0.67, 0.64, 0.76, 0.72)
     # 探查首页 4 个契灵槽位中心
     BALL_SLOTS = [(0.19, 0.72), (0.35, 0.75), (0.55, 0.69), (0.74, 0.70)]
     CAP_RESULT_BOX = (0.20, 0.30, 0.96, 0.94)  # 结契失败（放弃/再次结契）与结契成功展示页（联结成功/升至 N 级解锁）合并框
@@ -221,6 +231,8 @@ class BondlingTask(BaseBattleTask):
             "Preset Enable": False,
             "Group Name": "",
             "Team Name": "",
+            "Explore Group Name": "",
+            "Explore Team Name": "",
             "Spell Link": "不切换",
             "Summary Notify": True,
         })
@@ -244,6 +256,11 @@ class BondlingTask(BaseBattleTask):
                              "只刷探查模式不使用预设",
             "Group Name": "结契页队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "结契页队伍预设名字（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
+            "Explore Group Name": "探索分组名（探查阶段契灵之境「队伍预设」面板的分组，留空则不切换分组）",
+            "Explore Team Name": "探索队伍名（完整周期补全 2026-12）：探查阶段在契灵之境「队伍预设」面板按此"
+                                 "名字选队并点「出战」（出战=直接以该队开战，替代本轮点「探查」）；留空=不换队"
+                                 "按当前阵容点「探查」。换队失败不终止任务（探查是攒球阶段，警告留证后按当前"
+                                 "阵容继续；结契换队失败才按失败收尾）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
             "Summary Notify": "任务结束时推送运行小结通知（战绩/用时/休息等）",
@@ -427,6 +444,7 @@ class BondlingTask(BaseBattleTask):
         不做页面恢复递归（5 球满必触发死循环）。返回 True=探查完成或干净收尾。"""
         self.log_info("契灵探查开始")
         self._search_retried = False
+        self._explore_team_ready = None   # 跨次运行不得残留换队标记
         empty = 0
         if not self._ensure_search_ui():
             # 首轮带一次主页恢复；仍读不到「探查」多为 5 球满（按钮消失的正常形态），
@@ -441,15 +459,36 @@ class BondlingTask(BaseBattleTask):
                     self.log_info("探查完成（5 球满），回结契或收尾")
                     return True
                 continue
-            if not self.wait_click_ocr(match=re.compile('探查'),
-                                       box=self.box_of_screen(*self.SEARCH_BTN_BOX),
-                                       raise_if_not_found=False, time_out=4, after_sleep=1):
-                empty += 1
-                self.log_info(f"探查按钮不在（第 {empty} 次）——5 球满或界面过渡")
-                if empty >= 3:
-                    self.log_info("探查完成（5 球满），回结契或收尾")
-                    return True
-                continue
+            # 探索换队（完整周期补全，2026-12 用户定版）：探查页「队伍预设」面板按
+            # 「探索队伍名/分组名」选队并点「出战」——出战=直接以该队开战（替代本轮
+            # 点「探查」）；未填探索队伍名=不换队按当前阵容点「探查」。换队失败警告
+            # 留证后按当前阵容继续（探查是攒球阶段；结契换队失败才按失败收尾）
+            started = False
+            team = str(self.config.get("Explore Team Name") or "").strip()
+            group = str(self.config.get("Explore Group Name") or "").strip()
+            if team and self._explore_team_ready != (group, team):
+                if self.switch_team_by_page_panel(
+                        team, group,
+                        entry_box=self._EXPLORE_PRESET_ENTRY_BOX,
+                        entry_point=self._EXPLORE_PRESET_ENTRY_POINT,
+                        group_box=self._EXPLORE_PRESET_GROUP_BOX,
+                        name_box=self._EXPLORE_PRESET_NAME_BOX,
+                        go_box=self._EXPLORE_PRESET_GO_BOX):
+                    self._explore_team_ready = (group, team)
+                    started = True
+                    self.log_info(f"探索页「队伍预设」已换队「{team}」并出战")
+                else:
+                    self.log_warning(f"探索页「队伍预设」换队失败（找不到「{team}」或面板未响应），按当前阵容点「探查」")
+            if not started:
+                if not self.wait_click_ocr(match=re.compile('探查'),
+                                           box=self.box_of_screen(*self.SEARCH_BTN_BOX),
+                                           raise_if_not_found=False, time_out=4, after_sleep=1):
+                    empty += 1
+                    self.log_info(f"探查按钮不在（第 {empty} 次）——5 球满或界面过渡")
+                    if empty >= 3:
+                        self.log_info("探查完成（5 球满），回结契或收尾")
+                        return True
+                    continue
             # 真的点进一场探查才清零：清在 ensure 之后会因「页面在、按钮不在」的 5 球满正常态在 0/1 间打转
             empty = 0
             # 上限 toast 探测：探查被拒时战斗不会开启，需立即识别避免死等 BattleTime
