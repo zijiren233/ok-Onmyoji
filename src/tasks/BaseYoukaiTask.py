@@ -221,7 +221,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                     return True
                 return False
             if not self.Invitation():
-                # 邀请失败记缺席照常开战（，OAS「等太久直接开打」同款）：
+                # 邀请失败记缺席照常开战：
                 # 建队链已成功，房间空位开局游戏侧容忍，下轮循环重新建队再邀请
                 self.log_warning("邀请好友失败，记缺席照常开战")
 

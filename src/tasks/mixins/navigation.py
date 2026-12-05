@@ -34,7 +34,7 @@ class HomeNavMixin:
     """
 
     HOME_DOCK_FEATURES = ["Home_Store", "Home_Shikigami_Chronicles", "YinYang_Lodge"]
-    # 底栏收起时的卷轴手柄矩形随机点击口径（旧固定点 (0.94, 0.89)，team_hub.open_hub 同款复用）
+    # 底栏收起时的卷轴手柄矩形随机点击口径（team_hub.open_hub 同款复用）
     DOCK_HANDLE_RECT = (0.928, 0.878, 0.952, 0.902)
 
     # 主页探测特征：狐栖归处以静态装饰 Fox_Home_Feature 为主判据，灯笼作后备；
@@ -348,7 +348,7 @@ class HomeNavMixin:
 
     def _stamina_quit(self, what):
         """耗体力任务循环头的干净收尾：日志口径 + 返回 True（收工不算失败，
-        先例：探索每日上限/契灵式盘耗尽的干净收尾）。"""
+        探索每日上限/契灵式盘耗尽的干净收尾）。"""
         self.log_warning(f"{what}体力不足，干净收工（体力恢复后可再跑）")
         return True
 

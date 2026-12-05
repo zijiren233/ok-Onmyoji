@@ -72,12 +72,12 @@ class GameEventsBattleTask(BaseBattleTask):
     PRESET_NOTE_BOX = (0.50, 0.68, 0.82, 0.76)     # 面板「必须满5人才能出战」提示（开面板判据）
     # ── 每日首进自动领票（归席补给，实测）──
     CLAIM_REWARD_BOX = (0.38, 0.26, 0.62, 0.42)    # 「获得奖励」结算弹窗标题带（conf 0.999；弹窗无按钮，
-                                                   # 点击弹窗内空白处即收，先例：全游戏获得奖励弹窗点空白继续）
+                                                   # 点击弹窗内空白处即收）
     CLAIM_REWARD_CLICK = (0.42, 0.57, 0.58, 0.63)  # 弹窗内下方空白条（避开奖励图标列，点击确认领取）
     SUPPLY_TITLE_BOX = (0.06, 0.24, 0.44, 0.48)    # 「归席补给」页大标题（conf 0.999，领完奖励停在该页）
     SUPPLY_CLOSE_RECT = (0.82, 0.15, 0.88, 0.24)   # 该页右上角紫粉光 X（粉光主簇 center 0.856,0.197，
                                                    # 与购买体力弹窗 X 同素材系，勿混用两套坐标）
-    MAX_LOSE_STREAK = 3                            # 连败熔断（先例：ExploreRaidLoopTask 连续失败 3 次中止）：
+    MAX_LOSE_STREAK = 3                            # 连败熔断（ExploreRaidLoopTask 连续失败 3 次中止）：
                                                    # 失败不消耗票只耗时间，熔断防阵容过弱时无限空转
 
     def __init__(self, *args, **kwargs):
@@ -121,14 +121,14 @@ class GameEventsBattleTask(BaseBattleTask):
         finally:
             # 入口/试炼页段的任何退出（含停止的 TaskDisabledException 从原语穿透）统一回主页；
             # battle 段有自己的 try/finally 收尾，置位后跳过避免二次回主页
-            # （全主体包裹先例：RealmRaidTask.run）
+            # 
             if not entered_battle:
                 self._back_home_after_task()
             self.log_summary(t0, "活动小结")
 
     def event_page(self):
         """庭院 → 蓝鸟活动入口图标 → 活动主界面。点击后有约 4s 转场动画：
-        以「入口图标消失或主界面文案出现」判转场生效（先例：ExplorationTask._boss_entry_gone），
+        以「入口图标消失或主界面文案出现」判转场生效（ExplorationTask._boss_entry_gone），
         未生效补点一次，再失败留证快速失败交调度重试。"""
         self.info_set("步骤", "进活动入口")
         apply_feature_masks(self, ("GameEvents_Entry",))
@@ -204,7 +204,7 @@ class GameEventsBattleTask(BaseBattleTask):
         """活动主界面 → 点「罪狱试炼」卡片 → 试炼页（标题确认）。
         标题没等到时分两种情形处置（00:39 实测偶发：主界面确认通过后 0.8s 就点了
         卡片，游戏侧忙于领票后的首日加载，7.7s 未完成转场）：
-        卡片仍在=首帧点击未生效，补点一次（先例：event_page 转场补点）；
+        卡片仍在=首帧点击未生效，补点一次（event_page 转场补点）；
         卡片已消失=转场渲染慢，加等一轮标题。"""
         self.info_set("步骤", "进罪狱试炼")
         # 转场正常仅 1.5s；确认命中发生在页面刚渲染的帧（领票流程刚结束
@@ -242,7 +242,7 @@ class GameEventsBattleTask(BaseBattleTask):
         所有退出路径统一回主页收尾（提前收工/票读不到/预设失败/停止均不留页）。
         注意暂停是框架级冻结：暂停期间 run() 原地挂起、收尾不执行，恢复后流程
         继续并在退出时走本收尾。用 _back_home_after_task 而非裸 Back_Home：
-        含被挤下线守卫 + 停止打断导航补试（先例：RealmRaidTask）。"""
+        含被挤下线守卫 + 停止打断导航补试（RealmRaidTask）。"""
         try:
             tickets = self._read_remaining()
             cap = self.AttackNumber
@@ -290,7 +290,7 @@ class GameEventsBattleTask(BaseBattleTask):
                     return cleared > 0
 
                 def challenge_gone(time_out):
-                    # 进战确认（先例：ExplorationTask 点怪/Boss 后入口消失校验）：按钮消失=已进战
+                    # 进战确认（ExplorationTask 点怪/Boss 后入口消失校验）：按钮消失=已进战
                     return self.wait_until(
                         lambda: not self.ocr(match=re.compile("挑战"),
                                              box=self.box_of_screen(*self.CHALLENGE_BOX)),
@@ -316,7 +316,7 @@ class GameEventsBattleTask(BaseBattleTask):
                 if res == 3:
                     if self._stamina_recent():
                         # 体力不足拦截：Find_finish 快败到这里（战斗根本没开始，
-                        # 弹窗已被门禁关闭），按已胜场数干净收工（先例：超鬼王
+                        # 弹窗已被门禁关闭），按已胜场数干净收工（超鬼王
                         # 零胜场 _stamina_quit），不算失败——体力恢复后可再跑
                         self._stamina_quit("爬塔")
                         break
@@ -324,8 +324,7 @@ class GameEventsBattleTask(BaseBattleTask):
                     # 任务口径日志，不重复留证
                     self.log_warning(f"战斗结算等待超时（战斗耗时上限 {self.BattleTime:g} 秒）")
                     return False
-                # 战斗失败不消耗票（阴阳师通用口径，先例：RealmRaidTask「突破失败不耗突破券，
-                # 只有打赢扣 1 张」）：失败场不计入上限，自动重试；连败熔断防阵容过弱空转
+                # 战斗失败不消耗票（阴阳师通用口径）：失败场不计入上限，自动重试；连败熔断防阵容过弱空转
                 if res == 2:
                     lose_streak += 1
                     self.log_warning(f"战斗失败（不消耗票，自动重试），连败 {lose_streak}/{self.MAX_LOSE_STREAK}")
@@ -333,10 +332,10 @@ class GameEventsBattleTask(BaseBattleTask):
                     cleared += 1
                     lose_streak = 0
                     self.log_info(f"第 {cleared} 场战斗胜利，本次上限 {limit} 场")
-                # 结算追加屏兜底（先例：RealmRaidTask 胜利后逐屏点掉「点击屏幕继续」，
+                # 结算追加屏兜底（RealmRaidTask 胜利后逐屏点掉「点击屏幕继续」，
                 # 防泄漏的追加屏把下一轮挑战检测拖死、以假成功收尾）
                 self._dismiss_continue_screens(what="罪狱试炼奖励弹窗", probe_time_out=0.7)
-                if cleared < limit:   # 末场不休息（先例：ExplorationTask 收尾跳过场间停顿）
+                if cleared < limit:   # 末场不休息（ExplorationTask 收尾跳过场间停顿）
                     self._grind_rest("爬塔")
             if lose_streak >= self.MAX_LOSE_STREAK:
                 self.log_warning(f"连败 {lose_streak} 场放弃本次爬塔（失败不消耗票，剩余次数未动，"

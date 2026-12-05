@@ -290,7 +290,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                      "switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
             self.assertFalse(hasattr(t, gone), f"{gone} 应已删除")
 
-        # 空名=不换队跳过（，爬塔先例推广）；开关关闭返回 False 是
+        # 空名=不换队跳过）；开关关闭返回 False 是
         # 调用方先判开关的历史口径（现有调用点都在开关门禁内）
         t.config = {"Preset Enable": True, "Team Name": ""}
         t.soul_calls = []

@@ -158,7 +158,7 @@ class DailyCapSemanticsTest(unittest.TestCase):
 
 
 class PrivacyGuardTest(unittest.TestCase):
-    """素材库绝对路径/盘符路径不得进仓库文件（截图素材属隐私，AGENTS §6）。"""
+    """素材库绝对路径/盘符路径不得进仓库文件（截图素材属隐私）。"""
 
     def test_no_local_paths_in_group_files(self):
         for rel in GROUP_FILES:

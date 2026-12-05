@@ -81,7 +81,7 @@ def _make_task(**config):
 
 @_requires_ok
 class MatchedRoomBattleTest(unittest.TestCase):
-    """匹配房间骨架契约（55/114/193 房间同族判据）。"""
+    """匹配房间骨架契约（房间同族判据）。"""
 
     def _room_task(self, in_room=True):
         t = _make_task(AttackNumber=2)
@@ -90,7 +90,7 @@ class MatchedRoomBattleTest(unittest.TestCase):
         return t
 
     def test_room_survival_criterion(self):
-        """房间存活判据=左上「协战队伍」标题（55/114/193 同框）。"""
+        """房间存活判据=左上「协战队伍」标题。"""
         t = self._room_task(in_room=True)
         self.assertTrue(t._still_in_room())
         t.remove_text("协战队伍")

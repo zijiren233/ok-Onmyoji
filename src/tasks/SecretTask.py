@@ -128,7 +128,7 @@ class SecretTask(BaseBattleTask):
         team_name = self._preset_swap_team()
         self.count = 1
         if team_name:
-            # 配了队伍先解锁（）：锁定=自动准备直进，准备页不出现就没机会换式神；
+            # 配了队伍先解锁：锁定=自动准备直进，准备页不出现就没机会换式神；
             # 御魂已在任务开始由式神录套用，首场在准备页换式神（Lock_team 解锁无状态确认，
             # best-effort——图标识别不到会告警按原状继续）
             self.Lock_team(self._LOCK_BOX, lock=False)

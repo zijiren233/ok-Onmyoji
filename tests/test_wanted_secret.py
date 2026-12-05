@@ -45,7 +45,7 @@ if OK_AVAILABLE:
 
 
 def _rows_214_texts():
-    """214 号素材（妖狐 击败6 只 0/6）详情页 OCR 项，坐标/文本按真引擎实测。"""
+    """详情页 OCR 项，坐标/文本按真引擎实测。"""
     return [
         (0.501, 0.096, '悬賞封印'),
         (0.611, 0.249, '悬赏目标：击败6个妖狐'),
@@ -154,7 +154,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         post_challenge：点「挑战」后的落页（prep/dungeon/void，审计 D-F2 分支覆盖）；
         ready_needs_two_clicks：首次点「准备」未生效需补点（审计 D-F2 补点路径）；
         ready_stuck：「准备」点击始终无响应=准备页卡死（审计 C-F2 分支）；
-        challenge_left：进副本后挑战钮 xN 剩余次数角标文本（216/217 口径）。"""
+        challenge_left：进副本后挑战钮 xN 剩余次数角标文本。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
@@ -206,7 +206,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
                 task.texts.append((0.497, 0.110, '烽火寄情'))
                 task.texts = [t for t in task.texts if t[2] != '挑战x3']   # 清掉列表页残留角标
                 if challenge_left:
-                    task.texts.append((0.873, 0.873, challenge_left))   # 挑战钮 xN 角标（216/217 口径）
+                    task.texts.append((0.873, 0.873, challenge_left))   # 挑战钮 xN 角标
             elif key == '挑战':   # 副本页 → 按落页参数迁移
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
                 if post_challenge == 'prep':
@@ -702,7 +702,7 @@ class ColumnLocateScrollTest(unittest.TestCase):
 
 @_requires_ok
 class ExitSecretPageLandingTest(unittest.TestCase):
-    """副本 X 退出退出链路（实跑验证）：必落秘闻列表页 → 主页按钮 → 重进悬赏。"""
+    """副本 X 退出链路（实跑验证）：必落秘闻列表页 → 主页按钮 → 重进悬赏。"""
 
     def _task(self, hub_title=True):
         class FakeWanted(FakePrimitives, WantedQuestsTask):

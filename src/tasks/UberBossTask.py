@@ -18,7 +18,7 @@ class UberBossTask(BaseBattleTask):
 - 鬼王召唤：点「全部|队列」→ 选对应星级鬼王 → 立即召唤 → 挑战；战斗成功后重新识别体力。
 ## NEEDS LIVE（超鬼王页面无任何实测素材）
 页验「祸主|降临」、体力数字读数、召唤横幅与二次确认、「召唤|鬼王」「全部|队列」「挑战」
-各框均为同族推断；首跑请留意日志与截图留证。"""
+各框均为同族推断；"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-超鬼王"),
         ("step", "回主页 → 解析配置", "等级上限；鬼王票数 6 项（缺失按 0）"),
@@ -88,7 +88,7 @@ class UberBossTask(BaseBattleTask):
             # 五/六星暂不支持自动挑战（见 Level 描述），票数只取前四档
             self.one, self.two, self.three, self.four = tickets[:4]
             # 读数连败熔断计数跨 run 重置（实例被调度器复用，残留会让后续每轮
-            # 首迭代就瞬间失败且永无清零机会，先例：HeroTask._no_challenge）
+            # 首迭代就瞬间失败且永无清零机会）
             self._ap_read_fails = 0
             self._warn_preset_panel_pending("超鬼王")
 

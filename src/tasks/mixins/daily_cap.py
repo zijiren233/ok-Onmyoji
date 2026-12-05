@@ -23,7 +23,7 @@ class DailyCapMixin:
     @staticmethod
     def _game_day():
         """返回游戏日字符串（YYYY-MM-DD）。阴阳师每日 0 点刷新（用户定论，曾误作 05:00——
-        旧口径会让 0:00-5:00 之间运行时误用昨天的上限记录）。"""
+        否则 0:00-5:00 之间运行时误用昨天的上限记录）。"""
         return datetime.now().strftime('%Y-%m-%d')
 
     def _daily_capped(self, area):

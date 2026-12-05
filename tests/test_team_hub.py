@@ -189,7 +189,7 @@ def _make_fake(*bases):
 
 
 def _hub_page_state(task):
-    """155 入口页基准态：左列 7 项 + 右下创建队伍（y/文案取 ocr_audit 实测）。"""
+    """155 入口页基准态：左列 7 项 + 右下创建队伍（y/文案为实测值）。"""
     task.texts = [
         (0.2, 0.217, '全部'),
         (0.194, 0.319, '探索 （困难)'),
@@ -421,7 +421,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
             if kind == 'ocr' and key == '创建队伍':
                 self._dialog_state(task)
             elif kind == 'ocr' and key == '创建':
-                task.add_text(0.1, 0.05, '协战队伍')  # 55/114 房间标题
+                task.add_text(0.1, 0.05, '协战队伍')  # 房间标题
 
         task.on_click = on_click
         self.assertTrue(task.create_team('御魂', '悲鸣'))
@@ -451,7 +451,7 @@ class TeamHubCreateTeamTest(unittest.TestCase):
                 self._dialog_state(task)
                 task.replace_text('悲鸣', '虛无')   # 选中行 OCR 读作繁体
             elif kind == 'ocr' and key == '创建':
-                task.add_text(0.1, 0.05, '协战队伍')  # 55/114 房间标题
+                task.add_text(0.1, 0.05, '协战队伍')  # 房间标题
 
         task.on_click = on_click
         self.assertTrue(task.create_team('御魂', '虚无'))

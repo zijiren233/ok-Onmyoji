@@ -152,8 +152,8 @@ class DuelTask(BaseBattleTask):
     def _duel_find_finish(self, battle_time):
         """斗技专用结算等待：胜利结算没有通用 Battle_Success/Battle_Finish
         模板形态（tpl_match MISS 0.251/0.338），改用右上横幅 OCR「胜利|失败」判胜负
-        （119a 胜利 conf 0.993 / 65 失败 conf 0.798），失败画面保留 Battle_Failure 模板兜底
-        （HIT 0.998）；「点击屏幕继续」逐屏点掉（119a→119b 胜场奖励弹窗同款提示），
+        （胜利 conf 0.993 / 失败 conf 0.798），失败画面保留 Battle_Failure 模板兜底
+        （HIT 0.998）；「点击屏幕继续」逐屏点掉（胜场奖励弹窗同款提示），
         全部点净才算结束。返回 1 胜 / 2 负 / 3 超时，与 Find_finish 语义一致。"""
         result = 1
         seen = False

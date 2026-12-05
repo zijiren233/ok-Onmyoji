@@ -43,7 +43,7 @@ if OK_AVAILABLE:
 
 
 def _hub_state_with(item):
-    """186/187/155 大厅态：页顶标题 + 左列 7 项 + 底行按钮（y/文案取 ocr_audit 实测）。"""
+    """186/187/155 大厅态：页顶标题 + 左列 7 项 + 底行按钮（y/文案为实测值）。"""
     texts = [
         (0.102, 0.059, '组队'),        # 155 页顶标题（open_hub 页验信号）
         (0.198, 0.232, '妖气封印'),
@@ -136,7 +136,7 @@ class AutoMatchTest(unittest.TestCase):
         self.assertNotIn('前方约有0排队......', [t for _, _, t in task.texts])
 
     def test_timeout_clicks_banner_x_and_fails(self):
-        """等待超时：点横幅 X（190 实测位）→ 复核横幅仍在 → 补点一次 → 留证 False。"""
+        """等待超时：点横幅 X（实测位）→ 复核横幅仍在 → 补点一次 → 留证 False。"""
         x_clicks = []
 
         def hook(task, kind, key):

@@ -115,7 +115,7 @@ class StaminaGateTest(unittest.TestCase):
         self.assertFalse(task._stamina_recent())
 
     def test_quit_returns_true_clean_finish(self):
-        """收尾口径：返回 True（收工不算失败，先例：探索每日上限）。"""
+        """收尾口径：返回 True（收工不算失败）。"""
         task = _make_fake(HomeNavMixin)
         self.assertTrue(task._stamina_quit("御魂"))
 
@@ -177,7 +177,7 @@ class CoopActionFallbackTest(unittest.TestCase):
 @_requires_ok
 class TowerRes3StaminaBranchTest(unittest.TestCase):
     """爬塔战斗循环对 Find_finish 快败（res==3）的两种收场：体力标记=干净收工 True
-    （不谎报超时、不算失败，先例：超鬼王零胜场 _stamina_quit），无标记=真超时 False。"""
+    （不谎报超时、不算失败），无标记=真超时 False。"""
 
     def _task(self, mark_at_find):
         # FakePrimitives.__init__ 要赋值 self.frame，而框架 Task.frame/enabled 均为

@@ -5,9 +5,9 @@
 等首个队友入房（等不到照常开局）→ 点房间右下「挑战」（队长位；成员位点不中即跟随）
 → 等准备页/战斗界面 → 点准备+自动准备 → 检测自动 → Find_finish 结算 → 循环或散房收工。
 
-素材实证（tools/ocr_audit.py 真实引擎 + 像素量测，spec/report 存 agentP）：
+实证（真实引擎 + 像素量测）：
 - 房间右下「挑战」模板 Challenge_Featrue 跨房间实测 0.965-0.997（193 石距/191 金币/
-  114 经验妖怪房间同族）；房间存活判据=左上「协战队伍」标题（55/114/193 同框）；
+  114 经验妖怪房间同族）；房间存活判据=左上「协战队伍」标题；
 - 准备页「准备/自动准备」与战斗界面判据沿用真八岐大蛇同框移植起点（年兽/石距准备页
   按钮实测位置 NEEDS LIVE，模板未命中时「准备」OCR 兜底）；
 - 战斗结束识别沿用基类 _wait_battle_result 两条线（Battle_Finish 模板 / 「点击屏幕
@@ -31,7 +31,7 @@ class MatchedRoomBattleMixin:
     """
 
     # ── 匹配房间战斗链（ROOM_CHALLENGE/READY/AUTO_READY/BATTLE_UI 四框已单源到
-    #    BaseTeamDungeonTask：55/114/193 房间同族实测 + 真蛇上游移植同框） ──
+    #    BaseTeamDungeonTask：同族实测同框） ──
     MATCH_ROOM_READY_WAIT = 60                      # 等首个匹配队友入房的窗口（秒）
     MATCH_READY_WAIT = 120                          # 等准备页/战斗界面出现的窗口（秒）
     # 本轮战斗链路是否已开启（点中房间「挑战」/准备页/战斗界面），未开启时

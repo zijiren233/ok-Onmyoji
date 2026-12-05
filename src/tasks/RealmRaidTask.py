@@ -224,7 +224,7 @@ class RealmRaidTask(BaseBattleTask):
             """把配置的预设应用到该页的锁定阵容上。
             页面「队伍预设」出战会同时替换御魂和队伍；填了队伍名而应用失败按失败收尾，
             不允许按当前阵容硬打（面板里没找到队伍/面板没弹出都不回落）。
-            未填队伍名=不换队按当前阵容打（空名语义，爬塔先例）。"""
+            未填队伍名=不换队按当前阵容打（空名语义）。"""
             if not self.config["Preset Enable"]:
                 return True
             spec = self._resolve_preset()
@@ -323,7 +323,7 @@ class RealmRaidTask(BaseBattleTask):
     def _apply_raid_team(self, spec, page):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。
         按队伍名称通过突破页「队伍预设」面板切换；spec=None（未填队伍名）跳过换队
-        返回 True（空名=不换队按当前阵容，爬塔先例）。"""
+        返回 True（空名=不换队按当前阵容）。"""
         if spec is None:
             self.log_info(f"{'寮' if page == 'ryou' else '个人'}突破未填队伍名，跳过换队，按当前阵容战斗")
             return True

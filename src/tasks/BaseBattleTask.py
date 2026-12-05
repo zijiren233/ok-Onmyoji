@@ -22,7 +22,6 @@ class BaseBattleTask(BaseOmjTask):
     # 钮（0.08-0.095）与底部装饰亮区（0.66-0.825）；at-top ≤0.25 / at-bottom ≥0.80
     # 阈值两侧余量实测均 ≥0.09。其他已实测面板几何（御魂页队伍预设 strip(0.714,0.734)
     # track(0.20,0.66)、战斗准备左下预设面板 strip(0.534,0.560) track(0.36,0.85)）
-    # 其他面板几何见素材库 README，按页接线
     SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.15, 0.62)
     # 标定滑块到顶/到底比例阈值（三处判定共用，实测两侧余量均 ≥0.09）
     AT_TOP_RATIO = 0.25
@@ -39,8 +38,7 @@ class BaseBattleTask(BaseOmjTask):
             5: (0.79, 0.75),
             6: (0.44, 0.85),
         }
-        # 绿标矩形随机口径：x 半宽 ±0.02、y 半高 ±0.04（DuelTask 先例 x 半宽 ±0.01，
-        # 本表槽位最近间距 ≥0.07，放宽一倍经全量核互不相交）；战场目标会移动，
+        # 绿标矩形随机口径：x 半宽 ±0.02、y 半高 ±0.04；战场目标会移动，
         # 每场固定坐标高斯散布太窄，改矩形随机落点
         self.green_rects = {
             1: (0.08, 0.71, 0.12, 0.79),
@@ -159,7 +157,7 @@ class BaseBattleTask(BaseOmjTask):
     def _preset_swap_team(self):
         """B 类页面「队伍预设」面板换队的队伍名决策（全任务单源）：开关未开启返回
         None（静默）；开启但未填「队伍名」返回 None 并打一次 info——空名=明确不换队，
-        按当前阵容战斗（爬塔先例）；填了名返回名字，应用失败由调用方按失败收尾
+        按当前阵容战斗；填了名返回名字，应用失败由调用方按失败收尾
         （失败即败口径不变）。"""
         if not self.config.get("Preset Enable"):
             return None
@@ -299,8 +297,8 @@ class BaseBattleTask(BaseOmjTask):
             target = scan_visible()
         if target is None:
             # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.80 / 自适应钳底证据 / 文本
-            # stale-2，_swipe_list_to_bottom）——旧口径翻满 旧 max_pages*2 预算（已配置化为全局「翻页上限」，），
-            # 预设多时浪费、迟滞页单轮误判风险同 239 回顶
+            # stale-2，_swipe_list_to_bottom）——预算已配置化为全局「翻页上限」；
+            # 预设多时浪费、迟滞页单轮误判风险与回顶同构
             self._swipe_list_to_bottom(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
                 list_box=name_box, page_texts=page_texts,
@@ -512,7 +510,7 @@ class BaseBattleTask(BaseOmjTask):
         self._swipe(x, thumb_cy * fh, x, (list_box[1] + 0.02) * fh, 0.6)
 
     def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
-        """把滑块拖到轨道顶（一步回顶，）：按当前滑块中心比例反推
+        """把滑块拖到轨道顶（一步回顶）：按当前滑块中心比例反推
         绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。"""
         strip_x0, strip_x1, track_y0, track_y1 = scrollbar
         frame = self.frame
@@ -546,7 +544,7 @@ class BaseBattleTask(BaseOmjTask):
         两帧差分，无需截图标定）后拖到列表顶一步回顶，拖后复核滑块中心 ≤ 列表顶+0.06
         （轨道顶恒≈列表顶，与各页 track 无关）；最多拖 2 次；
         ③ 拖不动/不可读/定位失败退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶
-        ——单轮无变化可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
+        ——单轮无变化可能是滑动未生效，单轮即停会把停在列表中部的面板误判成顶
         。
         stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
         if max_rounds is None:
@@ -626,7 +624,7 @@ class BaseBattleTask(BaseOmjTask):
         绝对位置贴底判定不可用）；从未命中（无可见滑块面板，如页面B/C）不判滑块
         到底，落 ③；
         ③ 文本 stale-2 兜底：**连续两轮**无变化才算到底——单轮无变化可能是滑动
-        未生效，旧单轮即停会在迟滞页提前误判到底漏扫（与 239 回顶问题同构）。
+        未生效，旧单轮即停会在迟滞页提前误判到底漏扫（与回顶问题同构）。
         stop() 每轮手势后检查（如途中扫到目标），命中立即 True。"""
         if max_rounds is None:
             max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
@@ -753,13 +751,13 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
-        # 两个名字框各司其职（）：OCR 一律用框架 Box 对象——ok 的
+        # 两个名字框各司其职：OCR 一律用框架 Box 对象——ok 的
         # ocr(box=) 只认 Box（box.y 访问），传 BOX tuple 会 'tuple' object has no
         # attribute 'y' 崩任务；自适应滑块带（list_box）才用 BOX 归一化 tuple
         from src.feature_boxes import BOX
         name_box = self.B('Home_Shikigami_Group_Name')
         name_list_box = BOX['Home_Shikigami_Group_Name']
-        # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
+        # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
         def page_names():
@@ -807,7 +805,7 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     stale = 0
                     last = names
-                # 滑块到低（比例 ≥0.80）即到底，不再翻页（预设特别多时旧 5 页上限漏底部）
+                # 滑块到低（比例 ≥0.80）即到底，不再翻页
                 ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
                 if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
                     self.log_info(f"预设列表滑块到底（比例 {ratio:.2f}，翻页 {page + 1} 轮）")

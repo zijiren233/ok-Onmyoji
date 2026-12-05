@@ -58,7 +58,7 @@ class GateTask(BaseBattleTask):
 
     GATE_CARD_BOX = (0.05, 0.50, 0.50, 0.72)       # 神社排期板「阴界之门」卡
     MAP_BANNER_BOX = (0.85, 0.80, 1.0, 1.0)        # 寮活动地图右下「阴界之门 攻打中」横幅
-    MAP_BANNER_FALLBACK_RECT = (0.94, 0.87, 0.96, 0.89)  # 横幅 OCR 未命中时的矩形随机兜底点（中心=旧固定点）
+    MAP_BANNER_FALLBACK_RECT = (0.94, 0.87, 0.96, 0.89)  # 横幅 OCR 未命中时的矩形随机兜底点
     MAIN_TITLE_BOX = (0.38, 0.03, 0.60, 0.16)      # 主界面标题「阴界之门」
     MAIN_CHALLENGE_BOX = (0.25, 0.81, 0.36, 0.90)  # 主界面「挑战」
     PRESET_ENTRY_BOX = (0.095, 0.80, 0.163, 0.93)  # 主界面「队伍预设」入口标签（框紧贴该标签，
@@ -162,7 +162,7 @@ class GateTask(BaseBattleTask):
         if banner:
             self.click_box(banner[0], after_sleep=0.5)
         else:
-            # 横幅 OCR 命中失败时按横幅带内固定点矩形随机兜底（沿用旧固定点 (0.95, 0.88)）
+            # 横幅 OCR 命中失败时按横幅带内固定点矩形随机兜底
             self.click_rect_random(self.MAP_BANNER_FALLBACK_RECT, after_sleep=0.5)
         if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
                          raise_if_not_found=False, time_out=6):

@@ -68,7 +68,7 @@ class ChangeAutoVictoryTest(unittest.TestCase):
     """胜利探针：横幅在场即跳过 OCR 立即收工；正常路径不受影响。"""
 
     def _task(self, features, texts):
-        # 框架 Task.frame 只读 property：子类用普通类属性遮蔽（先例 test_stamina_gate）；
+        # 框架 Task.frame 只读 property：子类用普通类属性遮蔽；
         # green_rects 同理补类属性供 GreenNum 钳制逻辑取长度
         class FakeBattle(FakePrimitives, BaseBattleTask):
             frame = None

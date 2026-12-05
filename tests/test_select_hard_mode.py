@@ -40,7 +40,7 @@ class SelectHardModeTest(unittest.TestCase):
     """已选中跳过 / 点击生效 / 被吞补点 / 找不到页签 四分支。"""
 
     def _task(self, selected_after_click, with_tab=True):
-        # 框架 Task.frame 只读 property：子类用普通类属性遮蔽（先例 test_stamina_gate）
+        # 框架 Task.frame 只读 property：子类用普通类属性遮蔽
         class FakeExplore(FakePrimitives, ExplorationTask):
             frame = None
 

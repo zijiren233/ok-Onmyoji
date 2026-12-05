@@ -91,7 +91,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             },
         })
 
-    # ── 匹配/协战房间战斗链几何（55/114/193 房间同族实测 + 真蛇上游移植同框，
+    # ── 匹配/协战房间战斗链几何（同族实测同框，
     #    原 BaseTeamDungeonTask/TrueOrochiTask/matched_room 三处重声明，单源化） ──
     ROOM_CHALLENGE_BOX = (0.89, 0.78, 1.0, 1.0)     # 房间右下「挑战」（Challenge_Featrue conf 0.965）
     READY_BOX = (0.84, 0.71, 0.99, 0.97)            # 准备页「准备」按钮（右下，上游同框）
@@ -157,7 +157,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     # ---------- 单人模式：页面「队伍预设」面板换队 ----------
     # 觉醒与御魂（八岐大蛇）的副本选层页共用同一面板布局：入口在页面底部
     # 「阴阳术/队伍预设/式神录」图标行，面板居中弹出，左栏分组、右侧预设卡片列、
-    # 底部「出战」；面板不遮住入口行（见素材 27/31「面板打开」截图，1920x1080）。
+    # 底部「出战」；面板不遮住入口行（1920x1080）。
     PANEL_ENTRY_BOX: tuple[float, float, float, float] = (0.56, 0.84, 0.66, 0.90)   # 底部「队伍预设」文字
     PANEL_ENTRY_POINT: tuple[float, float] = (0.61, 0.81)    # 入口图标中心（OCR 框偏低，点图标不点文字框）
     # 面板左栏分组按钮列（分组列连续可见到 y≈0.78 且可滚动，y1 0.47 会漏 分组5-8）
@@ -168,7 +168,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     def _apply_alone_page_preset(self):
         """单人模式：进副本选层页后在页面「队伍预设」面板按预设选队出战（同时替换
         御魂和队伍），成功后面板收起、仍停留在选层页，由原挑战流程继续开战。
-        未开启预设或未填队伍名返回 True 走原流程（空名=不换队按当前阵容，爬塔先例）；
+        未开启预设或未填队伍名返回 True 走原流程（空名=不换队按当前阵容）；
         填了名而面板任一步失败都返回 False 结束任务——绝不允许按当前阵容回落开打。"""
         if not self.config.get("Preset Enable"):
             return True
@@ -382,7 +382,7 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 self._stamina_quit("队长连战")
                 break
-            # 记缺席照常开战（，OAS「等太久直接开打」同款）：缺席队友
+            # 记缺席照常开战：缺席队友
             # 下轮循环会重新等（可能在等待窗口内迟到），空位开局游戏侧容忍
             if not self._wait_teammates_ready(targets):
                 self.log_warning("部分队友未到位，照常开战（记缺席）")
