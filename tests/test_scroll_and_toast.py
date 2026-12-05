@@ -107,15 +107,15 @@ class SwipeListToTopTest(unittest.TestCase):
         return t
 
     def test_scrollbar_mode_verified_top(self):
-        """初始停在列表中部：一次滑动到顶（滑块比例 ≤0.25）即验收 True。"""
+        """初始停在列表中部：第一步拖滑块到顶（0.6 慢拖）→ 复核 ≤0.25 → True。"""
         t = self._task()
         geom = (0.806, 0.826, 0.15, 0.62)
         states = iter([(0.474, 0.510), (0.157, 0.191)])
         t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
-        swipes = []
+        gestures = []
 
         def on_swipe(*a, **k):
-            swipes.append(1)
+            gestures.append(a[-1] if a else k.get('duration'))
             try:
                 t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
             except StopIteration:
@@ -123,7 +123,26 @@ class SwipeListToTopTest(unittest.TestCase):
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
-        self.assertEqual(len(swipes), 1)
+        self.assertEqual(len(gestures), 1)
+        self.assertEqual(gestures[0], 0.6)   # 一步是拖动滑块（非逐屏滑动）
+
+    def test_drag_fails_falls_back_to_swipes(self):
+        """拖 2 次滑块仍不动（拖偏）：退回逐屏滑动，滑到顶后 True。"""
+        t = self._task()
+        geom = (0.806, 0.826, 0.15, 0.62)
+        t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)   # 拖不动：帧恒中部
+        gestures = []
+
+        def on_swipe(*a, **k):
+            gestures.append(a[-1] if a else k.get('duration'))
+            if len(gestures) > 2 and gestures[-1] == 0.4:
+                # 逐屏滑动第三次生效：滑块到顶
+                t.frame = _frame_with_thumb(geom[0], geom[1], 0.157, 0.191)
+
+        t._swipe = on_swipe
+        self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
+        self.assertEqual(gestures[:2], [0.6, 0.6])   # 先拖 2 次
+        self.assertIn(0.4, gestures[2:])             # 之后退回逐屏滑动
 
     def test_text_mode_requires_two_stale_rounds(self):
         """文本判据：单轮无变化不算到顶（滑动未生效），连续两轮无变化才返回 True。"""

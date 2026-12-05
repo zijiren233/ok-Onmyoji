@@ -382,15 +382,46 @@ class BaseBattleTask(BaseOmjTask):
         center = (start + end) / 2 / len(on)
         return float(min(1.0, max(0.0, center)))
 
+    def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
+        """把滑块拖到轨道顶（一步回顶，2026-12 用户定版）：按当前滑块中心比例反推
+        绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。"""
+        strip_x0, strip_x1, track_y0, track_y1 = scrollbar
+        frame = self.frame
+        if not isinstance(frame, np.ndarray):
+            return
+        fh, fw = frame.shape[:2]
+        x = (strip_x0 + strip_x1) / 2 * fw
+        y_thumb = (track_y0 + ratio * (track_y1 - track_y0)) * fh
+        y_top = (track_y0 + 0.02) * fh
+        self.log_info(f"拖动滚动条滑块回顶（比例 {ratio:.2f} → 0）")
+        self._swipe(x, y_thumb, x, y_top, 0.6)
+
     def _swipe_list_to_top(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
                            page_texts=None, stop=None, max_rounds=8):
         """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
 
-        验收优先级：① scrollbar=(x0,x1,y0,y1) 提供且滑块可读——滑块中心比例
-        ≤0.25 即到顶（滚动条识别，239 批次实拍校准）；② 否则文本不变判据，且
-        **连续两轮**无变化才算到顶——单轮无变化可能是滑动未生效，旧口径单轮即停
-        会把停在列表中部的面板误判成顶（239 用户反馈「预设多时回不到顶漏扫」）。
+        验收优先级：① scrollbar=(x0,x1,y0,y1) 提供且滑块可读——**先拖动滑块到轨道
+        顶一步回顶**（最多 2 次，用户定版），拖完复核比例 ≤0.25 即到顶；② 拖不动/
+        不可读退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶——单轮无变化
+        可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
+        （239 用户反馈「预设多时回不到顶漏扫」）。
         stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
+        if scrollbar is not None:
+            # 拖动滑块到轨道顶：一步回顶（2026-12 用户定版，比逐屏滑动快）；
+            # 最多拖 2 次，拖偏/拖不动（滑块未到顶或不可读）退回下面的逐屏滑动验收
+            for _ in range(2):
+                ratio = self._scrollbar_thumb_ratio(*scrollbar)
+                if ratio is None:
+                    break
+                if ratio <= 0.25:
+                    return True
+                self._drag_scrollbar_thumb_to_top(scrollbar, ratio)
+                self.sleep(0.9)
+                if stop is not None and stop():
+                    return True
+                ratio2 = self._scrollbar_thumb_ratio(*scrollbar)
+                if ratio2 is not None and ratio2 <= 0.25:
+                    return True
         seen = page_texts() if page_texts is not None else None
         stale = 0
         for _ in range(max_rounds):
