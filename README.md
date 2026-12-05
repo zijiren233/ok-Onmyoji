@@ -108,9 +108,27 @@ python deploy.py --branch full-fixed --mirror https://gh-proxy.com/
 │   └── ui/                  自定义页签、流程图渲染与界面补丁
 ├── assets/                  模板图片与 COCO 标注
 ├── i18n/                    多语言翻译目录
-├── tools/                   开发辅助脚本（坐标拾取等）
+├── tools/                   开发辅助脚本（坐标拾取、识别复验、流程图导出等）
 └── tests/                   单元/契约测试（python -m unittest discover tests）
 ```
+
+## 任务流程图
+
+任务详情页的「流程」页签（说明 + 流程图）不是手工画的图片，而是从任务源码实时渲染的：每个任务
+类上声明 `README`（说明，轻量 Markdown）与 `FLOW_CHART`（流程 DSL，语法见 `src/ui/flow_dsl.py`），
+两者随代码提交，界面与图片都由 `src/ui/flowchart.py` 的同一套渲染器生成。修改流程说明只需改这两个
+类属性。
+
+需要图片文件时（比如贴到文档或 issue），一条命令从源码重新生成全部流程图：
+
+```bash
+python tools/export_flowcharts.py                  # 全部任务 → docs/flowcharts/（已 gitignore）
+python tools/export_flowcharts.py --task AbyssShadowsTask --scale 3
+python tools/export_flowcharts.py --check          # 只校验能否渲染，不写文件
+```
+
+同一份源码重复生成的图片逐字节一致；流程 DSL 与说明的书写约定由单测守卫（语法可解析、符号成对、
+配置引用有效）。
 
 ## 构建与发布
 

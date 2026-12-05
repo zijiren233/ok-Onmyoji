@@ -361,6 +361,37 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertIn('## 打满一轮后', AbyssShadowsTask.README)
         self.assertIn('## 玩法要点（攻略结论）', AbyssShadowsTask.README)
 
+    def test_readme_marks_and_covers_configs(self):
+        """README 书写约定与配置覆盖：成对符号逐行闭合（渲染器逐行成块，跨行引号在界面上
+        会断开）；无重复小节/列表项；《》只用于真实的配置译名或下拉选项值（游戏内文案用
+        「」、强调用 **）；每个业务配置键都要被文档讲到（提到键名或其任一下拉选项）。"""
+        import re
+        import polib
+        task = AbyssShadowsTask(type('StubExecutor', (), {'scene': None})(), None)
+        lines = AbyssShadowsTask.README.splitlines()
+        for i, line in enumerate(lines, 1):
+            for a, b in (('「', '」'), ('《', '》'), ('**', '**')):
+                self.assertEqual(line.count(a), line.count(b), f'README 第 {i} 行 {a}{b} 未闭合: {line!r}')
+        for seq in ([ln for ln in lines if ln.startswith('## ')],
+                    [ln for ln in lines if ln.lstrip().startswith('- ')]):
+            self.assertEqual(len(seq), len(set(seq)), 'README 有重复小节或重复列表项')
+        po = polib.pofile(os.path.join(REPO_ROOT, 'i18n', 'zh_CN', 'LC_MESSAGES', 'ok.po'))
+        zh = {e.msgid: e.msgstr for e in po if e.msgstr}
+        options = {o for typ in task.config_type.values() if isinstance(typ, dict)
+                   for o in (typ.get('options') or [])}
+        valid = {zh[k] for k in task.default_config if zh.get(k)} | options
+        refs = re.findall(r'《([^《》\n]+)》', AbyssShadowsTask.README)
+        self.assertGreater(len(refs), 10)
+        self.assertEqual(sorted({r for r in refs if r not in valid}), [], '《》引用了不存在的配置/选项')
+        generic = {'BattleTime', 'Green Enable', 'Evidence Shots', '翻页上限'}   # 继承的通用键
+        for key in task.default_config:
+            if not zh.get(key) or key in generic:
+                continue
+            mentioned = zh[key] in refs or any(
+                o in refs for o in ((task.config_type.get(key) or {}).get('options') or []
+                                    if isinstance(task.config_type.get(key), dict) else []))
+            self.assertTrue(mentioned, f'README 未讲到配置 {key}（{zh[key]}）')
+
 
 @_requires_ok
 class LedgerTest(unittest.TestCase):

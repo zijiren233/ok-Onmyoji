@@ -74,5 +74,7 @@ tests/logs/
 .deploy_state.json
 site/
 
+# 流程图 PNG 是构建产物：由 tools/export_flowcharts.py 从任务源码随时再生，不入库
+docs/flowcharts/
   
 cache/  
