@@ -42,6 +42,12 @@ msgstr "目标契灵"
 msgid "Bondling Mode"
 msgstr "结契模式"
 
+msgid "Boss Score"
+msgstr "首领目标成绩(万)"
+
+msgid "Boss Tier"
+msgstr "首领目标档位"
+
 msgid "Buff Enable"
 msgstr "启用加成"
 
@@ -75,8 +81,17 @@ msgstr "每日活跃上限(小时)"
 msgid "Dark"
 msgstr "暗夜"
 
+msgid "Difficulty"
+msgstr "挑战难度"
+
 msgid "Duel"
 msgstr "斗技"
+
+msgid "Elite Score"
+msgstr "精英目标成绩(万)"
+
+msgid "Elite Tier"
+msgstr "精英目标档位"
 
 msgid "Enable"
 msgstr "启用该功能"
@@ -86,6 +101,15 @@ msgstr "出错"
 
 msgid "Evidence Shots"
 msgstr "异常留证截图"
+
+msgid "Explore Group Name"
+msgstr "探索队伍分组名"
+
+msgid "Explore Preset Enable"
+msgstr "探索预设换队"
+
+msgid "Explore Team Name"
+msgstr "探索队伍名"
 
 msgid "Find Earring"
 msgstr "寻找耳环"
@@ -104,6 +128,12 @@ msgstr "第一个队友名字"
 
 msgid "Friend 2"
 msgstr "第二个队友名字"
+
+msgid "General Score"
+msgstr "副将目标成绩(万)"
+
+msgid "General Tier"
+msgstr "副将目标档位"
 
 msgid "GeneralClimb"
 msgstr "通用爬塔"
@@ -177,6 +207,9 @@ msgstr "悲鸣专用队伍"
 msgid "Nothingness Team"
 msgstr "虚无专用队伍"
 
+msgid "Open Enable"
+msgstr "开启暗域"
+
 msgid "Preset Enable"
 msgstr "预设换队"
 
@@ -204,20 +237,14 @@ msgstr "夜间休息窗"
 msgid "RyouToppa"
 msgstr "寮突破"
 
+msgid "Score Mode"
+msgstr "成绩模式"
+
 msgid "Script"
 msgstr "脚本"
 
 msgid "Search Enable"
 msgstr "无球自动探查补球"
-
-msgid "Explore Team Name"
-msgstr "探索队伍名"
-
-msgid "Explore Preset Enable"
-msgstr "探索预设换队"
-
-msgid "Explore Group Name"
-msgstr "探索队伍分组名"
 
 msgid "Secret Group Name"
 msgstr "秘闻队伍分组名"
@@ -228,11 +255,11 @@ msgstr "秘闻队伍名"
 msgid "Soul Zones"
 msgstr "挑战层"
 
-msgid "Start From Progress"
-msgstr "从寮进度开始"
-
 msgid "Spell Link"
 msgstr "术印联结"
+
+msgid "Start From Progress"
+msgstr "从寮进度开始"
 
 msgid "Stone Enable"
 msgstr "鸣契石召唤"

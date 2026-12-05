@@ -150,6 +150,7 @@ config = {
         # ── 日常-寮内 ──
         ["src.tasks.HuntTask", "HuntTask"],
         ["src.tasks.GateTask", "GateTask"],
+        ["src.tasks.AbyssShadowsTask", "AbyssShadowsTask"],
 
         # ── 战斗 ──
         ["src.tasks.SoulZonesTask", "SoulZonesTask"],

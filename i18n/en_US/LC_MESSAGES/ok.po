@@ -1,6 +1,265 @@
 #
 msgid ""
-msgstr "Project-Id-Version: 1.0\nReport-Msgid-Bugs-To: you@example.com\nLast-Translator: you@example.com\nLanguage-Team: English\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: 1.0\n"
+"Report-Msgid-Bugs-To: you@example.com\n"
+"Last-Translator: you@example.com\n"
+"Language-Team: English\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. Qt context: O_Settings
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Available Drop Down Value 1"
+msgstr ""
+
+msgid "Available Drop Down Value 2"
+msgstr ""
+
+msgid "Available Drop Down Value 3"
+msgstr ""
+
+msgid "Boolean Config"
+msgstr ""
+
+msgid "Boss Score"
+msgstr "Boss Target (10k)"
+
+msgid "Boss Tier"
+msgstr "Boss Tier"
+
+msgid "Button Config"
+msgstr ""
+
+msgid "Button Options Config"
+msgstr ""
+
+msgid "Button Value"
+msgstr ""
+
+msgid "Button configuration that displays all current values."
+msgstr ""
+
+msgid "Button configuration with multiple action buttons."
+msgstr ""
+
+msgid "Button notification displayed."
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Compact"
+msgstr "Compact"
+
+msgid "Configuration values displayed."
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Dark"
+msgstr "Dark"
+
+#. Qt context: O_Settings
+msgid "Dark Mode"
+msgstr "Dark Mode"
+
+msgid ""
+"Demonstrates every configuration widget for English to Chinese translation."
+msgstr ""
+
+msgid "Difficulty"
+msgstr "Difficulty"
+
+msgid "Drop Down Config"
+msgstr ""
+
+msgid "Drop Down Options Config"
+msgstr ""
+
+msgid "Drop Down Value 1"
+msgstr ""
+
+msgid "Drop Down Value 2"
+msgstr ""
+
+msgid "Drop-down configuration with translated option values."
+msgstr ""
+
+msgid "Dropdown option list restricted to available translated values."
+msgstr ""
+
+msgid "Elite Score"
+msgstr "Elite Target (10k)"
+
+msgid "Elite Tier"
+msgstr "Elite Tier"
+
+msgid "False"
+msgstr ""
+
+msgid "File Selector Config"
+msgstr ""
+
+msgid "File selector configuration with an optional file filter."
+msgstr ""
+
+msgid "Float Config"
+msgstr ""
+
+msgid "Folder Selector Config"
+msgstr ""
+
+msgid "Folder selector configuration that stores the selected folder path."
+msgstr ""
+
+msgid "Game Hotkey Config"
+msgstr ""
+
+msgid "General Score"
+msgstr "General Target (10k)"
+
+msgid "General Tier"
+msgstr "General Tier"
+
+msgid "Integer Config"
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Light"
+msgstr "Light"
+
+msgid "List Config"
+msgstr ""
+
+msgid "List Value 1"
+msgstr ""
+
+msgid "List Value 2"
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Locale"
+msgstr "Locale"
+
+#. Qt context: O_Settings
+msgid "Minimal"
+msgstr "Minimal"
+
+msgid "Multi Selection Config"
+msgstr ""
+
+msgid "Multi Selection Value 1"
+msgstr ""
+
+msgid "Multi Selection Value 2"
+msgstr ""
+
+msgid "Multi Selection Value 3"
+msgstr ""
+
+msgid "Multi-line string configuration with a translated value."
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Native text rendering"
+msgstr "Native text rendering"
+
+#. Qt context: O_Settings
+msgid "Open"
+msgstr "Open"
+
+msgid "Open Enable"
+msgstr "Open Abyss"
+
+msgid "Open the shared global configuration example."
+msgstr ""
+
+msgid "Score Mode"
+msgstr "Score Mode"
+
+msgid "Select Demo File"
+msgstr ""
+
+msgid "Select Demo Folder"
+msgstr ""
+
+msgid "Select one of the available drop-down values."
+msgstr ""
+
+msgid "Select only available drop-down option values."
+msgstr ""
+
+msgid "Select only available multi-selection values."
+msgstr ""
+
+msgid "Show Config Values"
+msgstr ""
+
+msgid "Show Notification"
+msgstr ""
+
+msgid "Single-line string configuration with a translated value."
+msgstr ""
+
+msgid "String Config"
+msgstr ""
+
+msgid "String Value"
+msgstr ""
+
+msgid "Sub Boolean Config"
+msgstr ""
+
+msgid "Sub Float Config"
+msgstr ""
+
+msgid "Sub String Config"
+msgstr ""
+
+msgid "Sub String Value"
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "System"
+msgstr "System"
+
+msgid "Text Edit Config"
+msgstr ""
+
+msgid "Text Edit Value"
+msgstr ""
+
+#. Qt context: O_Settings
+msgid "Theme color"
+msgstr "Theme color"
+
+msgid "True"
+msgstr ""
+
+#. Qt context: ItemsFooter
+msgid "about"
+msgstr "about"
+
+#. Qt context: ItemsFooter
+msgid "add"
+msgstr "add"
+
+# ==============================================================================
+# ===== BEGIN: merged from i18n_omj.zip (Qt TS/XML -> gettext PO) =====
+# ===== 下面内容为本次追加，便于后续查找和修改 =====
+# ==============================================================================
+#. Qt context: ItemsOriginal
+msgid "home"
+msgstr "home"
+
+#. Qt context: O_Settings
+msgid "navigation_view_display_mode"
+msgstr "Navigation view display mode"
+
+#. Qt context: ItemsFooter
+msgid "settings"
+msgstr "settings"
 
 msgid "从要推的图的最左边开始"
 msgstr "Start from the leftmost stage to clear"
@@ -55,227 +314,3 @@ msgstr "Mail"
 
 msgid "领任务"
 msgstr "Claim Missions"
-
-msgid "Demonstrates every configuration widget for English to Chinese translation."
-msgstr ""
-
-msgid "Drop Down Config"
-msgstr ""
-
-msgid "Boolean Config"
-msgstr ""
-
-msgid "Integer Config"
-msgstr ""
-
-msgid "Float Config"
-msgstr ""
-
-msgid "String Config"
-msgstr ""
-
-msgid "Text Edit Config"
-msgstr ""
-
-msgid "Folder Selector Config"
-msgstr ""
-
-msgid "File Selector Config"
-msgstr ""
-
-msgid "List Config"
-msgstr ""
-
-msgid "Drop Down Options Config"
-msgstr ""
-
-msgid "Multi Selection Config"
-msgstr ""
-
-msgid "Sub Boolean Config"
-msgstr ""
-
-msgid "Sub String Config"
-msgstr ""
-
-msgid "Sub Float Config"
-msgstr ""
-
-msgid "Game Hotkey Config"
-msgstr ""
-
-msgid "Button Config"
-msgstr ""
-
-msgid "Button Options Config"
-msgstr ""
-
-msgid "Drop-down configuration with translated option values."
-msgstr ""
-
-msgid "Single-line string configuration with a translated value."
-msgstr ""
-
-msgid "Multi-line string configuration with a translated value."
-msgstr ""
-
-msgid "Folder selector configuration that stores the selected folder path."
-msgstr ""
-
-msgid "File selector configuration with an optional file filter."
-msgstr ""
-
-msgid "Dropdown option list restricted to available translated values."
-msgstr ""
-
-msgid "Open the shared global configuration example."
-msgstr ""
-
-msgid "Button configuration that displays all current values."
-msgstr ""
-
-msgid "Button configuration with multiple action buttons."
-msgstr ""
-
-msgid "Drop Down Value 1"
-msgstr ""
-
-msgid "Drop Down Value 2"
-msgstr ""
-
-msgid "Select Demo Folder"
-msgstr ""
-
-msgid "Select Demo File"
-msgstr ""
-
-msgid "Multi Selection Value 1"
-msgstr ""
-
-msgid "Multi Selection Value 2"
-msgstr ""
-
-msgid "Multi Selection Value 3"
-msgstr ""
-
-msgid "Button Value"
-msgstr ""
-
-msgid "Show Config Values"
-msgstr ""
-
-msgid "Show Notification"
-msgstr ""
-
-msgid "Button notification displayed."
-msgstr ""
-
-msgid "Configuration values displayed."
-msgstr ""
-
-msgid "String Value"
-msgstr ""
-
-msgid "Text Edit Value"
-msgstr ""
-
-msgid "List Value 1"
-msgstr ""
-
-msgid "List Value 2"
-msgstr ""
-
-msgid "Sub String Value"
-msgstr ""
-
-msgid "Available Drop Down Value 1"
-msgstr ""
-
-msgid "Available Drop Down Value 2"
-msgstr ""
-
-msgid "Available Drop Down Value 3"
-msgstr ""
-
-msgid "True"
-msgstr ""
-
-msgid "False"
-msgstr ""
-
-msgid "Select one of the available drop-down values."
-msgstr ""
-
-msgid "Select only available multi-selection values."
-msgstr ""
-
-msgid "Select only available drop-down option values."
-msgstr ""
-
-# ==============================================================================
-# ===== BEGIN: merged from i18n_omj.zip (Qt TS/XML -> gettext PO) =====
-# ===== 下面内容为本次追加，便于后续查找和修改 =====
-# ==============================================================================
-#. Qt context: ItemsOriginal
-msgid "home"
-msgstr "home"
-
-#. Qt context: ItemsFooter
-msgid "add"
-msgstr "add"
-
-#. Qt context: ItemsFooter
-msgid "about"
-msgstr "about"
-
-#. Qt context: ItemsFooter
-msgid "settings"
-msgstr "settings"
-
-#. Qt context: O_Settings
-msgid "Dark Mode"
-msgstr "Dark Mode"
-
-#. Qt context: O_Settings
-msgid "System"
-msgstr "System"
-
-#. Qt context: O_Settings
-msgid "Light"
-msgstr "Light"
-
-#. Qt context: O_Settings
-msgid "Dark"
-msgstr "Dark"
-
-#. Qt context: O_Settings
-msgid "navigation_view_display_mode"
-msgstr "Navigation view display mode"
-
-#. Qt context: O_Settings
-msgid "Open"
-msgstr "Open"
-
-#. Qt context: O_Settings
-msgid "Compact"
-msgstr "Compact"
-
-#. Qt context: O_Settings
-msgid "Minimal"
-msgstr "Minimal"
-
-#. Qt context: O_Settings
-msgid "Auto"
-msgstr "Auto"
-
-#. Qt context: O_Settings
-msgid "Theme color"
-msgstr "Theme color"
-
-#. Qt context: O_Settings
-msgid "Native text rendering"
-msgstr "Native text rendering"
-
-#. Qt context: O_Settings
-msgid "Locale"
-msgstr "Locale"
