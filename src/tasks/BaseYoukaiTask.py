@@ -3,9 +3,10 @@ import re
 from src.tasks.BuffBattleTask import BuffBattleTask
 from src.tasks.mixins.invite import FriendInviterMixin
 from src.tasks.mixins.team_hub import TeamHubNavigator
+from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
 
-class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
+class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
     """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
 
     open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
@@ -27,6 +28,9 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
     # 组队大厅左列目标项名（金币/经验妖怪无御魂式层选二级列——选中态右上是详情卡
     # 「经验妖怪+等级+加入」，189 实测；选中标题 y 0.214 与御魂/觉醒同位）
     HUB_ITEM: str = ""
+    # 探索页遭遇卡「剩余挑战次数」读框（入场幂等检查用，None=不检查）：
+    # 子类声明（卡名, 读框），见 mixins/youkai_card.py 几何注释
+    ATTEMPTS_CARD: tuple[str, tuple[float, float, float, float]] | None = None
     # 运行小结标题：子类可覆盖
     SUMMARY_TITLE = "妖气小结"
 
@@ -120,6 +124,15 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
 
     def _run_impl(self):
         self.in_home_and_back()
+        status = self.config["UserStatus"]
+        # 入场幂等（2026-12 定版）：队长/自动匹配/单人开局先读探索页遭遇卡「剩余
+        # 挑战次数」，0 次直接收工（已完成计，每日 0:00/12:00 各恢复 1 次）；
+        # 队员跟随邀请不走本检查（在探索页等被拉，不经过遭遇卡页）
+        if (status != "队员" and self.ATTEMPTS_CARD is not None
+                and self._daily_attempts_exhausted([self.ATTEMPTS_CARD])):
+            self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工"
+                             f"（每日 0:00 和 12:00 各恢复 1 次）", notify=True)
+            return True
         self.count = 1
         # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
         # 套用失败按失败收尾，不拿错误御魂带队友开打（未填队伍名=不套直接打）
@@ -127,7 +140,6 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             self.log_warning("预设御魂应用失败，结束妖气组队")
             return False
 
-        status = self.config["UserStatus"]
         if status == "队员":
             if self.config["Buff Enable"]:
                 # buff 主页化：此刻仍在主页（庭院），加成在此开启；面板没开成也回主页
@@ -188,12 +200,18 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
 
     def _hub_room(self) -> bool:
         """大厅建队（唯一入口，2026-12 定版）：次轮起战斗后落在妖气探索页，先
-        Back_Home 回庭院再进大厅；首轮已在主页直接进。任一步失败即 False 不回落。"""
+        Back_Home 回庭院再进大厅；首轮已在主页直接进。任一步失败即 False 不回落。
+        选中后查左列倒计时角标（13-57-19 零态实拍）：今日已打完则置位收工标记
+        （循环消费后按完成收场，不空建队开战）。"""
         if self.count > 1:
             self.Back_Home()
         if not self.open_hub():
             return False
         if not self.select_target(self.HUB_ITEM):
+            return False
+        if self._hub_item_in_cooldown(self.HUB_ITEM):
+            self.log_warning(f"{self.HUB_ITEM}大厅倒计时角标可见，今日次数已用完")
+            self._attempts_exhausted = True
             return False
         return self._hub_create_dialog()
 
@@ -204,6 +222,11 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 return self._stamina_quit("妖怪队长连战")
             if not self._hub_room():
+                if getattr(self, '_attempts_exhausted', False):
+                    self._attempts_exhausted = False
+                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）
+                    self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
+                    return True
                 return False
             if not self.Invitation():
                 # 邀请失败记缺席照常开战（2026-12 定版，OAS「等太久直接开打」同款）：
@@ -258,6 +281,11 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             if self._stamina_recent():
                 return self._stamina_quit("妖怪单人连战")
             if not self._hub_room():
+                if getattr(self, '_attempts_exhausted', False):
+                    self._attempts_exhausted = False
+                    # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）
+                    self.log_warning(f"{self.DUNGEON_LABEL}今日次数已用完，收工", notify=True)
+                    return True
                 return False
             self.sleep(1)
             self.click_rect_random((0.93, 0.85, 0.98, 0.94))

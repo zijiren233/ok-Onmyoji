@@ -14,7 +14,9 @@
 NEEDS LIVE（如实标注，详见 README）：
 - 年兽匹配横幅版式（190 只实证经验妖怪横幅）；
 - 年兽协战房间内部（邀请框/成员名牌/准备页按钮/结算版式，全部沿用同族框）；
-- 匹配进房后的队长/成员身份与房间持续时间。
+- 匹配进房后的队长/成员身份与房间持续时间；
+- 年兽遭遇卡「剩余挑战次数」行形态（金币/经验/愤怒的石距卡已实证 222/223），
+  年兽入场不做次数检查。
 """
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 from src.tasks.mixins.matched_room import MatchedRoomBattleMixin
@@ -59,7 +61,8 @@ class NianBeastTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTas
 - 战斗结束识别两条线：Battle_Finish（模板）与「点击屏幕继续」（OCR），谁先出现
   处理谁；匹配房间通常打完一场即散，打完自动回主页。
 - NEEDS LIVE：年兽匹配横幅/房间内部/准备页按钮均为同族框移植（御魂/石距/真蛇
-  实测），首跑请留意日志与截图留证。"""
+  实测），首跑请留意日志与截图留证；探索页年兽遭遇卡的「剩余挑战次数」行形态
+  无实拍（金币/经验/愤怒的石距卡已实证），年兽暂不做入场次数检查。"""
     FLOW_CHART = [
         ("start", "启动：日常-年兽"),
         ("step", "回主页 → 开加成 → 开启预设时式神录套御魂（失败 → return False）"),

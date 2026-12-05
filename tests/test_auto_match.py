@@ -320,12 +320,14 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t._hub_rotation_on())
 
     def test_matched_flow_wiring(self):
-        """自动匹配身份：匹配连战循环接管（match 钩子装配 auto_match）；轮换开启时挂钩子。"""
+        """自动匹配身份：匹配连战循环接管（match 钩子装配 auto_match）；轮换开启时挂钩子。
+        入场幂等检查另测（test_youkai_attempts），此处打桩隔离保持接线聚焦。"""
         t = self._task()
         t.config['UserStatus'] = '自动匹配'
         t.config['Auto Rotation'] = True
         calls = {}
         t.in_home_and_back = lambda: True
+        t._daily_attempts_exhausted = lambda cards: None
         t.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
             calls.__setitem__('item', item), calls.__setitem__('on_selected', on_selected), True)[2]
         captured = {}
@@ -340,6 +342,7 @@ class SekijiTaskTest(unittest.TestCase):
         t2.config['Auto Rotation'] = False
         calls2 = {}
         t2.in_home_and_back = lambda: True
+        t2._daily_attempts_exhausted = lambda cards: None
         t2.auto_match = lambda item, sub_item=None, wait=None, on_selected=None: (
             calls2.__setitem__('on_selected', on_selected), True)[1]
         captured2 = {}
@@ -349,10 +352,12 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertIsNone(calls2['on_selected'])          # 轮换关闭 → 无钩子
 
     def test_created_flow_wiring(self):
-        """创建队伍路：dungeon_page → leader_page → invitation → leader_battle。"""
+        """创建队伍路：dungeon_page → leader_page → invitation → leader_battle。
+        入场幂等检查另测（test_youkai_attempts），此处打桩隔离保持接线聚焦。"""
         t = self._task()
         calls = []
         t.in_home_and_back = lambda: True
+        t._daily_attempts_exhausted = lambda cards: None
         t.dungeon_page = lambda: calls.append('dungeon') or True
         t.leader_page = lambda: calls.append('leader') or True
         t.invitation = lambda: calls.append('invite') or True
@@ -362,6 +367,7 @@ class SekijiTaskTest(unittest.TestCase):
         # 邀请失败 → return False
         t2 = self._task()
         t2.in_home_and_back = lambda: True
+        t2._daily_attempts_exhausted = lambda cards: None
         t2.dungeon_page = lambda: True
         t2.leader_page = lambda: True
         t2.invitation = lambda: False

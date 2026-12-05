@@ -28,9 +28,10 @@ import re
 from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 from src.tasks.mixins.matched_room import MatchedRoomBattleMixin
 from src.tasks.mixins.team_hub import TeamHubNavigator
+from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
 
-class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
+class SekijiTask(YoukaiCardMixin, TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
     """石距（妖气首领）组队挂机：身份=队长（大厅建队邀请好友）/自动匹配（匹配路人）。
 
     与御魂/真蛇流程的差异通过类属性与钩子覆写表达：
@@ -85,6 +86,10 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
   （默认 120 秒）自动点横幅 X 取消收工；好友配置被忽略。
 - 石距副本（周一~周五）次数储存上限 2 次、愤怒的石距副本（周六~周日）1 次，每日
   0:00 和 12:00 各恢复 1 次（官方介绍 232/233），默认按当日玩法自动设置打满。
+- 入场幂等：周末开局先绕探索页遭遇卡读愤怒的石距「剩余挑战次数」（222 实拍），
+  0 次直接收工；周一~周五石距卡无次数行实拍，暂不做卡检。队长建队路另有大厅
+  左列倒计时角标检测（13-57-19 零态实拍「N时M分」小签），角标可见=今日已打完，
+  按完成收工不空建队；自动匹配路无此钩子（靠开局卡检兜底）。
 - 「自动轮换」（默认关）：大厅石距页点「自动轮换」开关（192），开启失败
   （如未配置轮换式神）只告警不中断流程。
 - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（空位开局游戏侧容忍，缺席者
@@ -142,7 +147,7 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         self._drop_config_keys("Humanize Min", "Humanize Max", "Humanize Enable")
         # 官方介绍口径（232/233）：石距副本（周一~周五）次数储存上限 2 次、愤怒的石距
         # 副本（周六~周日）1 次，均每日 0:00 和 12:00 各恢复 1 次——默认按当日玩法自动设置
-        cap = 1 if datetime.datetime.now().weekday() >= 5 else 2
+        cap = 1 if self._is_weekend() else 2
         self.default_config.update({
             "Auto Rotation": False,
             "AttackNumber": cap,
@@ -169,8 +174,22 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
 
     # ---------- 任务入口 ----------
 
+    @staticmethod
+    def _is_weekend():
+        """周末（周六/周日）=愤怒的石距窗口（官方介绍 232/233：石距副本仅周一~周五、
+        愤怒的石距副本仅周六~日）；默认次数与入场幂等检查共用此单源。"""
+        return datetime.datetime.now().weekday() >= 5
+
     def _run_impl(self):
         self.in_home_and_back()
+        # 入场幂等：周末愤怒的石距先读遭遇卡「剩余挑战次数」（222 实测行中心
+        # (0.524,0.701)），0 次直接收工；周一~周五石距卡无次数行实拍，不检查
+        # （NEEDS LIVE）。队长/自动匹配两身份都从主页出发建队/匹配，均做检查。
+        if self._is_weekend() and self._daily_attempts_exhausted(
+                [("愤怒的石距", self.ANGRY_SEKIJI_ATTEMPTS_BOX)]):
+            self.log_warning("愤怒的石距今日次数已用完，收工"
+                             "（每日 0:00 和 12:00 各恢复 1 次）", notify=True)
+            return True
         # A 类口径：组队房间没有换队入口（55/㉒ 定论），预设=任务开始时在式神录套御魂，
         # 失败即收尾，绝不拿错误御魂进组队流程
         if self.config.get("Preset Enable") and not self._apply_preset_souls():
@@ -189,6 +208,11 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
                     on_selected=self._toggle_hub_rotation if self.config.get("Auto Rotation") else None)))
         # 创建队伍（队长）：建房 → 邀请 → 循环开战
         if not self.dungeon_page():
+            if getattr(self, '_attempts_exhausted', False):
+                self._attempts_exhausted = False
+                # 大厅角标=今日已打完：按完成收工（0:00/12:00 各恢复 1 次）
+                self.log_warning("石距今日次数已用完，收工", notify=True)
+                return True
             self.log_warning("进入石距组队房间失败")
             return False
         if not self.leader_page():
@@ -212,6 +236,12 @@ class SekijiTask(TeamHubNavigator, MatchedRoomBattleMixin, BaseTeamDungeonTask):
         if not self.open_hub():
             return False
         if not self.select_target("石距"):
+            return False
+        if self._hub_item_in_cooldown("石距"):
+            # 大厅左列倒计时角标（13-57-19 零态实拍，周末=愤怒的石距子串兼容）：
+            # 今日已打完 → 置位标记 False，由 _run_impl 消费后按完成收场
+            self.log_warning("石距大厅倒计时角标可见，今日次数已用完")
+            self._attempts_exhausted = True
             return False
         if self.config.get("Auto Rotation"):
             self._toggle_hub_rotation()

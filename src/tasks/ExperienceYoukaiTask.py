@@ -1,4 +1,5 @@
 from src.tasks.BaseYoukaiTask import BaseYoukaiTask
+from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
 
 class ExperienceYoukaiTask(BaseYoukaiTask):
@@ -11,6 +12,9 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     # 组队大厅左列目标项（经验妖怪与金币妖怪同为无二级菜单项，
     # 选中标题 y 0.214 与御魂/觉醒同位）；身份分流/两列弹窗/匹配路骨架见 BaseYoukaiTask
     HUB_ITEM = "经验妖怪"
+
+    # 入场幂等：探索页遭遇卡「剩余挑战次数」行（经验卡，222/223 双帧 0.203,0.387）
+    ATTEMPTS_CARD = ("经验妖怪", YoukaiCardMixin.EXP_ATTEMPTS_BOX)
 
     # GUI「流程」页签展示的任务说明与流程图
     README = """## 任务说明
@@ -26,6 +30,10 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
   到位**，好友配置在匹配身份下被忽略；匹配房间通常一场即散，第二轮起自动回主页
   重新匹配，房主不开打也会退房重配，直到次数/时限兜底（2026-12 定版）。
 - 单人=大厅建队后直接开战，不邀请。
+- 入场幂等：队长/自动匹配/单人开局先绕探索页遭遇卡读「剩余挑战次数」，
+  0 次直接收工（次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次）；队长/单人
+  每轮建队前另查大厅左列倒计时角标（13-57-19 零态实拍），角标可见=已打完
+  按完成收工；队员跟随邀请不做此检查。
 - 加成在任务开头于**庭院**开启（加成面板主页化）；队员模式沿用基类流程
   （庭院开加成 → 进探索 → 等队长邀请）。"""
     FLOW_CHART = [
