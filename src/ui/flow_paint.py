@@ -2,6 +2,7 @@
 
 度量/定位（写 _y/_w/_h 等 _ 前缀字段）在 flowchart.py 的 Layout；本模块按
 这些字段把节点画出来——度量与绘制分离，屏幕与导出 PNG 走同一条离屏路径。
+除流程节点外还画「参考数据表」（任务声明的 FLOW_TABLES，如奖励档位表）。
 """
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainterPath, QPen
@@ -34,6 +35,9 @@ RAIL_DROP = 20        # 分支轨道下落长度
 RAIL_BACK = 20        # 循环回边通道宽
 LOOP_PAD = 12         # 循环围栏内边距
 CAPSULE_MIN_W = 96
+TABLE_PAD_X = 10      # 参考数据表：单元格左右内边距
+TABLE_PAD_Y = 4       # 参考数据表：单元格上下内边距
+TABLE_GAP = 18        # 参考数据表与下一块的间距
 
 
 # ── 绘制原语 ────────────────────────────────────────────────────────────────
@@ -320,3 +324,48 @@ def _paint_node(p, n, ox, oy, L, pal):
                    y + n['_body_top'], pal)
             _paint_stack(p, n['nodes'], x + LOOP_PAD, y + n['_body_top'], L, pal)
         return
+
+
+def _paint_table(p, t, x, y, L, pal=PAL):
+    """参考数据表：标题 → 网格（表头行 / 单格分组带 / 斑马纹数据行）→ 说明框。
+    度量字段（_cols/_row_h/_title_h/_grid_h/_note_h/_w/_doc_w）由 Layout.table 写入；
+    说明框占满版心宽，网格按内容自然宽靠左。"""
+    if t['_title']:
+        _text_at(p, t['_title'], x, y, pal['readme_h'], L.fb, L.line_hs, L)
+    gy = y + t['_title_h']
+    xs = [x]
+    for w in t['_cols']:
+        xs.append(xs[-1] + w)
+    tw, ncol, rh = xs[-1] - x, len(t['_cols']), t['_row_h']
+    rows = [(t['columns'], pal['title_f'], pal['title_b'], pal['title_t'], L.fb, False)]
+    zebra = False
+    for row in t['rows']:
+        if len(row) == 1 and ncol > 1:                    # 单格行=跨全宽的分组带
+            rows.append(([str(row[0])], pal['branch_f'], pal['branch_b'], pal['readme_h'],
+                         L.fb, True))
+            continue
+        zebra = not zebra
+        fill = QColor(247, 250, 253) if zebra else QColor('white')
+        rows.append((list(row), fill, pal['branch_b'], pal['readme_t'], L.f, False))
+    for i, (cells, fill, pen, color, font, group) in enumerate(rows):
+        ry = gy + i * rh
+        p.setPen(QPen(pen, 1.0))
+        p.setBrush(QBrush(fill))
+        p.drawRect(QRectF(x, ry, tw, rh))
+        if group:
+            _text_at(p, cells[:1], x + MARGIN_X, ry + TABLE_PAD_Y, color, font, L.line_h, L)
+            continue
+        p.setPen(QPen(pal['branch_b'], 1.0))
+        for c in range(1, ncol):
+            p.drawLine(QPointF(xs[c], ry + 1), QPointF(xs[c], ry + rh - 1))
+        for c, cell in enumerate(cells[:ncol]):
+            _text_at(p, [str(cell)], xs[c], ry + TABLE_PAD_Y, color, font, L.line_h, L,
+                     center_w=t['_cols'][c])
+    if t['_note']:
+        ny = gy + t['_grid_h'] + 8
+        p.setPen(QPen(pal['note_b'], 1.2))
+        p.setBrush(QBrush(pal['note_f']))
+        p.drawPath(_rr(x, ny, t['_doc_w'], t['_note_h'], 8))
+        p.setPen(QPen(pal['note_b'], 3))
+        p.drawLine(QPointF(x + 3, ny + 6), QPointF(x + 3, ny + t['_note_h'] - 6))
+        _text_at(p, t['_note'], x + MARGIN_X + 5, ny + L.pad, pal['note_t'], L.f, L.line_hs, L)

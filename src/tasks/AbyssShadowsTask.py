@@ -25,7 +25,84 @@ _BATTLE_BAR_RE = re.compile(r'\d{14,}|\d{4,}\s*/\s*\d{6,}')   # 战斗 HUD 顶�
 # （仅作「在战斗中」的识别锚：它只是 boss 自身血量，成绩另含小怪伤害，不代表可打伤害上限；
 #  SCENE 框裁剪 OCR 约 2/3 帧把斜杠读成 7 得 16-17 位数字串，两种形态都认）
 _HP_PCT_RE = re.compile(r'(\d{1,3}\.\d{1,2})\s*%')     # 怪物页血量百分比「100.00%」（必须带小数点：
-# 宽松写法会误吃上方提示行「同名怪物血量减少50%」）
+# 宽松写法会误吃上方提示行「同名怪物血量减少50%」)
+_BAR_SPLIT_RE = re.compile(r'(\d{1,9})\s*[/|lI]\s*(\d{7,9})')    # 战斗顶栏主怪血条「当前/上限」
+_BAR_FUSED_RE = re.compile(r'\d{13,}')              # 斜杠被 OCR 读成 7 后粘成的长数字串
+
+# 主怪血量（万）：精英 易 1108.8 / 普 2217.6 / 难 3360（攻略口径），副将 ×2、首领 ×4
+# （极基础 13440/26880 同比）；极 = 难 ×2 × 倍率（倍率随通关用时每次约 ±0.2、不低于 1）
+_HP_WAN = (1108.8, 2217.6, 3360.0)                  # 精英：易 / 普 / 难
+_HP_RATIO = {'elite': 1.0, 'general': 2.0, 'boss': 4.0}
+
+
+def _hp_base(card_type):
+    """该类型主怪在「难」（档位表口径难度）下的血量。"""
+    return int(round(_HP_WAN[2] * _HP_RATIO[card_type] * 10000))
+
+
+def _bar_max_hp(texts, card_type):
+    """战斗顶栏主怪血条读数 → 主怪最大血量；不是血条、或对不上该类型任何已知血量时
+    返回 None。带斜杠的「当前/上限」直接取上限；裁剪 OCR 会把斜杠读成 7 粘成一长串
+    数字（真实帧形态），这时按已知血量的数字串做后缀匹配（上限恒定、位于串尾）。
+    已知血量 = 易/普/难三档，外加不低于难 2 倍的任意值（极 = 难 ×2 × 倍率，不封顶）。"""
+    base = _hp_base(card_type)
+    fixed = [int(round(base * s)) for s in (0.33, 0.66, 1.0)]
+    known = fixed + [int(round(base * 2 * k / 5)) for k in range(5, 26)]
+    texts = [str(t).replace(',', '') for t in texts]
+    for t in texts:
+        m = _BAR_SPLIT_RE.search(t)
+        if m:
+            hp = int(m.group(2))
+            ok = hp >= base * 1.95 or any(abs(hp - k) <= k * 0.015 for k in fixed)
+            return hp if ok else None
+    for t in texts:
+        m = _BAR_FUSED_RE.search(t)
+        if not m:
+            continue
+        digits = m.group()
+        hit = {k for k in known if digits.endswith(str(k)) and len(digits) >= len(str(k)) + 5}
+        if len(hit) == 1:
+            return hit.pop()
+    return None
+
+
+def _tier_lines(bounds, mul=1):
+    """设置页行描述用的档位线清单：'1档 1/2档 874/3档 3496…'（数据同 TIER_DAMAGE，mul=难度倍率；
+    1 档下界恒为 1 万）。"""
+    return '/'.join(f'{i}档 {v if i == 1 else max(1, round(v * mul))}'
+                    for i, v in enumerate(bounds, 1))
+
+
+def _tier_tables(damage, rewards, type_zh, extreme):
+    """「流程」页签的奖励档位表：与调度用的档位数据同源（改常量这里跟着变）。
+    伤害列给「难」（档位表原值）与「极」（×2、按血量倍率 1 计）两档口径，闭开区间。"""
+    def span(bounds, i, mul):
+        ends = [max(1, round(v * mul)) for v in bounds[i:i + 2]]
+        if i == 0:
+            ends[0] = 1                               # 1 档下界恒为 1 万=有伤害即算
+        return '–'.join(str(v) for v in ends) + ('' if len(ends) == 2 else ' 以上')
+
+    rows = []
+    for key, zh in type_zh.items():
+        bounds = damage[key]
+        rows.append([zh])
+        for i, (gold, soul, draws) in enumerate(rewards[key]):
+            rows.append([f'{i + 1}档', span(bounds, i, 1), span(bounds, i, extreme),
+                         str(gold), str(soul), str(draws)])
+    return [{
+        'title': '奖励档位表：每只怪的累计伤害 ↔ 档位与奖励',
+        'columns': ['档位', '伤害·难（万）', '伤害·极（万）', '金币', '御魂', '奖励随机次数'],
+        'rows': rows,
+        'note': '档位线与奖励转写自一张玩家整理的攻略图（非官方数据），是否随版本变动没有保证，'
+                '最终以游戏内「奖励」页显示的档位为准。该图是「难」难度口径：实机「极」难度'
+                '精英打出 6436 万记 4 档——按本表 5 档线 6116 万该是 5 档，取本表 2 倍时 4 档线'
+                '正是 6116 万，且与「极」主怪血量是「难」的 2 倍同比例。「普」约为「难」的 2/3、'
+                '「易」约 1/3，是按血量比例推算的近似值。「极」的主怪血量 = 基础值 × 倍率'
+                '（随通关用时每次增减约 0.2），档位线随之等比浮动，表中按倍率 1 计；任务开打后'
+                '读战斗顶栏的主怪血量自动校准，读不到才按配置推算。奖励随机次数按档位跳：'
+                '精英 2 档、副将 3 档拿到 2 次，精英 4 档/副将 5 档/首领 4 档起 3 次。最高档的'
+                '伤害线高于主怪总血量（按已知血量推算），实战基本拿不到。',
+    }]
 
 
 def _seal_binary(mat):
@@ -184,18 +261,23 @@ class AbyssShadowsTask(BaseBattleTask):
 重复打成绩累计、只占一个名额。活动 3 分钟集结 + 30 分钟挑战，任务自动等集结结束、挑战期
 结束前收工；奖励在活动结束后邮件自动发放，不用手动领。
 ## 怎么选（按你的情况）
-- **不想琢磨**：全部保持默认即可，适合大多数有人抢怪的寮。
+- **不想琢磨**：全部保持默认即可——每只怪打到拿满 2 次随机奖励的档位就换下一只，打满一轮
+  后余下时间帮打，适合大多数有人抢怪的寮。
 - **会长/副会长、活动还没开**：打开《开启暗域》并选好《挑战难度》，任务会代为开启；活动
   已由别人开好就不要开这项。
-- **人多大寮、想多拿档位**：《奖励挡位》的目标档位往高选，《挑战顺序》保持
-  《首领→副将→精英》，《打满一轮后》选回打达标或回打达标后帮打。
+- **输出高、想多拿档位**：《奖励挡位》的目标档位往高选（精英 4 档、副将 5 档、首领 4 档起
+  多一次随机奖励），《挑战顺序》保持《首领→副将→精英》，《打满一轮后》选回打达标或回打
+  达标后帮打。
+- **输出低、一场打不到档位线**：目标档位往低选，或改用《自定义成绩》填一个一场够得着的
+  伤害；成绩按怪累计，分几场打够也一样。
 - **小寮、没人抢怪**：《成绩模式》选《限时打满》，每场打满 3 分钟最省心；《低血量延后》
   可以关掉。
 - **低难度、寮里限伤、想精确控制**：《自定义成绩》，自己填每种怪的目标伤害。
 - **只想帮寮把怪清完**：《打死为止》加《帮打》，同一只怪连打到击败。
 ## 成绩模式（每场打多久）
 - **《奖励挡位》**（默认）：为每种怪选一个目标档位，战斗里成绩一到就提前退出、换下一只。
-  适合大中寮抢伤害：把有限的时间花在更多怪身上。档位线见下文档位一节。
+  适合大中寮抢伤害：把有限的时间花在更多怪身上。各档的伤害线与奖励见本页下方的
+  「奖励档位表」。
 - **《自定义成绩》**：同样是达标即退，只是目标改为自己填伤害（万）。适合低难度、寮里
   限伤、或想精确到具体数值的场合。
 - **《限时打满》**：不看成绩，每场打满 3 分钟。适合小寮、僵尸寮——没人抢怪，打满就是最优。
@@ -223,18 +305,35 @@ class AbyssShadowsTask(BaseBattleTask):
   把时间全耗在它身上。
 ## 档位与活动开启
 - **《精英目标档位》《副将目标档位》《首领目标档位》**：每种怪打到第几档就换下一只，
-  选《不打》则整个活动不碰这类怪。档位线按《极》难度（伤害，万）——精英：1档 1/2档 437/
-  3档 1748/4档 3058/5档 6116；副将：1档 1/2档 169/3档 841/4档 3361/5档 5880/6档 10921；
-  首领：1档 1/2档 290/3档 1461/4档 4381/5档 7301/6档 17521。
+  选《不打》则整个活动不碰这类怪。默认精英 2 档、副将 3 档、首领 3 档：伤害线约为主怪
+  血量的一成，精英和副将在这个档位拿满 2 次随机奖励。一场只有 3 分钟，先估一下自己一场
+  能打多少伤害，够得着的档位才有意义；各档线见下方「奖励档位表」。
 - **《精英目标成绩(万)》《副将目标成绩(万)》《首领目标成绩(万)》**：《自定义成绩》下
   每种怪的目标伤害，0=不碰这类怪。
-- **《档位表难度》**：档位伤害线按哪个难度算。默认《跟随挑战难度》（《极》是《难》的
-  2 倍、《普》约 2/3、《易》约 1/3）；活动由别人开启、或《极》难度血量动态调整后想手动
-  校准时才改。低难度按血量比例换算，是近似值，要精确请用《自定义成绩》。
+- **《档位表难度》**：开打前按哪个难度推算档位线。档位表本身是《难》的口径，《极》是它
+  的 2 倍、《普》约 2/3、《易》约 1/3；默认《跟随挑战难度》。活动由别人开启、或
+  《挑战难度》与实际不符时在这里改。开打后任务会读战斗顶栏的主怪血量自动校准，这一项
+  只影响开打前的估计。
 - **《开启暗域》**：活动没开时由本任务点「开启」并确认，需要会长/副会长权限、消耗
   寮勋章，且当天不能再打道馆。没权限的成员保持关闭：检测到未开启就按完成结束。
 - **《挑战难度》**：代开时选哪档（易/普/难/极，消耗 300/600/900/900 寮勋章）；只在由
   本任务开启时生效，已开启的活动改不了。
+## 奖励档位表（来源与可信度）
+- **档位表就在本页说明的下方**：每只怪的累计伤害对应哪个档位、给多少金币/御魂/几次随机
+  奖励，一张表全列出；设置页的三个目标档位就是从这张表里选。
+- **它是一张玩家攻略图，不是官方数据**：各档伤害线与奖励逐格转写，是否随版本变动没有
+  保证。拿不准时以游戏内「奖励」页显示的档位为准，也可以改用《自定义成绩》自己控制。
+- **它是《难》难度的口径**：实机《极》难度精英打出 6436 万、奖励页记 4 档；按表上 5 档线
+  6116 万该是 5 档，而《极》取表的 2 倍时 4 档线正好是 6116 万，与《极》主怪血量是《难》
+  的 2 倍互证。《普》《易》的线按血量比例推算，没有实测。
+- **《极》难度的线会浮动**：《极》主怪血量=基础值×倍率，倍率随通关用时每次增减约 0.2
+  （不低于 1），档位线跟着血量等比变。任务开打后读战斗顶栏的主怪血量换算，连续三次读数
+  一致才采用；读不到就按配置推算（倍率按 1 计）。
+- **随机奖励次数按档位跳**：精英 1 档 1 次、2 档起 2 次、4 档起 3 次；副将 2 档内 1 次、
+  3 档起 2 次、5 档起 3 次；首领最低就 2 次、4 档起 3 次。默认目标取的正是
+  「每只怪拿满 2 次」这条线。
+- **最高档基本拿不到**：精英 5 档、副将 6 档、首领 6 档的伤害线都高于主怪总血量，单只怪
+  的累计伤害到不了。
 ## 阵容
 - **《预设换队》**：打之前在怪物页用「队伍预设」按《队伍名》换队并锁定阵容（同时替换
   御魂和队伍），换队失败即结束任务。当前阵容够用就不用开。出战后的「契灵已装配」确认
@@ -301,8 +400,9 @@ class AbyssShadowsTask(BaseBattleTask):
                 ("step", "点「前往/挑战」（前往=同区走图后按钮变「挑战」再点，跨区弹窗照常确定；"
                          "零奖励弹窗勾「本次活动不再提醒」后确定）→ 战斗"),
                 ("dec", "成绩模式?", [
-                    ("奖励挡位/自定义成绩", [("step", "「当前成绩」（游戏侧按怪累计）达到目标 → 左上退出+确认弹窗；否则等战斗倒计时结束"
-                                                              "（「低血量打法」=摸一下的残血怪一出成绩就退）")]),
+                    ("奖励挡位/自定义成绩", [("step", "奖励挡位：先读顶栏主怪血条校准档位线（读不到按配置推算）→ "
+                                              "「当前成绩」（游戏侧按怪累计）达到目标 → 左上退出+确认弹窗；"
+                                              "否则等战斗倒计时结束（「低血量打法」=摸一下的残血怪一出成绩就退）")]),
                     ("限时打满", [("step", "不提前退，等战斗倒计时结束")]),
                     ("打死为止", [("step", "同怪连打到已击败或「同怪连打上限」")]),
                 ]),
@@ -390,6 +490,11 @@ class AbyssShadowsTask(BaseBattleTask):
     # ---- 战斗内/结算（实测）----
     SCORE_LABEL_BOX = (0.04, 0.11, 0.20, 0.16)     # 「当前成绩」标签 @(0.086,0.141)（战斗锚）
     SCORE_BOX = (0.04, 0.155, 0.30, 0.225)         # 成绩数字 @(0.162,0.186)
+    # 顶栏主怪血条「59532328/67200000」@(0.5,0.044)：比 SCENE_TITLE_BOX 宽——真实三帧本框
+    # 3/3 原样读出带斜杠的「当前/上限」（紧框 2/3 帧把斜杠读成 7 粘成长串，另帧也认）
+    BOSS_HP_BOX = (0.25, 0.0, 0.75, 0.10)
+    HP_VOTES = 3        # 血条连续同值读数达到此数才认（防单帧误读定错档位线）
+    HP_POLLS = 4        # 最多等几拍：读不出即放弃校准，按配置推算的目标执行
     SETTLE_BOX = (0.25, 0.50, 0.55, 0.62)          # 结算「本次伤害」@(0.361,0.557)
     DAMAGE_BOX = (0.35, 0.60, 0.70, 0.72)          # 伤害数字 64363257 @(0.508,0.657)
     # 狭间胜利横幅为异版式（Battle_Success 模板实测 MISS 0.343），结算识别走上面 OCR 锚
@@ -407,19 +512,36 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # 个人奖励配额（官方口径：按「只」计；怪物页「奖励剩余 6/6、4/4、2/2」实测印证）
     QUOTA = {'elite': 6, 'general': 4, 'boss': 2}
-    # 奖励档位伤害下界（万）：素材档位表为「极」难度口径；低难度阈值随怪物血量等比缩小
-    # ——攻略实测各难度怪物血量比（精英 1108.8/2217.6/3360 万，极=难×2），且「极」档位数
-    # 与「难」×2 五处逐一吻合（874=437×2、1682=841×2、6722=3361×2、2922=1461×2、
-    # 8762=4381×2）。倍率 TIER_SCALE：易≈1/3、普≈2/3、难=1/2、极=1
-    TIER_DAMAGE = {
+    # 奖励档位表（攻略图逐格转写；伤害单位万）。口径=「难」难度，依据三处互证：实机「极」
+    # 难度精英打出 6436 万、奖励页记 4 档（金币 8000）——按本表 5 档线 6116 万该是 5 档，
+    # 「极」取本表 2 倍时 4 档线正是 6116 万；「极」基础主怪血量（精英 6720 万）=「难」
+    # （3360 万）×2；顺位寮攻略给出的「极」参考线（精英 2 档 874 万、副将 3 档 1682 万、
+    # 首领 3 档 2922 万）全是本表的 2 倍。其余难度按「档位线随主怪血量等比」推算（有实测
+    # 的只有「极」=「难」×2 这一组，普/易是同法外推）——战斗内按实测血量校准见
+    # _bar_max_hp / _hp_scale_watcher
+    TIER_DAMAGE = {          # 各档伤害下界（升序）；1 档下界 1 万=有伤害即算
         'elite': (1, 437, 1748, 3058, 6116),
         'general': (1, 169, 841, 3361, 5880, 10921),
         'boss': (1, 290, 1461, 4381, 7301, 17521),
     }
-    TIER_SCALE = {'极': 1.0, '难': 0.5, '普': 0.34, '易': 0.17}
+    TIER_REWARDS = {         # 各档奖励：(金币, 御魂, 奖励随机次数)
+        'elite': ((2000, 2, 1), (4000, 4, 2), (6000, 6, 2), (8000, 8, 3), (10000, 10, 3)),
+        'general': ((2000, 2, 1), (3000, 2, 1), (6000, 4, 2), (9000, 6, 2), (12000, 8, 3),
+                    (15000, 10, 3)),
+        'boss': ((2000, 2, 2), (5000, 2, 2), (10000, 4, 2), (15000, 6, 3), (20000, 8, 3),
+                 (25000, 10, 3)),
+    }
+    # 各难度档位线相对上表（=难）的倍率：极=2×血量倍率（这里按倍率 1）、普/易按血量比推算
+    TIER_SCALE = {'极': 2.0, '难': 1.0, '普': 0.66, '易': 0.33}
     TYPE_ZH = {'elite': '精英', 'general': '副将', 'boss': '首领'}
     TIER_KEYS = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}
     SCORE_KEYS = {'elite': 'Elite Score', 'general': 'General Score', 'boss': 'Boss Score'}
+    # 「流程」页签的奖励档位表（与上面的档位数据同源，见 _tier_tables）
+    FLOW_TABLES = _tier_tables(TIER_DAMAGE, TIER_REWARDS, TYPE_ZH, TIER_SCALE['极'])
+    # 默认目标档位取「拿满 2 次随机奖励」的那一档：精英 2 档、副将 3 档刚好 2 次，首领最低
+    # 就 2 次、取 3 档（三种同为主怪血量的一成左右）。再往上多一次随机奖励，要打到主怪
+    # 血量的三成（首领 4 档）到九成（精英 4 档、副将 5 档）；最高档的伤害线超过主怪总血量
+    DEFAULT_TIERS = {'elite': '2档', 'general': '3档', 'boss': '3档'}
     # 「挑战顺序」可选项（类型优先级，同类型内按卡位先后）；首项为默认 首领→副将→精英——
     # 大寮抢伤害口径：首领名额少、单档价值高、血量厚；一场上限 3 分钟，30 分钟约 8-9 场
     # 打不满 12 个名额，高价值的先打。连协只削小怪血且「不影响最终奖励结算」，不是
@@ -452,6 +574,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False           # 名额被按游戏侧重建：回头补一轮
         self._finish = False           # 顶栏「挑战结束」
         self._deadline = None          # 挑战期截止时刻（亲历集结结束时设定；None=不设）
+        self._tier_scale_live = None     # 战斗内按主怪血量校准出的档位线倍率（None=未校准）
         self._regions = list(self.BOOK_POINTS)
         self._fought_run = set()       # 本次运行已打过的怪（账本身份作废时仍可防止同一只重复占名额）
         self._skip_keys = set()        # 两连判死拉黑的卡
@@ -464,9 +587,9 @@ class AbyssShadowsTask(BaseBattleTask):
             "Open Enable": False,
             "Difficulty": "极",
             "Score Mode": "奖励挡位",
-            "Elite Tier": "5档",
-            "General Tier": "6档",
-            "Boss Tier": "6档",
+            "Elite Tier": self.DEFAULT_TIERS['elite'],
+            "General Tier": self.DEFAULT_TIERS['general'],
+            "Boss Tier": self.DEFAULT_TIERS['boss'],
             "Elite Score": 0,
             "General Score": 0,
             "Boss Score": 0,
@@ -505,14 +628,16 @@ class AbyssShadowsTask(BaseBattleTask):
             "Challenge Order": {"type": "drop_down", "options": list(self.TYPE_ORDERS)},
             "Low HP Skip": {"min": 0, "max": 100},
             "Low HP Tactic": {"type": "drop_down", "options": list(self.LOW_HP_TACTICS)},
-            "Elite Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档"]},
-            "General Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
-            "Boss Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
+            # 档位下拉的档数跟随档位表数据（精英 5 档、副将/首领 6 档），不另抄一份
+            **{key: {"type": "drop_down", "options": self._tier_options(t)}
+               for t, key in self.TIER_KEYS.items()},
             # 队伍参数只随预设换队开关显示（空名=不换队的口径不变）
             "Preset Enable": {"sub_configs": {True: ["Team Name", "Group Name"]}},
         })
         # 行描述是设置页里常显的说明（标题下灰字）：每条讲清「作用 + 怎么选/适合谁」，控制在一到
-        # 三行；完整背景与各档位收益见任务 README（「流程」页签）
+        # 三行；完整背景、各档奖励与档位表的可信度见任务 README（「流程」页签）
+        # 档位行给「极」的线（默认难度；极主怪血量带倍率，这里按 1 计，开打后自动校准）
+        ext = self.TIER_SCALE['极']
         self.config_description.update({
             "Open Enable": "活动没开时由本任务代开：需要会长/副会长权限、消耗寮勋章，当天不能再打道馆。"
                            "没权限的成员保持关闭——检测到未开启就按完成结束",
@@ -521,19 +646,23 @@ class AbyssShadowsTask(BaseBattleTask):
             "Score Mode": "每场打多久。奖励挡位：打到目标档位就退，大中寮抢伤害用；自定义成绩：目标改为自己"
                           "填伤害；限时打满：每场打满 3 分钟，小寮没人抢怪最省心；打死为止：反复打到怪死，"
                           "帮寮清场",
-            "Elite Tier": "每只精英打到第几档就换下一只（极难度档位线：1档 1万/2档 437万/3档 1748万/"
-                          "4档 3058万/5档 6116万伤害，低难度等比降低）。选「不打」=整个活动不碰精英",
-            "General Tier": "每只副将打到第几档（极难度：1档 1万/2档 169万/3档 841万/4档 3361万/"
-                            "5档 5880万/6档 10921万伤害）。「不打」=不碰副将",
-            "Boss Tier": "每只首领打到第几档（极难度：1档 1万/2档 290万/3档 1461万/4档 4381万/"
-                         "5档 7301万/6档 17521万伤害）。「不打」=不碰首领",
+            "Elite Tier": f"精英打到第几档就换下一只。伤害线（万；极难度、血量倍率 1 时）："
+                          f"{_tier_lines(self.TIER_DAMAGE['elite'], ext)}，「难」减半。"
+                          "「不打」=不碰精英；奖励见「流程」页签",
+            "General Tier": f"副将打到第几档。伤害线（万；极难度、血量倍率 1 时）："
+                            f"{_tier_lines(self.TIER_DAMAGE['general'], ext)}，「难」减半。"
+                            "「不打」=不碰副将",
+            "Boss Tier": f"首领打到第几档。伤害线（万；极难度、血量倍率 1 时）："
+                         f"{_tier_lines(self.TIER_DAMAGE['boss'], ext)}，「难」减半。"
+                         "「不打」=不碰首领",
             "Elite Score": "自定义成绩：每只精英打到多少万伤害就换下一只；0=不碰精英",
             "General Score": "自定义成绩：每只副将的目标伤害（万）；0=不碰副将",
             "Boss Score": "自定义成绩：每只首领的目标伤害（万）；0=不碰首领",
             "Refight Cap": "同一只怪整个活动最多打几场，0=不限。防止一只怪总打不死、把时间全耗在它"
                            "身上（连打与回打都受限）",
-            "Tier Difficulty": "档位的伤害线按哪个难度算（默认跟随「挑战难度」：极是难的 2 倍、普约 2/3、"
-                               "易约 1/3）。活动是别人开的、或想手动校准时才需要改",
+            "Tier Difficulty": "开打前按哪个难度推算档位线（档位表是「难」口径：极=2 倍、普约 2/3、"
+                               "易约 1/3）。活动由别人开启或代开难度不符时在这里改；开打后任务按实战"
+                               "主怪血量自动校准",
             "Low HP Tactic": "轮到残血怪时怎么打。延后补打：照常打到目标或时间到；摸一下：一出成绩就退、"
                              "之后不再回打，用档位换时间，适合输出低、时间不够的号（「低血量延后」为 0 "
                              "时本项无效）",
@@ -566,17 +695,73 @@ class AbyssShadowsTask(BaseBattleTask):
         self.default_config.update(ordered)
 
     # ---- 成绩目标解析 ----
+    @classmethod
+    def _tier_options(cls, card_type):
+        """档位下拉选项：不打 + 各档（档数跟随档位表数据，不另抄一份）。"""
+        return ['不打'] + [f'{i}档' for i in range(1, len(cls.TIER_DAMAGE[card_type]) + 1)]
+
     def _tier_scale(self):
-        """奖励档位下界相对「极」难度档位表的倍率（按「档位表难度」；跟随=用「挑战难度」）。"""
+        """奖励档位下界相对档位表（「难」难度口径）的倍率：战斗内读到主怪血量后用实测
+        （见 _hp_scale_watcher——极难度的线随血量倍率浮动、活动由他人开启时难度未知，
+        配置只是开打前的估计）；此前按「档位表难度」配置推算（跟随=用「挑战难度」），
+        未知难度按极保守处理（线偏高=最多少退，不会提前退）。"""
+        if self._tier_scale_live is not None:
+            return self._tier_scale_live
         diff = str(self.config.get("Tier Difficulty") or "跟随挑战难度")
         if diff == "跟随挑战难度":
             diff = str(self.config.get("Difficulty") or "极")
-        return self.TIER_SCALE.get(diff, 1.0)
+        return self.TIER_SCALE.get(diff, self.TIER_SCALE['极'])
+
+    def _scale_label(self, scale):
+        """档位线倍率 → 口径名：易/普/难，或「极·血量倍率 A」。"""
+        for name in ('易', '普', '难'):
+            if abs(scale - self.TIER_SCALE[name]) < 0.01:
+                return name
+        return f'极·血量倍率 {scale / 2:g}'
+
+    def _note_tier_scale(self, scale, why):
+        """记下实测档位线倍率（本次运行沿用）并留日志；与配置推算不一致时点明改按实测。"""
+        guess = self._tier_scale()
+        self._tier_scale_live = scale
+        label = self._scale_label(scale)
+        if abs(scale - guess) > 0.01:
+            self.log_info(f"{why}：档位线按「{label}」换算（倍率 {scale:g}；配置推算为 "
+                          f"{guess:g}，改按实测）")
+        else:
+            self.log_info(f"{why}：档位线倍率 {scale:g}（{label}），与配置推算一致")
+
+    def _hp_scale_watcher(self, card_type, tier):
+        """战斗内档位线校准（仅奖励挡位模式、且本场有目标档位时）：每拍读一次顶栏主怪
+        血条，连续 HP_VOTES 拍同值才认，对出倍率后本次运行全程沿用；HP_POLLS 拍内读不出
+        就放弃，目标维持配置推算。返回每拍调用的 (目标) → (目标, 是否放行)：校准完成/
+        放弃前不放行「成绩达标退出」——默认目标可能偏低，极难度线上浮时照它退会差一档。
+        已校准、或本场没有目标档位（摸一下/帮打/崩溃恢复接管场——怪物类型未必可知）返回 None。"""
+        if not tier or self._tier_scale_live is not None:
+            return None
+        votes = {}
+        polls = 0
+
+        def watch(target):
+            nonlocal polls
+            if self._tier_scale_live is not None or polls >= self.HP_POLLS:
+                return target, True
+            polls += 1
+            hp = _bar_max_hp([b.name for b in (
+                self.ocr(box=self.box_of_screen(*self.BOSS_HP_BOX)) or [])], card_type)
+            if hp is None:
+                return target, polls >= self.HP_POLLS
+            votes[hp] = votes.get(hp, 0) + 1
+            if votes[hp] < self.HP_VOTES:
+                return target, polls >= self.HP_POLLS
+            self._note_tier_scale(hp / _hp_base(card_type), f"主怪血量 {hp / 10000:g} 万")
+            return self._tier_bounds(card_type)[tier - 1], True
+        return watch
 
     def _tier_bounds(self, card_type):
-        """该类型各档伤害下界（万，升序，已按档位表难度缩放）。"""
+        """该类型各档伤害下界（万，升序，已按档位表难度缩放；1 档下界恒为 1 万=有伤害即算，
+        不随倍率放大）。"""
         scale = self._tier_scale()
-        return [max(1, round(v * scale)) for v in self.TIER_DAMAGE[card_type]]
+        return [1] + [max(1, round(v * scale)) for v in self.TIER_DAMAGE[card_type][1:]]
 
     def _tier_target(self, card_type):
         """该类型单怪目标伤害（万）：挡位模式查档位下界，自定义模式读成绩配置；
@@ -602,6 +787,18 @@ class AbyssShadowsTask(BaseBattleTask):
         except ValueError:
             n = 0
         return n if 0 < n <= len(self.TIER_DAMAGE[card_type]) else 0
+
+    def _fight_target(self, card_type, early_exit=True, tap=False):
+        """这一场的成绩目标 (目标, 目标档序)：不做提前退出的场 (None, None)；摸一下=最低一档
+        1 万 (1, None)；奖励挡位 (目标档下界, 档序——战斗内按实测血量校准时按档序重算)；
+        自定义成绩 (配置值, None)。"""
+        if not early_exit:
+            return None, None
+        if tap:
+            return 1, None
+        n = self._tier_index(card_type) if self.config.get("Score Mode") == "奖励挡位" else 0
+        target = self._tier_bounds(card_type)[n - 1] if n else self._tier_target(card_type)
+        return target, (n or None)
 
     # ---- 入口导航 ----
     def abyss_select_page(self):
@@ -939,9 +1136,9 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("准备页点准备未进战斗", screenshot=True)
                 return 'failed', None
         self.change_auto()
-        # 摸一下的目标=最低一档（1 万）；否则按成绩模式（不做提前退出的场传 None）
-        target = 1 if tap else self._tier_target(card['type'])
-        settled, damage = self._battle_watch(card, region_key, target=target if early_exit else None)
+        # 这一场的成绩目标与档序（见 _fight_target）：战斗内按主怪血量校准档位线时按档序重算
+        target, tier = self._fight_target(card['type'], early_exit=early_exit, tap=tap)
+        settled, damage = self._battle_watch(card, region_key, target=target, tier=tier)
         return ('ok', damage) if settled else ('failed', None)
 
     def _confirm_no_reward(self, card_type, time_out):
@@ -982,24 +1179,29 @@ class AbyssShadowsTask(BaseBattleTask):
 
     _TARGET_UNSET = object()
 
-    def _battle_watch(self, card, region_key, target=_TARGET_UNSET):
+    def _battle_watch(self, card, region_key, target=_TARGET_UNSET, tier=None):
         """战斗内看护：挡位/自定义模式「当前成绩」（游戏侧按怪累计，同怪重复打累加）
         达标即左上退出+确认；限时/打死模式等到结算自然出现。见到结算即读「本次伤害」、
         点屏幕继续。返回 (是否结算, 结算伤害万)：伤害读不到为 None 但仍算结算（这场照常
         打完了，记账按 0 处理，不能当失败）；False=等到上限、超时后再补等一轮仍没见到
         结算，调用方按本场失败收。target 显式传 None=不做成绩提前退出（崩溃恢复接管场：
-        怪物类型未知）。「挑战结束」在战斗中不会出现（顶栏属场景 HUD），退出后由主循环
-        复核。成绩读数即游戏侧累计值，无需任务侧再叠历史账本（本怪历史账本仅用于回页后
-        的补打判定，见 _pick_refight）。"""
+        怪物类型未知）。有目标档位（tier）的场先校准档位线（_hp_scale_watcher），校准
+        完成或放弃前不做达标退出。「挑战结束」在战斗中不会出现（顶栏属场景 HUD），退出后
+        由主循环复核。成绩读数即游戏侧累计值，无需任务侧再叠历史账本（本怪历史账本仅
+        用于回页后的补打判定，见 _pick_refight）。"""
         if target is self._TARGET_UNSET:
-            target = self._tier_target(card['type'])
+            target, tier = self._fight_target(card['type'])
         deadline = time.time() + max(60, self.BattleTime) + 30
+        watch = self._hp_scale_watcher(card['type'], tier)
         exited = False
         while time.time() < deadline and self.enabled:
             if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
                              raise_if_not_found=False, time_out=0.5):
                 break
-            if target is not None and not exited:
+            ready = True
+            if watch:
+                target, ready = watch(target)
+            if ready and target is not None and not exited:
                 score = self._read_score()
                 if score >= target:
                     self.log_info(f"{region_key} 当前成绩 {score} 万 ≥ 目标 {target} 万，"
@@ -1127,6 +1329,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False
         self._finish = False
         self._deadline = None        # 仅本次运行亲历集结结束才设（恢复路径不知道何时开的场）
+        self._tier_scale_live = None  # 每次运行重新按实战主怪血量校准（倍率逐场活动会变）
         start = None
         collect = False
         if resume:

@@ -5,10 +5,12 @@
 验证任务误显示父任务的文档）：
     FLOW_CHART = [("start", "..."), ...]   # 流程 DSL，语法见 src/ui/flow_dsl.py
     README = "## 任务说明\\n- ..."          # 轻量 Markdown（段落/列表/## 小节）
+    FLOW_TABLES = [{"title": ..., "columns": [...], "rows": [[...], ...],
+                    "note": ...}, ...]     # 可选：参考数据表（单格行=分组带）
 
 TaskDetail 默认有 settings/info 两页签；本补丁包裹 show_task / _show_tab，
-按需添加第三个页签「流程」：README 在上、流程图在下，工具条提供缩放、
-适应宽度、导出 PNG。
+按需添加第三个页签「流程」：README 在上、参考数据表居中、流程图在下，工具条
+提供缩放、适应宽度、导出 PNG。
 
 渲染用 src/ui/flowchart.py 的 FlowCanvas（QPainter 矢量自绘，无外部依赖），
 画布是轻量控件，每次 show_task 直接重建，无跨任务状态。
@@ -40,10 +42,10 @@ def install_flow_patch():
 
     def _doc_of(task):
         d = vars(type(task)) if task is not None else {}
-        return d.get('FLOW_CHART'), d.get('README')
+        return d.get('FLOW_CHART'), d.get('README'), d.get('FLOW_TABLES')
 
-    def _build_page(self, task, items, readme):
-        canvas = FlowCanvas(items, readme)
+    def _build_page(self, task, items, readme, tables):
+        canvas = FlowCanvas(items, readme, tables)
         scroll = QScrollArea()
         scroll.setWidgetResizable(False)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -101,7 +103,7 @@ def install_flow_patch():
 
     def show_task_with_flow(self, task, is_trigger):
         original_show_task(self, task, is_trigger)
-        items, readme = _doc_of(task)
+        items, readme, tables = _doc_of(task)
         has = bool(items or readme)
         # TabStrip.item(key) 对不存在的 key 直接抛 KeyError 而非返回 None，
         # 用实例标记判断是否已添加过页签
@@ -121,7 +123,7 @@ def install_flow_patch():
         if not has:
             return
         try:
-            page, _ = _build_page(self, task, items or [], readme or '')
+            page, _ = _build_page(self, task, items or [], readme or '', tables)
         except Exception as e:
             # 坏 DSL 或渲染异常不能中断 show_task（主窗口启动路径直接调用它）
             logger.warning(f'流程页构建失败：{e}')

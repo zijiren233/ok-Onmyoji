@@ -85,6 +85,7 @@ def _fake_task():
     task._fought_run = set()
     task._reopen = False
     task._finish = False
+    task._tier_scale_live = None
     task._regions = list(task.BOOK_POINTS)
     task._ghost_g = {}
     task._ghost_miss = {}
@@ -288,6 +289,7 @@ class PlanAndPickTest(unittest.TestCase):
     def test_refight_pick_cheapest_gap_first(self):
         """回打候选：只选计入过奖励、未达标、未封顶、未放弃的；距下一档最近的排前。"""
         task = _fake_task()
+        task.config.update({"Difficulty": "难", "Elite Tier": "5档"})   # 档位线=档位表原值，目标 5 档
         region = '神龙暗域'
         led = task._ledger
         led.fought('神龙暗域#1', 'elite', 1600, reward=True)    # 距 3档(1748) 还差 148
@@ -306,6 +308,7 @@ class PlanAndPickTest(unittest.TestCase):
         """《低血量打法》=摸一下：残血怪只为占名额，摸过之后不进回打候选；默认「延后补打」
         时残血怪照常回打；「低血量延后」=0（未启用）时没有低血量怪可言。"""
         task = _fake_task()
+        task.config.update({"Difficulty": "难", "Elite Tier": "5档"})   # 档位线=档位表原值，目标 5 档
         region = '神龙暗域'
         led = task._ledger
         led.fought('神龙暗域#1', 'elite', 1600, reward=True)
@@ -329,9 +332,11 @@ class PlanAndPickTest(unittest.TestCase):
         task = _fake_task()
         task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档",
                             "General Tier": "不打", "Boss Tier": "6档"})
-        self.assertEqual(task._tier_target('elite'), 437)    # 2档下界
+        self.assertEqual(task._tier_target('elite'), 874)    # 2档下界（默认极=档位表×2）
         self.assertEqual(task._tier_target('general'), 0)    # 不打
-        self.assertEqual(task._tier_target('boss'), 17521)   # 满档
+        self.assertEqual(task._tier_target('boss'), 35042)   # 满档
+        task.config["Difficulty"] = "难"
+        self.assertEqual((task._tier_target('elite'), task._tier_target('boss')), (437, 17521))
         task.config.update({"Score Mode": "自定义成绩", "Elite Score": 800})
         self.assertEqual(task._tier_target('elite'), 800)
         task.config.update({"Score Mode": "限时打满"})
@@ -340,20 +345,35 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertIsNone(task._tier_target('boss'))
 
     def test_tier_bounds_scale_by_difficulty(self):
-        """档位下界随「档位表难度」缩放：默认跟随「挑战难度」；手动指定覆盖；极=原表。"""
+        """档位下界随「档位表难度」缩放：档位表本身是「难」的口径（极=×2、普≈×2/3、易≈×1/3）；
+        默认跟随「挑战难度」；手动指定覆盖；未知难度按极保守处理（线偏高=最多少退）。"""
         task = _fake_task()
         task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "5档"})
-        self.assertEqual(task._tier_bounds('elite'), [1, 437, 1748, 3058, 6116])      # 默认极
+        self.assertEqual(task._tier_bounds('elite'), [1, 874, 3496, 6116, 12232])     # 默认极
         task.config["Difficulty"] = "难"
-        # 难=极×1/2：与攻略实测「难」档位线互证（精英 2 档分界 436~630、3 档 1299~1811）
-        self.assertEqual(task._tier_bounds('elite'), [1, 218, 874, 1529, 3058])
-        self.assertEqual(task._tier_target('elite'), 3058)
+        self.assertEqual(task._tier_bounds('elite'), [1, 437, 1748, 3058, 6116])     # 档位表原值
+        self.assertEqual(task._tier_target('elite'), 6116)
+        task.config["Difficulty"] = "普"
+        self.assertEqual(task._tier_bounds('elite'), [1, 288, 1154, 2018, 4037])
         task.config["Difficulty"] = "易"
-        self.assertEqual(task._tier_bounds('elite')[1], 74)                            # 易≈极×1/6
-        task.config.update({"Tier Difficulty": "极"})                                  # 手动指定优先
+        self.assertEqual(task._tier_bounds('elite'), [1, 144, 577, 1009, 2018])
+        task.config.update({"Tier Difficulty": "难"})                                 # 手动指定优先
         self.assertEqual(task._tier_target('elite'), 6116)
         task.config["Tier Difficulty"] = "未来难度"
-        self.assertEqual(task._tier_bounds('elite')[1], 437)                           # 未知难度按极保守处理
+        self.assertEqual(task._tier_bounds('elite')[1], 874)                          # 未知难度按极保守处理
+
+    def test_default_targets_and_live_hp_scale(self):
+        """默认目标档位=拿满 2 次随机奖励的档（极·倍率 1 下 874/1682/2922 万）；战斗内按主怪
+        血量校准出的倍率优先于配置推算——极难度的线随血量倍率浮动。"""
+        task = _fake_task()
+        self.assertEqual([task._tier_target(t) for t in ('elite', 'general', 'boss')],
+                         [874, 1682, 2922])
+        task._tier_scale_live = 2.4
+        self.assertEqual(task._tier_bounds('elite')[1], 1049)                 # 437×1.2
+        self.assertEqual(task._tier_bounds('general')[2], 2018)               # 841×2.4
+        self.assertEqual(task._tier_target('elite'), 1049)
+        self.assertEqual(task._scale_label(2.4), '极·血量倍率 1.2')
+        self.assertEqual([task._scale_label(s) for s in (0.33, 0.66, 1.0)], ['易', '普', '难'])
 
     def test_config_sub_configs_declaration(self):
         """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位+连打上限+档位表
@@ -387,6 +407,23 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task.default_config["Challenge Order"], "首领→副将→精英")
         self.assertEqual(task.default_config["Tier Difficulty"], "跟随挑战难度")
         self.assertEqual(task.config_type["Challenge Order"]["options"], task.TYPE_ORDERS)
+        # 默认档位=拿满 2 次随机奖励的档；下拉档数跟随档位表数据
+        self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
+                         ["2档", "3档", "3档"])
+        self.assertEqual(task.config_type["Elite Tier"]["options"], ["不打", "1档", "2档", "3档", "4档", "5档"])
+        self.assertEqual(task.config_type["General Tier"]["options"],
+                         ["不打", "1档", "2档", "3档", "4档", "5档", "6档"])
+        self.assertEqual(task.config_type["Boss Tier"]["options"], task.config_type["General Tier"]["options"])
+        # 设置页每一行都要有描述（防改文案时整条被误删而静默留空）
+        for key in task.default_config:
+            self.assertTrue(task.config_description.get(key), f'配置 {key} 缺少行描述')
+        # 档位行写出极难度各档伤害线，并注明难减半、表的出处
+        self.assertIn('1档 1/2档 874/3档 3496/4档 6116/5档 12232', task.config_description["Elite Tier"])
+        self.assertIn('3档 1682', task.config_description["General Tier"])
+        self.assertIn('4档 8762', task.config_description["Boss Tier"])
+        self.assertIn('「难」减半', task.config_description["Elite Tier"])
+        self.assertIn('「流程」页签', task.config_description["Elite Tier"])
+        self.assertIn('自动校准', task.config_description["Tier Difficulty"])
         for key in ("After Round", "Refight Cap", "Challenge Order", "Low HP Skip", "Tier Difficulty"):
             self.assertIn(key, task.config_description)
             self.assertIn(key, task.config_type)
@@ -473,6 +510,229 @@ class PlanAndPickTest(unittest.TestCase):
             shown = rows(dict(base, **{'Score Mode': mode}))
             self.assertNotIn('Low HP Tactic', shown)      # 达标即退才有意义：其余模式不显示
             self.assertNotIn('Elite Tier', shown)
+
+    def test_flow_tables_mirror_tier_data(self):
+        """「流程」页签的奖励档位表与调度用的档位数据同源：每种怪一条分组带 + 各档一行，
+        伤害/奖励逐格等于常量；「极」列=「难」列×2；最高档只有下界。"""
+        T = AbyssShadowsTask
+        table, = T.FLOW_TABLES
+        self.assertEqual(table['columns'],
+                         ['档位', '伤害·难（万）', '伤害·极（万）', '金币', '御魂', '奖励随机次数'])
+        rows = table['rows']
+        self.assertEqual([r for r in rows if len(r) == 1], [['精英'], ['副将'], ['首领']])
+        data = [r for r in rows if len(r) > 1]
+        self.assertEqual(len(data), sum(len(T.TIER_DAMAGE[t]) for t in T.TYPE_ZH))
+        self.assertEqual(data[0], ['1档', '1–437', '1–874', '2000', '2', '1'])
+        self.assertEqual(data[4], ['5档', '6116 以上', '12232 以上', '10000', '10', '3'])
+        self.assertEqual(data[5], ['1档', '1–169', '1–338', '2000', '2', '1'])
+        self.assertEqual(data[-1], ['6档', '17521 以上', '35042 以上', '25000', '10', '3'])
+        i = 0
+        for key in T.TYPE_ZH:
+            bounds, rewards = T.TIER_DAMAGE[key], T.TIER_REWARDS[key]
+            for n, (gold, soul, draws) in enumerate(rewards):
+                row = data[i]
+                i += 1
+                self.assertEqual(row[0], f'{n + 1}档')
+                self.assertEqual(row[1].split(' ')[0].split('–')[0], str(bounds[n]))
+                self.assertEqual(row[1].split(' ')[0].split('–')[-1],
+                                 str(bounds[n + 1]) if n + 1 < len(bounds) else str(bounds[n]))
+                self.assertEqual(row[2].split(' ')[0].split('–')[-1],
+                                 str(bounds[n + 1] * 2) if n + 1 < len(bounds) else str(bounds[n] * 2))
+                self.assertEqual(row[3:], [str(gold), str(soul), str(draws)])
+        # 各档奖励数据与攻略图一致：随机次数按档位跳档（默认目标档=拿满 2 次的那一档）
+        draws = {k: [r[2] for r in v] for k, v in T.TIER_REWARDS.items()}
+        self.assertEqual(draws, {'elite': [1, 2, 2, 3, 3], 'general': [1, 1, 2, 2, 3, 3],
+                                 'boss': [2, 2, 2, 3, 3, 3]})
+        for key, tier in T.DEFAULT_TIERS.items():
+            self.assertEqual(draws[key][int(tier[:-1]) - 1], 2)
+        # 备注写明来源与口径（非官方、难、极的浮动、以游戏内为准），引号成对闭合
+        note = table['note']
+        for word in ('非官方', '难', '倍率', '游戏内「奖励」页'):
+            self.assertIn(word, note)
+        self.assertEqual(note.count('「'), note.count('」'))
+
+    def test_flow_page_renders_with_tables(self):
+        """「流程」页签整页可渲染（说明 + 档位表 + 流程图），带表比不带表高。"""
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from src.ui.flowchart import render_flow_png
+        T = AbyssShadowsTask
+        with tempfile.TemporaryDirectory() as d:
+            plain = os.path.join(d, 'plain.png')
+            full = os.path.join(d, 'full.png')
+            saved1, h1 = render_flow_png(T.FLOW_CHART, plain, readme=T.README, scale=0.5)
+            saved2, h2 = render_flow_png(T.FLOW_CHART, full, readme=T.README, scale=0.5,
+                                         tables=T.FLOW_TABLES)
+        self.assertTrue(saved1 and saved2)
+        self.assertGreater(h2 - h1, 400)
+
+
+@_requires_ok
+class BarMaxHpTest(unittest.TestCase):
+    """顶栏主怪血条解析：真实战斗帧的两种读法都认，非战斗页与对不上已知血量的读数不认。"""
+
+    def test_real_battle_frame_reads(self):
+        from src.tasks.AbyssShadowsTask import _bar_max_hp
+        # 三张真实战斗帧在 BOSS_HP_BOX 下的 OCR 原样输出（含同框的无关块）
+        self.assertEqual(_bar_max_hp(['49', '59532328/67200000', '不懈努力'], 'elite'), 67200000)
+        self.assertEqual(_bar_max_hp(['40', '38968591/67200000', '远乡的梦之', '米', 'V'], 'elite'),
+                         67200000)
+        # 紧框形态：斜杠被读成 7 粘成一长串（上限在串尾，按已知血量后缀匹配）
+        self.assertEqual(_bar_max_hp(['53558917767200000', '米'], 'elite'), 67200000)
+        self.assertEqual(_bar_max_hp(['389685917134400000'], 'boss'), 134400000)
+        self.assertEqual(_bar_max_hp(['53558917780640000'], 'elite'), 80640000)    # 极·倍率 1.2
+
+    def test_non_battle_and_unknown_reads_rejected(self):
+        from src.tasks.AbyssShadowsTask import _bar_max_hp
+        # 同一框在场景/大地图/结算页的真实读数：只有标题与人名
+        for texts in (['神龙暗域', '小徐徐博硕'], ['集结'], ['日师帝释天'], [], ['', None]):
+            self.assertIsNone(_bar_max_hp(texts, 'elite'), texts)
+        # 小怪血条、没有斜杠的长串、位数不够：都不是主怪血条
+        for texts in (['345678/1200000'], ['12345678'], ['12/345'], ['1/6720000']):
+            self.assertIsNone(_bar_max_hp(texts, 'elite'), texts)
+        # 带斜杠的读数只要是「难的 2 倍起」就认（极的倍率不限定在 0.2 的整数倍）
+        self.assertEqual(_bar_max_hp(['59532328/71234567'], 'elite'), 71234567)
+
+    def test_known_hp_per_type_and_difficulty(self):
+        from src.tasks.AbyssShadowsTask import _bar_max_hp, _hp_base
+        self.assertEqual([_hp_base(t) for t in ('elite', 'general', 'boss')],
+                         [33600000, 67200000, 134400000])
+        # 易/普/难 = 难难度血量的 0.33/0.66/1 倍（容差 1.5%）；极 = 2 倍×倍率（不低于 1.95 倍）
+        for t in ('elite', 'general', 'boss'):
+            base = _hp_base(t)
+            for s in (0.33, 0.66, 1.0):
+                hp = int(round(base * s))
+                self.assertEqual(_bar_max_hp([f'1234567/{hp}'], t), hp, (t, s))
+                self.assertEqual(_bar_max_hp([f'1234567/{hp + 1234}'], t), hp + 1234, (t, s))
+                self.assertEqual(_bar_max_hp([f'{hp}/12345'], t), None)          # 数字在斜杠左侧=当前血量，不是上限
+            for a in (1.0, 1.2, 2.0):
+                hp = int(round(base * 2 * a))
+                self.assertEqual(_bar_max_hp([f'1/{hp}'], t), hp, (t, a))
+            self.assertIsNone(_bar_max_hp([f'1/{int(base * 1.5)}'], t))      # 介于难与极之间：没有这种血量
+            self.assertIsNone(_bar_max_hp([f'1/{int(base * 0.5)}'], t))      # 介于普与难之间
+            self.assertIsNone(_bar_max_hp([f'1/{int(base * 1.1)}'], t))      # 离「难」差一成：超容差
+
+
+@_requires_ok
+class HpCalibrationTest(unittest.TestCase):
+    """战斗内档位线校准：顶栏主怪血量连续读一致才改目标；校准完成前不放行达标退出；
+    读不出/对不上就按配置推算执行；没有目标档位的场不校准。"""
+
+    BAR = (0.5, 0.044)       # 顶栏主怪血条中心（BOSS_HP_BOX 内）
+
+    def _run(self, bar, score, bump=None):
+        """直接跑战斗看护（精英；配置按「难」推算，目标 2 档=437 万）。bar=顶栏血条读数；
+        bump=(第几拍起, 新成绩万) 让成绩在后半程上涨。返回 (task, 记录, 是否结算)。"""
+        import src.tasks.AbyssShadowsTask as ab
+        real_time = ab.time
+
+        class Clock:
+            t = real_time.time()
+
+            def time(self):
+                Clock.t += 1                 # 每次读时钟推进 1 秒：循环靠假时钟收敛，不空转真实时间
+                return Clock.t
+
+        ab.time = Clock()
+        try:
+            task = _fake_task()
+            task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档", "Difficulty": "难",
+                                "BattleTime": 240})
+            task.texts = ([(*self.BAR, bar)] if bar else []) + [(0.162, 0.186, str(score * 10000))]
+            seen = {'poll': 0, 'exit': None, 'logs': []}
+            task.log_info = lambda msg, **kw: seen['logs'].append(msg)
+
+            def on_click(kind, key):
+                if kind == 'rel' and key == EXIT_CENTER:
+                    seen['exit'] = (seen['poll'], task._tier_scale_live)
+                    task.texts.append(CONFIRM)
+                elif kind == 'ocr' and key == '确定':
+                    task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
+                elif kind == 'rel' and key == CONTINUE_CENTER:
+                    task.remove_text(TIP)
+
+            def sleep(seconds):
+                seen['poll'] += 1
+                if bump and seen['poll'] >= bump[0]:
+                    task.replace_text(str(score * 10000), str(bump[1] * 10000))
+
+            task.on_click, task.sleep = on_click, sleep
+            settled, _ = task._battle_watch({'type': 'elite'}, '神龙暗域#1')
+            return task, seen, settled
+        finally:
+            ab.time = real_time
+
+    def test_calibrated_before_exit(self):
+        """配置按「难」推算（精英 2 档 437 万），实战血条上限 6720 万=极·倍率 1：连续 3 拍
+        同值后目标改 874 万。成绩 500 万已过旧目标却不退（否则极线上浮时会差一个档）；
+        第 3 拍后涨到 900 万才退，退出时校准已生效。"""
+        task, seen, settled = self._run('59532328/67200000', 500, bump=(3, 900))
+        self.assertTrue(settled)
+        self.assertEqual(task._tier_scale_live, 2.0)
+        self.assertEqual(seen['exit'], (3, 2.0))            # 校准生效后退出，且只退一次
+        self.assertEqual(task.clicks.count(('rel', EXIT_CENTER)), 1)
+        self.assertTrue(any('改按实测' in m for m in seen['logs']), seen['logs'])
+        # 成绩停在 500 万（≥ 旧目标 437、< 校准后 874）：整场不退，等到超时
+        task, seen, settled = self._run('59532328/67200000', 500)
+        self.assertFalse(settled)
+        self.assertIsNone(seen['exit'])
+        self.assertEqual(task.clicks.count(('rel', EXIT_CENTER)), 0)
+
+    def test_fused_read_form_calibrates_too(self):
+        """紧框形态（斜杠被读成 7 的长串）同样能校准。"""
+        task, seen, settled = self._run('53558917767200000', 500, bump=(3, 900))
+        self.assertTrue(settled)
+        self.assertEqual(task._tier_scale_live, 2.0)
+
+    def test_matching_config_keeps_target(self):
+        """实战血量与配置推算一致（难精英 3360 万）：校准只留一条日志，目标不变、照常退出。"""
+        task, seen, settled = self._run('59532328/33600000', 500)
+        self.assertTrue(settled)
+        self.assertEqual(task._tier_scale_live, 1.0)
+        self.assertEqual(seen['exit'], (task.HP_VOTES - 1, 1.0))
+        self.assertFalse(any('改按实测' in m for m in seen['logs']))
+
+    def test_unreadable_bar_falls_back_after_grace(self):
+        """血条读不出/对不上已知血量：等满 HP_POLLS 拍放行，按配置推算的目标（437 万）退出。"""
+        for bar in (None, '神龙暗域', '345678/1200000'):
+            task, seen, settled = self._run(bar, 500)
+            self.assertTrue(settled, bar)
+            self.assertIsNone(task._tier_scale_live, bar)
+            self.assertEqual(seen['exit'], (task.HP_POLLS - 1, None), bar)     # 500 万 ≥ 437 万：宽限用尽即退
+
+    def test_inconsistent_reads_never_adopted(self):
+        """读数忽有忽无凑不够连续票数：不校准，宽限用尽后按配置目标执行。"""
+        import src.tasks.AbyssShadowsTask as ab
+        real = ab._bar_max_hp
+        flip = {'n': 0}
+
+        def flaky(texts, card_type):
+            flip['n'] += 1
+            return real(texts, card_type) if flip['n'] % 2 else None
+        ab._bar_max_hp = flaky
+        try:
+            task, seen, settled = self._run('59532328/67200000', 500)
+        finally:
+            ab._bar_max_hp = real
+        self.assertTrue(settled)
+        self.assertIsNone(task._tier_scale_live)
+        self.assertEqual(seen['exit'], (task.HP_POLLS - 1, None))
+
+    def test_no_calibration_without_tier_target(self):
+        """帮打/崩溃恢复接管场（怪物类型未必可知）与自定义成绩模式不做校准。"""
+        task = _fake_task()
+        task.texts = [(*self.BAR, '59532328/67200000')]
+        self.assertIsNone(task._hp_scale_watcher('elite', None))           # 无目标档位
+        self.assertEqual(task._hp_scale_watcher('elite', 2)(437), (437, False))   # 第 1 拍：投票中，不放行
+        self.assertIsNone(task._tier_scale_live)
+        task.config["Score Mode"] = "自定义成绩"
+        self.assertEqual(task._fight_target('elite'), (0, None))            # 成绩配置为 0=不碰
+        task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档"})
+        self.assertEqual(task._fight_target('elite'), (874, 2))             # 默认极：437×2
+        self.assertEqual(task._fight_target('elite', early_exit=False), (None, None))   # 帮打
+        self.assertEqual(task._fight_target('elite', tap=True), (1, None))              # 摸一下
+        self.assertEqual(task._fight_target('boss'), (2922, 3))
+        task._tier_scale_live = 1.0
+        self.assertIsNone(task._hp_scale_watcher('elite', 2))               # 已校准的运行不再读血条
 
 
 @_requires_ok
@@ -650,7 +910,8 @@ class FightFlowTest(unittest.TestCase):
 
     def _battle_task(self, mode="奖励挡位", tier="2档", score_text=SCORE_NUM):
         task = _fake_task()
-        task.config.update({"Score Mode": mode, "Elite Tier": tier, "BattleTime": 240})
+        task.config.update({"Score Mode": mode, "Elite Tier": tier, "BattleTime": 240,
+                            "Difficulty": "难"})        # 档位线=档位表原值（精英 2 档 437 万）
         task._open_report = lambda: True            # 点卡前「确保战报开着」在战斗夹具里直通
         task._accum = {}
         task.texts = [TAG, GO_BTN]
@@ -1258,7 +1519,8 @@ class LoopAndResumeTest(unittest.TestCase):
         """只有神龙有 3 只精英活卡；每场伤害按卡固定（e1=300/e2=100/e3=400 万）。"""
         task = self._loop_task(lambda region: task.CARDS[:3] if region == '神龙暗域' else [])
         task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档",   # 目标 437 万
-                            "General Tier": "不打", "Boss Tier": "不打", "After Round": after})
+                            "Difficulty": "难", "General Tier": "不打", "Boss Tier": "不打",
+                            "After Round": after})
         dmg = {'神龙暗域#1': 300, '神龙暗域#2': 100, '神龙暗域#3': 400}
         fights = []
         task.fight_card = lambda c, k, **kw: fights.append(k) or ('ok', dmg[k])

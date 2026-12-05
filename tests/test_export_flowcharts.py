@@ -19,6 +19,21 @@ try:
 except ImportError:
     QT_AVAILABLE = False
 
+# 命令行端到端需要任务注册表（src.config 依赖 ok-script 框架）：与其它用例同口径探测
+try:
+    import ok  # noqa: F401
+    OK_AVAILABLE = True
+except ImportError:
+    _fb = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                       "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(_fb, "ok")):
+        sys.path.append(_fb)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        OK_AVAILABLE = False
+
 from tools.export_flowcharts import _setup_qt_platform  # noqa: E402
 
 
@@ -80,6 +95,21 @@ class RenderedGlyphsTest(unittest.TestCase):
                            capture_output=True, text=True, timeout=180)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         self.assertIn("REAL", r.stdout, "导出环境里没有可用字体：流程图文字会全是方框")
+
+
+class CliCheckTest(unittest.TestCase):
+    @unittest.skipUnless(QT_AVAILABLE and OK_AVAILABLE, "需要 PySide6 与 ok-script 框架")
+    def test_check_mode_renders_without_writing(self):
+        """`--check` 端到端：逐任务只渲染不落盘，退出码 0。此前 None 路径被一路传进
+        os.path.dirname 直接抛 TypeError——文档写明的提交前校验入口实际不可用。"""
+        script = os.path.join(REPO_ROOT, "tools", "export_flowcharts.py")
+        before = set(os.listdir(REPO_ROOT))
+        r = subprocess.run([sys.executable, script, "--check", "--task", "AbyssShadowsTask"],
+                           cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300)
+        self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-2000:])
+        self.assertIn("AbyssShadowsTask", r.stdout)
+        self.assertEqual(set(os.listdir(REPO_ROOT)), before)      # 不写任何文件
 
 
 if __name__ == '__main__':

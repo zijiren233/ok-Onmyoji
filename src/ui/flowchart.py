@@ -3,8 +3,9 @@
 
 布局采用结构化排版：顺序栈逐行排布、分支用等宽子列或纵向轨道、循环用带
 左侧导轨的围栏；导出 PNG 与屏幕绘制走同一条离屏渲染路径。
+画布自上而下：README 说明 → 参考数据表（任务可选声明）→ 流程图。
 本模块负责度量与定位（Layout）与画布部件（FlowCanvas）；文本换行见
-src/ui/flow_text.py，调色板与节点绘制见 src/ui/flow_paint.py。
+src/ui/flow_text.py，调色板与节点/表格绘制见 src/ui/flow_paint.py。
 DSL 定义与归一化见 src/ui/flow_dsl.py。
 """
 import os
@@ -17,7 +18,8 @@ from PySide6.QtWidgets import QWidget
 from src.ui.flow_dsl import normalize
 from src.ui.flow_paint import (BRANCH_GAP, CAPSULE_MIN_W, COMPACT_GUTTER, GAP_V,
                                LABEL_W, LOOP_PAD, MARGIN_X, MIN_COL_W, PAL,
-                               RAIL_BACK, RAIL_DROP, _paint_stack)
+                               RAIL_BACK, RAIL_DROP, TABLE_GAP, TABLE_PAD_X, TABLE_PAD_Y,
+                               _paint_stack, _paint_table)
 from src.ui.flow_text import _readme_layout, _wrap
 
 # ── 布局度量 ────────────────────────────────────────────────────────────────
@@ -164,6 +166,30 @@ class Layout:
         w = max(width, self._minw_stack(nodes))   # 深嵌套图的固有最小宽可能超过默认画布
         return nodes, max(self._stack(nodes, w), 1.0), w
 
+    def table(self, t, width):
+        """参考数据表度量 → 总高。列宽=本列最宽内容+内边距（自然宽靠左，超版心才等比压扁）；
+        单格行=跨全宽的分组带，不参与列宽；说明文字按版心宽换行。写 _cols/_w/_doc_w/
+        _title/_title_h/_row_h/_grid_h/_note/_note_h/_h。"""
+        cols = t['columns']
+        w = [self.fmb.horizontalAdvance(str(c)) for c in cols]
+        for row in t['rows']:
+            for i, cell in enumerate(row[:len(cols)] if len(row) > 1 else ()):
+                w[i] = max(w[i], self.fm.horizontalAdvance(str(cell)))
+        natural = sum(w) + TABLE_PAD_X * 2 * len(cols)
+        shrink = min(1.0, width / natural) if natural else 1.0
+        t['_cols'] = [(v + TABLE_PAD_X * 2) * shrink for v in w]
+        t['_w'] = sum(t['_cols'])
+        t['_doc_w'] = width
+        t['_title'] = _wrap(t['title'], self.fmb, width) if t.get('title') else []
+        t['_title_h'] = len(t['_title']) * self.line_hs + (6 if t['_title'] else 0)
+        t['_row_h'] = self.line_h + TABLE_PAD_Y * 2
+        t['_grid_h'] = (1 + len(t['rows'])) * t['_row_h']     # 表头行 + 数据行/分组带
+        t['_note'] = (_wrap(t['note'], self.fm, width - MARGIN_X * 2 - 5)
+                      if t.get('note') else [])
+        t['_note_h'] = self.pad * 2 + len(t['_note']) * self.line_hs if t['_note'] else 0
+        t['_h'] = t['_title_h'] + t['_grid_h'] + (8 + t['_note_h'] if t['_note'] else 0)
+        return t['_h']
+
 
 # ── 画布 ────────────────────────────────────────────────────────────────────
 DOC_W = 900          # 逻辑宽度
@@ -171,14 +197,21 @@ CANVAS_PAD = 18
 
 
 class FlowCanvas(QWidget):
-    """README + 流程图一体画布：矢量绘制、Ctrl+滚轮/按钮缩放、可导出 PNG。"""
+    """README + 参考数据表 + 流程图一体画布：矢量绘制、Ctrl+滚轮/按钮缩放、可导出 PNG。"""
 
     zoomChanged = Signal(float)   # 缩放变化（含 Ctrl+滚轮路径），宿主可同步百分比标签
 
-    def __init__(self, items, readme='', parent=None):
+    # 结构不合规的表直接忽略（坏数据不能让整个「流程」页签打不开）
+    @staticmethod
+    def _valid_tables(tables):
+        return [t for t in (tables or [])
+                if isinstance(t, dict) and t.get('columns') and t.get('rows')]
+
+    def __init__(self, items, readme='', tables=None, parent=None):
         super().__init__(parent)
         self.items = items
         self.readme = readme or ''
+        self.tables = self._valid_tables(tables)
         self.zoom = 1.0
         self._relayout()
 
@@ -202,13 +235,16 @@ class FlowCanvas(QWidget):
             lh = self.L.line_hs if kind == 'head' else self.L.line_h + 2
             rh += len(lines) * lh + space
         self.readme_h = rh + (16 if self.readme_blocks else 0)
+        self.tables_h = sum(self.L.table(t, DOC_W - CANVAS_PAD * 2) + TABLE_GAP
+                            for t in self.tables)
         if self.items:
             self.nodes, self.doc_h, self.doc_w = self.L.doc(self.items, DOC_W - CANVAS_PAD * 2)
         else:
             self.nodes, self.doc_h, self.doc_w = [], 0, DOC_W - CANVAS_PAD * 2
-        self.doc_h_total = self.readme_h + self.doc_h + CANVAS_PAD
-        # 深嵌套图固有最小宽可能超过默认画布：按需加宽（只向右扩展）
-        self.canvas_w = max(DOC_W, self.doc_w + CANVAS_PAD * 2)
+        self.doc_h_total = self.readme_h + self.tables_h + self.doc_h + CANVAS_PAD
+        # 深嵌套图固有最小宽可能超过默认画布：按需加宽（只向右扩展）；参考表超宽同理
+        self.canvas_w = max(DOC_W, self.doc_w + CANVAS_PAD * 2,
+                            *(t['_w'] + CANVAS_PAD * 2 for t in self.tables))
         self.setFixedSize(int(self.canvas_w * self.zoom) + 4,
                           max(int(self.doc_h_total * self.zoom) + 4, 40))
         self.update()
@@ -240,6 +276,15 @@ class FlowCanvas(QWidget):
                 y += len(lines) * lh + space
         return y
 
+    def _draw_doc(self, p):
+        """整篇自上而下：README → 参考数据表 → 流程图（屏幕与导出同一条路径）。"""
+        y = self._draw_readme(p, CANVAS_PAD)
+        for t in self.tables:
+            _paint_table(p, t, CANVAS_PAD, y, self.L)
+            y += t['_h'] + TABLE_GAP
+        if self.nodes:
+            _paint_stack(p, self.nodes, CANVAS_PAD, y, self.L)
+
     def paintEvent(self, ev):
         p = QPainter(self)
         try:
@@ -247,9 +292,7 @@ class FlowCanvas(QWidget):
             p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
             p.scale(self.zoom, self.zoom)
             p.fillRect(QRectF(0, 0, self.canvas_w, self.doc_h_total), QColor('white'))  # 与 export_png 同底
-            y = self._draw_readme(p, CANVAS_PAD)
-            if self.nodes:
-                _paint_stack(p, self.nodes, CANVAS_PAD, y, self.L)
+            self._draw_doc(p)
         finally:
             # 绘制中途抛异常（缺名/缺字体等）也必须 end()：活动 QPainter 连同设备
             # 被 GC 回收时 Qt 直接 abort 整个进程，可恢复异常会变成不可诊断崩溃
@@ -264,7 +307,7 @@ class FlowCanvas(QWidget):
             super().wheelEvent(ev)
 
     def export_png(self, path, scale=2.0):
-        """离屏渲染整张画布（与屏幕绘制同路径），供保存/测试。"""
+        """离屏渲染整张画布（与屏幕绘制同路径），供保存/测试；path=None 只渲染不保存。"""
         # QImage 高/宽上限 32768：超长文档自动降 scale，避免静默保存失败
         limit = 30000.0
         scale = max(0.5, min(scale, limit / max(self.doc_h_total, 1.0),
@@ -277,22 +320,22 @@ class FlowCanvas(QWidget):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
             p.scale(scale, scale)
-            y = self._draw_readme(p, CANVAS_PAD)
-            if self.nodes:
-                _paint_stack(p, self.nodes, CANVAS_PAD, y, self.L)
+            self._draw_doc(p)
         finally:
             # 同 paintEvent：异常路径必须 end()，否则 GC 回收活动 painter 时进程直接 abort
             p.end()
+        if path is None:       # 只校验能否渲染（tools/export_flowcharts.py --check）：不落盘
+            return True
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
         return img.save(path)
 
 
-def render_flow_png(items, path, readme='', scale=2.0, app=None):
+def render_flow_png(items, path, readme='', scale=2.0, app=None, tables=None):
     """离屏渲染一张流程图 PNG（测试/导出用；app=None 时自动建 QApplication）。"""
     from PySide6.QtWidgets import QApplication
     app = app or QApplication.instance() or QApplication(sys.argv[:1])
-    c = FlowCanvas(items, readme)
+    c = FlowCanvas(items, readme, tables)
     ok = c.export_png(path, scale)
     return ok, c.doc_h_total

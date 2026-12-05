@@ -53,7 +53,7 @@ UI_SYMBOLS = {
     "flowchart.py": {"Layout", "FlowCanvas", "render_flow_png"},
     "flow_paint.py": {"_rr", "_capsule", "_arrow_head", "_vline", "_hline", "_arrow",
                       "_text_at", "_paint_stack", "_paint_dec_head", "_paint_dec_compact",
-                      "_paint_node"},
+                      "_paint_node", "_paint_table"},
     "flow_text.py": {"_has_cjk", "_wrap", "_split_runs", "_wrap_runs", "_readme_layout"},
     "favorites_store.py": {"load_favorites", "save_favorites",
                            "is_favorite", "toggle_favorite", "_countable", "_favorites_path"},
@@ -293,6 +293,69 @@ class FlowTextTest(unittest.TestCase):
         fm = _FakeFM()
         blocks = _readme_layout("## 标题\n- 列表项\n段落", fm, fm, 100)
         self.assertEqual([b[0] for b in blocks], ["head", "item", "para"])
+
+
+@_requires_ok
+class FlowTableTest(unittest.TestCase):
+    """「流程」页签的参考数据表：度量（Layout.table）与整页排布（屏幕/导出同路径）。"""
+
+    def _layout(self):
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtGui import QFont
+        from PySide6.QtWidgets import QApplication
+        from src.ui.flowchart import Layout
+        QApplication.instance() or QApplication([])
+        return Layout(QFont())
+
+    def test_table_layout_fits_content(self):
+        L = self._layout()
+        spec = {'title': '档位表', 'columns': ['档位', '伤害（万）', '金币'],
+                'rows': [['精英'], ['1档', '1–437', '2000'], ['2档', '437–1748', '4000']],
+                'note': '说明文字'}
+        h = L.table(spec, 800)
+        self.assertAlmostEqual(h, spec['_title_h'] + spec['_grid_h'] + 8 + spec['_note_h'])
+        self.assertEqual((len(spec['_cols']), spec['_doc_w']), (3, 800))
+        self.assertEqual(spec['_w'], sum(spec['_cols']))
+        self.assertLess(spec['_w'], 800)                      # 自然宽靠左，不拉伸
+        for i, head in enumerate(spec['columns']):            # 每列容得下表头与本列最宽单元格
+            need = max([L.fmb.horizontalAdvance(head)]
+                       + [L.fm.horizontalAdvance(r[i]) for r in spec['rows'] if len(r) > 1])
+            self.assertGreaterEqual(spec['_cols'][i], need)
+        self.assertEqual(spec['_grid_h'], 4 * spec['_row_h'])  # 表头行 + 分组带与数据行同高
+        bare = {'columns': ['A'], 'rows': [['x']]}
+        L.table(bare, 800)
+        self.assertEqual((bare['_title'], bare['_note'], bare['_h']), ([], [], 2 * bare['_row_h']))
+
+    def test_table_too_wide_is_squeezed_to_page(self):
+        L = self._layout()
+        spec = {'columns': ['一', '二'], 'rows': [['甲' * 120, '乙' * 120]]}
+        L.table(spec, 800)
+        self.assertLessEqual(spec['_w'], 800 + 1e-6)
+        self.assertGreater(spec['_w'], 700)
+
+    def test_canvas_stacks_readme_table_flow(self):
+        """整页高度=说明+表+流程图；结构不合规的表被忽略而不是让页签打不开；屏幕绘制与
+        导出都能画出带表的整页，导出高度同口径。"""
+        import tempfile
+        from src.ui.flowchart import CANVAS_PAD, FlowCanvas, render_flow_png
+        from src.ui.flow_paint import TABLE_GAP
+        self._layout()
+        items = [("start", "开始"), ("end", "结束")]
+        spec = {'title': '表', 'columns': ['A', 'B'], 'rows': [['1', '2']], 'note': '注'}
+        plain = FlowCanvas(items, '## 说明')
+        page = FlowCanvas(items, '## 说明', [spec, {'title': '没有行'}, None, 'bad'])
+        self.assertEqual(len(page.tables), 1)
+        self.assertEqual((plain.tables_h, plain.canvas_w), (0, page.canvas_w))
+        self.assertAlmostEqual(page.doc_h_total,
+                               plain.readme_h + spec['_h'] + TABLE_GAP + plain.doc_h + CANVAS_PAD)
+        self.assertFalse(page.grab().isNull())               # paintEvent 路径
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(page.export_png(os.path.join(d, 'page.png'), 1.0))
+            ok1, h1 = render_flow_png(items, os.path.join(d, 'a.png'), readme='## 说明', scale=0.5)
+            ok2, h2 = render_flow_png(items, os.path.join(d, 'b.png'), readme='## 说明', scale=0.5,
+                                      tables=[spec])
+        self.assertTrue(ok1 and ok2)
+        self.assertAlmostEqual(h2 - h1, spec['_h'] + TABLE_GAP)
 
 
 if __name__ == "__main__":

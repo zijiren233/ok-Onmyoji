@@ -132,7 +132,8 @@ class FlowchartTest(unittest.TestCase):
                     self.assertGreater(len(nodes), 0)
                     ok, height = render_flow_png(
                         chart, os.path.join(tmp, f'{class_name}.png'),
-                        readme=vars(cls).get("README") or '')
+                        readme=vars(cls).get("README") or '',
+                        tables=vars(cls).get("FLOW_TABLES"))
                     self.assertTrue(ok, f"{class_name} 流程图导出失败")
                     self.assertGreater(height, 0, f"{class_name} 渲染高度异常")
                     checked += 1

@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""从任务源码重新生成全部流程图 PNG（说明 + 流程图，与 GUI「流程」页签同一渲染路径）。
+"""从任务源码重新生成全部流程图 PNG（说明 + 参考数据表 + 流程图，与 GUI「流程」页签同一渲染路径）。
 
 Usage: python tools/export_flowcharts.py [--out DIR] [--task 类名 ...] [--scale 2.0] [--check]
 
-流程图的唯一事实源是各任务类上的 FLOW_CHART（流程 DSL）与 README（说明），两者都随代码
-提交；本工具只做「源码 → 图片」的确定性渲染，改了源码重跑即可再生。
+流程图的唯一事实源是各任务类上的 FLOW_CHART（流程 DSL）、README（说明）与可选的
+FLOW_TABLES（参考数据表），都随代码提交；本工具只做「源码 → 图片」的确定性渲染，
+改了源码重跑即可再生。
   --out DIR    输出目录（默认 docs/flowcharts）
   --task NAME  只导出指定任务类（可重复给）
   --scale N    导出倍率（默认 2.0）
@@ -87,7 +88,7 @@ def main():
         normalize(chart)                # DSL 语法错误在此直接抛出，不会写出半成品
         target = None if args.check else os.path.join(args.out, f"{cls.__name__}.png")
         ok, height = render_flow_png(chart, target, readme=vars(cls).get("README") or "",
-                                     scale=args.scale)
+                                     scale=args.scale, tables=vars(cls).get("FLOW_TABLES"))
         if not ok or height <= 0:
             raise SystemExit(f"渲染失败：{cls.__name__}")
         rendered.append((cls.__name__, int(height)))
