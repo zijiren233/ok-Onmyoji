@@ -66,7 +66,8 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
             "Group Name": "",
         })
         self.config_description.update({
-            "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战。",
+            "UserStatus": "队伍角色：队长创建的队伍，队员加入队伍，单人独自挑战"
+                          "（支持大厅匹配的玩法另有「自动匹配」=匹配路人队伍，以队员身份参战）。",
             "Friend 1": "邀请几位就填几位，不邀请请不要填写",
             "Friend 2": "第二位邀请的好友昵称（只邀请一位请留空）",
             "FindMode": "邀请好友时优先搜索的页签，未找到则依次搜索其余页签（最近/好友/跨区/寮友）；"
@@ -106,13 +107,15 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
 
         status = self.config["UserStatus"]
         if status != "单人" and self.config.get("Preset Enable"):
-            # 队长/队员：组队房间内没有换队入口（房间换队是伪需求），预设=任务开始时
-            # 在式神录按队伍名应用御魂（与斗技/妖气/秘闻同口径）；失败即收尾，
+            # 队长/队员/自动匹配：组队房间内没有换队入口（房间换队是伪需求），预设=任务
+            # 开始时在式神录按队伍名应用御魂（与斗技/妖气/秘闻同口径）；失败即收尾，
             # 绝不拿错误御魂进组队流程
             if not self._apply_preset_souls():
                 return False
 
-        if status == "队长":
+        if status in ("队长", "自动匹配"):
+            # 「自动匹配」身份由子类 dungeon_page/leader_page/invitation/leader_battle
+            # 按 _hub_matched 分流为队员语义（匹配进房等房主开打），与队长共用这条入口链
             if not self.dungeon_page():
                 self.log_warning("进入副本页面失败")
                 return False

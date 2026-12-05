@@ -1,12 +1,13 @@
-"""组队入口三路分流与匹配消费桩单测（Q1：御魂/觉醒/经验/金币妖怪）。
+"""组队身份分流与匹配消费桩单测（2026-12 定版：组队入口配置删除，匹配并入身份）。
 
 不启动窗口、不截图、不连接游戏：用可编程 Fake 桩复现素材实测状态
 （155/163/165/166/188/189/190/191/114 的 OCR 中心与文案），断言：
-- 御魂「智能匹配」第三路：auto_match 消费（wait 上限）、失败即败不回落、
+- 组队入口/组队方式配置已全部删除（觉醒/御魂/石距/妖气金币/经验），能走大厅的一律大厅；
+- 御魂身份分流：队长=大厅建队链、自动匹配=auto_match 消费（wait 上限）失败即败、
   匹配后队员语义（leader_page/invitation 跳过、leader_battle 等房主开打后交队员骨架）；
-- 觉醒「组队入口」场景/大厅双路：属性塔项映射、buff 前置庭院开、失败即败；
-- 经验/金币妖怪三路：首轮建队分流、163 两列弹窗自实现（权限蓝勾像素复核）、
-  第二轮起沿用场景路、匹配路队员战斗循环。
+- 觉醒：队长恒大厅（属性塔项映射、buff 前置庭院开、失败即败）、单人保持选层页；
+- 经验/金币妖怪：身份四分派发、大厅每轮建队（次轮先回主页）、163 两列弹窗自实现
+  （权限蓝勾像素复核）、匹配路队员战斗循环。
 需 ok-script 框架环境运行（缺失时整模块跳过）：
 
     python -m unittest discover tests
@@ -106,11 +107,36 @@ class MroCompatTest(unittest.TestCase):
 
 
 @_requires_ok
-class SoulZonesMatchEntryTest(unittest.TestCase):
-    """御魂「智能匹配」第三路：auto_match 消费、失败即败、队员语义三步消费。"""
+class EntryConfigRemovedTest(unittest.TestCase):
+    """2026-12 定版：组队入口/组队方式配置在全部组队任务中删除。"""
+
+    def test_team_entry_gone_everywhere(self):
+        for cls in (SoulZonesTask, AwakeTask, ExperienceYoukaiTask, GoldYoukaiTask):
+            t = _make_task(cls)
+            self.assertNotIn('Team Entry', t.default_config, cls.__name__)
+            self.assertNotIn('Team Entry', t.config_type, cls.__name__)
+            self.assertNotIn('Team Entry', t.config_description, cls.__name__)
+
+    def test_team_mode_gone_and_identity_has_match(self):
+        """石距：Team Mode/Team Entry 删除，UserStatus 恢复且含「自动匹配」。"""
+        from src.tasks.SekijiTask import SekijiTask
+        t = _make_task(SekijiTask)
+        self.assertNotIn('Team Mode', t.default_config)
+        self.assertNotIn('Team Entry', t.default_config)
+        self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配'])
+        self.assertEqual(t.default_config.get('UserStatus'), '队长')
+
+    def test_soulzones_identity_has_match(self):
+        t = _make_task(SoulZonesTask)
+        self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配', '队员', '单人'])
+
+
+@_requires_ok
+class SoulZonesIdentityTest(unittest.TestCase):
+    """御魂身份分流：队长=大厅建队链、自动匹配=auto_match 消费、队员语义三步消费。"""
 
     def _matched_task(self):
-        t = _make_task(SoulZonesTask, UserStatus='队长', **{'Team Entry': '智能匹配'})
+        t = _make_task(SoulZonesTask, UserStatus='自动匹配')
         calls = []
         t.open_buff = lambda selected: calls.append('buff') or True
         t.open_hub = lambda: calls.append('open_hub') or True
@@ -145,13 +171,27 @@ class SoulZonesMatchEntryTest(unittest.TestCase):
         self.assertFalse(t._hub_matched)
         self.assertNotIn('SCENE_SENTINEL', calls)  # 失败即败，不回落场景路
 
-    def test_scene_and_single_ignore_entry(self):
-        t = _make_task(SoulZonesTask, UserStatus='队长', **{'Team Entry': '场景'})
+    def test_leader_routing_hub_chain(self):
+        """队长：大厅建队链（buff → open_hub → 选御魂+层 → create_team），不碰匹配。"""
+        t = _make_task(SoulZonesTask, UserStatus='队长')
+        calls = []
+        t.open_buff = lambda selected: calls.append('buff') or True
+        t.open_hub = lambda: calls.append('open_hub') or True
+        t.select_target = lambda item, sub=None: calls.append((item, sub)) or True
+        t.create_team = lambda item, sub=None: calls.append('create_team') or True
+        t.SoulZones_page = lambda: 'SCENE_SENTINEL'
+        self.assertTrue(t.dungeon_page())
+        self.assertTrue(t._hub_room_ready)
+        self.assertEqual(calls[0], 'buff')
+        self.assertIn('open_hub', calls)
+        self.assertIn(('御魂', '悲鸣'), calls)  # 左列选御魂+所选层（默认配置悲鸣）
+        self.assertIn('create_team', calls)
+
+    def test_single_keeps_scene(self):
+        """单人不走大厅（选层页挑战）：保持原御魂选层页导航。"""
+        t = _make_task(SoulZonesTask, UserStatus='单人')
         t.SoulZones_page = lambda: 'SCENE_SENTINEL'
         self.assertEqual(t.dungeon_page(), 'SCENE_SENTINEL')
-        t2 = _make_task(SoulZonesTask, UserStatus='单人', **{'Team Entry': '智能匹配'})
-        t2.SoulZones_page = lambda: 'SCENE_SENTINEL'
-        self.assertEqual(t2.dungeon_page(), 'SCENE_SENTINEL')  # 仅队长生效（SoulZones 试点口径）
 
     def test_member_semantics_through_leader_chain(self):
         t, calls = self._matched_task()
@@ -174,15 +214,15 @@ class SoulZonesMatchEntryTest(unittest.TestCase):
         self.assertFalse(t._hub_matched)  # 标志在 leader_battle 消费复位
 
     def test_leader_battle_scene_path_untouched(self):
-        t = _make_task(SoulZonesTask, UserStatus='队长', **{'Team Entry': '场景', 'AttackNumber': 1})
+        t = _make_task(SoulZonesTask, UserStatus='队长', AttackNumber=1)
         self.assertFalse(t._hub_matched)
         t.add_text(0.17, 0.765, '通关时间00:23')  # 66/67 结算常驻文字：桩环境假胜一轮
-        # 场景路走基类队长循环：不误入匹配路分支
+        # 队长走基类队长循环（大厅标志未置位时不误入匹配路分支）
         self.assertTrue(t.leader_battle())
         self.assertEqual(t.back_home_calls, 1)  # SoulZones LEADER_EXIT_HOME_AND_BACK=False → Back_Home
 
     def _room_task(self, texts_with_room=True, remove_on_second_wait=False):
-        t = _make_task(SoulZonesTask, UserStatus='队长', **{'Team Entry': '智能匹配'})
+        t = _make_task(SoulZonesTask, UserStatus='自动匹配')
         if texts_with_room:
             t.add_text(0.122, 0.057, '协战队伍')  # 114/161/162/191 房间标题实测同位
         calls = []
@@ -217,19 +257,17 @@ class SoulZonesMatchEntryTest(unittest.TestCase):
 
 
 @_requires_ok
-class AwakeHubEntryTest(unittest.TestCase):
-    """觉醒「组队入口」场景/大厅双路：属性塔映射、buff 前置、失败即败。"""
+class AwakeIdentityTest(unittest.TestCase):
+    """觉醒：队长恒大厅（属性塔映射、buff 前置、失败即败）、单人保持选层页。"""
 
     def test_config_ownership(self):
         t = _make_task(AwakeTask)
-        self.assertEqual(t.default_config.get('Team Entry'), '场景')
-        self.assertEqual(t.config_type['Team Entry']['options'], ['场景', '大厅'])
-        self.assertIn('Team Entry', t.config_description)
+        self.assertNotIn('Team Entry', t.default_config)
+        self.assertNotIn('Team Entry', t.config_type)
         self.assertFalse(t._hub_room_ready)
 
     def _hub_task(self, awake='火', layer='拾层'):
-        t = _make_task(AwakeTask, UserStatus='队长', **{'Team Entry': '大厅',
-                                                        'Awake': awake, 'Awake Zones': layer})
+        t = _make_task(AwakeTask, UserStatus='队长', Awake=awake, **{'Awake Zones': layer})
         calls = []
         t.open_buff = lambda selected: calls.append('buff') or True
         t.open_hub = lambda: calls.append('open_hub') or True
@@ -254,13 +292,11 @@ class AwakeHubEntryTest(unittest.TestCase):
         self.assertFalse(t.dungeon_page())
         self.assertNotIn('SCENE_SENTINEL', calls)  # 失败即败，不回落场景路
 
-    def test_single_and_scene_ignore_entry(self):
+    def test_single_keeps_scene(self):
+        """单人不走大厅（选层页挑战）：保持原觉醒选层页导航。"""
         t, calls = self._hub_task()
         t.config['UserStatus'] = '单人'
         self.assertEqual(t.dungeon_page(), 'SCENE_SENTINEL')
-        t2, calls2 = self._hub_task()
-        t2.config['Team Entry'] = '场景'
-        self.assertEqual(t2.dungeon_page(), 'SCENE_SENTINEL')
 
     def test_leader_page_consumes_hub_flag(self):
         t, calls = self._hub_task()
@@ -271,7 +307,7 @@ class AwakeHubEntryTest(unittest.TestCase):
 
     def test_awake_page_buff_moved_to_start(self):
         """buff 前置：awake_page 先庭院开加成再进探索（探索路径不再碰加成）。"""
-        t = _make_task(AwakeTask, UserStatus='队长', **{'Team Entry': '场景'})
+        t = _make_task(AwakeTask, UserStatus='队长')
         order = []
         t.open_buff = lambda selected: order.append('buff') or False
         t.info_set = lambda *a, **k: None
@@ -281,63 +317,93 @@ class AwakeHubEntryTest(unittest.TestCase):
 
 
 @_requires_ok
-class YoukaiHubEntryTest(unittest.TestCase):
-    """经验/金币妖怪三路：首轮建队分流、163 两列弹窗、匹配路队员战斗循环。"""
+class YoukaiIdentityTest(unittest.TestCase):
+    """经验/金币妖怪身份四分派发：大厅每轮建队（次轮先回主页）、163 两列弹窗、匹配循环。"""
 
     def _youkai_task(self, cls, **extra):
-        cfg = {'Team Entry': '场景', 'AttackNumber': 1, 'UserStatus': '队长'}
+        cfg = {'AttackNumber': 1, 'UserStatus': '队长'}
         cfg.update(extra)
         return _make_task(cls, **cfg)
 
     def test_config_ownership_both_tasks(self):
         for cls in (ExperienceYoukaiTask, GoldYoukaiTask):
             t = _make_task(cls)
-            self.assertEqual(t.default_config.get('Team Entry'), '场景', cls.__name__)
-            self.assertEqual(t.config_type['Team Entry']['options'], ['场景', '大厅', '智能匹配'],
-                             cls.__name__)
-            self.assertIn('Team Entry', t.config_description, cls.__name__)
+            self.assertNotIn('Team Entry', t.default_config, cls.__name__)
+            self.assertEqual(t.config_type['UserStatus']['options'],
+                             ['队长', '自动匹配', '队员', '单人'], cls.__name__)
             self.assertEqual(t.HUB_ITEM, '经验妖怪' if cls is ExperienceYoukaiTask else '金币妖怪')
 
-    def test_youkai_page_hub_entry_skips_scene_nav(self):
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '大厅'})
-        buff = []
-        t.open_buff = lambda selected: buff.append(1) or True
-        self.assertTrue(t.youkai_page())  # 庭院开完加成直接交大厅建队，不进妖气页
-        self.assertEqual(buff, [1])
-        self.assertEqual(t.explore_calls, [])
-
-    def test_youkai_page_scene_nav_kept_for_scene_and_single(self):
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '场景'})
+    def test_youkai_page_scene_nav_for_verify(self):
+        """youkai_page 仅供诊断验证项使用：纯场景导航，不再开加成、无任何入口配置。"""
+        t = self._youkai_task(ExperienceYoukaiTask)
         buff = []
         t.open_buff = lambda selected: buff.append(1) or True
         t.features.append((0.5, 0.9, 'Exploration_Youkai'))
         self.assertTrue(t.youkai_page())
-        self.assertEqual(buff, [1])  # buff 仍在任务开头（庭院）开
+        self.assertEqual(buff, [])  # buff 已移到 _run_impl 开头，本方法不再开
         self.assertEqual(t.explore_calls, ['into_explore'])
         self.assertIn(('feature', 'Exploration_Youkai'), t.clicks)
-        t2 = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '智能匹配', 'UserStatus': '单人'})
-        t2.features.append((0.5, 0.9, 'Exploration_Youkai'))
-        self.assertTrue(t2.youkai_page())  # 单人不受入口配置影响（保留单人能力）
-        self.assertEqual(t2.explore_calls, ['into_explore'])
 
-    def test_create_team_room_first_round_hub(self):
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '大厅'})
+    def test_run_impl_dispatch_by_identity(self):
+        """_run_impl 按身份派发：先主页开加成，再走各身份循环（队员保留探索等邀请）。"""
+        seq = []
+        t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配',
+                              **{'Buff Enable': ['金币增加50']})
+        t.in_home_and_back = lambda: seq.append('home') or True
+        t._open_buff_logged = lambda: seq.append('buff')
+        t._matched_battle_loop = lambda: seq.append('matched') or True
+        self.assertTrue(t._run_impl())
+        self.assertEqual(seq, ['home', 'buff', 'matched'])
+
+        t2 = self._youkai_task(ExperienceYoukaiTask, UserStatus='队长')
+        t2.in_home_and_back = lambda: True
+        t2._open_buff_logged = lambda: None
+        t2._leader_battle_invite_loop = lambda: True
+        self.assertTrue(t2._run_impl())
+
+        t3 = self._youkai_task(ExperienceYoukaiTask, UserStatus='单人')
+        t3.in_home_and_back = lambda: True
+        t3._open_buff_logged = lambda: None
+        t3.Alone_battle = lambda: True
+        self.assertTrue(t3._run_impl())
+
+        seq4 = []
+        t4 = self._youkai_task(ExperienceYoukaiTask, UserStatus='队员')
+        t4.in_home_and_back = lambda: True
+        t4._open_buff_logged = lambda: seq4.append('buff4')
+        t4.Member_battle = lambda: seq4.append('member') or True
+        self.assertTrue(t4._run_impl())
+        self.assertIn('member', seq4)
+
+    def test_hub_room_first_round_no_back_home(self):
+        t = self._youkai_task(ExperienceYoukaiTask)
         t.count = 1
-        t._hub_create_room = lambda: t.clicks.append(('hub', 'create_room')) or True
-        self.assertTrue(t._create_team_room())
-        self.assertIn(('hub', 'create_room'), t.clicks)
-        # 大厅路第二轮起沿用场景路（游戏已回妖气页）：super 路径在桩环境快速失败，不走大厅
-        t.count = 2
-        self.assertFalse(t._create_team_room())
-        self.assertEqual(len([c for c in t.clicks if c == ('hub', 'create_room')]), 1)
+        seq = []
+        t.open_hub = lambda: seq.append('open_hub') or True
+        t.select_target = lambda item, sub=None: seq.append(('select', item)) or True
+        t._hub_create_dialog = lambda: seq.append('dialog') or True
+        self.assertTrue(t._hub_room())
+        self.assertEqual(seq, ['open_hub', ('select', '经验妖怪'), 'dialog'])
+        self.assertEqual(t.back_home_calls, 0)   # 首轮已在主页，不回主页
 
-    def test_create_team_room_matched_round2_keeps_team(self):
-        """匹配路第二轮起队伍仍在：绝不可再走创建（会把匹配到的队伍换成自己的新队），
-        直接返回 True 交由战斗循环等房主开打下一场。"""
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '智能匹配'})
+    def test_hub_room_second_round_backs_home_first(self):
+        """第二轮起战斗后落在妖气探索页：先回主页再进大厅重建。"""
+        t = self._youkai_task(ExperienceYoukaiTask)
         t.count = 2
-        t._hub_match_room = lambda: (_ for _ in ()).throw(AssertionError('匹配路第二轮不得再匹配'))
-        self.assertTrue(t._create_team_room())
+        seq = []
+        orig_back = t.Back_Home
+
+        def back():
+            seq.append('back_home')
+            return orig_back()
+
+        t.Back_Home = back
+        t.open_hub = lambda: seq.append('open_hub') or True
+        t.select_target = lambda item, sub=None: True
+        t._hub_create_dialog = lambda: seq.append('dialog') or True
+        self.assertTrue(t._hub_room())
+        self.assertEqual(seq[0], 'back_home')    # 回主页在建队之前
+        self.assertEqual(t.back_home_calls, 1)
 
     def test_hub_create_dialog_happy_path_163(self):
         """163 两列弹窗实测态：标题 (0.499,0.254)、不公开行 (0.424,0.593)（勾图标本体
@@ -373,17 +439,8 @@ class YoukaiHubEntryTest(unittest.TestCase):
         self.assertFalse(t._hub_create_dialog())
         self.assertTrue(any('弹窗未打开' in s for s in t.snapshots))
 
-    def test_hub_create_room_sequence(self):
-        t = self._youkai_task(GoldYoukaiTask)
-        seq = []
-        t.open_hub = lambda: seq.append('open_hub') or True
-        t.select_target = lambda item, sub=None: seq.append(('select', item)) or True
-        t._hub_create_dialog = lambda: seq.append('dialog') or True
-        self.assertTrue(t._hub_create_room())
-        self.assertEqual(seq, ['open_hub', ('select', '金币妖怪'), 'dialog'])
-
     def test_hub_match_room_consumes_auto_match(self):
-        t = self._youkai_task(GoldYoukaiTask, **{'Team Entry': '智能匹配'})
+        t = self._youkai_task(GoldYoukaiTask, UserStatus='自动匹配')
         seq = []
 
         def auto_match(item, sub_item=None, wait=0):
@@ -398,33 +455,34 @@ class YoukaiHubEntryTest(unittest.TestCase):
         self.assertEqual(seq, [('auto_match', '金币妖怪', None, 120)])
 
     def test_matched_battle_loop_member_semantics(self):
-        """匹配路战斗循环：首轮匹配进房后等房主开打（等「预设|加成」），点准备、
+        """匹配身份战斗循环：首轮匹配进房后等房主开打（等「预设|加成」），点准备、
         切自动、等结算；循环结束 Back_Home 退出别人的房间。全程无邀请/等好友。"""
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '智能匹配'})
+        t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配')
         t.add_text(0.06, 0.93, '预设')  # 准备页竖签（开打信号）
         seq = []
-        t._create_team_room = lambda: seq.append('room') or True
+        t._hub_match_room = lambda: seq.append('room') or True
         t._wait_and_click_settle = lambda rect=None: seq.append('settle') or True
-        self.assertTrue(t.Leader_battle())
+        self.assertTrue(t._matched_battle_loop())
         self.assertEqual(seq, ['room', 'settle'])
         self.assertGreaterEqual(t.change_auto_calls, 1)
         self.assertIn((0.93, 0.85, 0.98, 0.94), t.rect_clicks)  # 准备鼓点击
         self.assertEqual(t.back_home_calls, 1)
 
     def test_matched_battle_loop_fail_paths(self):
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '智能匹配'})
-        t._create_team_room = lambda: False
-        self.assertFalse(t.Leader_battle())  # 匹配进房失败 → False
-        t2 = self._youkai_task(GoldYoukaiTask, **{'Team Entry': '智能匹配'})
-        t2._create_team_room = lambda: True  # 房主迟迟不开打（无「预设|加成」信号）→ 超时失败
-        self.assertFalse(t2.Leader_battle())
+        t = self._youkai_task(ExperienceYoukaiTask, UserStatus='自动匹配')
+        t._hub_match_room = lambda: False
+        self.assertFalse(t._matched_battle_loop())  # 匹配进房失败 → False
+        t2 = self._youkai_task(GoldYoukaiTask, UserStatus='自动匹配')
+        t2._hub_match_room = lambda: True  # 房主迟迟不开打（无「预设|加成」信号）→ 超时失败
+        self.assertFalse(t2._matched_battle_loop())
         self.assertTrue(any('匹配房间未开打' in s for s in t2.snapshots))
 
-    def test_leader_battle_scene_path_untouched(self):
-        t = self._youkai_task(ExperienceYoukaiTask, **{'Team Entry': '场景'})
-        # 场景路走基类队长循环：建队原语全落空 → False（基类行为，不误入匹配路）
-        self.assertFalse(t.Leader_battle())
-        self.assertEqual(t.back_home_calls, 0)  # 基类建队失败直接返回，不经过 Back_Home
+    def test_leader_invite_loop_uses_hub_room(self):
+        """队长循环建队走 _hub_room（大厅）；建队失败即 False，不回落。"""
+        t = self._youkai_task(ExperienceYoukaiTask)
+        t._hub_room = lambda: False
+        self.assertFalse(t._leader_battle_invite_loop())
+        self.assertEqual(t.back_home_calls, 0)
 
 
 if __name__ == '__main__':

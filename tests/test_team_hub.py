@@ -552,7 +552,7 @@ class HomeBuffMixinTest(unittest.TestCase):
 
 @_requires_ok
 class SoulZonesHubPilotTest(unittest.TestCase):
-    """御魂试点接线：Team Entry 配置归属、大厅路编排、场景/单人路径不受影响。"""
+    """御魂试点接线：身份分流编排、大厅路编排、单人路径不受影响。"""
 
     def _task(self):
         from src.tasks.SoulZonesTask import SoulZonesTask
@@ -566,16 +566,14 @@ class SoulZonesHubPilotTest(unittest.TestCase):
 
     def test_config_ownership_and_default(self):
         t = self._task()
-        self.assertEqual(t.default_config.get('Team Entry'), '场景')  # 默认保守=场景
-        self.assertEqual(t.config_type['Team Entry']['options'], ['场景', '大厅', '智能匹配'])
-        self.assertIn('Team Entry', t.config_description)
+        self.assertNotIn('Team Entry', t.default_config)  # 2026-12 定版：入口配置已删
+        self.assertIn('自动匹配', t.config_type['UserStatus']['options'])
         self.assertFalse(t._hub_room_ready)
         self.assertFalse(t._hub_matched)
 
     def test_hub_leader_routing(self):
         t = self._task()
         t.config['UserStatus'] = '队长'
-        t.config['Team Entry'] = '大厅'
         calls = []
 
         t.open_buff = lambda selected: True
@@ -597,20 +595,16 @@ class SoulZonesHubPilotTest(unittest.TestCase):
     def test_hub_fail_does_not_fall_back_to_scene(self):
         t = self._task()
         t.config['UserStatus'] = '队长'
-        t.config['Team Entry'] = '大厅'
         t.open_buff = lambda selected: False
         t.open_hub = lambda: False
         t.SoulZones_page = lambda: 'SCENE_SENTINEL'
         self.assertFalse(t.dungeon_page())  # 失败即败，不回落场景路
 
     def test_scene_and_alone_routing_unchanged(self):
+        """单人不走大厅路（选层页挑战），保持原御魂选层页导航。"""
         t = self._task()
         t.SoulZones_page = lambda: 'SCENE_SENTINEL'
-        t.config['UserStatus'] = '队长'
-        t.config['Team Entry'] = '场景'
-        self.assertEqual(t.dungeon_page(), 'SCENE_SENTINEL')
-        t.config['Team Entry'] = '大厅'
-        t.config['UserStatus'] = '单人'  # 单人不走大厅路（大厅只能建队）
+        t.config['UserStatus'] = '单人'
         self.assertEqual(t.dungeon_page(), 'SCENE_SENTINEL')
 
     def test_mixin_mro(self):

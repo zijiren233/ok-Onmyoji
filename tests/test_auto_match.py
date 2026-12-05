@@ -216,15 +216,16 @@ class SekijiTaskTest(unittest.TestCase):
         return t
 
     def test_config_ownership(self):
-        """石距必须多人：UserStatus 被裁掉；组队方式/入口/轮换三配置就位。"""
+        """2026-12 定版：组队方式/入口配置删除，匹配并入 UserStatus（队长/自动匹配）。"""
         t = self._task()
-        self.assertNotIn('UserStatus', t.default_config)
-        self.assertEqual(t.default_config.get('Team Mode'), '创建队伍')
-        self.assertEqual(t.config_type['Team Mode']['options'], ['创建队伍', '自动匹配'])
-        self.assertEqual(t.default_config.get('Team Entry'), '大厅')
-        self.assertEqual(t.config_type['Team Entry']['options'], ['大厅', '场景'])
+        self.assertNotIn('Team Mode', t.default_config)
+        self.assertNotIn('Team Entry', t.default_config)
+        self.assertNotIn('Team Mode', t.config_type)
+        self.assertNotIn('Team Entry', t.config_type)
+        self.assertEqual(t.default_config.get('UserStatus'), '队长')
+        self.assertEqual(t.config_type['UserStatus']['options'], ['队长', '自动匹配'])
         self.assertFalse(t.default_config.get('Auto Rotation'))
-        # 邀请好友属于创建队伍路：继承保留
+        # 邀请好友属于队长建队路：继承保留
         self.assertIn('Friend 1', t.default_config)
         self.assertIn('FindMode', t.default_config)
 
@@ -258,41 +259,12 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertTrue(t.dungeon_page())
         self.assertEqual(clicked, [])
 
-    def test_hub_fail_does_not_fall_back_to_scene(self):
-        """大厅路失败即败，不回落场景路（失败即败口径）。"""
+    def test_hub_fail_fails_dungeon_page(self):
+        """大厅建队失败即败（2026-12 定版场景路已删除，无回落）。"""
         t = self._task()
-        t.config['Team Entry'] = '大厅'
         t.open_buff = lambda selected: False
         t.open_hub = lambda: False
-        scene_calls = []
-        t._sekiji_scene_room = lambda: scene_calls.append(1) or True
         self.assertFalse(t.dungeon_page())
-        self.assertEqual(scene_calls, [])
-
-    def test_scene_route_sets_room_ready(self):
-        t = self._task()
-        t.config['Team Entry'] = '场景'
-        t.open_buff = lambda selected: True
-
-        def _scene_room():
-            t._hub_room_ready = True   # 真实实现进房后置位
-            return True
-
-        t._sekiji_scene_room = _scene_room
-        self.assertTrue(t.dungeon_page())
-        self.assertTrue(t._hub_room_ready)
-        self.assertTrue(t.leader_page())
-        self.assertFalse(t._hub_room_ready)
-
-    def test_scene_private_check(self):
-        """113 同族弹窗：✅ 前缀已勾不补点；未勾判 False。"""
-        t = self._task()
-        t.ocr = lambda match=None, box=None, **k: [FakeBox(0.42, 0.595, '✅不公开（仅邀请）')]
-        self.assertTrue(t._scene_private_confirmed())
-        t.ocr = lambda match=None, box=None, **k: [FakeBox(0.42, 0.595, '不公开（仅邀请）')]
-        self.assertFalse(t._scene_private_confirmed())
-        t.ocr = lambda match=None, box=None, **k: []
-        self.assertFalse(t._scene_private_confirmed())
 
     def test_rotation_knob_pixel_judgement(self):
         """旋钮白/蓝占比判定（186 关 / 192 开实测签名）：开启 True、关闭/按钮不在位 False。"""
@@ -309,9 +281,9 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertFalse(t._hub_rotation_on())
 
     def test_matched_flow_wiring(self):
-        """自动匹配路：auto_match('石距') → 匹配房间战斗循环；轮换开启时挂钩子。"""
+        """自动匹配身份：auto_match('石距') → 匹配房间战斗循环；轮换开启时挂钩子。"""
         t = self._task()
-        t.config['Team Mode'] = '自动匹配'
+        t.config['UserStatus'] = '自动匹配'
         t.config['Auto Rotation'] = True
         calls = {}
         t.in_home_and_back = lambda: True
@@ -324,7 +296,7 @@ class SekijiTaskTest(unittest.TestCase):
         self.assertIn('battle', calls)                    # 进房后接匹配战斗循环
 
         t2 = self._task()
-        t2.config['Team Mode'] = '自动匹配'
+        t2.config['UserStatus'] = '自动匹配'
         t2.config['Auto Rotation'] = False
         calls2 = {}
         t2.in_home_and_back = lambda: True
