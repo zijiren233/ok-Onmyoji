@@ -9,6 +9,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+msgid "After Round"
+msgstr "After First Round"
+
 #. Qt context: O_Settings
 msgid "Auto"
 msgstr "Auto"
@@ -48,6 +51,9 @@ msgstr ""
 
 msgid "Button notification displayed."
 msgstr ""
+
+msgid "Challenge Order"
+msgstr "Challenge Order"
 
 #. Qt context: O_Settings
 msgid "Compact"
@@ -142,6 +148,9 @@ msgstr ""
 msgid "Locale"
 msgstr "Locale"
 
+msgid "Low HP Skip"
+msgstr "Defer Low HP"
+
 #. Qt context: O_Settings
 msgid "Minimal"
 msgstr "Minimal"
@@ -174,6 +183,9 @@ msgstr "Open Abyss"
 
 msgid "Open the shared global configuration example."
 msgstr ""
+
+msgid "Refight Cap"
+msgstr "Max Fights per Monster"
 
 msgid "Score Mode"
 msgstr "Score Mode"
@@ -233,6 +245,9 @@ msgstr ""
 #. Qt context: O_Settings
 msgid "Theme color"
 msgstr "Theme color"
+
+msgid "Tier Difficulty"
+msgstr "Tier Table Difficulty"
 
 msgid "True"
 msgstr ""

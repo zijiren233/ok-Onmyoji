@@ -1,5 +1,8 @@
+import json
+import os
 import re
 import time
+from datetime import datetime
 
 import cv2
 import numpy as np
@@ -20,7 +23,10 @@ _NO_REWARD_RE = re.compile('无法获得奖励')
 _GOTO_RE = re.compile('是否前往.+挑战该怪物')
 _GAIN_RE = re.compile('获得奖励')
 _SCORE_NUM_RE = re.compile(r'^\d{1,12}$')
-_HP_RE = re.compile(r'\d{4,}\s*/\s*\d{6,}')   # 战斗 HUD boss 血条「59532328/67200000」（SCENE 框）
+_BATTLE_BAR_RE = re.compile(r'\d{14,}|\d{4,}\s*/\s*\d{6,}')   # 战斗 HUD 共享血池「59532328/67200000」
+# （SCENE 框裁剪 OCR 约 2/3 帧把斜杠读成 7 得 16-17 位数字串，两种形态都认）
+_HP_PCT_RE = re.compile(r'(\d{1,3}\.\d{1,2})\s*%')     # 怪物页血量百分比「100.00%」（必须带小数点：
+# 宽松写法会误吃上方提示行「同名怪物血量减少50%」）
 
 
 def _seal_binary(mat):
@@ -31,6 +37,105 @@ def _seal_binary(mat):
     b, g, r = mat[..., 0].astype(int), mat[..., 1].astype(int), mat[..., 2].astype(int)
     m = ((r > 110) & (r - g > 40) & (r - b > 40)).astype(np.uint8) * 255
     return cv2.cvtColor(cv2.GaussianBlur(m, (5, 5), 0), cv2.COLOR_GRAY2BGR)
+
+
+class _AbyssLedger:
+    """狭间暗域个人账本（落盘 <配置目录>/abyss_ledger.json，寮突破 ryou_failed.json 同款位置）。
+
+    多开隔离：配置目录按实例分（configs / configs/instance_N，多开助手一实例一进程），
+    同实例换号靠全局「角色信息」区分——只认「同日 + 同角色」的账本，其余从空账本起步；
+    运行中再以游戏侧怪物页「奖励剩余 N/M」校验名额，不符即按游戏侧余量重建（见任务
+    _note_reward_left）。记录粒度=每只怪（键 '区名#卡位'）：场次、逐场伤害（万）、最近
+    血量、是否已计入奖励名额；slots 记各类型奖励名额 used/total。纯数据容器，不碰框架。
+    """
+
+    VERSION = 1
+
+    def __init__(self, data=None):
+        self.data = data or {'version': self.VERSION, 'monsters': {}, 'slots': {},
+                             'p1_done': False}
+
+    @classmethod
+    def load(cls, path, day, account):
+        """读盘：缺失/损坏/非同日同角色 → (空账本, False)。"""
+        try:
+            with open(path, encoding='utf-8') as f:
+                d = json.load(f)
+            if (isinstance(d, dict) and d.get('version') == cls.VERSION and d.get('day') == day
+                    and d.get('account') == account and isinstance(d.get('monsters'), dict)):
+                d.setdefault('slots', {})
+                d.setdefault('p1_done', False)
+                return cls(d), True
+        except Exception:
+            pass
+        return cls(), False
+
+    def save(self, path, day, account):
+        """原子落盘（临时文件 + 替换）；异常交调用方记告警。"""
+        self.data['day'] = day
+        self.data['account'] = account
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        tmp = f'{path}.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(self.data, f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    # ---- 奖励名额 ----
+    def rec(self, key, card_type):
+        """取/建单怪记录。"""
+        monsters = self.data['monsters']
+        if key not in monsters:
+            monsters[key] = {'type': card_type, 'fights': 0, 'dmg': [], 'hp': None,
+                             'rw': False, 'stall': 0}
+        return monsters[key]
+
+    @property
+    def monsters(self):
+        return self.data['monsters']
+
+    def slots(self, card_type):
+        return self.data['slots'].setdefault(card_type, {})
+
+    def used(self, card_type):
+        return int(self.slots(card_type).get('used') or 0)
+
+    def open_slots(self, card_type, quota):
+        """该类型剩余奖励名额（游戏侧 M 与内置配额不一致时以游戏侧为准）。"""
+        s = self.slots(card_type)
+        return max(0, int(s.get('total') or quota) - self.used(card_type))
+
+    def fought(self, key, card_type, damage, reward):
+        """记一场：fights+1、伤害入账；reward=True 且该怪此前未计入名额 → 计入并 used+1。"""
+        r = self.rec(key, card_type)
+        r['fights'] += 1
+        if damage:
+            r['dmg'].append(int(damage))
+        if reward and not r['rw']:
+            r['rw'] = True
+            self.slots(card_type)['used'] = self.used(card_type) + 1
+            return True
+        return False
+
+    @staticmethod
+    def total(rec):
+        """该怪累计成绩（万）。"""
+        return int(sum(rec.get('dmg') or []))
+
+    def set_total(self, card_type, total):
+        self.slots(card_type)['total'] = int(total)
+
+    def close_type(self, card_type, quota):
+        """游戏侧该类型名额已用完：used 置满（total 未被游戏侧覆盖时用内置配额）。"""
+        s = self.slots(card_type)
+        s['total'] = int(s.get('total') or quota)
+        s['used'] = s['total']
+
+    def identity_lost(self, card_type, used):
+        """该类型账本与游戏侧对不上：丢弃其全部单怪记录（哪几只打过已不可信），
+        名额按游戏侧已用数重建。"""
+        self.data['monsters'] = {k: v for k, v in self.data['monsters'].items()
+                                 if v.get('type') != card_type}
+        self.data['slots'][card_type] = dict(self.slots(card_type), used=int(used))
 
 
 class AbyssShadowsTask(BaseBattleTask):
@@ -49,50 +154,84 @@ class AbyssShadowsTask(BaseBattleTask):
     README = """## 任务说明
 寮内狭间暗域：周五~周日开放，由寮会长/副会长在寮神社消耗寮勋章开启（易/普/难/极四档，
 消耗 300/600/900/900）。进阴阳寮 → 寮神社排期卡「狭间暗域」→ 选择页 → 四处暗域
-（神龙/孔雀/白藏主/黑豹，各 1 首领+2 副将+3 精英）→ 战报逐卡前往挑战。
-## 要点
-- **开启暗域**：未开启时「开启暗域」开=点「开启」按钮并确认（消耗寮勋章，开启当日
-  无法挑战道馆；需开启权限，无权限会失败）；关=检测到未开启直接结束。「挑战难度」
-  只在本次由本任务开启时生效（已开启的活动难度不可改）。
-- **个人奖励次数**：每期前 6 只精英、4 只副将、2 只首领有奖励（按「只」计：同一只
-  重复打成绩累计、只消耗一次次数）。任务按「只」计配额，单只的场次收口后即换下一只，
-  不重复消耗次数打已拿满的怪。怪物页「奖励剩余」读出 0 时该类型本轮整类跳过（游戏侧
-  权威，防用户手动打过或恢复重入后空打）。奖励无需手动领取（活动结束后自动发邮件）。
-- **成绩模式**：①奖励挡位=按精英/副将/首领分别选奖励档位，战斗内「当前成绩」（游戏侧
-  按怪累计）达到档位下界即提前退出（档位伤害需求见配置描述）；②自定义成绩=自己填各
-  类型单怪目标伤害（万）；③限时打满=不提前退，每场打到战斗倒计时结束就换下一只；
-  ④打死为止=反复打同一只直到「怪物分布」里盖上已击败章再换下一只（连发补打上限 3 场，
-  防个别怪打不死卡住流程）。
+（神龙/孔雀/白藏主/黑豹，各 1 首领+2 副将+3 精英）→ 战报逐卡前往挑战。集结 3 分钟
+内不能攻打，挑战期 30 分钟，结算期 2 分钟；「挑战结束」横幅出现即活动结束。
+## 玩法要点（攻略结论）
+- **奖励=次数+档位**：个人前 6 只精英、4 只副将、2 只首领有奖励，按「只」计（同一只
+  重复打成绩累计、只占一次名额）；档位看该怪的**累计伤害**，活动结束时没跨过档位线的
+  进度不算数，所以高价值怪要一次打够。
+- **怪物血量全寮共享**：别人也在打同一只怪。被别人打残的怪成绩上限低（血少可打的就少），
+  还可能在打到一半时被别人击杀导致战斗提前结束；人多的寮要抢先打满血、高价值的怪。
+- **连协**：同暗域内击败精英/副将，高级战斗里的同名小怪血量 -50%。官方说明削减的血量
+  **不影响奖励结算**，连协是为了更快清场，不是先打精英抢伤害的理由。
+- **一场上限 3 分钟**：30 分钟挑战期算上跑图换阵约 8-9 场，打不满 12 个名额，所以任务
+  分两阶段——**先把每只奖励怪打一轮**（每只首场至少 1 档、通常直接 2 档），再按
+  「打满一轮后」的配置回打达标或帮打。
+## 成绩模式（决定每场打多久）
+- **奖励挡位**：选各类型目标档位，战斗内「当前成绩」达到档位下界就提前退出。档位下界
+  按「极」难度档位表写死（精英 437/1748/3058/6116 万…详见配置描述），低难度阈值更低。
+- **自定义成绩**：自己填各类型目标伤害（万），适合低难度、寮里限伤、或想精确控制的场合。
+- **限时打满**：不看成绩，每场打到战斗倒计时结束。小寮/僵尸寮（没人抢怪、时间充裕）
+  直接打满即可，用这个最省心。
+- **打死为止**：同一只反复打到「怪物分布」里盖已击败章再换下一只，目的是帮寮清场；
+  默认不限场次，怕卡在一只怪上可设「同怪连打上限」。
+## 打满一轮后（决定 12 个名额都打过之后干什么）
+- **退出**：直接收工。
+- **回打达标**：继续打已占名额但成绩没到目标的怪，**离下一档最近的先补**，达标即换；
+  全部达标/击败/放弃即收工。适合追求档位收益的大中寮。
+- **帮打**：不看目标，把还活着的怪按连协顺序（精英→副将→首领）轮流打到活动结束。
+  适合想帮寮快速封印暗域、或剩余时间不想浪费在等待上的场合。
+- **回打达标后帮打**（默认）：先回打，全部达标后再帮打。
+## 其他设置
+- **挑战顺序**：同区域内按类型先后挑怪。默认首领→副将→精英（大寮抢伤害：首领名额少、
+  单档价值高、血量厚，先打）；小寮或想靠连协更快清场可改精英→副将→首领。
+- **低血量延后**：怪物页血量低于该百分比先不打（被别人打残的怪成绩上限低），所有区域
+  都没得打时再回头补；默认 30%，0=不启用。血量只在打开怪物页时才读得到，所以是
+  「打到时才看、延后的最后补」，不做额外扫描。
+- **同怪连打上限**：同一只怪整个活动最多打几场（默认 0=不限）。
+- **开启暗域**：未开启时由本任务点「开启」并确认（需会长/副会长权限，消耗寮勋章，开启
+  当日无法挑战道馆）；关闭则检测到未开启直接结束。「挑战难度」只在由本任务开启时生效。
+- **预设换队**：怪物页「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），再点
+  右缘「阵容」锁徽章锁定阵容（锁定后点挑战直进战斗）；换队失败即结束任务。出战后的
+  「契灵已装配」确认弹窗自动确认。
+## 账本与多开
+- 进度（每只怪的场次/伤害/血量、各类型已占名额）记在**配置目录**下的
+  `abyss_ledger.json`（与寮突破失败名单同位置），崩溃/停止重启后接着算，隔日自动失效。
+- 多开各实例的配置目录本来就分开（configs / configs/instance_N）；同一实例换号时靠
+  全局设置里的**「角色信息」**区分账本，所以多开多号请把角色名填上。
+- 运行中还用怪物页的「奖励剩余 N/M」校验账本，对不上就按游戏侧余量重建并回头补打，
+  不会超打或漏打奖励名额。
+## 流程要点
 - **战报快捷路**：全程走战报「怪物分布」点卡片直达怪物页；点「前往」不一定是切场景——
   同区远怪是走图过去后按钮变「挑战」需再点，跨区才弹确认框（照常确定）；就近怪直接
   显示「挑战」。
-- **预设换队**：开启后在怪物页「队伍预设」面板按「队伍名」选队出战（同时替换御魂和
-  队伍），随后点右缘「阵容」锁徽章锁定阵容（锁定后点挑战直进战斗）；换队失败即结束
-  任务。出战后的「契灵已装配」确认弹窗由面板换队通用逻辑自动确认。
-- 同一暗域内击败精英/副将可使更高等级战斗中同名怪血量-50%（连协），任务按
-  精英→副将→首领顺序逐区推进（神龙→孔雀→白藏主→黑豹）。
-- 顶栏出现「挑战结束」（全部打完或 30 分钟挑战期结束）即收工；活动结束后奖励自动
-  发邮件，无需领取。任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打
-  （配额账本内存态，恢复后按游戏侧已击败章与奖励余量重建，不会超打奖励次数）。"""
+- 奖励无需手动领取（活动结束后自动发邮件）；「无法获得奖励」弹窗自动勾选「本次活动
+  不再提醒」并确定继续；切区被迫触发的红蛋奖励弹窗只点掉不领取。
+- 任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打。"""
 
     FLOW_CHART = [
         ("start", "启动：日常-寮内-狭间暗域"),
-        ("step", "回主页 → 进阴阳寮 → 寮神社排期卡「狭间暗域」"),
-        ("dec", "选择页显示「开启」钮（活动未开启）?", [
-            ("是", [
-                ("dec", "配置「开启暗域」?", [
-                    ("否", [("step", "按完成收工（活动未开启）")]),
-                    ("是", [("step", "按「挑战难度」配置点难度弹层选档 → 点「开启」→ 确认弹窗点确定"),
-                            ("step", "等「开启」钮消失（=书册出现进度章，开启成功）")]),
+        ("dec", "已在狭间战斗内/场景中（崩溃恢复）?", [
+            ("是", [("step", "接管本场战斗收尾 → 载入今日账本，从所在区环形续算")]),
+            ("否", [
+                ("step", "回主页 → 进阴阳寮 → 寮神社排期卡「狭间暗域」"),
+                ("dec", "选择页显示「开启」钮（活动未开启）?", [
+                    ("是", [
+                        ("dec", "配置「开启暗域」?", [
+                            ("否", [("step", "按完成收工（活动未开启）")]),
+                            ("是", [("step", "按「挑战难度」配置点难度弹层选档 → 点「开启」→ 确认弹窗点确定"),
+                                    ("step", "等「开启」钮消失（=书册出现进度章，开启成功）→ 账本从空起步")]),
+                        ]),
+                    ]),
+                    ("否", []),
                 ]),
             ]),
-            ("否", []),
         ]),
-        ("step", "进神龙暗域 → 集结期等「集结中」消失（顶栏「挑战结束」=活动已结束直接收工）"),
-        ("loop", "逐区循环（神龙→孔雀→白藏主→黑豹）", [
-            ("step", "战报「怪物分布」读 6 卡：已击败章跳过，活卡按 精英→副将→首领 与配额排程"),
-            ("loop", "逐卡战斗循环", [
-                ("step", "点卡片开怪物页（无前往/挑战=已死跳过）"),
+        ("step", "进所在暗域 → 集结期等「集结中」消失（顶栏「挑战结束」=活动已结束直接收工）"),
+        ("loop", "阶段一：每只奖励怪先打一轮（逐区环形推进）", [
+            ("loop", "本区还有未占名额的奖励怪?", [
+                ("step", "按「挑战顺序」挑怪 → 点卡片开怪物页（打不开=已击败跳过）"),
+                ("step", "读怪物页「奖励剩余 N/M」校验账本、「血量%」（低于「低血量延后」阈值先关页跳过）"),
                 ("dec", "开启「预设换队」?", [
                     ("是", [("step", "「队伍预设」面板按「队伍名」出战（契灵确认弹窗自动确定）→ 锁阵容", "失败直接结束任务")]),
                     ("否", []),
@@ -101,12 +240,28 @@ class AbyssShadowsTask(BaseBattleTask):
                          "零奖励弹窗勾「本次活动不再提醒」后确定）→ 战斗"),
                 ("dec", "成绩模式?", [
                     ("奖励挡位/自定义成绩", [("step", "「当前成绩」（游戏侧按怪累计）达到目标 → 左上退出+确认弹窗；否则等战斗倒计时结束")]),
-                    ("限时打满", [("step", "不提前退，等战斗倒计时结束就换下一只")]),
-                    ("打死为止", [("step", "每场打完回战报复核已击败章，未击败再打同一只（连发上限 3 场后换下一只）")]),
+                    ("限时打满", [("step", "不提前退，等战斗倒计时结束")]),
+                    ("打死为止", [("step", "同怪连打到已击败或「同怪连打上限」")]),
                 ]),
-                ("step", "结算读「本次伤害」→ 点屏幕继续 → 记账（按「只」计配额）并换下一只"),
+                ("step", "结算读「本次伤害」→ 点屏幕继续 → 记账本（占一个奖励名额）→ 回战报"),
             ]),
             ("step", "切下一区（战报左列暗域条目，全灭红蛋奖励弹窗点掉）"),
+            ("dec", "有因低血量延后的怪?", [
+                ("是", [("step", "回头补扫一遍（不再延后）")]),
+                ("否", []),
+            ]),
+        ]),
+        ("step", "标记「一轮已打完」并存盘"),
+        ("dec", "「打满一轮后」配置?", [
+            ("退出", [("step", "收工")]),
+            ("回打达标", [("loop", "还有成绩未到目标的奖励怪?", [
+                ("step", "距下一档最近的先补 → 打一场 → 达标/击败/放弃即换下一只"),
+            ])]),
+            ("帮打", [("loop", "还有活着的怪且活动未结束?", [
+                ("step", "按连协顺序（精英→副将→首领）轮流打一场，直到没有能打的怪"),
+            ])]),
+            ("回打达标后帮打", [("step", "先按「回打达标」补到达标"),
+                                 ("step", "再按「帮打」轮流打到活动结束")]),
         ]),
         ("step", "Back_Home"),
         ("end", "结束"),
@@ -137,15 +292,15 @@ class AbyssShadowsTask(BaseBattleTask):
     REPORT_ANCHOR_BOX = (0.20, 0.19, 0.42, 0.28)   # 「怪物分布」@(0.305,0.236)
     SIDE_POINTS = {'神龙暗域': (0.124, 0.311), '孔雀暗域': (0.125, 0.496),
                    '白藏主暗域': (0.128, 0.679), '黑豹暗域': (0.129, 0.866)}
-    # 六卡（搜索框供已击败章识别，click=卡片点击点；类型顺序=排程顺序 精英→副将→首领；
-    # 切区走 SIDE_POINTS 固定点击，无需「当前」签识别）
+    # 六卡（idx=卡位序 0-5；账本键 '区名#卡位' 从 1 计；搜索框供已击败章识别，click=卡片点击点；
+    # 类型顺序=排程顺序 精英→副将→首领；切区走 SIDE_POINTS 固定点击，无需「当前」签识别）
     CARDS = [
-        {'type': 'elite', 'box': (0.345, 0.585, 0.415, 0.688), 'click': (0.368, 0.635)},
-        {'type': 'elite', 'box': (0.535, 0.585, 0.605, 0.688), 'click': (0.557, 0.635)},
-        {'type': 'elite', 'box': (0.725, 0.585, 0.795, 0.688), 'click': (0.747, 0.635)},
-        {'type': 'general', 'box': (0.403, 0.397, 0.478, 0.507), 'click': (0.432, 0.451)},
-        {'type': 'general', 'box': (0.650, 0.397, 0.725, 0.507), 'click': (0.687, 0.451)},
-        {'type': 'boss', 'box': (0.528, 0.202, 0.600, 0.325), 'click': (0.561, 0.262)},
+        {'idx': 0, 'type': 'elite', 'box': (0.345, 0.585, 0.415, 0.688), 'click': (0.368, 0.635)},
+        {'idx': 1, 'type': 'elite', 'box': (0.535, 0.585, 0.605, 0.688), 'click': (0.557, 0.635)},
+        {'idx': 2, 'type': 'elite', 'box': (0.725, 0.585, 0.795, 0.688), 'click': (0.747, 0.635)},
+        {'idx': 3, 'type': 'general', 'box': (0.403, 0.397, 0.478, 0.507), 'click': (0.432, 0.451)},
+        {'idx': 4, 'type': 'general', 'box': (0.650, 0.397, 0.725, 0.507), 'click': (0.687, 0.451)},
+        {'idx': 5, 'type': 'boss', 'box': (0.528, 0.202, 0.600, 0.325), 'click': (0.561, 0.262)},
     ]
     SEAL_THRESHOLD = 0.7                            # Abyss_Sealed 定版矩阵（正 ≥0.821/负 ≤0.352）
 
@@ -153,6 +308,9 @@ class AbyssShadowsTask(BaseBattleTask):
     TYPE_TAG_BOX = (0.29, 0.19, 0.37, 0.29)        # 精英/副将/首领竖签 @(0.330,0.242)（OCR 可读）
     GO_BOX = (0.84, 0.81, 0.97, 0.95)              # 菱形「前往」@(0.906,0.875)/「挑战」@(0.904,0.874)
     REWARD_LEFT_BOX = (0.80, 0.915, 0.96, 0.965)   # 「奖励剩余6/6」@(0.890,0.939)
+    # 怪物页血量条上百分比「100.00%」@(0.502,0.750)（全寮共享血池剩余；真实帧 5/5：100.00×3/
+    # 81.35%/11.50%，conf≥0.9999；框 y 必须罩 0.731-0.769 的字形，偏到 0.755 起会读不出）
+    HP_BOX = (0.30, 0.722, 0.70, 0.778)
     PRESET_LABEL_BOX = (0.665, 0.91, 0.785, 0.985)  # 底部「队伍预设」标签（与右侧式神录相邻，
     # 宽框会把两标签读成一块导致点中点落进式神录——GateTask 同教训）
     PRESET_ENTRY_POINT = (0.722, 0.895)            # 「队伍预设」图标中心（标签只做可见性校验）
@@ -181,20 +339,44 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # 个人奖励配额（官方口径：按「只」计；怪物页「奖励剩余 6/6、4/4、2/2」实测印证）
     QUOTA = {'elite': 6, 'general': 4, 'boss': 2}
-    # 奖励档位伤害下界（万；官方档位表，成绩=伤害且同怪重复打累计）
+    # 奖励档位伤害下界（万）：素材档位表为「极」难度口径；低难度阈值随怪物血量等比缩小
+    # ——攻略实测各难度怪物血量比（精英 1108.8/2217.6/3360 万，极=难×2），且「极」档位数
+    # 与「难」×2 五处逐一吻合（874=437×2、1682=841×2、6722=3361×2、2922=1461×2、
+    # 8762=4381×2）。倍率 TIER_SCALE：易≈1/3、普≈2/3、难=1/2、极=1
     TIER_DAMAGE = {
         'elite': (1, 437, 1748, 3058, 6116),
         'general': (1, 169, 841, 3361, 5880, 10921),
         'boss': (1, 290, 1461, 4381, 7301, 17521),
     }
-    REFIGHT_CAP = 3   # 同怪连发补打上限：打死为止未击败/挡位未达标达上限即换下一只（防死循环）
+    TIER_SCALE = {'极': 1.0, '难': 0.5, '普': 0.34, '易': 0.17}
+    TYPE_ZH = {'elite': '精英', 'general': '副将', 'boss': '首领'}
+    # 「挑战顺序」可选项（类型优先级，同类型内按卡位先后）；首项为默认 首领→副将→精英——
+    # 大寮抢伤害口径：首领名额少、单档价值高、血量厚；一场上限 3 分钟，30 分钟约 8-9 场
+    # 打不满 12 个名额，高价值的先打。连协只削小怪血且「不影响最终奖励结算」，不是
+    # 先打精英的理由；小寮/求快速清场可选精英→副将→首领
+    TYPE_ORDERS = ['首领→副将→精英', '首领→精英→副将', '副将→首领→精英',
+                   '副将→精英→首领', '精英→副将→首领', '精英→首领→副将']
+    COOP_ORDER = ('elite', 'general', 'boss')         # 帮打固定连协顺序（先低级后高级）
+    AFTER_ROUND_OPTIONS = ['退出', '回打达标', '帮打', '回打达标后帮打']
     ASSEMBLY_WAIT = 240                             # 集结期兜底上限（官方 3 分钟 + 余量）
+    STALL_GIVEUP = 3                                # 回打连续 N 场无有效伤害即放弃该怪
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狭间暗域"
         # 游戏侧「奖励剩余」读出 0 的类型本轮整类跳过（游戏权威，防空打无奖励怪）
         self._type_exhausted = set()
+        # 个人账本（_hunt_loop 入口按需从磁盘载入同日同角色的那一份）
+        self._ledger = _AbyssLedger()
+        self._ledger_fresh = False     # 本任务刚开启活动：账本从空起步
+        self._reopen = False           # 名额被按游戏侧重建：回头补一轮
+        self._finish = False           # 顶栏「挑战结束」
+        self._regions = list(self.BOOK_POINTS)
+        self._fought_run = set()       # 本次运行已打过的怪（账本身份作废时仍可防止同一只重复占名额）
+        self._skip_keys = set()        # 两连判死拉黑的卡
+        self._dead_strikes = {}
+        self._ghost_g = {}             # 名额重建时游戏侧已用数（识别「重建后空打」）
+        self._ghost_miss = {}
         self.description = ("寮内狭间暗域，周五~周日开放；按奖励档位/自定义成绩/限时/打死四种模式"
                             "打满个人奖励次数；多人玩法全程不休息、不摸鱼")
         self.default_config.update({
@@ -207,6 +389,11 @@ class AbyssShadowsTask(BaseBattleTask):
             "Elite Score": 0,
             "General Score": 0,
             "Boss Score": 0,
+            "Refight Cap": 0,
+            "After Round": "回打达标后帮打",
+            "Challenge Order": self.TYPE_ORDERS[0],
+            "Low HP Skip": 30,
+            "Tier Difficulty": "跟随挑战难度",
             "Preset Enable": False,
             "Team Name": "",
             "Group Name": "",
@@ -215,16 +402,24 @@ class AbyssShadowsTask(BaseBattleTask):
             # 难度只在「由本任务开启」时有意义：随代开开关显隐（配置值保留，切换不丢）
             "Open Enable": {"sub_configs": {True: ["Difficulty"]}},
             "Difficulty": {"type": "drop_down", "options": ["易", "普", "难", "极"]},
-            # 成绩模式按所选值显隐参数行：奖励挡位→三档位、自定义成绩→三成绩；
-            # 限时打满/打死为止无参数行（框架 sub_configs 原生机制，Humanize/御魂同款）
+            # 成绩模式按所选值显隐参数行：奖励挡位→三档位+连打上限、自定义成绩→三成绩+连打
+            # 上限、打死为止→连打上限；限时打满无参数行（框架 sub_configs 原生机制）
             "Score Mode": {
                 "type": "drop_down",
                 "options": ["奖励挡位", "自定义成绩", "限时打满", "打死为止"],
                 "sub_configs": {
-                    "奖励挡位": ["Elite Tier", "General Tier", "Boss Tier"],
-                    "自定义成绩": ["Elite Score", "General Score", "Boss Score"],
+                    "奖励挡位": ["Elite Tier", "General Tier", "Boss Tier", "Refight Cap",
+                                 "Tier Difficulty"],
+                    "自定义成绩": ["Elite Score", "General Score", "Boss Score", "Refight Cap"],
+                    "打死为止": ["Refight Cap"],
                 },
             },
+            "Refight Cap": {"min": 0, "max": 99},
+            "Tier Difficulty": {"type": "drop_down",
+                                "options": ["跟随挑战难度", "极", "难", "普", "易"]},
+            "After Round": {"type": "drop_down", "options": list(self.AFTER_ROUND_OPTIONS)},
+            "Challenge Order": {"type": "drop_down", "options": list(self.TYPE_ORDERS)},
+            "Low HP Skip": {"min": 0, "max": 100},
             "Elite Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档"]},
             "General Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
             "Boss Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
@@ -236,18 +431,35 @@ class AbyssShadowsTask(BaseBattleTask):
                            "消耗寮勋章，开启当日无法挑战道馆）；关=检测到未开启直接结束",
             "Difficulty": "开启时选择的难度（仅「开启暗域」开启且本次由本任务开启时生效；已开启的"
                           "活动难度不可更改）。易/普/难/极消耗 300/600/900/900 寮勋章",
-            "Score Mode": "成绩模式：奖励挡位=按各类型目标档位提前退出；自定义成绩=自己填目标伤害；"
-                          "限时打满=每场打到战斗倒计时结束就换下一只；打死为止=反复打同一只直到"
-                          "已击败（连发补打上限 3 场后换下一只）",
-            "Elite Tier": "精英目标奖励档位：1档≥1万、2档≥437万、3档≥1748万、4档≥3058万、"
-                          "5档≥6116万伤害（成绩按怪累计）；不打=跳过全部精英",
-            "General Tier": "副将目标奖励档位：1档≥1万、2档≥169万、3档≥841万、4档≥3361万、"
-                            "5档≥5880万、6档≥10921万伤害（成绩按怪累计）；不打=跳过全部副将",
-            "Boss Tier": "首领目标奖励档位：1档≥1万、2档≥290万、3档≥1461万、4档≥4381万、"
-                         "5档≥7301万、6档≥17521万伤害（成绩按怪累计）；不打=跳过全部首领",
+            "Score Mode": "成绩模式（决定每场打多久）：奖励挡位/自定义成绩=战斗内当前成绩达到目标就"
+                          "提前退出，每只奖励怪先打一轮，之后按「打满一轮后」回打达标；限时打满=每场"
+                          "打到战斗倒计时结束（小寮、没人抢怪时最省心）；打死为止=同怪反复打直到已"
+                          "击败，目的是帮寮清场（受「同怪连打上限」约束）",
+            "Refight Cap": "同一只怪整个活动最多打几场（0=不限）：打死为止的连打、回打达标都受此限制；"
+                           "防止个别怪总打不死时卡在一个怪上",
+            "Elite Tier": "精英目标奖励档位（档位下界按「极」难度：1档≥1万、2档≥437万、3档≥1748万、"
+                          "4档≥3058万、5档≥6116万伤害，低难度等比降低，见「档位表难度」；成绩按怪累计）；"
+                          "不打=跳过全部精英",
+            "General Tier": "副将目标奖励档位（档位下界按「极」难度：1档≥1万、2档≥169万、3档≥841万、"
+                            "4档≥3361万、5档≥5880万、6档≥10921万伤害，低难度等比降低）；不打=跳过全部副将",
+            "Boss Tier": "首领目标奖励档位（档位下界按「极」难度：1档≥1万、2档≥290万、3档≥1461万、"
+                         "4档≥4381万、5档≥7301万、6档≥17521万伤害，低难度等比降低）；不打=跳过全部首领",
+            "Tier Difficulty": "档位表难度：奖励档位的伤害下界按哪个难度的档位表算（怪物血量越低阈值"
+                               "越低：极=难×2、普≈难的 2/3、易≈难的 1/3）。默认跟随「挑战难度」；"
+                               "活动已由别人开启、或「极」血量动态调整后想精确控制时手动指定",
             "Elite Score": "自定义成绩模式：精英单怪目标伤害（万），当前成绩（按怪累计）达到即提前退出；0=不打精英",
             "General Score": "自定义成绩模式：副将单怪目标伤害（万）；0=不打副将",
             "Boss Score": "自定义成绩模式：首领单怪目标伤害（万）；0=不打首领",
+            "After Round": "每只奖励怪都打过一轮后的行为：退出=直接收工；回打达标=继续打已计入奖励但成绩"
+                           "未到目标的怪（优先打离下一档最近的，达标即换），全部达标即收工；帮打=不看"
+                           "目标，把还活着的怪轮流打到活动结束；回打达标后帮打=先回打再帮打。"
+                           "限时打满/打死为止没有成绩目标，「回打达标」等同帮打",
+            "Challenge Order": "挑战顺序：同一区域内按这个类型先后挑怪（同类型按卡位先后）。"
+                               "默认首领→副将→精英（大寮抢伤害：首领名额少、单档价值高、血量厚，先打）；"
+                               "小寮或想靠连协更快清场可改精英→副将→首领。帮打与打死为止固定按连协顺序"
+                               "精英→副将→首领",
+            "Low HP Skip": "怪物页血量低于该百分比时先不打（大寮里被别人打残的怪成绩上限低，"
+                           "把奖励名额留给血量多的怪），所有区域都没得打时再回头打这些；0=不启用",
             "Preset Enable": "预设换队：怪物页「队伍预设」面板按「队伍名」选队出战（同时替换御魂和"
                              "队伍）并锁定阵容；换队失败即结束任务",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）；留空跳过换队，按当前阵容战斗",
@@ -263,6 +475,18 @@ class AbyssShadowsTask(BaseBattleTask):
                                "Humanize Enable", "Humanize Min", "Humanize Max")
 
     # ---- 成绩目标解析 ----
+    def _tier_scale(self):
+        """奖励档位下界相对「极」难度档位表的倍率（按「档位表难度」；跟随=用「挑战难度」）。"""
+        diff = str(self.config.get("Tier Difficulty") or "跟随挑战难度")
+        if diff == "跟随挑战难度":
+            diff = str(self.config.get("Difficulty") or "极")
+        return self.TIER_SCALE.get(diff, 1.0)
+
+    def _tier_bounds(self, card_type):
+        """该类型各档伤害下界（万，升序，已按档位表难度缩放）。"""
+        scale = self._tier_scale()
+        return [max(1, round(v * scale)) for v in self.TIER_DAMAGE[card_type]]
+
     def _tier_target(self, card_type):
         """该类型单怪目标伤害（万）：挡位模式查档位下界，自定义模式读成绩配置；
         不打返回 0（限时/打死模式返回 None=不限）。"""
@@ -278,11 +502,23 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning(f"自定义成绩配置 {key} 不是数字，按 0（不打）处理")
                 return 0
         tier_key = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}[card_type]
-        tier = str(self.config.get(tier_key) or '不打')
-        if tier == '不打':
+        n = self._tier_index(card_type)
+        if not n:
+            tier = str(self.config.get(tier_key) or '不打')
+            if tier != '不打':
+                self.log_warning(f"档位配置 {tier_key}={tier!r} 无法识别，按不打处理")
             return 0
-        n = int(tier[:-1])
-        return self.TIER_DAMAGE[card_type][n - 1]
+        return self._tier_bounds(card_type)[n - 1]
+
+    def _tier_index(self, card_type):
+        """挡位配置解析成档序（1 起）；不打/非法返回 0。"""
+        tier_key = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}[card_type]
+        tier = str(self.config.get(tier_key) or '不打').strip()
+        try:
+            n = int(tier[:-1]) if tier.endswith('档') else 0
+        except ValueError:
+            n = 0
+        return n if 0 < n <= len(self.TIER_DAMAGE[card_type]) else 0
 
     # ---- 入口导航 ----
     def abyss_select_page(self):
@@ -488,12 +724,15 @@ class AbyssShadowsTask(BaseBattleTask):
                 return int(m.group(1)), int(m.group(2))
         return None
 
-    def fight_card(self, card, region_key):
+    def fight_card(self, card, key, defer_hp=False, early_exit=True):
         """对一张活卡执行完整战斗（点卡 → 怪物页 → 换队/锁 → 挑战 → 战斗 → 结算）。
 
-        返回 (status, damage 万)：status ∈ {'ok', 'dead', 'failed'}；damage=None
-        表示本场没读到结算伤害。点卡未开页先点掉可能压场的「获得奖励」弹窗再补点
-        一次，仍开不了才判死（防点击被吞/被弹窗遮蔽误判）。"""
+        key=账本键 '区名#卡位'（也是日志标签）。返回 (status, value)：status ∈
+        {'ok', 'dead', 'failed', 'deferred'}；ok 时 value=本场伤害（万，读不到 None）；
+        deferred（defer_hp=True 且怪物页血量低于「低血量延后阈值」，已关页未打）时
+        value=血量百分比。点卡未开页先点掉可能压场的「获得奖励」弹窗再补点一次，
+        仍开不了才判死（防点击被吞/被弹窗遮蔽误判）。early_exit=False 战斗内不做
+        成绩达标提前退出（帮打）。"""
         opened = False
         for attempt in range(2):
             self.click_relative(*card['click'], after_sleep=1.2)
@@ -502,28 +741,85 @@ class AbyssShadowsTask(BaseBattleTask):
                 opened = True
                 break
             if attempt == 0:
-                self.log_info(f"卡片 {region_key} 点击未开怪物页，清弹窗后补点一次")
+                self.log_info(f"卡片 {key} 点击未开怪物页，清弹窗后补点一次")
                 self._dismiss_gain_popup()
         if not opened:
-            self.log_warning(f"卡片 {region_key} 两次点击未开出怪物页（类型签未读到）→ 视为已击败跳过",
+            self.log_warning(f"卡片 {key} 两次点击未开出怪物页（类型签未读到）→ 视为已击败跳过",
                              screenshot=True)
-            self.snapshot(f"判死-{region_key}")
+            self.snapshot(f"判死-{key}")
             self._close_monster_page()
             return 'dead', None
         tag = self.ocr(match=_TYPE_TAG_RE, box=self.box_of_screen(*self.TYPE_TAG_BOX))
         reward = self._read_reward_left()
-        if reward and reward[0] == 0:
-            # 游戏侧该类型奖励次数已耗尽（用户手动打过/恢复重入）：整类标记跳过
-            self._type_exhausted.add(card['type'])
-            self.log_info(f"{region_key} 显示奖励剩余 0/{reward[1]}，{card['type']} 类型本轮不再打")
+        hp = self._read_hp()
+        rec = self._ledger.rec(key, card['type'])
+        if hp is not None:
+            rec['hp'] = hp
+        if reward:
+            self._note_reward_left(card['type'], reward)
         self.log_info(f"怪物页就位：{'/'.join(b.name for b in tag or [])} "
-                      f"奖励剩余 {reward[0] if reward else '?'}")
+                      f"奖励剩余 {reward[0] if reward else '?'} "
+                      f"血量 {f'{hp:g}%' if hp is not None else '?'}")
+        threshold = self._low_hp_threshold()
+        if defer_hp and threshold > 0 and hp is not None and hp < threshold:
+            self.log_info(f"{key} 血量 {hp:g}% 低于延后阈值 {threshold}%，先不打"
+                          "（所有区域都没得打再回头打）")
+            self._close_monster_page()
+            return 'deferred', hp
         if not self._deploy_preset_and_lock():
             self._close_monster_page()
             return 'failed', None
-        return self._fight_from_page(card, region_key)
+        return self._fight_from_page(card, key, early_exit=early_exit)
 
-    def _fight_from_page(self, card, region_key):
+    def _read_hp(self):
+        """怪物页血量百分比（0-100，条上文字「100.00%」）；读不出返回 None（按不低处理）。"""
+        for b in self.ocr(box=self.box_of_screen(*self.HP_BOX)):
+            m = _HP_PCT_RE.search(b.name)
+            if m:
+                try:
+                    return float(m.group(1))
+                except ValueError:
+                    continue
+        return None
+
+    def _note_reward_left(self, card_type, reward):
+        """用怪物页「奖励剩余 N/M」校验账本名额：N=0 该类型名额用完；与账本对不上
+        （同实例换了号/当天第二场/账本损坏）→ 该类型单怪记录作废、名额按游戏侧已用数
+        重建并回头补一轮；重建后游戏侧已用数没动说明刚才那场是空打，连续两次即停打
+        该类型（防名额对不上号时无奖励空转）。"""
+        n, m = reward
+        quota = self.QUOTA[card_type]
+        total = m if m and m > 0 else quota
+        if total != quota:
+            self.log_warning(f"游戏侧{self.TYPE_ZH[card_type]}奖励名额 {m} 与内置 {quota} 不一致，"
+                             f"按游戏侧 {m} 执行")
+        self._ledger.set_total(card_type, total)
+        if n <= 0:
+            self._close_type(card_type, f"奖励剩余 0/{m}")
+            return
+        used = self._ledger.used(card_type)
+        if n == total - used:
+            self._ghost_g.pop(card_type, None)
+            self._ghost_miss.pop(card_type, None)
+            return
+        game_used = total - n
+        self.log_warning(f"{self.TYPE_ZH[card_type]}奖励剩余 {n}/{m} 与账本不符（账本已用 {used}），"
+                         f"按游戏侧已用 {game_used} 重建该类型名额", screenshot=True)
+        if self._ghost_g.get(card_type) == game_used:
+            self._ghost_miss[card_type] = self._ghost_miss.get(card_type, 0) + 1
+        self._ghost_g[card_type] = game_used
+        self._ledger.identity_lost(card_type, game_used)
+        self._reopen = True
+        if self._ghost_miss.get(card_type, 0) >= 2:
+            self._close_type(card_type, "名额对不上号且连续空打")
+
+    def _close_type(self, card_type, why):
+        """游戏侧该类型奖励名额已用完：本轮不再为奖励打该类型（账本 used 置满）。"""
+        self._type_exhausted.add(card_type)
+        self._ledger.close_type(card_type, self.QUOTA[card_type])
+        self.log_info(f"{self.TYPE_ZH[card_type]}名额已用完（{why}），本轮不再为奖励打{self.TYPE_ZH[card_type]}")
+
+    def _fight_from_page(self, card, region_key, early_exit=True):
         """怪物页点「前往/挑战」→ 战斗 → 结算。返回 (status, damage)。"""
         # 判死是低频路径：先短等一拍再下结论，防菱形钮文字 OCR 单帧抖动把活卡误拉黑
         go = self.wait_ocr(match=_GO_RE, box=self.box_of_screen(*self.GO_BOX),
@@ -546,7 +842,7 @@ class AbyssShadowsTask(BaseBattleTask):
             if self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
                              raise_if_not_found=False, time_out=3):
                 self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
-                self._type_exhausted.add(card['type'])
+                self._close_type(card['type'], "零奖励确认弹窗")
                 self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
                 self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
                                     raise_if_not_found=False, time_out=4, after_sleep=1)
@@ -558,7 +854,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("准备页点准备未进战斗", screenshot=True)
                 return 'failed', None
         self.change_auto()
-        damage = self._battle_watch(card, region_key)
+        damage = self._battle_watch(card, region_key,
+                                    target=self._tier_target(card['type']) if early_exit else None)
         if damage is None and not self._wait_settle_click_through():
             return 'failed', None
         return 'ok', damage
@@ -572,7 +869,7 @@ class AbyssShadowsTask(BaseBattleTask):
             if self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
                              raise_if_not_found=False, time_out=1):
                 self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
-                self._type_exhausted.add(card['type'])
+                self._close_type(card['type'], "零奖励确认弹窗")
                 self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
                 self.wait_click_ocr(match=re.compile('^确定$'), box=self.box_of_screen(*self.POPUP_OK_BOX),
                                     raise_if_not_found=False, time_out=4, after_sleep=1)
@@ -600,7 +897,7 @@ class AbyssShadowsTask(BaseBattleTask):
         读不到 None。target 显式传 None=不做成绩提前退出（崩溃恢复接管场：怪物类型
         未知）。「挑战结束」在战斗中不会出现（顶栏属场景 HUD），退出后由主循环复核。
         成绩读数即游戏侧累计值，无需任务侧再叠历史账本（本怪历史账本仅用于回页后的
-        补打判定，见 _refight_needed）。"""
+        补打判定，见 _pick_refight）。"""
         if target is self._TARGET_UNSET:
             target = self._tier_target(card['type'])
         deadline = time.time() + max(60, int(self.config.get("BattleTime") or 240)) + 30
@@ -668,7 +965,6 @@ class AbyssShadowsTask(BaseBattleTask):
     # ---- 主流程 ----
     def run(self):
         self._humanize_reset()
-        self._accum = {}
         self._type_exhausted = set()
         t0 = time.time()
         try:
@@ -691,6 +987,8 @@ class AbyssShadowsTask(BaseBattleTask):
                                          screenshot=True, notify=True)
                         self._back_home_after_task()
                         return False
+                    # 本任务刚开启=新一场活动：账本从空起步（不沿用同日旧账）
+                    self._ledger_fresh = True
             return self._hunt_loop(resume)
         finally:
             self.log_summary(t0, "狭间暗域小结")
@@ -710,7 +1008,7 @@ class AbyssShadowsTask(BaseBattleTask):
         if region:
             self.log_info(f"已在狭间暗域场景 {region}，直接续打（崩溃恢复）")
             return ('scene', region)
-        if self.ocr(match=_HP_RE, box=self.box_of_screen(*self.SCENE_TITLE_BOX)):
+        if self.ocr(match=_BATTLE_BAR_RE, box=self.box_of_screen(*self.SCENE_TITLE_BOX)):
             self.log_info("检出战斗血条（崩溃恢复），接管本场")
             return ('battle', None)
         return None
@@ -724,147 +1022,399 @@ class AbyssShadowsTask(BaseBattleTask):
         return None
 
     def _hunt_loop(self, resume=None):
-        """逐区逐卡主循环。resume=('battle'|'scene', 区名) 时从所在区续起（先收完
-        接管中的战斗）。返回任务成败（收工恒 PASS：打满配额/挑战结束/全部打完
-        均按完成收 True；导航类硬失败才 False）。
+        """主流程：阶段一（每只奖励怪先打一轮）→ 阶段二（「打满一轮后」：回打达标/帮打/退出）。
 
-        配额按「只」计：每张卡有「完成态」（done），场次收口后不再重选，故配额
-        每卡至多 +1（挡位/自定义达标、限时打满一场、打死为止封顶或已击败，任一即
-        换下一只——防止未封印怪被反复重选吞掉整类配额）。"""
-        quota = {'elite': 0, 'general': 0, 'boss': 0}
-        fights = {}
-        dead_strikes = {}
-        skip_keys = set()
-        done = set()      # 场次已收口的卡：达标/限时一场/封顶/已击败，不再重选
-        finish_reason = None
-        self._accum = getattr(self, '_accum', {}) or {}
-        start_idx = 0
-        resumed_battle = False
+        区域从所在区起环形推进；resume=('battle'|'scene', 区名) 时先收完接管中的战斗。
+        进度落账本（奖励名额、逐怪场次/伤害/血量），崩溃/停止重启后续算。返回任务成败
+        （收工恒 PASS：名额打满/挑战结束/全部打完均 True；导航类硬失败才 False）。"""
+        self._ledger_load()
+        self._skip_keys = set()
+        self._dead_strikes = {}
+        self._fought_run = set()
+        self._ghost_g = {}
+        self._ghost_miss = {}
+        self._reopen = False
+        self._finish = False
+        start = None
+        collect = False
         if resume:
-            region = resume[1] or next(iter(self.BOOK_POINTS))
-            start_idx = list(self.BOOK_POINTS).index(region)
-            resumed_battle = resume[0] == 'battle'
+            start = resume[1] or next(iter(self.BOOK_POINTS))
+            collect = resume[0] == 'battle'
         try:
-            for r_idx, region in enumerate(self.BOOK_POINTS):
-                if finish_reason:
-                    break
-                if r_idx < start_idx:
-                    continue
-                if r_idx == start_idx:
-                    if resumed_battle:
-                        # 接管崩溃残留战斗：怪物类型未知，不做成绩提前退出
-                        self.log_info("收完接管中的战斗")
-                        damage = self._battle_watch({'type': 'elite'}, '恢复场', target=None)
-                        if damage is None and not self._wait_settle_click_through():
-                            self.log_warning("恢复场战斗收尾失败，交 Back_Home 兜底",
-                                             screenshot=True, notify=True)
-                            return False
-                    else:
-                        if resume is None:
-                            # 正常入口：选择页点书册进场
-                            if not self.enter_region(region, first=True):
-                                return False
-                        # 场景恢复（resume scene）：已在场内不重复进；集结照常等
-                        state = self.wait_assembly()
-                        if state == 'finish':
-                            finish_reason = '挑战结束'
-                            break
-                else:
-                    if not self.enter_region(region):
-                        return False
-                self.info_set("步骤", f"{region}（区 {r_idx + 1}/4）")
-                if not self._open_report():
+            if collect:
+                # 接管崩溃残留战斗：怪物类型未知，不做成绩提前退出
+                self.log_info("收完接管中的战斗")
+                damage = self._battle_watch({'type': 'elite'}, '恢复场', target=None)
+                if damage is None and not self._wait_settle_click_through():
+                    self.log_warning("恢复场战斗收尾失败，交 Back_Home 兜底",
+                                     screenshot=True, notify=True)
                     return False
-                while self.enabled and not finish_reason:
-                    alive, _ = self.plan_cards()
-                    alive = [c for c in alive
-                             if (region, self.CARDS.index(c)) not in skip_keys
-                             and (region, self.CARDS.index(c)) not in done]
-                    card = self._pick_card(alive, quota)
-                    if card is None:
-                        break
-                    idx = self.CARDS.index(card)
-                    key = (region, idx)
-                    status, damage = self.fight_card(card, f"{region}#{idx + 1}")
-                    if status == 'failed':
-                        return False
-                    if status == 'dead':
-                        # 点卡两连死（章漏判但页打不开）→ 拉黑防死循环；单次判死仅跳过本轮
-                        dead_strikes[key] = dead_strikes.get(key, 0) + 1
-                        if dead_strikes[key] >= 2:
-                            self.log_info(f"{region}#{idx + 1} 连续判死，拉黑跳过")
-                            self.snapshot(f"拉黑-{region}#{idx + 1}")
-                            skip_keys.add(key)
-                        continue
-                    quota[card['type']] += 1   # done 态保证每卡只到这一次（按「只」计）
-                    fights[key] = fights.get(key, 0) + 1
-                    if damage is not None:
-                        self._accum[key] = self._accum.get(key, 0) + damage
-                    self._bump('win')
-                    self.info_set("步骤", f"{region} 第 {idx + 1} 只｜精英 {quota['elite']}/6 · "
-                                          f"副将 {quota['general']}/4 · 首领 {quota['boss']}/2")
-                    self._close_monster_page()   # 结算后若落怪物页先关页，防页上叠开战报
-                    if not self._open_report():
-                        return False
-                    # 打死为止：同怪未击败再打；挡位/自定义：累计未达标且未打死可补打
-                    while self.enabled and self._refight_needed(card, key, fights):
-                        alive2, _ = self.plan_cards()
-                        if card not in alive2:
-                            self.log_info(f"{region} 该怪已击败，停止补打")
-                            break
-                        status, damage = self.fight_card(card, f"{region}#{idx + 1}")
-                        if status != 'ok':
-                            break
-                        fights[key] += 1
-                        if damage is not None:
-                            self._accum[key] = self._accum.get(key, 0) + damage
-                        self._bump('win')
-                        self._close_monster_page()
-                        if not self._open_report():
-                            return False
-                    done.add(key)   # 本卡场次收口：达标/限时一场/封顶/已击败 → 换下一只
-                    if self.ocr(match=_FINISH_RE, box=self.box_of_screen(*self.STATUS_BOX)):
-                        finish_reason = '挑战结束'
-                if finish_reason:
-                    break
-                self.log_info(f"{region} 配额内活卡已打完（精英 {quota['elite']}/副将 "
-                              f"{quota['general']}/首领 {quota['boss']}）")
-            if finish_reason:
-                self.log_info(f"{finish_reason}：收工")
+                start = self._current_region_name() or start
+                self._check_finish()
             else:
-                self.log_info("四处暗域配额内目标已打完，收工")
+                if resume is None:
+                    # 正常入口：选择页点书册进场
+                    start = next(iter(self.BOOK_POINTS))
+                    if not self.enter_region(start, first=True):
+                        return False
+                # 已在场内不重复进；集结照常等（顶栏「挑战结束」=活动已结束直接收工）
+                if self.wait_assembly() == 'finish':
+                    self._finish = True
+            regions = list(self.BOOK_POINTS)
+            i = regions.index(start) if start in regions else 0
+            self._regions = regions[i:] + regions[:i]
+            first_entered = True
+            for _ in range(3):
+                if not self._finish and not self._ledger.data.get('p1_done'):
+                    if not self._first_round(first_entered):
+                        return False
+                    first_entered = False
+                self._reopen = False
+                if not self._finish and not self._after_round():
+                    return False
+                if self._finish or not self._reopen:
+                    break
+                # 游戏侧「奖励剩余」揭示账本失真（同实例换号/当天第二场）：名额已按游戏侧
+                # 重建，回头把空出来的名额补一轮
+                self.log_info("奖励名额与账本不符，已按游戏侧余量重建，回头补一轮")
+                self._ledger.data['p1_done'] = False
+            if self._finish:
+                self.log_info("挑战结束：收工")
+            else:
+                self.log_info("狭间暗域本次目标已打完，收工")
             return True
         finally:
             self._close_report_if_open()
             self._back_home_after_task()
 
-    def _pick_card(self, alive, quota):
-        """从活卡里挑下一只：类型未打满配额、不在游戏侧已耗尽名单（奖励剩余 0）、
-        且目标>0（不打跳过）；限时/打死模式目标为 None 恒可选。"""
-        for card in alive:
-            if quota[card['type']] >= self.QUOTA[card['type']]:
-                continue
-            if card['type'] in self._type_exhausted:
-                continue
-            if self._tier_target(card['type']) == 0:
-                continue
-            return card
+    # ---- 账本 ----
+    @staticmethod
+    def _ledger_path():
+        from ok.util.config import Config
+        return os.path.join(Config.config_folder, 'abyss_ledger.json')
+
+    def _account_key(self):
+        """账本账号键=全局「角色信息」的角色名（未填=空串）。多开各实例配置目录已隔离，
+        同实例换号时靠它区分；读不到全局配置（测试桩）按空串。"""
+        try:
+            return str((self.get_global_config('角色信息') or {}).get('角色') or '').strip()
+        except (RuntimeError, AttributeError):
+            return ''
+
+    def _ledger_load(self):
+        """载入账本：只认同日同角色那一份；本任务刚开启活动=新一场，从空账本起步。"""
+        self._ledger_day = datetime.now().strftime('%Y-%m-%d')
+        self._ledger_owner = self._account_key()
+        if not self._ledger_fresh:
+            ledger, ok = _AbyssLedger.load(self._ledger_path(), self._ledger_day, self._ledger_owner)
+            if ok:
+                self._ledger = ledger
+                used = sum(ledger.used(t) for t in self.QUOTA)
+                self.log_info(f"载入今日狭间账本：奖励名额已用 {used}，"
+                              f"{'直接进入回打/帮打' if ledger.data.get('p1_done') else '继续打一轮'}")
+                return
+        self._ledger = _AbyssLedger()
+        self._ledger_fresh = False
+
+    def _ledger_save(self):
+        """账本落盘；失败只告警（本次运行继续按内存账本执行）。"""
+        try:
+            self._ledger.save(self._ledger_path(), self._ledger_day, self._ledger_owner)
+        except Exception as e:
+            self.log_warning(f"写入狭间账本失败，本次运行继续按内存账本执行: {e}")
+
+    # ---- 两阶段主循环 ----
+    def _first_round(self, first_entered):
+        """阶段一：每只奖励怪先打一轮（先把 12 个奖励名额拿到手，再谈回打/帮打）。
+        先扫一遍把血量低于「低血量延后阈值」的怪跳过，确有延后的再回头补扫一遍；
+        途中名额被按游戏侧重建时再扫一轮补空出的名额。"""
+        for attempt in range(3):
+            self._reopen = False
+            state = {'deferred': 0}
+            if not self._pass_regions(first_entered,
+                                      lambda region: self._round_visit(region, True, state)):
+                return False
+            if state['deferred'] and not self._finish:
+                self.log_info("回头补打此前因低血量延后的奖励怪")
+                if not self._pass_regions(False,
+                                          lambda region: self._round_visit(region, False, state)):
+                    return False
+            first_entered = False
+            if self._finish or not self._reopen:
+                break
+            self.log_info("奖励名额已按游戏侧重建，再扫一轮补空出的名额")
+        self._ledger.data['p1_done'] = True
+        self._ledger_save()
+        return True
+
+    def _round_visit(self, region, defer_hp, state):
+        """阶段一单区处理：按调度挑奖励怪逐只打，打到本区没有候选为止。"""
+        while self.enabled and not self._finish:
+            cands = self._pick_first_round(self._alive_cards(region), region, defer_hp)
+            if not cands:
+                return
+            card = cands[0]
+            res = self._fight_once(region, card, defer_hp=defer_hp)
+            if res is False:
+                return False
+            if res == 'deferred':
+                state['deferred'] += 1
+            elif res is None and self._kill_mode() and self._focus(region, card) is False:
+                return False
+
+    def _after_round(self):
+        """阶段二：「打满一轮后」配置——退出/回打达标/帮打/回打达标后帮打。"""
+        after = str(self.config.get("After Round") or "退出")
+        stages = []
+        if after in ("回打达标", "回打达标后帮打"):
+            # 没有成绩目标的模式（限时/打死）「回打达标」等同帮打
+            stages.append("refight" if self._tier_target('elite') is not None else "help")
+        if after in ("帮打", "回打达标后帮打") and "help" not in stages:
+            stages.append("help")
+        for stage in stages:
+            if self._finish or not self.enabled:
+                break
+            if not self._stage(stage):
+                return False
+        return True
+
+    def _stage(self, stage):
+        if stage == "refight":
+            return self._refight_stage()
+        return self._help_stage()
+
+    def _refight_stage(self):
+        """回打达标：每区按「距下一档最近」优先逐只补到目标；环形一圈（后区的战斗不会
+        让前区重新出现候选），全区无候选即止。"""
+        self.log_info("开始回打：奖励怪成绩未到目标的继续打，优先离下一档最近的")
+        state = {'fought': 0}
+
+        def visit(region):
+            while self.enabled and not self._finish:
+                cands = self._pick_refight(self._alive_cards(region), region)
+                if not cands:
+                    return
+                card = cands[0]
+                key = self._key(region, card)
+                before = _AbyssLedger.total(self._ledger.rec(key, card['type']))
+                res = self._fight_once(region, card, can_claim=False)
+                if res is False:
+                    return False
+                if res is None:
+                    state['fought'] += 1
+                    rec = self._ledger.rec(key, card['type'])
+                    rec['stall'] = 0 if _AbyssLedger.total(rec) > before else rec['stall'] + 1
+                    if rec['stall'] >= self.STALL_GIVEUP:
+                        self.log_warning(f"{key} 回打连续 {self.STALL_GIVEUP} 场没有有效伤害，放弃该怪")
+                    self._ledger_save()
+
+        ok = self._pass_regions(False, visit)
+        if state['fought']:
+            self.log_info(f"回打结束：补打 {state['fought']} 场，奖励怪均已达标/击败/放弃")
+        return ok
+
+    def _help_stage(self):
+        """帮打：不看目标，把还活着的怪按挑战顺序轮流打，环形一圈一圈直到没有能打的
+        怪或活动结束；打死为止模式下每只连打到已击败/连打上限。"""
+        self.log_info("开始帮打：还活着的怪轮流打到活动结束")
+        while self.enabled and not self._finish:
+            state = {'fought': 0}
+
+            def visit(region):
+                for card in self._pick_help(self._alive_cards(region), region):
+                    if self._finish or not self.enabled:
+                        return
+                    res = self._fight_once(region, card, early_exit=False)
+                    if res is False:
+                        return False
+                    if res is None:
+                        state['fought'] += 1
+                        if self._kill_mode() and self._focus(region, card) is False:
+                            return False
+
+            if not self._pass_regions(False, visit):
+                return False
+            if not state['fought']:
+                self.log_info("没有还能打的怪了")
+                break
+        return True
+
+    def _focus(self, region, card):
+        """打死为止：同怪连打到已击败或「同怪连打上限」（0=不限）。"""
+        key = self._key(region, card)
+        while self.enabled and not self._finish:
+            if card not in self._alive_cards(region):
+                self.log_info(f"{key} 已击败，换下一只")
+                return
+            if self._capped(key):
+                self.log_info(f"{key} 已达同怪连打上限，换下一只")
+                return
+            res = self._fight_once(region, card, early_exit=False, can_claim=False)
+            if res is False:
+                return False
+            if res == 'dead':
+                return
+
+    def _pass_regions(self, first_entered, visit):
+        """环形访问各区：进区（首区 first_entered=True 时已在场内不再切）→ 开战报 →
+        visit(region) 处理本区（返回 False=任务失败）。返回是否走完。"""
+        for i, region in enumerate(self._regions):
+            if self._finish or not self.enabled:
+                return True
+            if i > 0 or not first_entered:
+                if not self.enter_region(region):
+                    return False
+            self.info_set("步骤", f"{region}（区 {i + 1}/{len(self._regions)}）")
+            if not self._open_report():
+                return False
+            if visit(region) is False:
+                return False
+        return True
+
+    def _fight_once(self, region, card, early_exit=True, defer_hp=False, can_claim=True):
+        """打一场并记账、回战报页。返回 None=本场完成；'deferred'=低血量延后；
+        'dead'=判死跳过；False=任务失败。can_claim=这场能否占一个奖励名额。"""
+        key = self._key(region, card)
+        t = card['type']
+        status, damage = self.fight_card(card, key, defer_hp=defer_hp, early_exit=early_exit)
+        if status == 'failed':
+            return False
+        if status == 'deferred':
+            return 'deferred'
+        if status == 'dead':
+            # 点卡两连死（章漏判但页打不开）→ 拉黑防死循环；单次判死仅跳过本轮
+            self._dead_strikes[key] = self._dead_strikes.get(key, 0) + 1
+            if self._dead_strikes[key] >= 2:
+                self.log_info(f"{key} 连续判死，拉黑跳过")
+                self.snapshot(f"拉黑-{key}")
+                self._skip_keys.add(key)
+            return 'dead'
+        reward = (can_claim and key not in self._fought_run
+                  and not self._ledger.rec(key, t)['rw'] and self._type_open(t))
+        if reward:
+            self._fought_run.add(key)
+        self._ledger.fought(key, t, damage, reward=reward)
+        self._bump('win')
+        self._progress(region)
+        self._close_monster_page()   # 结算后若落怪物页先关页，防页上叠开战报
+        if not self._open_report():
+            return False
+        self._ledger_save()
+        self._check_finish()
         return None
 
-    def _refight_needed(self, card, key, fights):
-        """补打判定（fight 回到战报页后调用）：打死为止=该怪仍活就再打；挡位/自定义=
-        累计未达目标且补打未超上限且该怪仍活。限时打满=从不补打。"""
-        mode = self.config.get("Score Mode")
-        if mode == "限时打满":
-            return False
-        if fights.get(key, 0) >= self.REFIGHT_CAP:
-            return False
-        target = self._tier_target(card['type'])
-        if target is not None and self._accum.get(key, 0) >= target:
-            return False
-        if mode == "打死为止":
-            return True
-        return target is not None and self._accum.get(key, 0) < target
+    def _check_finish(self):
+        """顶栏「挑战结束」横幅复核（战斗内不会出现，战后/切区后查）。"""
+        if not self._finish and self.ocr(match=_FINISH_RE, box=self.box_of_screen(*self.STATUS_BOX)):
+            self._finish = True
+            self.log_info("顶栏出现「挑战结束」，活动已结束")
+
+    def _progress(self, region):
+        used = {t: self._ledger.used(t) for t in self.QUOTA}
+        self.info_set("步骤", f"{region}｜奖励名额 精英 {used['elite']}/6 · "
+                              f"副将 {used['general']}/4 · 首领 {used['boss']}/2")
+
+    # ---- 调度（纯逻辑：账本 + 配置 → 候选顺序）----
+    @staticmethod
+    def _key(region, card):
+        """账本键 '区名#卡位'（卡位从 1 计，同日志标签）。"""
+        return f"{region}#{card['idx'] + 1}"
+
+    def _alive_cards(self, region):
+        """战报页活卡（未盖已击败章），剔除本次运行拉黑的。"""
+        alive, _ = self.plan_cards()
+        return [c for c in alive if self._key(region, c) not in self._skip_keys]
+
+    def _kill_mode(self):
+        return self.config.get("Score Mode") == "打死为止"
+
+    def _refight_cap(self):
+        try:
+            return max(0, int(self.config.get("Refight Cap") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _low_hp_threshold(self):
+        """「低血量延后阈值」（%），0=不启用；手编配置非数字按不启用。"""
+        try:
+            return max(0, int(self.config.get("Low HP Skip") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _capped(self, key):
+        """该怪场次是否已达「同怪连打上限」（0=不限）。"""
+        cap = self._refight_cap()
+        rec = self._ledger.monsters.get(key)
+        return cap > 0 and rec is not None and rec['fights'] >= cap
+
+    def _type_open(self, card_type):
+        """该类型还有奖励名额可占：名额未满、游戏侧未耗尽、且不是「不打」。"""
+        return (self._ledger.open_slots(card_type, self.QUOTA[card_type]) > 0
+                and card_type not in self._type_exhausted
+                and self._tier_target(card_type) != 0)
+
+    def _ordered(self, cards, coop=False):
+        """排候选顺序：默认按「挑战顺序」配置的类型优先级；coop=True 固定连协顺序
+        （精英→副将→首领，帮打清场用：先击败低级怪使高级战里同名怪血量减半）。"""
+        if coop:
+            rank = {t: i for i, t in enumerate(self.COOP_ORDER)}
+        else:
+            names = str(self.config.get("Challenge Order") or self.TYPE_ORDERS[0]).split('→')
+            rank = {t: (names.index(zh) if zh in names else len(names))
+                    for t, zh in self.TYPE_ZH.items()}
+        return sorted(cards, key=lambda c: (rank[c['type']], c['idx']))
+
+    def _pick_first_round(self, alive, region, defer_hp):
+        """阶段一候选：该类型还有奖励名额、本怪本次运行未打过也未计入过名额；
+        defer_hp=True（首扫）时已知低血量的怪不选，留给补扫。"""
+        threshold = self._low_hp_threshold()
+        out = []
+        # 打死为止目的是清场：固定连协顺序（先低级后高级）
+        for card in self._ordered(alive, coop=self._kill_mode()):
+            t = card['type']
+            key = self._key(region, card)
+            rec = self._ledger.rec(key, t)
+            if not self._type_open(t) or key in self._fought_run or rec['rw']:
+                continue
+            if defer_hp and threshold > 0 and rec['hp'] is not None and rec['hp'] < threshold:
+                continue
+            out.append(card)
+        return out
+
+    def _refight_bounds(self, card_type):
+        """回打关心的成绩门槛（万，升序）：挡位=目标档位及以下各档下界；自定义=目标。"""
+        target = self._tier_target(card_type)
+        if target is None:
+            return None
+        if self.config.get("Score Mode") == "奖励挡位":
+            n = self._tier_index(card_type)
+            return self._tier_bounds(card_type)[:n] if n else None
+        return [target]
+
+    def _pick_refight(self, alive, region):
+        """回打候选：计入过奖励、仍活、成绩未到目标、未达连打上限、未因读不到伤害
+        放弃；按「距下一档（或目标）还差多少伤害」升序——先补最接近达标的怪，有限的
+        活动时间里拿到的档位数最多（档位是阶梯，活动结束时的半截进度不算数）。"""
+        out = []
+        for order, card in enumerate(self._ordered(alive)):
+            t = card['type']
+            bounds = self._refight_bounds(t)
+            key = self._key(region, card)
+            rec = self._ledger.monsters.get(key)
+            if not bounds or not rec or not rec['rw'] or self._capped(key):
+                continue
+            if rec['stall'] >= self.STALL_GIVEUP:
+                continue
+            total = _AbyssLedger.total(rec)
+            gap = next((b - total for b in bounds if b > total), None)
+            if gap is not None:
+                out.append((gap, order, card))
+        return [c for _, _, c in sorted(out, key=lambda x: (x[0], x[1]))]
+
+    def _pick_help(self, alive, region):
+        """帮打候选：还活着的怪，固定连协顺序（「不打」的类型照旧不打；达连打上限的跳过）。"""
+        return [c for c in self._ordered(alive, coop=True)
+                if self._tier_target(c['type']) != 0 and not self._capped(self._key(region, c))]
 
     def _close_report_if_open(self):
         """收尾关战报页（左上返回），失败不阻塞 Back_Home。"""

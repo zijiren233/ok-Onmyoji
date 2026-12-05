@@ -7,7 +7,9 @@
 """
 import os
 import sys
+import tempfile
 import unittest
+from datetime import date
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -30,7 +32,7 @@ except ImportError:
 _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 if OK_AVAILABLE:
-    from src.tasks.AbyssShadowsTask import AbyssShadowsTask
+    from src.tasks.AbyssShadowsTask import AbyssShadowsTask, _AbyssLedger
     from tests.test_team_hub import FakeFrame, FakePrimitives
 
 # 实测锚点（素材库帧归一化中心）
@@ -74,6 +76,14 @@ def _fake_task():
     task.config = _default_config()
     # FakeAbyss 不链 Task.__init__：任务在 __init__ 声明的实例态在此补齐
     task._type_exhausted = set()
+    task._ledger = _AbyssLedger()
+    task._fought_run = set()
+    task._reopen = False
+    task._finish = False
+    task._regions = list(task.BOOK_POINTS)
+    task._ghost_g = {}
+    task._ghost_miss = {}
+    task._ledger_save = lambda: None      # 单测不落盘（主循环用例另有计数桩）
     task._humanize_reset = lambda: None
     task.log_summary = lambda *a, **k: None
     task._back_home_after_task = lambda: task.clicks.append(('nav', 'back_home'))
@@ -219,21 +229,56 @@ class PlanAndPickTest(unittest.TestCase):
         alive, all_dead = task.plan_cards()
         self.assertEqual((len(alive), all_dead), (0, True))
 
-    def test_pick_card_quota_and_skip(self):
+    def test_first_round_pick_order_and_skips(self):
+        """阶段一候选：按「挑战顺序」排类型、同类型按卡位；名额满/不打/游戏侧耗尽/
+        已占过名额/本次运行打过的怪不选；首扫跳过已知低血量，补扫不再跳。"""
         task = _fake_task()
-        task.config["Elite Tier"] = "不打"
-        elite = task.CARDS[0]
-        boss = task.CARDS[5]
-        quota = {'elite': 6, 'general': 0, 'boss': 0}
-        self.assertIs(task._pick_card([elite, boss], quota), boss)      # 精英配额满+不打
-        quota = {'elite': 0, 'general': 4, 'boss': 2}
-        self.assertIsNone(task._pick_card([elite], quota))              # 「不打」跳过
-        task2 = _fake_task()                                            # 默认 5档：精英可选
-        quota = {'elite': 0, 'general': 0, 'boss': 0}
-        self.assertIs(task2._pick_card([elite, boss], quota), elite)    # 类型顺序精英优先
-        task3 = _fake_task()                                            # 游戏侧奖励耗尽整类跳过
-        task3._type_exhausted.add('elite')
-        self.assertIsNone(task3._pick_card([elite], quota))
+        region = '神龙暗域'
+        pick = lambda cards, defer: [c['idx'] for c in task._pick_first_round(cards, region, defer)]
+        self.assertEqual(pick(task.CARDS, True), [5, 3, 4, 0, 1, 2])      # 默认 首领→副将→精英
+        task.config["Challenge Order"] = "精英→副将→首领"
+        self.assertEqual(pick(task.CARDS, True), [0, 1, 2, 3, 4, 5])
+        task.config["Challenge Order"] = task.TYPE_ORDERS[0]
+        task.config["Score Mode"] = "打死为止"
+        self.assertEqual(pick(task.CARDS, True), [0, 1, 2, 3, 4, 5])      # 打死为止固定连协顺序
+        task.config["Score Mode"] = "奖励挡位"
+        task._ledger.slots('elite')['used'] = 6                           # 精英名额满
+        self.assertEqual(pick(task.CARDS, True), [5, 3, 4])
+        task.config["General Tier"] = "不打"
+        self.assertEqual(pick(task.CARDS, True), [5])
+        task._type_exhausted.add('boss')                                   # 游戏侧耗尽
+        self.assertEqual(pick(task.CARDS, True), [])
+        task2 = _fake_task()
+        task2._ledger.rec('神龙暗域#1', 'elite')['rw'] = True              # 已占过名额
+        task2._fought_run.add('神龙暗域#2')                                # 本次运行打过
+        task2._ledger.rec('神龙暗域#3', 'elite')['hp'] = 11.5             # 已知低血量
+        pick2 = lambda cards, defer: [c['idx'] for c in task2._pick_first_round(cards, region, defer)]
+        self.assertEqual(pick2(task2.CARDS, True), [5, 3, 4])              # 首扫：低血量延后
+        self.assertEqual(pick2(task2.CARDS, False), [5, 3, 4, 2])          # 补扫：回头打
+
+    def test_refight_pick_cheapest_gap_first(self):
+        """回打候选：只选计入过奖励、未达标、未封顶、未放弃的；距下一档最近的排前。"""
+        task = _fake_task()
+        region = '神龙暗域'
+        led = task._ledger
+        led.fought('神龙暗域#1', 'elite', 1600, reward=True)    # 距 3档(1748) 还差 148
+        led.fought('神龙暗域#2', 'elite', 300, reward=True)     # 距 2档(437) 还差 137
+        led.fought('神龙暗域#3', 'elite', 6200, reward=True)    # 已过 5档
+        led.fought('神龙暗域#4', 'general', 10, reward=False)   # 没占过奖励名额
+        pick = lambda: [c['idx'] for c in task._pick_refight(task.CARDS, region)]
+        self.assertEqual(pick(), [1, 0])
+        task.config["Refight Cap"] = 1
+        self.assertEqual(pick(), [])                            # 各只都已打过 1 场=封顶
+        task.config["Refight Cap"] = 0
+        led.monsters['神龙暗域#2']['stall'] = task.STALL_GIVEUP
+        self.assertEqual(pick(), [0])                           # 读不到伤害放弃的不回打
+
+    def test_help_pick_skips_no_fight_types_and_capped(self):
+        """帮打候选：「不打」的类型照旧不打；达连打上限的跳过。"""
+        task = _fake_task()
+        task.config.update({"Boss Tier": "不打", "Refight Cap": 1})
+        task._ledger.fought('神龙暗域#4', 'general', 10, reward=True)
+        self.assertEqual([c['idx'] for c in task._pick_help(task.CARDS, '神龙暗域')], [0, 1, 2, 4])
 
     def test_tier_target_modes(self):
         task = _fake_task()
@@ -249,16 +294,35 @@ class PlanAndPickTest(unittest.TestCase):
         task.config.update({"Score Mode": "打死为止"})
         self.assertIsNone(task._tier_target('boss'))
 
+    def test_tier_bounds_scale_by_difficulty(self):
+        """档位下界随「档位表难度」缩放：默认跟随「挑战难度」；手动指定覆盖；极=原表。"""
+        task = _fake_task()
+        task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "5档"})
+        self.assertEqual(task._tier_bounds('elite'), [1, 437, 1748, 3058, 6116])      # 默认极
+        task.config["Difficulty"] = "难"
+        # 难=极×1/2：与攻略实测「难」档位线互证（精英 2 档分界 436~630、3 档 1299~1811）
+        self.assertEqual(task._tier_bounds('elite'), [1, 218, 874, 1529, 3058])
+        self.assertEqual(task._tier_target('elite'), 3058)
+        task.config["Difficulty"] = "易"
+        self.assertEqual(task._tier_bounds('elite')[1], 74)                            # 易≈极×1/6
+        task.config.update({"Tier Difficulty": "极"})                                  # 手动指定优先
+        self.assertEqual(task._tier_target('elite'), 6116)
+        task.config["Tier Difficulty"] = "未来难度"
+        self.assertEqual(task._tier_bounds('elite')[1], 437)                           # 未知难度按极保守处理
+
     def test_config_sub_configs_declaration(self):
-        """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位、
-        自定义成绩→三成绩、限时/打死无参数行）；难度随代开开关、队伍参数随预设
-        开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
+        """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位+连打上限、
+        自定义成绩→三成绩+连打上限、打死为止→连打上限、限时打满无参数行）；难度随代开
+        开关、队伍参数随预设开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
         stub = type('StubExecutor', (), {'scene': None})()
         task = AbyssShadowsTask(stub, None)
         rule = task.config_type["Score Mode"]["sub_configs"]
-        self.assertEqual(set(rule), {"奖励挡位", "自定义成绩"})
-        self.assertEqual(set(rule["奖励挡位"]), {"Elite Tier", "General Tier", "Boss Tier"})
-        self.assertEqual(set(rule["自定义成绩"]), {"Elite Score", "General Score", "Boss Score"})
+        self.assertEqual(set(rule), {"奖励挡位", "自定义成绩", "打死为止"})
+        self.assertEqual(set(rule["奖励挡位"]),
+                         {"Elite Tier", "General Tier", "Boss Tier", "Refight Cap", "Tier Difficulty"})
+        self.assertEqual(set(rule["自定义成绩"]),
+                         {"Elite Score", "General Score", "Boss Score", "Refight Cap"})
+        self.assertEqual(rule["打死为止"], ["Refight Cap"])
         for choice, keys in rule.items():
             self.assertIn(choice, task.config_type["Score Mode"]["options"])
             for key in keys:
@@ -270,21 +334,75 @@ class PlanAndPickTest(unittest.TestCase):
                          {True: ["Team Name", "Group Name"]})
         for key in ("Team Name", "Group Name"):
             self.assertIn(key, task.default_config)
+        # 新增四个顶层配置：默认值与声明齐备
+        self.assertEqual(task.default_config["After Round"], "回打达标后帮打")
+        self.assertEqual(task.config_type["After Round"]["options"], task.AFTER_ROUND_OPTIONS)
+        self.assertEqual((task.default_config["Refight Cap"], task.default_config["Low HP Skip"]), (0, 30))
+        self.assertEqual(task.default_config["Challenge Order"], "首领→副将→精英")
+        self.assertEqual(task.default_config["Tier Difficulty"], "跟随挑战难度")
+        self.assertEqual(task.config_type["Challenge Order"]["options"], task.TYPE_ORDERS)
+        for key in ("After Round", "Refight Cap", "Challenge Order", "Low HP Skip", "Tier Difficulty"):
+            self.assertIn(key, task.config_description)
+            self.assertIn(key, task.config_type)
 
-    def test_refight_needed_by_mode(self):
-        task = _fake_task()
-        elite = task.CARDS[0]
-        key = ('神龙暗域', 0)
-        task.config["Score Mode"] = "限时打满"
-        self.assertFalse(task._refight_needed(elite, key, {key: 1}))
-        task.config["Score Mode"] = "打死为止"
-        self.assertTrue(task._refight_needed(elite, key, {key: 1}))
-        self.assertFalse(task._refight_needed(elite, key, {key: 3}))  # 补打上限
-        task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档"})
-        task._accum = {}
-        self.assertTrue(task._refight_needed(elite, key, {key: 1}))
-        task._accum[key] = 437
-        self.assertFalse(task._refight_needed(elite, key, {key: 1}))  # 已达标
+    def test_flow_chart_parses(self):
+        """流程页 DSL 必须能被 GUI 渲染器解析（写错节点类型会让「流程」页签直接报解析失败）；
+        README 渲染器逐行成块：续行以 '- ' 开头会被当成新列表项、竖线表格不支持。"""
+        from src.ui.flow_dsl import normalize
+        nodes = normalize(AbyssShadowsTask.FLOW_CHART)
+        self.assertGreaterEqual(len(nodes), 5)
+        self.assertEqual(nodes[0]['kind'], 'start')
+        for line in AbyssShadowsTask.README.splitlines():
+            self.assertFalse(line.strip().startswith('|'), 'README 不支持表格')
+            if line.startswith(' '):
+                self.assertFalse(line.lstrip().startswith(('- ', '## ')),
+                                 f'续行会被当成新块：{line!r}')
+        self.assertIn('## 成绩模式', AbyssShadowsTask.README)
+        self.assertIn('## 打满一轮后', AbyssShadowsTask.README)
+        self.assertIn('## 玩法要点（攻略结论）', AbyssShadowsTask.README)
+
+
+@_requires_ok
+class LedgerTest(unittest.TestCase):
+    """个人账本：落盘/读盘、同日同角色限定、名额与身份作废。"""
+
+    def test_round_trip_and_scope(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'abyss_ledger.json')
+            today = date(2030, 1, 1).isoformat()          # 账本键：任意固定「今日」
+            tomorrow = date(2030, 1, 2).isoformat()
+            led, ok = _AbyssLedger.load(path, today, '甲')
+            self.assertFalse(ok)                                       # 文件缺失=空账本
+            self.assertTrue(led.fought('神龙暗域#1', 'elite', 312, reward=True))
+            self.assertFalse(led.fought('神龙暗域#1', 'elite', 298, reward=True))   # 同怪不重复占名额
+            led.fought('神龙暗域#2', 'elite', 100, reward=False)
+            led.data['p1_done'] = True
+            led.save(path, today, '甲')
+            again, ok = _AbyssLedger.load(path, today, '甲')
+            self.assertTrue(ok)
+            self.assertEqual((again.used('elite'), again.open_slots('elite', 6)), (1, 5))
+            rec = again.monsters['神龙暗域#1']
+            self.assertEqual((rec['fights'], _AbyssLedger.total(rec), rec['rw']), (2, 610, True))
+            self.assertTrue(again.data['p1_done'])
+            self.assertFalse(_AbyssLedger.load(path, tomorrow, '甲')[1])    # 隔日失效
+            self.assertFalse(_AbyssLedger.load(path, today, '乙')[1])       # 换号失效
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('{bad')
+            self.assertFalse(_AbyssLedger.load(path, today, '甲')[1])       # 损坏从空起步
+
+    def test_identity_lost_and_close(self):
+        led = _AbyssLedger()
+        led.fought('神龙暗域#1', 'elite', 10, reward=True)
+        led.fought('神龙暗域#3', 'elite', 10, reward=True)
+        led.fought('神龙暗域#4', 'general', 10, reward=True)
+        led.identity_lost('elite', 3)            # 游戏侧已用 3：精英记录作废、名额重建
+        self.assertEqual(led.used('elite'), 3)
+        self.assertEqual([k for k, v in led.monsters.items() if v['type'] == 'elite'], [])
+        self.assertIn('神龙暗域#4', led.monsters)  # 其他类型记录保留
+        led.close_type('boss', 2)
+        self.assertEqual(led.open_slots('boss', 2), 0)
+        led.set_total('general', 5)               # 游戏侧名额与内置不一致以游戏侧为准
+        self.assertEqual(led.open_slots('general', 4), 4)
 
 
 @_requires_ok
@@ -482,7 +600,7 @@ class FightFlowTest(unittest.TestCase):
         status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1')
         self.assertEqual(status, 'ok')
         self.assertEqual(task._type_exhausted, {'elite'})
-        self.assertIsNone(task._pick_card([task.CARDS[0]], {'elite': 0, 'general': 0, 'boss': 0}))
+        self.assertFalse(task._type_open('elite'))
 
     def test_read_score_strips_commas(self):
         """成绩读数兜底路径剥逗号（'3,083,419' 不剥只抓到 '3' → 误判 0 万）。"""
@@ -494,23 +612,86 @@ class FightFlowTest(unittest.TestCase):
         task.texts = []
         self.assertEqual(task._read_score(), 0)
 
+    def test_read_hp(self):
+        """怪物页血量百分比（真实帧取值 100.00/81.35/11.50，文字 @(0.502,0.750)）；
+        提示行「减少50%」无小数点不匹配；读不出 None。"""
+        task = _fake_task()
+        HP = (0.502, 0.750)
+        task.texts = [(*HP, '100.00%'), (0.5026, 0.6995, '血量减少50%')]
+        self.assertEqual(task._read_hp(), 100.0)
+        task.texts = [(*HP, '81.35%')]
+        self.assertEqual(task._read_hp(), 81.35)
+        task.texts = [(*HP, '11.50%')]
+        self.assertEqual(task._read_hp(), 11.5)
+        task.texts = [(0.5026, 0.6995, '血量减少50%')]
+        self.assertIsNone(task._read_hp())
+        task.texts = []
+        self.assertIsNone(task._read_hp())
+
+    def test_fight_card_defers_low_hp(self):
+        """首扫（defer_hp）读到血量 11.5% < 阈值 30% → 关页延后不开打并记血量；
+        补扫（defer_hp=False）照常打；血量读不出按不低处理。"""
+        task = self._battle_task(mode="限时打满")
+        task.texts = [TAG, CHALLENGE_BTN, (0.502, 0.750, '11.50%')]
+
+        def on_click(kind, key):
+            if kind == 'box' and key == '挑战':
+                task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
+            elif kind == 'rel' and key == CONTINUE_CENTER:
+                task.remove_text(TIP)
+
+        task.on_click = on_click
+        self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=True),
+                         ('deferred', 11.5))
+        self.assertNotIn(('box', '挑战'), task.clicks)
+        self.assertEqual(task._ledger.rec('神龙暗域#1', 'elite')['hp'], 11.5)
+        self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=False)[0], 'ok')
+        task.texts = [TAG, CHALLENGE_BTN]
+        self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#2', defer_hp=True)[0], 'ok')
+
+    def test_reward_left_mismatch_rebuilds_slots(self):
+        """怪物页「奖励剩余」校验账本：一致不动；对不上 → 该类型记录作废、名额按游戏侧
+        重建并要求补扫；重建后游戏侧没动=空打，连续两次停打该类型。"""
+        task = self._battle_task()
+        task._ledger.fought('神龙暗域#1', 'elite', 10, reward=True)
+        task._note_reward_left('elite', (5, 6))
+        self.assertFalse(task._reopen)
+        task._note_reward_left('elite', (6, 6))            # 游戏侧一只没打（换号/当天第二场）
+        self.assertTrue(task._reopen)
+        self.assertEqual((task._ledger.used('elite'), task._ledger.monsters), (0, {}))
+        task._reopen = False
+        task._ledger.fought('神龙暗域#1', 'elite', 10, reward=True)
+        task._note_reward_left('elite', (6, 6))            # 游戏侧名额没动 → 空打一次
+        self.assertEqual(task._ghost_miss['elite'], 1)
+        task._ledger.fought('神龙暗域#2', 'elite', 10, reward=True)
+        task._note_reward_left('elite', (6, 6))            # 再空打 → 连续两次停打
+        self.assertIn('elite', task._type_exhausted)
+        self.assertEqual(task._ledger.open_slots('elite', 6), 0)
+
 
 @_requires_ok
 class LoopAndResumeTest(unittest.TestCase):
-    """主循环与可恢复：配额收口恒 PASS、挑战结束即收、接管崩溃残留战斗。"""
+    """两阶段主循环与可恢复：先打一轮恒 PASS、挑战结束即收、接管崩溃残留战斗、
+    「打满一轮后」各行为、低血量延后、连打上限、账本续算。"""
 
-    def _loop_task(self):
+    def _loop_task(self, alive=None):
+        """主循环夹具：导航/战报/落盘全部桩化；默认「打满一轮后=退出」只跑阶段一。
+        alive=callable(region) → 该区活卡列表（默认全区无活卡）。"""
         task = _fake_task()
         task.calls = []
+        task.config["After Round"] = "退出"
         task.enter_region = lambda region, first=False: task.calls.append(('enter', region)) or True
         task._open_report = lambda: task.calls.append(('report',)) or True
         task._close_report_if_open = lambda: None
         task.wait_assembly = lambda: 'ready'
+        task._ledger_load = lambda: None
+        task.saves = []
+        task._ledger_save = lambda: task.saves.append(1)
+        task._alive_cards = alive or (lambda region: [])
         return task
 
     def test_all_dead_regions_pass_without_fights(self):
         task = self._loop_task()
-        task.plan_cards = lambda: ([], True)
         self.assertTrue(task._hunt_loop())
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
                          [('enter', r) for r in task.BOOK_POINTS])
@@ -518,23 +699,28 @@ class LoopAndResumeTest(unittest.TestCase):
     def test_finish_banner_ends_immediately(self):
         task = self._loop_task()
         task.wait_assembly = lambda: 'finish'
-        task.plan_cards = lambda: self.fail('挑战结束后不应再排卡')
+        task._alive_cards = lambda region: self.fail('挑战结束后不应再排卡')
         self.assertTrue(task._hunt_loop())
         self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
 
     def test_each_card_fought_once_per_region(self):
-        """配额按「只」：同区每卡只打一场（限时一场即换下一只），不重复打同一只；
-        跨区配额封顶后整类跳过（精英 6/副将 4/首领 2）。"""
-        task = self._loop_task()
+        """先打一轮：同区每卡只打一场（限时一场即换下一只），不重复打同一只；
+        跨区名额封顶后整类跳过（精英 6/副将 4/首领 2）；每场后账本落盘。"""
+        task = self._loop_task(lambda region: list(task.CARDS))
         task.config["Score Mode"] = "限时打满"
-        task.plan_cards = lambda: (list(task.CARDS), False)
         fights = []
-        task.fight_card = lambda c, k: fights.append(k) or ('ok', 100)
+        task.fight_card = lambda c, k, **kw: fights.append(k) or ('ok', 100)
         self.assertTrue(task._hunt_loop())
         # 区1 全打 6 场；区2 再 6 场（精英 3+3=6 满、副将 2+2=4 满、首领 1+1=2 满）
         # → 区3/区4 三类全封顶，零场次
         self.assertEqual(len(fights), 12)
         self.assertEqual(len(set(fights)), len(fights))   # 无重复场次
+        self.assertEqual(len(task.saves), 13)             # 12 场各存一次 + 阶段一收口
+        led = task._ledger
+        self.assertEqual([led.used(t) for t in ('elite', 'general', 'boss')], [6, 4, 2])
+        self.assertTrue(led.data['p1_done'])
+        self.assertEqual(led.monsters['神龙暗域#1']['fights'], 1)
+        self.assertTrue(led.monsters['神龙暗域#1']['rw'])
 
     def test_enter_region_failure_fails_task(self):
         """点书册进场景失败 → 任务 False（调度记失败，不静默吞）。"""
@@ -550,11 +736,9 @@ class LoopAndResumeTest(unittest.TestCase):
 
     def test_finish_banner_after_fight_stops_loop(self):
         """战后顶栏「挑战结束」复检命中 → 立即收工，不再进下一区。"""
-        task = self._loop_task()
+        task = self._loop_task(lambda region: [task.CARDS[0]])
         task.config["Score Mode"] = "限时打满"
-        card = task.CARDS[0]
-        task.plan_cards = lambda: ([card], False)
-        task.fight_card = lambda c, k: ('ok', 100)
+        task.fight_card = lambda c, k, **kw: ('ok', 100)
         task.texts = [(0.513, 0.105, '挑战结束 00:36')]
         self.assertTrue(task._hunt_loop())
         self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
@@ -571,49 +755,43 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual(task.wait_assembly(), 'ready')
 
     def test_resume_battle_collects_then_continues(self):
-        """崩溃恢复-战斗内：先收完接管场（无成绩提前退出）再从所在区排卡。"""
+        """崩溃恢复-战斗内：先收完接管场（无成绩提前退出）再从所在区环形续打。"""
         task = self._loop_task()
-        task.config["Score Mode"] = "限时打满"
         watched = []
         task._battle_watch = lambda card, key, target=None: watched.append((card, key, target)) or 55
-        task._wait_settle_click_through = lambda: True
-        task.plan_cards = lambda: ([], True)
         self.assertTrue(task._hunt_loop(resume=('battle', '孔雀暗域')))
         self.assertEqual(watched, [({'type': 'elite'}, '恢复场', None)])
-        # 起始区（孔雀）不点书册，仅后续区切区
+        # 所在区（孔雀）不切区；其后环形 白藏主 → 黑豹 → 神龙（回到首区补未占的名额）
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', r) for r in list(task.BOOK_POINTS)[2:]])
+                         [('enter', r) for r in ('白藏主暗域', '黑豹暗域', '神龙暗域')])
 
-    def test_resume_scene_skips_first_entry(self):
-        """崩溃恢复-场景内：所在区不再点书册，后续区正常切。"""
+    def test_resume_scene_continues_cyclic(self):
+        """崩溃恢复-场景内：所在区不切区，其后环形推进回到首区前的区。"""
         task = self._loop_task()
-        task.plan_cards = lambda: ([], True)
         self.assertTrue(task._hunt_loop(resume=('scene', '白藏主暗域')))
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', '黑豹暗域')])
+                         [('enter', r) for r in ('黑豹暗域', '神龙暗域', '孔雀暗域')])
 
     def test_resume_scene_missing_region_falls_back_to_first(self):
         """崩溃恢复-区名读不出：回退首区续打（后续区正常切）。"""
         task = self._loop_task()
-        task.plan_cards = lambda: ([], True)
         self.assertTrue(task._hunt_loop(resume=('scene', None)))
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
                          [('enter', r) for r in list(task.BOOK_POINTS)[1:]])
 
     def test_dead_card_blacklisted_after_two_strikes(self):
         """同卡连续两次判死（点卡开不了页）→ 拉黑不再选，防章漏判死循环。"""
-        task = self._loop_task()
-        card = task.CARDS[0]
-        task.plan_cards = lambda: ([card], False)
+        task = self._loop_task(lambda region: [task.CARDS[0]] if f"{region}#1" not in task._skip_keys
+                               else [])
         count = {'n': 0}
 
-        def fake_fight(c, k):
+        def fake_fight(c, k, **kw):
             count['n'] += 1
             return 'dead', None
 
         task.fight_card = fake_fight
         self.assertTrue(task._hunt_loop())
-        # 拉黑按（区, 卡位）键：每区两连死后拉黑该卡，切下区重新计数 → 4 区 × 2 = 8
+        # 拉黑按 '区#卡位' 键：每区两连死后拉黑该卡，切下区重新计数 → 4 区 × 2 = 8
         self.assertEqual(count['n'], 8)
 
     def test_resume_state_detection(self):
@@ -623,9 +801,185 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual(task._resume_state(), ('battle', None))
         task.texts = [(0.5, 0.044, '神龙暗域')]
         self.assertEqual(task._resume_state(), ('scene', '神龙暗域'))
-        # 战斗 HUD 血条锚（首段伤害打出前、「当前成绩」标签未出现的崩溃窗口）
+        # 战斗 HUD 共享血池锚（首段伤害打出前、「当前成绩」标签未出现的崩溃窗口）；
+        # 裁剪 OCR 会把斜杠读成 7（真实帧 275 形态），两种写法都要认
         task.texts = [(0.5, 0.044, '59532328/67200000')]
         self.assertEqual(task._resume_state(), ('battle', None))
+        task.texts = [(0.5, 0.044, '53558917767200000')]
+        self.assertEqual(task._resume_state(), ('battle', None))
+        task.texts = [(0.5, 0.044, '集结中 02:12')]
+        self.assertIsNone(task._resume_state())
+
+    # ---- 「打满一轮后」行为 ----
+    def _refight_task(self, after):
+        """只有神龙有 3 只精英活卡；每场伤害按卡固定（e1=300/e2=100/e3=400 万）。"""
+        task = self._loop_task(lambda region: task.CARDS[:3] if region == '神龙暗域' else [])
+        task.config.update({"Score Mode": "奖励挡位", "Elite Tier": "2档",   # 目标 437 万
+                            "General Tier": "不打", "Boss Tier": "不打", "After Round": after})
+        dmg = {'神龙暗域#1': 300, '神龙暗域#2': 100, '神龙暗域#3': 400}
+        fights = []
+        task.fight_card = lambda c, k, **kw: fights.append(k) or ('ok', dmg[k])
+        return task, fights
+
+    def test_after_round_quit(self):
+        """打满一轮后=退出：阶段一打完即收工，不再加场。"""
+        task, fights = self._refight_task("退出")
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(fights, ['神龙暗域#1', '神龙暗域#2', '神龙暗域#3'])
+
+    def test_after_round_refight_cheapest_first_until_target(self):
+        """回打达标：距下一档最近的先补，达标即换；全部达标收工。"""
+        task, fights = self._refight_task("回打达标")
+        self.assertTrue(task._hunt_loop())
+        # 阶段一各一场后：e3=400（差 37）、e1=300（差 137）、e2=100（差 337）
+        self.assertEqual(fights[3:], ['神龙暗域#3', '神龙暗域#1'] + ['神龙暗域#2'] * 4)
+        led = task._ledger
+        self.assertEqual([led.total(led.monsters[k]) for k in ('神龙暗域#1', '神龙暗域#2', '神龙暗域#3')],
+                         [600, 500, 800])
+        self.assertEqual(task._pick_refight(task.CARDS[:3], '神龙暗域'), [])
+        self.assertEqual(led.used('elite'), 3)             # 回打不重复占名额
+
+    def test_after_round_refight_respects_cap(self):
+        """同怪连打上限=1：回打一场即封顶换下一只（默认 0=不限见上一例）。"""
+        task, fights = self._refight_task("回打达标")
+        task.config["Refight Cap"] = 1
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(fights, ['神龙暗域#1', '神龙暗域#2', '神龙暗域#3'])
+
+    def test_after_round_help_passes_until_nothing_left(self):
+        """帮打：不看目标，活卡轮流打到没有能打的怪为止（限时模式「回打达标」等同帮打）。"""
+        task = self._loop_task()
+        task.config.update({"Score Mode": "限时打满", "After Round": "回打达标"})
+        state = {'alive': 2}
+        card = task.CARDS[0]
+        task._alive_cards = lambda region: [card] if region == '神龙暗域' and state['alive'] else []
+        fights = []
+
+        def fake_fight(c, k, **kw):
+            fights.append(kw.get('early_exit'))
+            state['alive'] -= 1
+            return 'ok', 100
+
+        task.fight_card = fake_fight
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(fights, [True, False])     # 阶段一 1 场 + 帮打一圈 1 场，随后无活卡
+        self.assertEqual(task._ledger.monsters['神龙暗域#1']['fights'], 2)
+
+    def test_after_round_refight_then_help(self):
+        """回打达标后帮打：先补到达标，再把活怪按顺序轮流打一圈（这里打完怪就没了）。"""
+        task, fights = self._refight_task("回打达标后帮打")
+        state = {'left': 12}                   # 神龙三怪合计还能被打 12 场
+        task._alive_cards = lambda region: (task.CARDS[:min(3, state['left'])]
+                                            if region == '神龙暗域' else [])
+        dmg = {'神龙暗域#1': 300, '神龙暗域#2': 100, '神龙暗域#3': 400}
+
+        def fake_fight(c, k, **kw):
+            fights.append(k)
+            state['left'] -= 1
+            return 'ok', dmg[k]
+
+        task.fight_card = fake_fight
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(fights, ['神龙暗域#1', '神龙暗域#2', '神龙暗域#3',      # 一轮
+                                  '神龙暗域#3', '神龙暗域#1'] + ['神龙暗域#2'] * 4   # 回打
+                                 + ['神龙暗域#1', '神龙暗域#2', '神龙暗域#3'])   # 帮打一圈
+
+    # ---- 打死为止与连打上限 ----
+    def _kill_task(self, cap, lives):
+        task = self._loop_task()
+        task.config.update({"Score Mode": "打死为止", "Refight Cap": cap})
+        card = task.CARDS[0]
+        state = {'lives': lives}
+        task._alive_cards = lambda region: [card] if region == '神龙暗域' and state['lives'] else []
+
+        def fake_fight(c, k, **kw):
+            state['lives'] -= 1
+            return 'ok', 100
+
+        task.fight_card = fake_fight
+        return task
+
+    def test_kill_mode_unlimited_until_dead(self):
+        """打死为止默认不限：同怪连打到已击败（章出现）才换，名额只占一次。"""
+        task = self._kill_task(0, lives=3)
+        self.assertTrue(task._hunt_loop())
+        rec = task._ledger.monsters['神龙暗域#1']
+        self.assertEqual((rec['fights'], rec['rw'], task._ledger.used('elite')), (3, True, 1))
+
+    def test_kill_mode_cap_stops_focusing(self):
+        """连打上限=2：打满 2 场仍未击败即换下一只。"""
+        task = self._kill_task(2, lives=9)
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(task._ledger.monsters['神龙暗域#1']['fights'], 2)
+
+    # ---- 低血量延后 / 账本续算 ----
+    def test_low_hp_deferred_then_swept(self):
+        """首扫读到低血量 → 关页延后，其余照打；全区扫完再回头补扫这些怪。"""
+        task = self._loop_task(lambda region: list(task.CARDS[:3]) if region == '神龙暗域' else [])
+        task.config["Score Mode"] = "限时打满"
+        calls = []
+
+        def fake_fight(card, key, **kw):
+            calls.append((key, kw.get('defer_hp')))
+            if kw.get('defer_hp') and card['idx'] == 0:
+                task._ledger.rec(key, 'elite')['hp'] = 11.5
+                return 'deferred', 11.5
+            return 'ok', 100
+
+        task.fight_card = fake_fight
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(calls, [('神龙暗域#1', True), ('神龙暗域#2', True), ('神龙暗域#3', True),
+                                 ('神龙暗域#1', False)])
+        self.assertEqual(task._ledger.used('elite'), 3)
+
+    def test_no_sweep_when_nothing_deferred(self):
+        task = self._loop_task(lambda region: list(task.CARDS[:3]) if region == '神龙暗域' else [])
+        task.config["Score Mode"] = "限时打满"
+        task.fight_card = lambda c, k, **kw: ('ok', 100)
+        self.assertTrue(task._hunt_loop())
+        # 首扫一圈 4 区（含书册进场），无延后 → 不再补扫（有延后会再切 4 次）
+        self.assertEqual(len([c for c in task.calls if c[0] == 'enter']), 4)
+
+    def test_ledger_done_skips_first_round(self):
+        """重启续算：账本已标记一轮打完 → 直接进入「打满一轮后」阶段，不再重打一轮。"""
+        task, fights = self._refight_task("回打达标")
+        led = _AbyssLedger()
+        for key, dmg in (('神龙暗域#1', 300), ('神龙暗域#2', 100), ('神龙暗域#3', 400)):
+            led.fought(key, 'elite', dmg, reward=True)
+        led.data['p1_done'] = True
+        task._ledger_load = lambda: setattr(task, '_ledger', led)
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(fights, ['神龙暗域#3', '神龙暗域#1'] + ['神龙暗域#2'] * 4)
+
+    def test_ledger_reopen_after_game_side_mismatch(self):
+        """阶段二里怪物页「奖励剩余」与账本对不上（同实例换了号）→ 该类型名额按游戏侧
+        重建、回头补一轮；重建后的战斗重新占名额并记账。"""
+        task = self._loop_task()
+        task.config.update({"Score Mode": "限时打满", "After Round": "帮打"})
+        led = _AbyssLedger()
+        led.fought('神龙暗域#1', 'elite', 100, reward=True)
+        led.fought('神龙暗域#2', 'elite', 100, reward=True)
+        led.data['p1_done'] = True
+        task._ledger_load = lambda: setattr(task, '_ledger', led)
+        game = {'used': 0}                      # 这个号其实一只都没打过
+        task._alive_cards = lambda region: (task.CARDS[:2] if region == '神龙暗域'
+                                            and game['used'] < 2 else [])
+        fights = []
+
+        def fake_fight(card, key, **kw):
+            fights.append(key)
+            # 怪物页在开打前读到游戏侧「奖励剩余 (6-已打)/6」
+            AbyssShadowsTask._note_reward_left(task, 'elite', (6 - game['used'], 6))
+            game['used'] += 1
+            return 'ok', 100
+
+        task.fight_card = fake_fight
+        self.assertTrue(task._hunt_loop())
+        # 第一场读到 6/6（账本记已用 2）→ 重建为 0 并要求补一轮；此后两场各占一个名额
+        self.assertEqual(fights, ['神龙暗域#1', '神龙暗域#2'])
+        self.assertEqual(task._ledger.used('elite'), 2)
+        self.assertTrue(all(task._ledger.monsters[k]['rw'] for k in ('神龙暗域#1', '神龙暗域#2')))
+        self.assertTrue(task._ledger.data['p1_done'])
 
 
 if __name__ == '__main__':

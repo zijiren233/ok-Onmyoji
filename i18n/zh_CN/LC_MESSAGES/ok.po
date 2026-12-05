@@ -6,6 +6,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+msgid "After Round"
+msgstr "打满一轮后"
+
 msgid "Ap Tickets"
 msgstr "鬼王票数"
 
@@ -65,6 +68,9 @@ msgstr "放卡规则"
 
 msgid "Cat Boss"
 msgstr "猫老大"
+
+msgid "Challenge Order"
+msgstr "挑战顺序"
 
 msgid "Confirm Dialog"
 msgstr "一键完成确认弹窗"
@@ -189,6 +195,9 @@ msgstr "长休息时长(分钟)"
 msgid "Loop Minutes"
 msgstr "循环总时长(分钟)"
 
+msgid "Low HP Skip"
+msgstr "低血量延后"
+
 msgid "Match Wait"
 msgstr "匹配等待上限(秒)"
 
@@ -221,6 +230,9 @@ msgstr "突破目标等级"
 
 msgid "RealmRaid"
 msgstr "个人突破"
+
+msgid "Refight Cap"
+msgstr "同怪连打上限"
 
 msgid "Refresh Limit"
 msgstr "词条刷新次数上限"
@@ -278,6 +290,9 @@ msgstr "队伍名"
 
 msgid "Tickets"
 msgstr "结界挑战票"
+
+msgid "Tier Difficulty"
+msgstr "档位表难度"
 
 msgid "Time Limit"
 msgstr "挑战时限(分钟)"
