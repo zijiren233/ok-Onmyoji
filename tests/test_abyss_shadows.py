@@ -249,6 +249,28 @@ class PlanAndPickTest(unittest.TestCase):
         task.config.update({"Score Mode": "打死为止"})
         self.assertIsNone(task._tier_target('boss'))
 
+    def test_config_sub_configs_declaration(self):
+        """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位、
+        自定义成绩→三成绩、限时/打死无参数行）；难度随代开开关、队伍参数随预设
+        开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
+        stub = type('StubExecutor', (), {'scene': None})()
+        task = AbyssShadowsTask(stub, None)
+        rule = task.config_type["Score Mode"]["sub_configs"]
+        self.assertEqual(set(rule), {"奖励挡位", "自定义成绩"})
+        self.assertEqual(set(rule["奖励挡位"]), {"Elite Tier", "General Tier", "Boss Tier"})
+        self.assertEqual(set(rule["自定义成绩"]), {"Elite Score", "General Score", "Boss Score"})
+        for choice, keys in rule.items():
+            self.assertIn(choice, task.config_type["Score Mode"]["options"])
+            for key in keys:
+                self.assertIn(key, task.default_config)
+                self.assertIn(key, task.config_description)
+        self.assertEqual(task.config_type["Open Enable"]["sub_configs"], {True: ["Difficulty"]})
+        self.assertIn("Difficulty", task.default_config)
+        self.assertEqual(task.config_type["Preset Enable"]["sub_configs"],
+                         {True: ["Team Name", "Group Name"]})
+        for key in ("Team Name", "Group Name"):
+            self.assertIn(key, task.default_config)
+
     def test_refight_needed_by_mode(self):
         task = _fake_task()
         elite = task.CARDS[0]

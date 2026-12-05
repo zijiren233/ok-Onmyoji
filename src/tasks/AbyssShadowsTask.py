@@ -212,12 +212,24 @@ class AbyssShadowsTask(BaseBattleTask):
             "Group Name": "",
         })
         self.config_type.update({
+            # 难度只在「由本任务开启」时有意义：随代开开关显隐（配置值保留，切换不丢）
+            "Open Enable": {"sub_configs": {True: ["Difficulty"]}},
             "Difficulty": {"type": "drop_down", "options": ["易", "普", "难", "极"]},
-            "Score Mode": {"type": "drop_down",
-                           "options": ["奖励挡位", "自定义成绩", "限时打满", "打死为止"]},
+            # 成绩模式按所选值显隐参数行：奖励挡位→三档位、自定义成绩→三成绩；
+            # 限时打满/打死为止无参数行（框架 sub_configs 原生机制，Humanize/御魂同款）
+            "Score Mode": {
+                "type": "drop_down",
+                "options": ["奖励挡位", "自定义成绩", "限时打满", "打死为止"],
+                "sub_configs": {
+                    "奖励挡位": ["Elite Tier", "General Tier", "Boss Tier"],
+                    "自定义成绩": ["Elite Score", "General Score", "Boss Score"],
+                },
+            },
             "Elite Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档"]},
             "General Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
             "Boss Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
+            # 队伍参数只随预设换队开关显示（空名=不换队的口径不变）
+            "Preset Enable": {"sub_configs": {True: ["Team Name", "Group Name"]}},
         })
         self.config_description.update({
             "Open Enable": "活动未开启时是否由本任务开启：开=点「开启」并确认（需寮会长/副会长权限，"
