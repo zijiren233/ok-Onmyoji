@@ -431,19 +431,37 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task._tier_bounds('elite')[1], 874)                          # 未知难度按极保守处理
 
     def test_default_targets_and_live_hp_scale(self):
-        """默认目标档位=各怪刚好拿满 3 次随机奖励的最低一档（极·倍率 1 下 12232/11760/8762 万）；
-        战斗内按主怪血量校准出的倍率优先于配置推算——极难度的线随血量倍率浮动。"""
+        """默认目标档位=各怪拿到 2 次随机奖励的档位，即顺位寮攻略的「极」参考线（倍率 1 下
+        874/1682/2922 万）：精英/副将是有 2 次的最低一档，首领各档都有 2 次、取 3 档。三条线
+        都不超过主怪血量的一成半；3 次随机奖励的档则是半倍多到近两倍、一场接近打满。战斗内
+        按主怪血量校准出的倍率优先于配置推算——极难度的线随血量倍率浮动。"""
+        from src.tasks.AbyssShadowsTask import _hp_base
         task = _fake_task()
         T = AbyssShadowsTask
         self.assertEqual([task._tier_target(t) for t in ('elite', 'general', 'boss')],
-                         [12232, 11760, 8762])
+                         [874, 1682, 2922])
+        draws = {k: [r[2] for r in v] for k, v in T.TIER_REWARDS.items()}
         for key, tier in T.DEFAULT_TIERS.items():
-            draws = [r[2] for r in T.TIER_REWARDS[key]]
-            self.assertEqual(int(tier[:-1]), draws.index(3) + 1, key)     # 3 次的最低一档
+            self.assertEqual(draws[key][int(tier[:-1]) - 1], 2, key)         # 各拿 2 次
+        for key in ('elite', 'general'):
+            self.assertEqual(int(T.DEFAULT_TIERS[key][:-1]), draws[key].index(2) + 1)   # 2 次的最低一档
+        self.assertEqual(int(T.DEFAULT_TIERS['boss'][:-1]), 3)               # 首领：攻略参考线，非最低档
+        # 档位线占主怪血量的比例（「难」口径下线/血量，与难度无关）
+        hp = {t: _hp_base(t) / 10000 for t in T.TYPE_ZH}
+
+        def share(key, n):
+            return T.TIER_DAMAGE[key][n - 1] / hp[key]
+
+        self.assertTrue(all(share(k, int(t[:-1])) <= 0.15 for k, t in T.DEFAULT_TIERS.items()))
+        # 3 次档（精英 5/副将 5/首领 4）：精英 5 档高于主怪总血量、副将 5 档近九成——这两类
+        # 一场接近打满，10 场就超过 30 分钟挑战期
+        for key, want in zip(T.TYPE_ZH, (1.8, 0.9, 0.3)):
+            self.assertAlmostEqual(share(key, draws[key].index(3) + 1), want, places=1, msg=key)
+        self.assertEqual((T.TIER_REWARDS['boss'][2][0], T.TIER_REWARDS['boss'][0][0]), (10000, 2000))  # 3 档金币=1 档 5 倍
         task._tier_scale_live = 2.4
         self.assertEqual(task._tier_bounds('elite')[1], 1049)                 # 437×1.2
         self.assertEqual(task._tier_bounds('general')[2], 2018)               # 841×2.4
-        self.assertEqual(task._tier_target('elite'), 14678)                   # 5 档线 6116×2.4
+        self.assertEqual(task._tier_target('elite'), 1049)                    # 2 档线 437×2.4
         self.assertEqual(task._scale_label(2.4), '极·血量倍率 1.2')
         self.assertEqual([task._scale_label(s) for s in (0.33, 0.66, 1.0)], ['易', '普', '难'])
 
@@ -479,9 +497,13 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task.default_config["Challenge Order"], "首领→副将→精英")
         self.assertEqual(task.default_config["Tier Difficulty"], "跟随挑战难度")
         self.assertEqual(task.config_type["Challenge Order"]["options"], task.TYPE_ORDERS)
-        # 默认档位=各怪刚好拿满 3 次随机奖励的最低一档；下拉档数跟随档位表数据
+        # 默认档位=各怪拿到 2 次随机奖励的档位；下拉档数跟随档位表数据；README 的默认值不漂移
         self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
-                         ["5档", "5档", "4档"])
+                         ["2档", "3档", "3档"])
+        self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
+                         [task.DEFAULT_TIERS[k] for k in ('elite', 'general', 'boss')])
+        a, g, b = (task.DEFAULT_TIERS[k][:-1] for k in ('elite', 'general', 'boss'))
+        self.assertIn(f"默认精英 {a} 档、副将 {g} 档、首领 {b} 档", task.README)
         self.assertEqual(task.config_type["Elite Tier"]["options"], ["不打", "1档", "2档", "3档", "4档", "5档"])
         self.assertEqual(task.config_type["General Tier"]["options"],
                          ["不打", "1档", "2档", "3档", "4档", "5档", "6档"])
@@ -589,7 +611,7 @@ class PlanAndPickTest(unittest.TestCase):
         T = AbyssShadowsTask
         table, = T.FLOW_TABLES
         self.assertEqual(table['columns'],
-                         ['档位', '伤害·难（万）', '伤害·极（万）', '金币', '御魂', '奖励随机次数'])
+                         ['档位', '伤害·难（万）', '伤害·极（按难×2 换算）', '金币', '御魂', '奖励随机次数'])
         rows = table['rows']
         self.assertEqual([r for r in rows if len(r) == 1], [['精英'], ['副将'], ['首领']])
         data = [r for r in rows if len(r) > 1]
@@ -611,17 +633,22 @@ class PlanAndPickTest(unittest.TestCase):
                 self.assertEqual(row[2].split(' ')[0].split('–')[-1],
                                  str(bounds[n + 1] * 2) if n + 1 < len(bounds) else str(bounds[n] * 2))
                 self.assertEqual(row[3:], [str(gold), str(soul), str(draws)])
-        # 各档奖励数据与攻略图一致：随机次数按档位跳档（默认目标档=刚好拿满 3 次的最低一档）。
-        # 精英的「3」只占 5 档一格、「2」跨 2-4 档——图上该列是合并格，按列内横格线量测定准
+        # 各档奖励数据与攻略图一致：随机次数按档位跳档。精英的「3」只占 5 档一格、「2」跨 2-4 档
+        # ——图上该列是合并格，按列内横格线量测定准
         draws = {k: [r[2] for r in v] for k, v in T.TIER_REWARDS.items()}
         self.assertEqual(draws, {'elite': [1, 2, 2, 2, 3], 'general': [1, 1, 2, 2, 3, 3],
                                  'boss': [2, 2, 2, 3, 3, 3]})
         for key, tier in T.DEFAULT_TIERS.items():
-            self.assertEqual(draws[key][int(tier[:-1]) - 1], 3)
-            self.assertNotIn(3, draws[key][:int(tier[:-1]) - 1])
-        # 备注写明来源与口径（非官方、难、极的浮动、以游戏内为准），引号成对闭合
+            self.assertEqual(draws[key][int(tier[:-1]) - 1], 2)
+        # 原图是「难」口径：标题与「极」列表头点明，「极」列=换算值；备注开头就是这条警示，
+        # 并由默认档位常量生成默认目标那一句（不手抄）；引号成对闭合
+        self.assertIn('「难」难度口径', table['title'])
         note = table['note']
-        for word in ('非官方', '难', '倍率', '游戏内「奖励」页'):
+        self.assertTrue(note.startswith('本表转写自一张「难」难度的玩家攻略图（非官方数据），「极」不能直接套用'),
+                        note[:60])
+        a, g, b = (T.DEFAULT_TIERS[k][:-1] for k in ('elite', 'general', 'boss'))
+        self.assertIn(f'默认目标精英 {a} 档、副将 {g} 档、首领 {b} 档，各拿 2 次随机奖励', note)
+        for word in ('非官方', '难', '倍率', '游戏内「奖励」页', '不是原图的数据'):
             self.assertIn(word, note)
         self.assertEqual(note.count('「'), note.count('」'))
 
@@ -804,7 +831,7 @@ class HpCalibrationTest(unittest.TestCase):
         self.assertEqual(task._fight_target('elite'), (874, 2))             # 默认极：437×2
         self.assertEqual(task._fight_target('elite', early_exit=False), (None, None))   # 帮打
         self.assertEqual(task._fight_target('elite', tap=True), (1, None))              # 摸一下
-        self.assertEqual(task._fight_target('boss'), (8762, 4))             # 默认首领 4 档
+        self.assertEqual(task._fight_target('boss'), (2922, 3))             # 默认首领 3 档
         task._tier_scale_live = 1.0
         self.assertIsNone(task._hp_scale_watcher('elite', 2))               # 已校准的运行不再读血条
 
