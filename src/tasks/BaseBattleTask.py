@@ -739,10 +739,12 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
-        # 直接用 BOX tuple（self.B() 返回 Box 对象，无下标且为绝对像素，
-        # 传入 _swipe_list_to_top 的 list_box 会在自适应分支崩任务——审计必修项）
+        # 两个名字框各司其职（2026-12-05 生产实录）：OCR 一律用框架 Box 对象——ok 的
+        # ocr(box=) 只认 Box（box.y 访问），传 BOX tuple 会 'tuple' object has no
+        # attribute 'y' 崩任务；自适应滑块带（list_box）才用 BOX 归一化 tuple
         from src.feature_boxes import BOX
-        name_box = BOX['Home_Shikigami_Group_Name']
+        name_box = self.B('Home_Shikigami_Group_Name')
+        name_list_box = BOX['Home_Shikigami_Group_Name']
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
@@ -755,7 +757,7 @@ class BaseBattleTask(BaseOmjTask):
             # 文本不变判据（连续两轮）；预算 8 次防「预设特别多回不到顶漏扫」
             self._swipe_list_to_top(
                 0.59, 0.30, 0.74, scrollbar=self.SHIKIGAMI_PRESET_SCROLLBAR,
-                list_box=name_box, page_texts=page_names,
+                list_box=name_list_box, page_texts=page_names,
                 stop=lambda: next(((b) for b in (self.ocr(box=name_box) or [])
                                    if rx.search(b.name.strip())), None) is not None)
             last = None
