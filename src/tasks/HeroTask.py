@@ -71,7 +71,7 @@ class HeroTask(BuffBattleTask):
             "Hero": "选择挑战的英杰：源赖光（鬼兵演武）或藤原道长（传承试炼）",
             "Preset Enable": "预设换队：开启后首场进英杰副本详情页时在右下角「队伍预设」面板按「队伍名」"
                              "选队出战（同时替换御魂和队伍）；换队失败任务结束，不按当前阵容硬打",
-            "Team Name": "英杰副本「队伍预设」名字（开启预设换队后按此名字选队并出战，留空任务结束）",
+            "Team Name": "英杰副本「队伍预设」名字（开启预设换队后按此名字选队并出战；留空跳过换队，按当前阵容战斗）",
             "Group Name": "英杰队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
         })
         self.config_type.update({
@@ -197,13 +197,9 @@ class HeroTask(BuffBattleTask):
                 self.log_info("第二场起重新锁定阵容")
                 self.Lock_team((0.56, 0.86, 0.76, 0.99))
 
-            if self.count == 1 and self.config.get("Preset Enable"):
+            if self.count == 1 and (team_name := self._preset_swap_team()):
                 # 首场用详情页「队伍预设」面板换队出战（同时替换御魂和队伍，出战直接开战）；
-                # 识别失败按失败收尾，绝不按当前阵容硬打
-                team_name = self._preset_team_name()
-                if not team_name:
-                    self.log_warning("开启了预设换队但未填队伍名，结束英杰试炼")
-                    return False
+                # 应用失败按失败收尾，绝不按当前阵容硬打（未开开关/未填名=不换队直接打）
                 group_name = str(self.config.get("Group Name") or "").strip()
                 if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                     self.log_warning(f"英杰试炼「队伍预设」面板换队失败（找不到「{team_name}」或面板未响应），结束任务")

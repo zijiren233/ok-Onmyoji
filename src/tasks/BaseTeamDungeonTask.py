@@ -164,14 +164,14 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
     def _apply_alone_page_preset(self):
         """单人模式：进副本选层页后在页面「队伍预设」面板按预设选队出战（同时替换
         御魂和队伍），成功后面板收起、仍停留在选层页，由原挑战流程继续开战。
-        未开启预设返回 True 完全走原流程；开启后未填队伍名或面板任一步失败都返回
-        False 结束任务——绝不允许按当前阵容回落开打。"""
+        未开启预设或未填队伍名返回 True 走原流程（空名=不换队按当前阵容，爬塔先例）；
+        填了名而面板任一步失败都返回 False 结束任务——绝不允许按当前阵容回落开打。"""
         if not self.config.get("Preset Enable"):
             return True
         team_name = self._dungeon_team_name() or self._preset_team_name()
         if not team_name:
-            self.log_warning("开启了预设换队但未填写队伍名，结束任务")
-            return False
+            self.log_info("开启了预设换队但未填写队伍名，跳过换队，按当前阵容战斗")
+            return True
         group_name = str(self.config.get("Group Name") or "").strip()
         if self.switch_team_by_page_panel(
                 team_name, group_name,

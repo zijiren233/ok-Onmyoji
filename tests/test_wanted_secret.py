@@ -1,0 +1,339 @@
+"""悬赏秘闻推荐流程与换队空名语义单测。
+
+- 行解析/选行/剩余数按 214/215 真实素材实测坐标与 conf 复现（真引擎全页 OCR：
+  秘闻行 y 0.417/0.523/0.628/0.732，行内容「烽火寄情·叁(数量:2)」整行一项，
+  推荐角标在行中心上方 0.034，进度 0/6 独立一行 @(0.702,0.299)）。
+- 秘闻流程（前往验页 → 连打 ceil(剩余/数量) 场 → 战后挑战回现 → 退出）用可编程
+  桩覆盖：连打全成 / 前往失败跳卡 / 中途战败失败收尾 / 战后落点异常接受已打场次 /
+  体力门禁收场。
+- 换队空名语义（2026-12 定版）：开关关或队伍名空 = 不换队按当前阵容（B 类
+  _preset_swap_team 返回 None；A 类 _apply_preset_souls 返回 True 跳过）；
+  填了名应用失败才失败收尾。
+需 ok-script 框架环境运行（缺失时整模块跳过）：
+
+    python -m unittest discover tests
+"""
+import os
+import sys
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
+
+OK_AVAILABLE = False
+try:
+    import ok
+    OK_AVAILABLE = True
+except ImportError:
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
+    if os.path.isdir(os.path.join(fallback, "ok")):
+        sys.path.append(fallback)
+    try:
+        import ok  # noqa: F401
+        OK_AVAILABLE = True
+    except ImportError:
+        pass
+
+_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+
+if OK_AVAILABLE:
+    from src.tasks.BaseBattleTask import BaseBattleTask
+    from src.tasks.WantedQuestsTask import WantedQuestsTask
+    from tests.test_team_hub import FakeFrame, FakePrimitives
+
+
+def _rows_214_texts():
+    """214 号素材（妖狐 击败6 只 0/6）详情页 OCR 项，坐标/文本按真引擎实测。"""
+    return [
+        (0.501, 0.096, '悬賞封印'),
+        (0.611, 0.249, '悬赏目标：击败6个妖狐'),
+        (0.702, 0.299, '0/6'),
+        (0.223, 0.350, '神秘妖怪'),
+        (0.523, 0.417, '秘闻'),
+        (0.648, 0.419, '烽火寄情·叁(数量:2)'),
+        (0.862, 0.420, '前往'),
+        (0.890, 0.384, '推荐'),
+        (0.524, 0.523, '秘闻'),
+        (0.648, 0.524, '狐生百魅·壹(数量:1)'),
+        (0.861, 0.525, '前往'),
+        (0.890, 0.488, '推荐'),
+        (0.524, 0.628, '秘闻'),
+        (0.649, 0.629, '暴风之巅·捌(数量:4)'),
+        (0.861, 0.628, '前往'),
+        (0.524, 0.732, '秘闻'),
+        (0.659, 0.733, '夏之风物诗·玖(数量:3)'),
+        (0.862, 0.732, '前往'),
+        (0.505, 0.896, '下次刷新：09:34:18'),
+    ]
+
+
+@_requires_ok
+class ClusterClueRowsTest(unittest.TestCase):
+    """详情页线索行聚类：类型定行、内容同 y 挂行、推荐角标归最近行。"""
+
+    def _task(self, texts):
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.frame = FakeFrame()   # 聚类用 frame.shape 归一化坐标
+        task.texts = list(texts)
+        return task
+
+    def test_rows_from_214_material(self):
+        """214 实测项 → 4 秘闻行按 y 升序；数量/推荐解析正确，前往/推荐不入名。"""
+        task = self._task(_rows_214_texts())
+        rows, conclusive = task._parse_clue_rows()
+        self.assertTrue(conclusive)
+        self.assertEqual([r['type'] for r in rows], ['秘闻'] * 4)
+        self.assertEqual([r['name'] for r in rows],
+                         ['烽火寄情·叁(数量:2)', '狐生百魅·壹(数量:1)',
+                          '暴风之巅·捌(数量:4)', '夏之风物诗·玖(数量:3)'])
+        self.assertEqual([r['qty'] for r in rows], [2, 1, 4, 3])
+        self.assertEqual([r['recommended'] for r in rows], [True, True, False, False])
+
+    def test_pick_max_qty_among_recommended(self):
+        """选行规则（与 wanted_battle 分发同式）：推荐内取数量最大，同数量取靠上行。"""
+        task = self._task(_rows_214_texts())
+        rows, _ = task._parse_clue_rows()
+        secret = [r for r in rows if r['type'] == '秘闻' and r['recommended']
+                  and r['qty'] > 0 and r['name']]
+        pick = max(secret, key=lambda r: (r['qty'], -r['y']))
+        self.assertEqual(pick['name'], '烽火寄情·叁(数量:2)')
+
+    def test_yokai_row_without_recommend_not_selected(self):
+        """215 的妖气行（骨女(数量:3) 无推荐）：解析出来但筛选不出（妖气明确不自动）。"""
+        texts = [
+            (0.701, 0.300, '0/3'),
+            (0.523, 0.731, '妖气'),
+            (0.611, 0.734, '骨女(数量:3)'),
+            (0.862, 0.732, '前往'),
+        ]
+        task = self._task(texts)
+        rows, conclusive = task._parse_clue_rows()
+        self.assertTrue(conclusive)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['type'], '妖气')
+        self.assertEqual(rows[0]['qty'], 3)
+        self.assertFalse(rows[0]['recommended'])
+        self.assertFalse([r for r in rows if r['type'] == '秘闻' and r['recommended']])
+
+    def test_no_type_word_is_inconclusive(self):
+        """一帧连类型词都没有（页面未渲染完）→ 不可判定，5 轮后返回空。"""
+        task = self._task([(0.5, 0.5, '无关文字')])
+        rows, conclusive = task._parse_clue_rows()
+        self.assertEqual(rows, [])
+        self.assertFalse(conclusive)
+
+    def test_wanted_remaining_from_progress_and_title(self):
+        """剩余数：进度 分母−分子；进度缺读退标题「击败N个」；都缺返回 None。"""
+        task = self._task([(0.702, 0.299, '0/6')])
+        self.assertEqual(task._wanted_remaining(), 6)
+        task = self._task([(0.702, 0.299, '2/6')])
+        self.assertEqual(task._wanted_remaining(), 4)
+        task = self._task([(0.611, 0.249, '悬赏目标：击败6个妖狐')])
+        self.assertEqual(task._wanted_remaining(), 6)
+        task = self._task([])   # 协作卡标题无数量：两处都读不到不瞎猜
+        self.assertIsNone(task._wanted_remaining())
+
+
+@_requires_ok
+class SecretRecommendedBattleTest(unittest.TestCase):
+    """秘闻推荐流程：验页/连打/退出与各失败分支。"""
+
+    PICK = {'type': '秘闻', 'name': '烽火寄情·叁(数量:2)', 'qty': 2,
+            'recommended': True, 'y': 0.419, 'confidence': 0.99}
+
+    def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False):
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"BattleTime": 300, "Secret Team Name": ""}
+        task.texts = [(0.862, 0.420, '前往'), (0.872, 0.872, '挑战x3'),
+                      (0.863, 0.820, '挑战')]
+        task.trigger_count = 1
+        task._wanted_remaining = lambda: remaining
+        task.find_finish_inputs = []
+        results = list(find_finish_results)
+
+        def fake_find_finish(bt):
+            task.find_finish_inputs.append(bt)
+            return results.pop(0) if results else 1
+
+        task.Find_finish = fake_find_finish
+        task.change_auto = lambda: task.change_auto_calls.append(1)
+        task.change_auto_calls = []
+        task.click_green = lambda: task.click_green_calls.append(1)
+        task.click_green_calls = []
+        task.exit_calls = []
+        task._exit_secret_page = lambda: task.exit_calls.append(1) or True
+        task.close_page_calls = []
+        task.close_target_page = lambda: task.close_page_calls.append(1) or True
+        task.quit_calls = []
+        task._stamina_quit = lambda what: task.quit_calls.append(what)
+        task._stamina_recent = lambda: stamina
+        task.warnings = []
+        task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        # 点「前往」后副本页渲染完成：标题出现
+        def on_click(kind, key):
+            if key == '前往' and '烽火寄情' not in [t[2] for t in task.texts]:
+                task.texts.append((0.497, 0.110, '烽火寄情'))
+        task.on_click = on_click
+        return task
+
+    def test_full_runs_three_fights(self):
+        """剩余 6 只 × 数量 2 → 3 场全打：3 次挑战点击、首场 change_auto、收尾退出。"""
+        task = self._task()
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '前往')), 1)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 3)
+        self.assertEqual(len(task.find_finish_inputs), 3)
+        self.assertEqual(task.change_auto_calls, [1])      # 任务首场才检测自动
+        self.assertEqual(len(task.click_green_calls), 2)   # 后续场点绿标
+        self.assertEqual(task.trigger_count, 4)
+        self.assertEqual(len(task.exit_calls), 1)
+
+    def test_go_click_never_enters_returns_none(self):
+        """3 次「前往」都不见副本标题 → 关详情跳卡（None），不再有挑战点击。"""
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"BattleTime": 300}
+        task.texts = [(0.862, 0.420, '前往')]   # on_click 缺省：标题永不出现
+        task.trigger_count = 1
+        task._wanted_remaining = lambda: 6
+        task.Find_finish = lambda bt: 1
+        task.change_auto = lambda: None
+        task.close_page_calls = []
+        task.close_target_page = lambda: task.close_page_calls.append(1) or True
+        task.warnings = []
+        task.log_warning = lambda msg, **kw: task.warnings.append(msg)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIsNone(res)
+        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '前往')), 3)
+        self.assertEqual(len(task.close_page_calls), 1)
+        self.assertNotIn(('box', '挑战'), task.clicks)
+
+    def test_battle_fail_fails_task_without_exit(self):
+        """中途战败（Find_finish=2）→ False 任务失败收尾，不走退出路径。"""
+        task = self._task(find_finish_results=(1, 2))
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, False)
+        self.assertEqual(len(task.find_finish_inputs), 2)
+        self.assertEqual(task.exit_calls, [])
+
+    def test_page_lost_after_battle_accepts_partial(self):
+        """战后「挑战」不再回现（落点异常）→ 接受已打场次（1 场）正常退出。"""
+        task = self._task()
+        original_on_click = task.on_click
+
+        def on_click(kind, key):
+            original_on_click(kind, key)
+            if key == '挑战':
+                # 战后未回副本页：挑战与 x3 都消失
+                task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
+
+        task.on_click = on_click
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertEqual(len(task.find_finish_inputs), 1)
+        self.assertEqual(len(task.exit_calls), 1)
+        self.assertTrue(any('剩余场次取消' in w for w in task.warnings))
+
+    def test_stamina_gate_quits_before_first_fight(self):
+        """体力门禁触发：0 场开打，退副本页后返回 'stamina' 交外层收工。"""
+        task = self._task(stamina=True)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertEqual(res, 'stamina')
+        self.assertNotIn(('box', '挑战'), task.clicks)
+        self.assertEqual(task.quit_calls, ['悬赏秘闻推荐'])
+        self.assertEqual(len(task.exit_calls), 1)
+
+    def test_unreadable_remaining_skips_card(self):
+        """剩余数读不到（协作卡等）：不瞎算场次，关详情跳卡。"""
+        task = self._task(remaining=None)
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIsNone(res)
+        self.assertEqual(len(task.close_page_calls), 1)
+        self.assertNotIn(('box', '挑战'), task.clicks)
+
+
+@_requires_ok
+class EmptyNameSkipSemanticsTest(unittest.TestCase):
+    """换队空名语义（2026-12 定版）：开关关/队伍名空 = 不换队；填名失败才失败。"""
+
+    def _task(self, preset_enable, team_name=""):
+        class FakeBattle(FakePrimitives, BaseBattleTask):
+            frame = None
+
+        task = FakeBattle()
+        task.config = {"Preset Enable": preset_enable, "Team Name": team_name}
+        return task
+
+    def test_preset_swap_team_resolution(self):
+        """B 类名称决策单源：关=None；开+空=None；开+名=名字。"""
+        self.assertIsNone(self._task(False, "魂土队")._preset_swap_team())
+        self.assertIsNone(self._task(True, "")._preset_swap_team())
+        self.assertIsNone(self._task(True, "   ")._preset_swap_team())
+        self.assertEqual(self._task(True, "魂土队")._preset_swap_team(), "魂土队")
+
+    def test_apply_preset_souls_empty_name_skips(self):
+        """A 类空名：info 跳过返回 True，不进式神录（不换队按当前御魂战斗）。"""
+        task = self._task(True, "")
+        task.soul_calls = []
+        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
+        self.assertTrue(task._apply_preset_souls())
+        self.assertEqual(task.soul_calls, [])
+
+    def test_apply_preset_souls_fail_after_named(self):
+        """A 类填名应用失败：返回 False，调用方按失败收尾（失败即败口径不变）。"""
+        task = self._task(True, "魂土队")
+        task._shikigami_apply_souls = lambda name: False
+        self.assertFalse(task._apply_preset_souls())
+        task2 = self._task(True, "魂土队")
+        task2._shikigami_apply_souls = lambda name: True
+        self.assertTrue(task2._apply_preset_souls())
+
+    def test_wanted_run_secret_souls_fail_ends_task(self):
+        """悬赏 run()：秘闻队伍名填了但套御魂失败 → 任务失败，不进列表页。"""
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"Secret Team Name": "秘闻队", "Preset Enable": False}
+        task._humanize_reset = lambda: None
+        task.in_home_and_back = lambda: None
+        task.soul_calls = []
+        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or False
+        task.wanted_calls = []
+        task.wanted_page = lambda: task.wanted_calls.append(1) or True
+        task.wanted_battle = lambda: True
+        task.log_summary = lambda *a, **k: None
+        self.assertFalse(task.run())
+        self.assertEqual(task.soul_calls, ['秘闻队'])
+        self.assertEqual(task.wanted_calls, [])   # 失败即败：不进悬赏流程
+
+    def test_wanted_run_empty_secret_team_skips_souls(self):
+        """悬赏 run()：秘闻队伍名留空 → 不进式神录，正常继续。"""
+        class FakeWanted(FakePrimitives, WantedQuestsTask):
+            frame = None
+
+        task = FakeWanted()
+        task.config = {"Secret Team Name": "", "Preset Enable": False}
+        task._humanize_reset = lambda: None
+        task.in_home_and_back = lambda: None
+        task.soul_calls = []
+        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
+        task.wanted_page = lambda: True
+        task.wanted_battle = lambda: True
+        task.log_summary = lambda *a, **k: None
+        self.assertTrue(task.run())
+        self.assertEqual(task.soul_calls, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

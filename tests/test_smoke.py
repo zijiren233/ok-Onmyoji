@@ -290,9 +290,13 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                      "switch_task_preset", "SwitchSoul_by_name", "switch_preset_team"):
             self.assertFalse(hasattr(t, gone), f"{gone} 应已删除")
 
-        # 开关关闭或未填队伍名时不动作
+        # 空名=不换队跳过（2026-12 定版，爬塔先例推广）；开关关闭返回 False 是
+        # 调用方先判开关的历史口径（现有调用点都在开关门禁内）
         t.config = {"Preset Enable": True, "Team Name": ""}
-        self.assertFalse(t._apply_preset_souls())
+        t.soul_calls = []
+        t._shikigami_apply_souls = lambda name: t.soul_calls.append(name) or True
+        self.assertTrue(t._apply_preset_souls())   # 空名跳过：不进式神录
+        self.assertEqual(t.soul_calls, [])
         t.config["Preset Enable"] = False
         t.config["Team Name"] = "一阵"
         self.assertFalse(t._apply_preset_souls())

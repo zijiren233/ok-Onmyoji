@@ -489,7 +489,7 @@ class VerifyLoopConfig(VerifyMixin, BaseOmjTask):
             problems.append("票数门槛 / 循环总时长 不是整数")
         if c.get('Preset Enable'):
             if not str(c.get('Team Name') or '').strip():
-                problems.append("开启了突破页预设换队但未填队伍名（留空会在突破阶段直接失败）")
+                notes.append("预设换队已开启但未填队伍名：突破页不换队，用当前锁定阵容")
         else:
             notes.append("预设换队未开启：突破页不换队，用当前锁定阵容（探索困28用游戏内自动轮换）")
         rest_window = str(c.get('Rest Window') or '').strip()

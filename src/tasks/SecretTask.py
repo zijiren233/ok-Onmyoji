@@ -59,7 +59,7 @@ class SecretTask(BaseBattleTask):
         try:
             self.in_home_and_back()
             # 秘闻没有页面「队伍预设」面板，准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
-            # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂进入竞速
+            # 套用失败按失败收尾，不拿错误御魂进入竞速（未填队伍名=不套直接打）
             if self.config.get("Preset Enable") and not self._apply_preset_souls():
                 self.log_warning("预设御魂应用失败，结束秘闻竞速")
                 return False

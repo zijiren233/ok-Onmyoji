@@ -134,7 +134,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
         self.in_home_and_back()
         self.count = 1
         # 妖气组队没有页面「队伍预设」面板，协战准备界面的预设也不会替换御魂：进战斗前先在式神录套御魂；
-        # 套用失败（含未填队伍名）按失败收尾，不拿错误御魂带队友开打
+        # 套用失败按失败收尾，不拿错误御魂带队友开打（未填队伍名=不套直接打）
         if self.config.get("Preset Enable") and not self._apply_preset_souls():
             self.log_warning("预设御魂应用失败，结束妖气组队")
             return False

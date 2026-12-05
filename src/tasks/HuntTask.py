@@ -59,7 +59,7 @@ class HuntTask(BaseBattleTask):
         self.config_description.update({
             "Preset Enable": "预设换队：在狩猎战详情页底部「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍，"
                              "可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打",
-            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
         })
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
@@ -145,13 +145,9 @@ class HuntTask(BaseBattleTask):
                          raise_if_not_found=False, time_out=2):
             self.log_info("今日狩猎战已挑战，无需再打")
             return True
-        if self.config.get("Preset Enable"):
+        if team_name := self._preset_swap_team():
             # 详情页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；
-            # 识别失败或未填队伍名按失败收尾，绝不按当前阵容硬打
-            team_name = self._preset_team_name()
-            if not team_name:
-                self.log_warning("开启了预设换队但未填队伍名，结束狩猎战")
-                return False
+            # 应用失败按失败收尾，绝不按当前阵容硬打（未开开关/未填名=不换队直接打）
             group_name = str(self.config.get("Group Name") or "").strip()
             if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                 self.log_warning("狩猎战「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")

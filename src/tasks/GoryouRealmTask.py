@@ -133,12 +133,9 @@ class GoryouRealmTask(BuffBattleTask):
         self.count = 1
         # 首场预设换队：开启预设且填了队伍名时，先在「队伍预设」面板选队出战——出战同时
         # 替换御魂和队伍，确认后直接进战斗（替代点「挑战」）；任一步失败都结束任务，
-        # 不允许按当前阵容回落开打。未开启预设走原锁定 + 「挑战」流程。
+        # 不允许按当前阵容回落开打。未开启预设或未填名走原锁定 + 「挑战」流程（空名=不换队）。
         first_by_panel = False
-        if self.config.get("Preset Enable"):
-            if not self._preset_team_name():
-                self.log_warning("开启了预设换队但未填队伍名，结束任务")
-                return False
+        if self._preset_swap_team():   # 填了队伍名才走面板（None=不换队直接锁阵开打）
             if not self._switch_preset_team():
                 self.log_warning("御灵页「队伍预设」换队失败，结束任务")
                 return False

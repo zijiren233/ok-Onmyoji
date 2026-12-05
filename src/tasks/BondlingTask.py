@@ -24,7 +24,7 @@ class BondlingTask(BaseBattleTask):
   失败点「放弃」立即重刷同一只拿挑战奖励；「再次结契」仅在连续使用式盘开启时点击（最多 10 次）。
 - 两层无盘子防护：挑战前检查购买开关与加号按钮；战斗中检测到无盘子卡在选盘界面会自动退出。
 - 开启预设换队：进结契页后在底栏「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），
-  未填队伍名或换队失败直接结束结契，不按当前阵容硬打；只刷探查模式不使用预设。
+  换队失败直接结束结契，不按当前阵容硬打（未填队伍名=不换队直接打）；只刷探查模式不使用预设。
 - 最后一只结契成功后游戏自动返回场景地图，由界面检查自然接管。"""
     FLOW_CHART = [
         ("start", "启动：战斗-契灵之境"),
@@ -62,7 +62,7 @@ class BondlingTask(BaseBattleTask):
          "式盘点右上角圆圈+复核选中（不足先买，买不到/选不中失败收尾）/ 强制开自动结契 / 连续使用式盘按开关选择（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
         ("dec", "开启预设换队?", [
             ("是", [
-                ("step", "底栏「队伍预设」面板按队伍名选队出战", "同时替换御魂和队伍；未填队伍名或换队失败 → return False"),
+                ("step", "底栏「队伍预设」面板按队伍名选队出战", "同时替换御魂和队伍；换队失败 → return False（未填队伍名=按当前阵容直接挑战）"),
             ]),
             ("否", [
                 ("note", "按当前锁定阵容直接挑战"),
@@ -243,7 +243,7 @@ class BondlingTask(BaseBattleTask):
                              "（同时替换御魂和队伍）；换队失败直接结束结契，不按当前阵容硬打。"
                              "只刷探查模式不使用预设",
             "Group Name": "结契页队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
-            "Team Name": "结契页队伍预设名字（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Team Name": "结契页队伍预设名字（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
             "Spell Link": "术印联结目标（35% 概率 UP）：不切换=保持游戏当前选择；"
                           "选具体角色时首进结契页自动切换，已选则不重复点击以防取消",
             "Summary Notify": "任务结束时推送运行小结通知（战绩/用时/休息等）",
@@ -531,14 +531,11 @@ class BondlingTask(BaseBattleTask):
             if not self._apply_catch_settings():
                 return False
             self._apply_spell_link()
-            team_name = str(self.config.get("Team Name") or "").strip()
             group_name = str(self.config.get("Group Name") or "").strip()
-            team_key = (group_name, team_name)
-            if self.config.get("Preset Enable"):
-                # 结契页「队伍预设」出战会同时替换御魂和队伍；应用失败按失败收尾，不允许按当前阵容硬打
-                if not team_name:
-                    self.log_warning("开启了预设换队但未填队伍名，结束结契")
-                    return False
+            if team_name := self._preset_swap_team():
+                # 结契页「队伍预设」出战会同时替换御魂和队伍；应用失败按失败收尾，
+                # 不允许按当前阵容硬打（未开开关/未填名=不换队直接打）
+                team_key = (group_name, team_name)
                 if self._bondling_team_ready != team_key:
                     if not self._switch_bondling_preset(team_name, group_name=group_name):
                         self.log_warning(f"结契页「队伍预设」换队失败（找不到「{team_name}」或面板未响应），结束结契")

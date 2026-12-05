@@ -140,6 +140,14 @@ class BaseBattleTask(BaseOmjTask):
         name = str(self.config.get("Team Name") or "").strip()
         return name or None
 
+    def _preset_swap_team(self):
+        """B 类页面「队伍预设」面板换队的队伍名决策（全任务单源）：开关未开启或未填
+        「队伍名」返回 None——不换队按当前阵容战斗（空名=明确不换队，爬塔先例）；
+        填了名返回名字，应用失败由调用方按失败收尾（失败即败口径不变）。"""
+        if not self.config.get("Preset Enable"):
+            return None
+        return self._preset_team_name()
+
     # ---- 预设应用的两条路径 ----
     # 1) 页面级「队伍预设」面板（突破/结契/地域鬼王/御灵/英杰/觉醒/御魂等）：出战同时
     #    替换御魂和队伍，识别失败应当失败收尾，不允许回落到战斗内再换。
@@ -324,16 +332,17 @@ class BaseBattleTask(BaseOmjTask):
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
 
-        team_name=None 读取「队伍名」配置；显式传入空串表示该阶段未配置队伍名，告警按失败处理。
-        返回 False 表示未开启、未填名或应用失败；开启预设的调用方必须按失败收尾，
-        绝不允许拿错误御魂继续战斗（统一失败即败口径，与 B 类面板换队一致）。
+        team_name=None 读取「队伍名」配置。返回 False 表示填了名但应用失败，调用方必须
+        按失败收尾；开关未开启返回 False 是历史口径（现有调用方都先判开关再调用），
+        未填名返回 True（空名=明确不换队，按当前御魂战斗，爬塔先例）——绝不允许的
+        只是「填了名应用失败还拿错误御魂继续战斗」。
         """
         if not self.config.get("Preset Enable"):
             return False
         name = self._preset_team_name() if team_name is None else str(team_name or "").strip()
         if not name:
-            self.log_warning("开启了预设换队但未填队伍名，按失败处理")
-            return False
+            self.log_info("开启了预设换队但未填队伍名，跳过御魂应用，按当前配置战斗")
+            return True
         return self._shikigami_apply_souls(name)
 
     def _warn_preset_panel_pending(self, page_name):

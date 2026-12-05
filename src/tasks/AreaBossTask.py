@@ -22,7 +22,7 @@ class AreaBossTask(BaseBattleTask):
             ("step", "轮换点鬼王行：第 N 场 = (N-1)%3+1 行", "三只鬼王轮换，越界取模"),
             ("dec", "首场且开启「预设换队」?", [
                 ("是", [
-                    ("step", "右侧「队伍预设」面板换队出战", "按「分组名」（可选）与「队伍名」选卡+「出战」并点确认弹窗；未填队伍名或换队失败直接结束"),
+                    ("step", "右侧「队伍预设」面板换队出战", "按「分组名」（可选）与「队伍名」选卡+「出战」并点确认弹窗；换队失败直接结束（未填队伍名=不换队直接打）"),
                     ("step", "面板收起后若仍见「挑战」则锁定并点击开战", "若「出战」已直接进战斗则直接衔接战斗检测"),
                 ]),
                 ("否", [
@@ -62,7 +62,7 @@ class AreaBossTask(BaseBattleTask):
         self.config_description.update({
             "Area Boss": "要挑战的鬼王筛选页签：悬赏/热门/最新/征服/收藏；页内三只鬼王按 1→2→3 轮换挑战",
             "Preset Enable": "预设换队：开启后首场选定鬼王时在右侧「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍）；换队失败直接结束任务，不按当前阵容硬打",
-            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
         })
         self.config_type.update({
@@ -157,13 +157,9 @@ class AreaBossTask(BaseBattleTask):
             self.sleep(1)
             self.click_rect_random(group_rows[(self.trigger_count - 1) % 3 + 1])  # 三只鬼王轮换，越界取模
 
-            if self.count == 1 and self.config.get("Preset Enable"):
+            if self.count == 1 and (team_name := self._preset_swap_team()):
                 # 首场在鬼王详情页右侧「队伍预设」面板换队出战（同时替换御魂和队伍）；
-                # 识别失败或未填队伍名按失败收尾，绝不按当前阵容硬打
-                team_name = self._preset_team_name()
-                if not team_name:
-                    self.log_warning("开启了预设换队但未填队伍名，结束地域鬼王")
-                    return False
+                # 应用失败按失败收尾，绝不按当前阵容硬打（未开开关/未填名=不换队直接打）
                 group_name = str(self.config.get("Group Name") or "").strip()
                 if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                     self.log_warning(f"地域鬼王「队伍预设」面板换队失败（找不到「{team_name}」或面板未响应），结束任务")

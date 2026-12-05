@@ -31,19 +31,22 @@ class WantedQuestsTask(BaseBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
 自动完成悬赏封印：进「悬赏封印」列表后逐张点卡片，在目标详情里找「式神碎片」类
-线索行点「前往」打完对应碎片副本；结束后把进度已满的可领取奖励一并领取。
-协作任务（卡面有「好友击败/自己击败」进度文案＝已开始）照常代打自己击败部分；
-还没开始邀请好友的协作不代打，检测到时推送提示请手动处理。
+线索行点「前往」打完对应碎片副本；神秘妖怪类卡片认「秘闻」行带推荐角标的，按
+「数量」算好场次连打秘闻副本（如剩余 6 只、数量 2 → 打 3 场）；结束后把进度已满
+的可领取奖励一并领取。协作任务（卡面有「好友击败/自己击败」进度文案＝已开始）
+照常代打自己击败部分；还没开始邀请好友的协作不代打，检测到时推送提示请手动处理。
 ## 要点
 - 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
 - 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
 - 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
-- 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍）；失败直接结束，不拿当前阵容硬打。
+- 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数，战后回同页可直接连打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
+- 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），留空队伍名则跳过换队；换队失败直接结束，不拿当前阵容硬打。
+- 秘闻队伍名（可选）：打秘闻推荐前在式神录按队伍名套对应御魂（只套御魂不换式神），留空跳过；应用失败直接结束任务。
 - 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
 - 战斗失败/超时直接结束任务；打完回主页收尾。"""
     FLOW_CHART = [
         ("start", "启动：日常-悬赏封印"),
-        ("step", "回主页 → 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
+        ("step", "回主页 →（填了秘闻队伍名：式神录套秘闻御魂，失败 → 结束任务）→ 点「悬赏封印」入口（双模板兜底）→ OCR 标题验证列表页"),
         ("loop", "逐张悬赏卡（每屏 4 张，处理完按右缘「»」箭头翻页继续）", [
             ("step", "先收「领取」圆标已亮的可领奖励"),
             ("dec", "协作未开始（勾协模板命中且无进度文案）?", [
@@ -53,12 +56,17 @@ class WantedQuestsTask(BaseBattleTask):
                         ("否（已封印等）", [("note", "跳过该张")]),
                         ("是", [
                             ("dec", "线索行里有「式神碎片」类?", [
-                                ("否", [("step", "关闭详情，跳过（探索/妖气/秘闻类不自动）")]),
                                 ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
+                                ("否", [
+                                    ("dec", "秘闻行带推荐角标（按数量取最大）?", [
+                                        ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本连打 → 退回列表")]),
+                                        ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动）")]),
+                                    ]),
+                                ]),
                             ]),
                         ]),
                     ]),
-                    ("step", "预设换队（可选）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
+                    ("step", "预设换队（可选，碎片副本页面板）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
                     ("step", "等结算", "失败/超时 → return False"),
                     ("step", "返回主页 → 重进悬赏继续下一张"),
                 ]),
@@ -79,12 +87,17 @@ class WantedQuestsTask(BaseBattleTask):
             "Preset Enable": False,
             "Team Name": "",
             "Group Name": "",
+            "Secret Team Name": "",
         })
         self.config_description.update({
             "Preset Enable": "预设换队：每场开打前在碎片副本页底部「队伍预设」面板按「队伍名」选队出战"
                              "（同时替换御魂和队伍，可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打",
-            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战，留空任务结束）",
+            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战；"
+                         "留空跳过换队，按当前阵容战斗）",
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
+            "Secret Team Name": "秘闻队伍名（可选）：打「秘闻推荐」悬赏（神秘妖怪类线索行带推荐角标）前，"
+                                "在式神录按此队伍名应用对应御魂配置（只套御魂不换出战式神，自动跨分组搜索）；"
+                                "留空不换队按当前阵容打，应用失败直接结束任务",
         })
 
     def run(self):
@@ -92,6 +105,13 @@ class WantedQuestsTask(BaseBattleTask):
         t0 = time.time()
         try:
             self.in_home_and_back()
+            # 秘闻队伍御魂在任务开始应用一次（跨场保留；SecretTask 同款时机）。
+            # 只套御魂不换出战式神（秘闻副本页没有「队伍预设」面板）；配置自门控：
+            # 留空=不换队按当前阵容打，填了名应用失败按失败收尾（失败即败口径）
+            secret_team = str(self.config.get("Secret Team Name") or "").strip()
+            if secret_team and not self._shikigami_apply_souls(secret_team):
+                self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
+                return False
             if not self.wanted_page():
                 self.log_warning("找不到悬赏封印页面")
                 return False
@@ -140,29 +160,187 @@ class WantedQuestsTask(BaseBattleTask):
     # 21:42 实机——开卡判据与关闭判据都要带它）
     _DETAIL_TITLE_RE = re.compile('悬赏目标|自己击败|好友击败')
 
-    def _shard_row_center(self):
-        """目标详情页找「式神碎片」类型行，返回 (行 y 中心或 None, 结论是否可判定)。
-        类型列 (0.49,0.36,0.62,0.79) 单帧 OCR 一次读出全部行标签（各标签
-        独立成行无合并，~0.3s，替代旧逐行 4×0.6s 轮询）；读到其它线索类型词
-        （探索/秘闻等）即证明页面渲染完成——此时无「式神碎片」是确定结论，
-        立即返回不再空转重试（21:38 实机无碎片卡曾空转 7 秒）。一个词都没读到
-        （页面未渲染完/窗口被遮挡抓帧异常）才隔 0.8s 重读，类型列两轮后换整片
-        线索区 (0.46,0.34,0.80,0.82) 兜底。命中行返回标签自身 y 中心（前往按钮
-        与标签同行，按标签 y 定位更稳）；threshold 放低仅作保险，文本精确兜误匹配。"""
-        column = self.box_of_screen(0.49, 0.36, 0.62, 0.79)
-        wide = self.box_of_screen(0.46, 0.34, 0.80, 0.82)
+    # 线索行类型词全表（类型列各标签独立成行无合并）：碎片行走章节副本，
+    # 秘闻行认推荐角标，妖气/探索/勾玉不自动
+    _ROW_TYPE_RE = re.compile(r'^(?:式神碎片|秘闻|妖气|探索|勾玉)$')
+    _QTY_RE = re.compile(r'数量[:：](\d+)')
+    # 秘闻行内容如「烽火寄情·叁(数量:2)」：副本名 = 分隔符前缀，用于前往后的
+    # 副本页标题核对（214-217 实测标题与行名前缀一致，conf≥0.999）
+    _LAYER_SEP_RE = re.compile(r'[·.．•]')
+
+    def _parse_clue_rows(self):
+        """目标详情页线索行单帧解析（214/215 真实引擎实测，各项 conf≥0.988）：宽区
+        (0.46,0.34,0.93,0.82) 一帧读出全部行——类型标签中心 x≈0.523（行 y
+        0.417/0.523/0.628/0.732，行距 0.105）、行内容与标签同 y、推荐角标中心
+        (0.89, 行中心−0.034)、前往按钮 x≈0.861（右界 0.93 必须罩住角标，旧碎片
+        口径的 0.80 会把它裁出框外）。返回 (rows, conclusive)，rows 每行
+        {type, name, qty, recommended, y, confidence} 按 y 升序；conclusive=
+        读到任一类型词（页面渲染完成的证明，此时解析不出行是确定结论——21:38
+        实机无碎片卡曾空转 7 秒的教训）。一帧无类型词（页面未渲染完/窗口被遮挡
+        抓帧异常）隔 0.8s 重读，5 轮仍无按不可判定处理（沿用旧 _shard_row_center
+        的重试与 conclusive 口径）。"""
+        wide = self.box_of_screen(0.46, 0.34, 0.93, 0.82)
         for attempt in range(5):
-            texts = self.ocr(box=column if attempt < 2 else wide, threshold=0.05) or []
-            shard = [b for b in texts if '式神碎片' in b.name]
-            if shard:
-                best = max(shard, key=lambda b: b.confidence)
-                h = self.frame.shape[0]
-                return (best.y + best.height / 2) / h, True
-            if any(self._CLUE_TYPE_RE.search(b.name) for b in texts):
-                return None, True
+            texts = self.ocr(box=wide, threshold=0.05) or []
+            rows = self._cluster_clue_rows(texts)
+            conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
+            if rows or conclusive:
+                return rows, conclusive
             if attempt < 4:
                 self.sleep(0.8)
-        return None, False
+        return [], False
+
+    def _cluster_clue_rows(self, texts):
+        """把一帧 OCR 项聚成线索行：类型标签定行 y（x 0.47-0.635 窄带 + 全等类型词）；
+        行内容取同行（|Δy|<0.035）x 0.58-0.80 的项并抽「数量:N」——前往按钮
+        （x≈0.861）与推荐角标（x≈0.89）都在该带外，不会混入；推荐角标按
+        |Δy|<0.055 归最近行（实测角标在行中心上方 0.034，到相邻行 0.071 不会串行）。"""
+        h, w = self.frame.shape[:2]
+        centers = [(b, (b.x + b.width / 2) / w, (b.y + b.height / 2) / h) for b in texts]
+        rows = []
+        for b, cx, cy in centers:
+            m = self._ROW_TYPE_RE.fullmatch(b.name.strip())
+            if m and 0.47 <= cx <= 0.635:
+                rows.append({'type': m.group(0), 'name': '', 'qty': 0, 'recommended': False,
+                             'y': cy, 'confidence': b.confidence})
+        if not rows:
+            return []
+        for b, cx, cy in centers:
+            name = b.name.strip()
+            if not name or self._ROW_TYPE_RE.fullmatch(name):
+                continue
+            if 0.58 <= cx <= 0.80:   # 行内容（副本名·层数(数量:N)）在类型列右侧同行
+                row = min(rows, key=lambda r: abs(r['y'] - cy))
+                if abs(row['y'] - cy) < 0.035:
+                    row['name'] = name
+                    if m := self._QTY_RE.search(name):
+                        row['qty'] = int(m.group(1))
+            elif name == '推荐' and cx >= 0.84:   # 推荐角标，归属最近行
+                row = min(rows, key=lambda r: abs(r['y'] - cy))
+                if abs(row['y'] - cy) < 0.055:
+                    row['recommended'] = True
+        rows.sort(key=lambda r: r['y'])
+        return rows
+
+    def _wanted_remaining(self):
+        """详情页目标剩余数：进度「0/6」@(0.702,0.299)（214/215 conf 0.999，独立一行）
+        读 分母−分子；读不到退标题「击败N个」。协作卡标题无数量（「自己击败XXX」），
+        两处都读不到返回 None（调用方按跳过处理，绝不瞎猜场次）。"""
+        prog = self.ocr(match=re.compile(r'\d+\s*/\s*\d+'),
+                        box=self.box_of_screen(0.63, 0.27, 0.79, 0.33))
+        if prog:
+            if m := re.search(r'(\d+)\s*/\s*(\d+)', prog[0].name):
+                return max(0, int(m.group(2)) - int(m.group(1)))
+        title = self.ocr(match=re.compile(r'击败\d+个'),
+                         box=self.box_of_screen(0.48, 0.21, 0.79, 0.28))
+        if title:
+            if m := re.search(r'击败(\d+)个', title[0].name):
+                return int(m.group(1))
+        return None
+
+    # 秘闻副本页（216/217 实测）：标题 conf≥0.999 @(0.497,0.110)；挑战 conf 1.0
+    # @(0.863,0.820)，其下 x3 角标 @(0.872,0.872) 不会匹配 ^挑战$；右上 X 关闭钮
+    _SECRET_TITLE_BOX = (0.36, 0.07, 0.64, 0.15)
+    _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
+    _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
+
+    def _secret_recommended_battle(self, pick):
+        """秘闻推荐流程（214-217 实测；战后回同页可直接连打为用户实机确认）：
+        场次=ceil(剩余/数量)；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
+        （副本页标题=行名分隔符前缀，作为进页判据）→ 右下「挑战」连打，每场打完
+        等「挑战」回现再打下一场；打完右上 X 退回悬赏详情页关列表。
+        返回 True=打完已回列表；None=前往失败/算不出场次已关详情（跳过该卡）；
+        'stamina'=体力门禁触发已退出副本页；False=战斗失败/超时（任务失败收尾）。"""
+        remaining = self._wanted_remaining()
+        if remaining is None:
+            self.log_warning("目标剩余数读不到（进度与标题都没读出），无法计算场次，跳过该卡",
+                             screenshot=True)
+            self.close_target_page()
+            return None
+        qty = pick['qty']
+        runs = -(-remaining // qty)   # ceil(remaining/qty)
+        dungeon = self._LAYER_SEP_RE.split(pick['name'].split('(')[0], 1)[0].strip()
+        self.log_info(f"秘闻推荐「{pick['name']}」：剩余 {remaining}，每场 {qty} 只，打 {runs} 场")
+        # 点该行「前往」，以副本页标题为进页判据，未进重定位再点（同碎片行口径最多 3 次）
+        entered = False
+        for _try in range(3):
+            go = self.wait_ocr(match=re.compile('^前往$'),
+                               box=self.box_of_screen(0.78, pick['y'] - 0.05, 0.96, pick['y'] + 0.05),
+                               raise_if_not_found=False, time_out=3)
+            if not go:
+                break
+            self.click_box(go[0], after_sleep=1)
+            self.log_info(f"点击「前往」进秘闻副本（{dungeon}）")
+            if self.wait_ocr(match=re.compile(re.escape(dungeon)),
+                             box=self.box_of_screen(*self._SECRET_TITLE_BOX),
+                             raise_if_not_found=False, time_out=6):
+                entered = True
+                break
+            self.log_info("点了「前往」但未进秘闻副本页，重试")
+        if not entered:
+            self.log_warning("前往秘闻副本失败（点「前往」无响应），跳过该卡", screenshot=True)
+            self.close_target_page()
+            return None
+        stamina = False
+        for i in range(1, runs + 1):
+            if self._stamina_recent():
+                # 秘闻挑战若耗体力：门禁已关弹窗，按已打场次收场（进度保留，下轮再打）
+                self._stamina_quit("悬赏秘闻推荐")
+                stamina = True
+                break
+            fight = self.wait_ocr(match=re.compile('^挑战$'),
+                                  box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX),
+                                  raise_if_not_found=False, time_out=6)
+            if not fight:
+                self.log_warning("秘闻副本页找不到「挑战」，取消剩余场次", screenshot=True)
+                break
+            self.click_box(fight[0], after_sleep=1)
+            self.log_info(f"第 {i}/{runs} 场开打")
+            if self.trigger_count == 1:
+                self.log_info("检测是否为自动")
+                self.change_auto()
+            else:
+                self.click_green()
+            res = self.Find_finish(self.BattleTime)
+            if res == 2:
+                self.log_warning("战斗失败！！")
+                return False
+            elif res == 3:
+                self.log_warning("战斗超时！！")
+                return False
+            self.trigger_count += 1
+            if i < runs and not self.wait_ocr(match=re.compile('^挑战$'),
+                                              box=self.box_of_screen(*self._SECRET_CHALLENGE_BOX),
+                                              raise_if_not_found=False, time_out=8):
+                # 战后回同页（用户实测）；等不到=落点异常，接受已打场次不硬等
+                self.log_warning("战后未回到秘闻副本页，剩余场次取消", screenshot=True)
+                break
+        if not self._exit_secret_page():
+            return False
+        return 'stamina' if stamina else True
+
+    def _exit_secret_page(self):
+        """秘闻副本页退出回悬赏列表：右上 X（216/217 实测）→ 可能的确认弹窗
+        （全游戏同版式，有「确定/确认」就点掉）→ 应回悬赏详情页（关详情回列表）
+        或直达列表页；都验不上走 Back_Home 重进兜底（可靠路径）。
+        返回 False=兜底也失败（调用方按失败收尾）。"""
+        self.click_rect_random(self._SECRET_CLOSE_RECT, after_sleep=1)
+        # 退出确认弹窗多数时候不存在：短窗探测，命中点掉（弹窗消失后过渡留 0.6s）
+        self.ocr_and_click(['确定', '确认'], sleep=0.6, time_out=1.5,
+                           box=self.B('ocr_confirm_dialog'))
+        detail = self.box_of_screen(0.48, 0.21, 0.79, 0.28)
+        if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=detail,
+                         raise_if_not_found=False, time_out=2):
+            self.log_info("已退回悬赏详情页，关闭详情")
+            if self.close_target_page():
+                return True
+        elif self.wait_ocr(match=re.compile('悬赏|悬賞'),
+                           box=self.box_of_screen(0.43, 0.05, 0.57, 0.14),
+                           raise_if_not_found=False, time_out=2):
+            self.log_info("已直达悬赏列表页")
+            return True
+        self.log_info("X 退出未验证到落地页，走 Back_Home 重进兜底")
+        return self._back_to_wanted()
 
     def _claim_ready(self):
         """领取进度已满的悬赏奖励：卡上红色「领取」圆标（85 号 (0.375,0.552,0.423,0.601)），
@@ -298,31 +476,42 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            row, conclusive = self._shard_row_center()
-            if row is None and not conclusive:
+            rows, conclusive = self._parse_clue_rows()
+            if not conclusive:
                 # 扫描不可判定（详情页未渲染完/窗口被遮挡抓帧异常——实机 19:20 案例）：
-                # 隔 1.5 秒宽区补扫一次，读到碎片行继续，仍读不到按无碎片跳过并取证
+                # 隔 1.5 秒宽区补扫一次，解析出行继续，仍读不到按无线索跳过并取证
                 self.sleep(1.5)
-                texts = self.ocr(box=self.box_of_screen(0.46, 0.34, 0.80, 0.82),
+                texts = self.ocr(box=self.box_of_screen(0.46, 0.34, 0.93, 0.82),
                                  threshold=0.05) or []
-                shard = [b for b in texts if '式神碎片' in b.name]
-                if shard:
-                    best = max(shard, key=lambda b: b.confidence)
-                    h = self.frame.shape[0]
-                    row = (best.y + best.height / 2) / h
-                    conclusive = True
-                else:
-                    conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
-            if row is None:
+                rows = self._cluster_clue_rows(texts)
+                conclusive = any(self._CLUE_TYPE_RE.search(b.name) for b in texts)
+            shard_rows = [r for r in rows if r['type'] == '式神碎片']
+            secret_rows = [r for r in rows if r['type'] == '秘闻' and r['recommended']
+                           and r['qty'] > 0 and r['name']]
+            if not shard_rows and not secret_rows:
                 if conclusive:
-                    self.log_info("线索里没有「式神碎片」类（勾协/探索/妖气/秘闻），关闭详情跳过",
-                                  screenshot=True)
+                    self.log_info("线索里没有「式神碎片」或带推荐的秘闻行（勾协/探索/妖气/无推荐不自动），"
+                                  "关闭详情跳过", screenshot=True)
                 else:
-                    self.log_warning("线索区始终未读出任何类型标签（页面异常），按无碎片跳过",
+                    self.log_warning("线索区始终未读出任何类型标签（页面异常），按无线索跳过",
                                      screenshot=True)
                 self.close_target_page()
                 self.count += 1
                 continue
+
+            if not shard_rows:
+                # 神秘妖怪类卡：只认带推荐角标的秘闻行，数量最大者场次最少（同数量取靠上行）
+                pick = max(secret_rows, key=lambda r: (r['qty'], -r['y']))
+                res = self._secret_recommended_battle(pick)
+                if res is False:
+                    return False
+                if res == 'stamina':
+                    # 体力门禁已关弹窗并退出副本页回列表：收工，剩余卡下轮再打
+                    break
+                self.count += 1
+                continue
+
+            row = max(shard_rows, key=lambda r: r['confidence'])['y']
 
             # 点该行「前往」：OCR 定位按钮本体点其中心（按钮 x 0.826-0.901、行中心
             # 与常量偏差 ~0.01，固定矩形随机点约两成概率落到按钮外/「推荐」标签上点空）；
@@ -362,13 +551,10 @@ class WantedQuestsTask(BaseBattleTask):
                 self._back_to_wanted()
                 break
             self.sleep(1)
-            if self.config.get("Preset Enable"):
+            team_name = self._preset_swap_team()
+            if team_name:
                 # 碎片副本页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；
-                # 失败按失败收尾，绝不按当前阵容硬打
-                team_name = self._preset_team_name()
-                if not team_name:
-                    self.log_warning("开启了预设换队但未填队伍名，结束悬赏封印")
-                    return False
+                # 失败按失败收尾，绝不按当前阵容硬打（未开开关/未填名=不换队直接打）
                 group_name = str(self.config.get("Group Name") or "").strip()
                 if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                     self.log_warning("碎片副本页「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
