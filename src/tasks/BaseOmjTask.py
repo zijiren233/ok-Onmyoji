@@ -47,6 +47,14 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
             value = f"[{time.strftime('%H:%M:%S')}] {value}"
         super().info_set(key, value)
 
+    # 「点击屏幕继续」追加屏（奖励碗/三连胜聚宝盆/副本结算等）的统一判据与动作区。
+    # 门控必须用全词匹配——点击区落在突破盘面上是「刷新」钮，模糊备选词会抬误开门风险。
+    # 放基类单源：除战斗收尾外，登录/场景门（_settle_gate_nudge）与 Back_Home 循环也要
+    # 用它把崩溃残留的结算停靠页点掉（该页主页/返回/关闭模板与 OCR 全不命中，会卡死门）
+    CONTINUE_TIP_RE = re.compile('点击屏幕继续')
+    CONTINUE_TIP_BOX = (0.34, 0.87, 0.67, 1)       # 底部 tip 条带（与 Find_finish 的 tip_box 同框）
+    CONTINUE_TAP_RECT = (0.72, 0.82, 0.88, 0.92)   # tip 在场时的盲点区（弹窗层全屏吃点击）
+
     # ---------- 全局对象属性代理 ----------
     @property
     def home_ui(self):
@@ -130,7 +138,7 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, HumanizeMixin, SwipeB
                 condition=lambda: self.base_scene(),
                 time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
                 # 登录等待期间整圈全帧 OCR 连扫（实测 ~152ms/帧）：命中即返不受影响，未命中轮节流
-                post_action=lambda: self.sleep(0.5)
+                post_action=self._settle_gate_nudge
             ):
                 self.logged_in = True
                 self.log_info("游戏启动成功")

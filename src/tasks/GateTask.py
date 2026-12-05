@@ -76,8 +76,7 @@ class GateTask(BaseBattleTask):
     PRESET_ENTRY_POINT = (0.130, 0.858)            # 「队伍预设」图标中心（点击固定走这里，
                                                    # 标签文字只是可见性校验，标签本身未必可点）
     POPUP_TEXT_BOX = (0.30, 0.38, 0.70, 0.48)      # 轮数确认弹窗正文
-    POPUP_OK_BOX = (0.52, 0.55, 0.66, 0.66)        # 弹窗「确定」
-    POPUP_CANCEL_BOX = (0.34, 0.55, 0.48, 0.66)    # 弹窗「取消」
+    POPUP_CANCEL_BOX = (0.34, 0.55, 0.48, 0.66)    # 弹窗「取消」（「确定」用基类通用 POPUP_OK_BOX）
     ROOM_TITLE_BOX = (0.04, 0.01, 0.20, 0.11)      # 房间「协战队伍」标题
     # 房间右下金色「挑战」徽记固定位（量测记录保留，点击已改走下方 ROOM_CHALLENGE_RECT）
     ROOM_CHALLENGE_POINT = (0.95, 0.86)
@@ -143,21 +142,15 @@ class GateTask(BaseBattleTask):
 
     def gate_page(self):
         """进阴阳寮并到达阴界之门主界面；落位可能是寮首页或神社页，两态都兼容。"""
-        if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
-                                       box=self.B('YinYang_Lodge'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到阴阳寮入口")
+        self.enter_lodge()
         self.info_set("步骤", "进入阴阳寮")
         # 寮首页入口横幅与神社排期卡都宽框先试 OCR「阴界之门」
         if self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(0.0, 0.10, 0.60, 0.75),
                                raise_if_not_found=False, time_out=3, after_sleep=1):
             self.log_info("寮内找到阴界之门入口")
             return self._to_gate_main()
-        # 兜底：底栏神社 → 排期板卡片
-        if not self.wait_click_feature("YinYang_Shrine", threshold=0.7,
-                                       box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
-                                       raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到神社入口")
+        # 兜底：底栏神社 → 排期板卡片（神社没点到也照原口径继续试卡 OCR，两态兼容）
+        self.enter_shrine()
         if not self.wait_click_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.GATE_CARD_BOX),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("神社排期板上没有阴界之门（可能不在开放时段）", screenshot=True)

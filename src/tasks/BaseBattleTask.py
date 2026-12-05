@@ -999,6 +999,10 @@ class BaseBattleTask(BaseOmjTask):
     # 确认弹窗（全游戏确认弹窗同版式，OK 位通用 POPUP_OK_BOX；语义=放弃本次挑战，
     # 与 PREP_BACK_RECT 的「页面返回无弹窗」是两种职责，不共用）
     BATTLE_EXIT_RECT = (0.014, 0.020, 0.046, 0.078)
+    # 全游戏确认弹窗同版式「确定」钮通用位（实测跨场景恒 @(0.588,0.608)）：狭间开启/零奖励、
+    # 阴界之门轮数确认与 _exit_via_topleft_confirm 缺省框共用。基类单源声明，子类不再各自
+    # 重复定义（曾导致漏声明的子类走缺省框时 AttributeError 的隐患）
+    POPUP_OK_BOX = (0.52, 0.55, 0.66, 0.66)
 
     def _exit_via_topleft_confirm(self, confirm_box=None):
         """点左上退出按钮 → 确认弹窗点「确定/确认」（单源：契灵 _exit_no_plate 与
@@ -1087,11 +1091,8 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info("点了「准备」未进战斗，补点一次")
         return False
 
-    # 「点击屏幕继续」追加屏（奖励碗/三连胜聚宝盆等）的统一收尾判据与动作区。
-    # 门控必须用全词匹配——点击区落在突破盘面上是「刷新」钮，模糊备选词会抬误开门风险
-    CONTINUE_TIP_RE = re.compile('点击屏幕继续')
-    CONTINUE_TIP_BOX = (0.34, 0.87, 0.67, 1)       # 底部 tip 条带（与 Find_finish 的 tip_box 同框）
-    CONTINUE_TAP_RECT = (0.72, 0.82, 0.88, 0.92)   # tip 在场时的盲点区（弹窗层全屏吃点击）
+    # 「点击屏幕继续」追加屏的判据与动作区已上收 BaseOmjTask 单源（登录/场景门与
+    # Back_Home 循环同样消费），本类经继承取用。
 
     def _dismiss_continue_screens(self, max_rounds=3, probe_time_out=0.0,
                                   after_sleep=0.5, what="奖励弹窗",

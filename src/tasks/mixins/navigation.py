@@ -160,7 +160,7 @@ class HomeNavMixin:
             condition=lambda: self.base_scene(),
             time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
             # 登录等待整圈全帧 OCR 连扫，未命中轮节流（命中即返不受影响）
-            post_action=lambda: self.sleep(0.5)
+            post_action=self._settle_gate_nudge
         ):
             self.logged_in = True
             self.log_info("游戏启动成功")
@@ -248,6 +248,33 @@ class HomeNavMixin:
             return True
         else:
             return False
+
+    # ---- 寮活动入口（阴界之门/狭间暗域等寮神社排期卡玩法共用原子步）----
+    def enter_lodge(self):
+        """点「阴阳寮」入口进寮（失败仅告警不阻断——寮首页宽框直查仍可能命中）。"""
+        if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
+                                       box=self.B('YinYang_Lodge'),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到阴阳寮入口")
+
+    def enter_shrine(self):
+        """点底栏「寮神社」进神社页。返回是否点击成功（失败告警，调用方决定兜底）。"""
+        if not self.wait_click_feature("YinYang_Shrine", threshold=0.7,
+                                       box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
+                                       raise_if_not_found=False, time_out=6, after_sleep=1):
+            self.log_warning("找不到神社入口")
+            return False
+        return True
+
+    def _settle_gate_nudge(self):
+        """base_scene 等待轮间的停靠面救援：结算「点击屏幕继续」tip 在场即盲点点掉，
+        否则退回普通节流。崩溃残留的结算页上主页/返回/关闭模板与 OCR 全不命中（实测），
+        会让登录/场景门空转超时；轮询间隙顺手点掉即可恢复。"""
+        if self.ocr(match=self.CONTINUE_TIP_RE, box=self.box_of_screen(*self.CONTINUE_TIP_BOX)):
+            self.log_warning("检出结算停靠页（点击屏幕继续），盲点继续")
+            self.click_rect_random(self.CONTINUE_TAP_RECT, after_sleep=1)
+            return
+        self.sleep(0.5)
 
     def _coop_action(self):
         """协作邀请处理方式：全局配置（src/config.py「协作邀请」组）优先，
@@ -628,7 +655,7 @@ class HomeNavMixin:
         if self.wait_until(
             condition=lambda: self.base_scene(),
             time_out=60, pre_action=lambda: self.log_page(), raise_if_not_found=False,
-            post_action=lambda: self.sleep(0.5)
+            post_action=self._settle_gate_nudge
         ):
             self.logged_in = True
             self.log_info("游戏启动成功")
@@ -639,7 +666,7 @@ class HomeNavMixin:
             if self.wait_until(
                 condition=lambda: self.base_scene(),
                 time_out=120, pre_action=lambda: self.log_page(), raise_if_not_found=False,
-                post_action=lambda: self.sleep(0.5)
+                post_action=self._settle_gate_nudge
             ):
                 self.logged_in = True
                 return True
@@ -672,6 +699,11 @@ class HomeNavMixin:
                 self.click_rect_random(btns[0])
                 self.log_info('点击返回按钮')
             else:
+                # 结算停靠页救援：tip 在场先盲点点掉（该页主页/返回钮全 MISS）
+                if self.ocr(match=self.CONTINUE_TIP_RE,
+                            box=self.box_of_screen(*self.CONTINUE_TIP_BOX)):
+                    self.click_rect_random(self.CONTINUE_TAP_RECT)
+                    self.log_info('点掉结算「点击屏幕继续」')
                 # 兜底点击左上空白处，处理可能的战斗失败结算界面
                 self.click_relative(0.2, 0.2, after_sleep=0.1)
                 self.click_relative(0.2, 0.2, after_sleep=0.1)

@@ -148,7 +148,7 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
             if not self.wait_until(condition=lambda: self.base_scene(),
                                    time_out=120, pre_action=lambda: self.log_page(),
                                    raise_if_not_found=False,
-                                   post_action=lambda: self.sleep(0.5)):
+                                   post_action=self._settle_gate_nudge):
                 self.log_warning("登录失败，请检查环境")
                 return False
             self.logged_in = True
