@@ -620,17 +620,17 @@ class PresetTabGroupSelectTest(unittest.TestCase):
 
 @_requires_ok
 class ExitSecretPageLandingTest(unittest.TestCase):
-    """副本 X 退出落地三选一竞速判定（实跑实证：常直接落到探索侧秘闻列表页）。"""
+    """副本 X 退出定版链路（2026-12 实跑定版）：必落秘闻列表页 → 主页按钮 → 重进悬赏。"""
 
-    def _task(self, landing=None):
+    def _task(self, hub_title=True):
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
         task = FakeWanted()
         task.frame = FakeFrame()
         task.texts = [(0.863, 0.820, '挑战')]
-        if landing:
-            task.texts.append(landing)
+        if hub_title:
+            task.texts.append((0.123, 0.060, '秘闻副本'))
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True
         task.wanted_page = lambda: True
@@ -639,24 +639,17 @@ class ExitSecretPageLandingTest(unittest.TestCase):
         return task
 
     def test_lands_on_secret_hub_back_to_wanted(self):
-        """X 退到探索秘闻列表页：立即走主页重回悬赏，不空等悬赏两级标题校验。"""
-        task = self._task((0.123, 0.060, '秘闻副本'))
+        """X 退到秘闻列表页（唯一预期落地）：复验标题后走主页按钮重进悬赏。"""
+        task = self._task()
         self.assertTrue(task._exit_secret_page())
         self.assertEqual(task.home_calls, [1])
         self.assertEqual(task.close_page_calls, [])
 
-    def test_lands_on_wanted_list_returns_true(self):
-        """X 直达悬赏列表页：直接成功返回，不走兜底。"""
-        task = self._task((0.50, 0.09, '悬赏封印'))
+    def test_landing_unknown_still_back_to_wanted(self):
+        """标题验不上（落地异常）：仍走同一 Back_Home 重进兜底链，不弃任务。"""
+        task = self._task(hub_title=False)
         self.assertTrue(task._exit_secret_page())
-        self.assertEqual(task.home_calls, [])
-        self.assertEqual(task.close_page_calls, [])
-
-    def test_lands_on_wanted_detail_closes_page(self):
-        """X 退回悬赏详情页：关详情后成功返回。"""
-        task = self._task((0.60, 0.24, '悬赏目标'))
-        self.assertTrue(task._exit_secret_page())
-        self.assertEqual(task.close_page_calls, [1])
+        self.assertEqual(task.home_calls, [1])
 
 
 if __name__ == '__main__':

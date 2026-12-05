@@ -313,8 +313,8 @@ class WantedQuestsTask(BaseBattleTask):
         （副本页标题=行名分隔符前缀，作为进页判据）→ 进副本先在页内式神录套御魂
         （只换御魂）→ 每场点「挑战」进准备页，预设面板换式神后点「准备」开战
         （普通秘闻无锁定/自动准备），战后回副本页或直接回准备页均可续打；打完
-        右上 X 退出，落地可能是悬赏详情/悬赏列表/探索侧秘闻列表页
-        （X 常直接退到秘闻列表页，走主页重回悬赏；停在准备页则先点左上返回）。
+        右上 X 退出必落探索侧秘闻列表页，点主页按钮回主页再重进悬赏
+        （停在准备页则先点左上返回）。
         返回 True=打完已回列表；None=前往失败/算不出场次/御魂已应用但回不到副本页
         ——均已回列表跳过该卡（详情关不掉会先走 Back_Home 重进，失败则升级 False）；
         'stamina'=体力门禁触发已退出副本页；False=战斗失败/超时（任务失败收尾）。"""
@@ -447,13 +447,13 @@ class WantedQuestsTask(BaseBattleTask):
         return 'stamina' if stamina else True
 
     def _exit_secret_page(self, on_prep=False):
-        """秘闻副本页退出回悬赏列表：右上 X（216/217 实测）→ 可能的确认弹窗
-        （全游戏同版式，有「确定/确认」就点掉）→ 落地三选一竞速判定：
-        悬赏详情页（关详情回列表）/ 悬赏列表页 / 探索侧秘闻列表页——实跑实证副本 X
-        常直接退到探索侧秘闻列表页（不属悬赏链路，此页有主页键），前两者验不上时
-        直接 Back_Home 重回悬赏，不再空等两级标题校验。
+        """秘闻副本页退出回悬赏列表（2026-12 实跑定版）：右上 X（216/217 实测）→
+        可能的确认弹窗（全游戏同版式，有「确定/确认」就点掉）→ 必落探索侧秘闻列表页
+        （标题复验；该页左上有主页按钮，Home_Button 模板离线实测命中 0.958）→
+        Back_Home 点主页按钮回主页 → wanted_page 重进悬赏封印。
         on_prep=战后停在准备页：先盲点左上返回箭头（PREP_BACK_RECT，219 实测；
         Back 模板在准备页实测 MISS）回副本页再走 X。
+        标题验不上（落地异常）也走同一兜底链（Back_Home 从任何页面都能恢复）。
         返回 False=兜底也失败（调用方按失败收尾）。"""
         if on_prep:
             self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
@@ -461,35 +461,13 @@ class WantedQuestsTask(BaseBattleTask):
         # 退出确认弹窗多数时候不存在：短窗探测，命中点掉（弹窗消失后过渡留 0.6s）
         self.ocr_and_click(['确定', '确认'], sleep=0.6, time_out=1.5,
                            box=self.B('ocr_confirm_dialog'))
-        # 落地三页互斥，单轮询竞速先到先判（旧实现按固定顺序逐个 wait_ocr，
-        # 落在第三页时白烧前两级各 2 秒）
-        detail_box = self.box_of_screen(0.48, 0.21, 0.79, 0.28)
-        wanted_box = self.box_of_screen(0.43, 0.05, 0.57, 0.14)
-        secret_box = self.box_of_screen(0, 0, 0.25, 0.12)
-
-        def landed():
-            if self.ocr(match=self._DETAIL_TITLE_RE, box=detail_box):
-                return 'detail'
-            if self.ocr(match=re.compile('悬赏|悬賞'), box=wanted_box):
-                return 'wanted'
-            if self.ocr(match=re.compile('秘闻|副本'), box=secret_box):
-                return 'secret'
-            return False
-
-        landing = self.wait_until(landed, time_out=4, settle_time=0,
-                                  raise_if_not_found=False,
-                                  post_action=lambda: self.sleep(0.3))
-        if landing == 'detail':
-            self.log_info("已退回悬赏详情页，关闭详情")
-            if self.close_target_page():
-                return True
-        elif landing == 'wanted':
-            self.log_info("已直达悬赏列表页")
-            return True
-        elif landing == 'secret':
-            self.log_info("已退到秘闻列表页，走主页重回悬赏")
+        if self.wait_ocr(match=re.compile('秘闻|副本'),
+                         box=self.box_of_screen(0, 0, 0.25, 0.12),
+                         raise_if_not_found=False, time_out=4):
+            self.log_info("已退到秘闻列表页，点主页按钮回主页再进悬赏")
         else:
-            self.log_info("X 退出未验证到落地页，走 Back_Home 重进兜底")
+            self.log_warning("X 退出未见秘闻列表页标题（落地异常），走 Back_Home 重进兜底",
+                             screenshot=True)
         return self._back_to_wanted()
 
     def _claim_ready(self):
