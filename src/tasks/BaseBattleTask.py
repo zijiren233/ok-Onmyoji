@@ -289,11 +289,13 @@ class BaseBattleTask(BaseOmjTask):
         if target is None:
             # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
             # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top
-            # （文本判据连续两轮无变化才算到顶，防滑动未生效误判；预算放大防
+            # （自适应滑块定位 list_box=name_box：御魂页/藏经阁等未标定面板拖滑块
+            # 一步回顶；文本判据连续两轮无变化兜底，防滑动未生效误判；预算放大防
             # 预设特别多时旧 max_pages 轮数回不到顶，239 用户反馈）
             self._swipe_list_to_top(
                 mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
-                page_texts=page_texts, stop=lambda: scan_visible() is not None,
+                list_box=name_box, page_texts=page_texts,
+                stop=lambda: scan_visible() is not None,
                 max_rounds=max(max_pages * 2, 8))
             target = scan_visible()
         if target is None:
@@ -382,6 +384,81 @@ class BaseBattleTask(BaseOmjTask):
         center = (start + end) / 2 / len(on)
         return float(min(1.0, max(0.0, center)))
 
+    def _detect_scrollbar_thumb(self, list_box, prev_frame):
+        """在 list_box 右缘外侧带内**自适应定位**滚动条滑块（无需每页面板标定，
+        2026-12 用户定版：其余列表不再要截图）。
+
+        原理：滑动前后两帧，在列表右缘带（右缘 +0.005~+0.15）内滑窗（宽 0.02）评分：
+        双帧各**恰有一个紧凑亮段**（高 0.015~0.15×带高）+ 滑块位移量 + 越贴近列表右缘
+        越好。排除面：行尾图标列（多段亮块）、面板装饰（超大亮区）、行边框（段高不足）。
+        prev_frame=滑动前帧（ndarray copy），与 self.frame（滑动后）差分。
+        返回 (strip_x0, strip_x1, thumb_cy_abs) 或 None（fail-open，调用方退回文本判据）。"""
+        frame = getattr(self, 'frame', None)
+        if (not isinstance(frame, np.ndarray) or not isinstance(prev_frame, np.ndarray)
+                or frame.shape != prev_frame.shape or frame.ndim != 3):
+            return None
+        fh, fw = frame.shape[:2]
+        x0 = min(max(list_box[2] + 0.005, 0.0), 0.985)
+        x1 = min(x0 + 0.15, 1.0)
+        y0, y1 = int(list_box[1] * fh), int(list_box[3] * fh)
+        if y1 - y0 < 40 or x1 - x0 < 0.02:
+            return None
+
+        def lum(img):
+            return (img[..., 0].astype(int) + 2 * img[..., 1].astype(int)
+                    + img[..., 2].astype(int)) // 4
+
+        cur, prv = lum(frame)[y0:y1], lum(prev_frame)[y0:y1]
+        min_h = 0.015 * (y1 - y0)
+        max_h = 0.15 * (y1 - y0)
+
+        def segs(strip):
+            prof = np.median(strip, axis=1)
+            base = np.percentile(prof, 30)
+            hi = np.percentile(prof, 90)
+            on = prof > base + max(8, (hi - base) * 0.45)
+            out = []
+            s = None
+            for i, v in enumerate(on):
+                if v and s is None:
+                    s = i
+                elif not v and s is not None:
+                    out.append((s, i))
+                    s = None
+            if s is not None:
+                out.append((s, len(on)))
+            return [(a, b) for a, b in out if min_h <= b - a <= max_h]
+
+        best = None
+        win = max(4, int(0.02 * fw))
+        step = max(2, int(0.004 * fw))
+        xa, xb = int(x0 * fw), int(x1 * fw)
+        for sx in range(xa, max(xa + 1, min(xb, fw) - win), step):
+            cs, ps = segs(cur[:, sx:sx + win]), segs(prv[:, sx:sx + win])
+            if len(cs) != 1 or len(ps) != 1:
+                continue    # 图标列=多段、装饰=超限高，双双淘汰
+            (a1, b1), (a2, b2) = cs[0], ps[0]
+            move = min(abs((a1 + b1) - (a2 + b2)) / 2, 0.2 * (y1 - y0)) / (y1 - y0)
+            near = 1.0 - (sx - xa) / max(1, xb - xa)   # 越贴近列表右缘加分
+            score = move * 2 + near * 0.3
+            if best is None or score > best[0]:
+                best = (score, (sx / fw, (sx + win) / fw, (y0 + (a1 + b1) / 2) / fh))
+        if best is None:
+            return None
+        _, (sx0, sx1, cy) = best
+        return (sx0, sx1, cy)
+
+    def _drag_thumb_to_list_top(self, list_box, strip, thumb_cy):
+        """自适应模式拖滑块：拖到**列表顶缘**（轨道顶恒≈列表顶，无需标定 track），
+        拖完由调用方复核「滑块中心 ≤ 列表顶+0.06」。"""
+        frame = getattr(self, 'frame', None)
+        if not isinstance(frame, np.ndarray):
+            return
+        fh, fw = frame.shape[:2]
+        x = (strip[0] + strip[1]) / 2 * fw
+        self.log_info(f"拖动列表滑块回顶（{thumb_cy:.3f} → 列表顶 {list_box[1] + 0.02:.3f}）")
+        self._swipe(x, thumb_cy * fh, x, (list_box[1] + 0.02) * fh, 0.6)
+
     def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
         """把滑块拖到轨道顶（一步回顶，2026-12 用户定版）：按当前滑块中心比例反推
         绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。"""
@@ -397,22 +474,28 @@ class BaseBattleTask(BaseOmjTask):
         self._swipe(x, y_thumb, x, y_top, 0.6)
 
     def _swipe_list_to_top(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
-                           page_texts=None, stop=None, max_rounds=8):
+                           list_box=None, page_texts=None, stop=None, max_rounds=8):
         """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
 
-        验收优先级：① scrollbar=(x0,x1,y0,y1) 提供且滑块可读——**先拖动滑块到轨道
-        顶一步回顶**（最多 2 次，用户定版），拖完复核比例 ≤0.25 即到顶；② 拖不动/
-        不可读退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶——单轮无变化
-        可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
+        三层 fallback（2026-12 用户定版「通用滑块方式，不每页要截图」）：
+        ① scrollbar=(x0,x1,y0,y1) 显式标定几何（式神录等已实测页面）——滑块可读时
+        **先拖动滑块到轨道顶一步回顶**（最多 2 次），拖完复核比例 ≤0.25 即到顶；
+        ② list_box=(x1,y1,x2,y2) 未标定页面——**自适应定位滑块**（`_detect_scrollbar_thumb`
+        两帧差分，无需截图标定）后拖到列表顶一步回顶，拖后复核滑块中心 ≤ 列表顶+0.06
+        （轨道顶恒≈列表顶，与各页 track 无关）；最多拖 2 次；
+        ③ 拖不动/不可读/定位失败退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶
+        ——单轮无变化可能是滑动未生效，旧口径单轮即停会把停在列表中部的面板误判成顶
         （239 用户反馈「预设多时回不到顶漏扫」）。
         stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
+        explicit = False
         if scrollbar is not None:
-            # 拖动滑块到轨道顶：一步回顶（2026-12 用户定版，比逐屏滑动快）；
+            # ① 拖动滑块到轨道顶：一步回顶（2026-12 用户定版，比逐屏滑动快）；
             # 最多拖 2 次，拖偏/拖不动（滑块未到顶或不可读）退回下面的逐屏滑动验收
             for _ in range(2):
                 ratio = self._scrollbar_thumb_ratio(*scrollbar)
                 if ratio is None:
                     break
+                explicit = True
                 if ratio <= 0.25:
                     return True
                 self._drag_scrollbar_thumb_to_top(scrollbar, ratio)
@@ -422,6 +505,27 @@ class BaseBattleTask(BaseOmjTask):
                 ratio2 = self._scrollbar_thumb_ratio(*scrollbar)
                 if ratio2 is not None and ratio2 <= 0.25:
                     return True
+        if not explicit and list_box is not None:
+            # ② 自适应滑块定位：留存滑动前帧 → 一次下滑 → 两帧差分找滑块细条
+            # → 拖到列表顶一步回顶 → 复核滑块贴列表顶（拖不动退回文本判据）
+            prev = getattr(self, 'frame', None)
+            prev = prev.copy() if isinstance(prev, np.ndarray) else None
+            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
+            self.sleep(0.9)
+            if stop is not None and stop():
+                return True
+            auto = self._detect_scrollbar_thumb(list_box, prev) if prev is not None else None
+            for _ in range(2):
+                if auto is None:
+                    break
+                self._drag_thumb_to_list_top(list_box, auto[0:2], auto[2])
+                self.sleep(0.9)
+                if stop is not None and stop():
+                    return True
+                fresh = self._detect_scrollbar_thumb(list_box, prev)
+                if fresh is not None and fresh[2] <= list_box[1] + 0.06:
+                    return True
+                auto = fresh
         seen = page_texts() if page_texts is not None else None
         stale = 0
         for _ in range(max_rounds):
@@ -469,10 +573,12 @@ class BaseBattleTask(BaseOmjTask):
         hit = scan()
         if hit is not None:
             return hit
-        # 滚回列顶：手指下滑（视口向上）；文本判据连续两轮无变化才算到顶
+        # 滚回列顶：手指下滑（视口向上）；自适应滑块定位（list_box=box，分组列
+        # 未标定几何）拖滑块一步回顶；文本判据连续两轮无变化兜底
         # （单轮无变化可能是滑动未生效，239 用户反馈「分组多时回不到顶漏扫」）
         self._swipe_list_to_top(mid_x, y_near_top, y_near_bottom,
-                                page_texts=texts, stop=lambda: scan() is not None,
+                                list_box=box, page_texts=texts,
+                                stop=lambda: scan() is not None,
                                 max_rounds=max(max_rounds * 2, 6))
         # 逐屏下翻扫描（手指上滑=视口向下），到底仍无返回 None
         for _ in range(max_rounds + 1):
@@ -546,11 +652,12 @@ class BaseBattleTask(BaseOmjTask):
             return tuple(b.name for b in (self.ocr(box=name_box) or []))
 
         def search_current_view():
-            # 下滑回到列表顶部：滚动条验收（239 批次实拍 strip/track），读不出退回
+            # 下滑回到列表顶部：标定滚动条验收（239 批次实拍 strip/track）拖滑块
+            # 一步回顶；标定读不出时自适应定位（list_box=name_box）兜底，再退回
             # 文本不变判据（连续两轮）；预算 8 次防「预设特别多回不到顶漏扫」
             self._swipe_list_to_top(
                 0.59, 0.30, 0.74, scrollbar=self.SHIKIGAMI_PRESET_SCROLLBAR,
-                page_texts=page_names,
+                list_box=name_box, page_texts=page_names,
                 stop=lambda: next(((b) for b in (self.ocr(box=name_box) or [])
                                    if rx.search(b.name.strip())), None) is not None)
             last = None

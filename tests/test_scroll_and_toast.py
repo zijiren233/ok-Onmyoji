@@ -4,7 +4,10 @@
 （式神录预设列表/御魂页面板/战斗准备面板的 strip/track 三态），
 toast 用 14-47-49 实拍文案与槽位，断言：
 - _scrollbar_thumb_ratio：滑块在轨道上/中/下的比例判定与阈值余量，无滑块 None；
-- _swipe_list_to_top：滚动条验收模式、文本判据连续两轮无变化（防滑动未生效
+- _detect_scrollbar_thumb：两帧差分自适应定位滑块（无标定几何通用），
+  御魂页布局下滑块条当选、行尾图标列/行块淘汰；
+- _swipe_list_to_top 三层 fallback：标定滚动条拖滑块一步回顶 → 自适应定位
+  （list_box）拖滑块到列表顶 → 文本判据连续两轮无变化（防滑动未生效
   单轮误判到顶）、stop() 途中命中；
 - auto_match toast 否决：命中专属措辞 → 快速失败置标记；未混入角标 Mixin 的
   任务（御魂等）自动跳过不误伤；
@@ -55,6 +58,30 @@ def _frame_with_thumb(strip_x0, strip_x1, thumb_y0, thumb_y1):
     x0, x1 = int(strip_x0 * 1920), int(strip_x1 * 1920)
     y0, y1 = int(thumb_y0 * 1080), int(thumb_y1 * 1080)
     frame[y0:y1, x0:x1] = (200, 200, 200)
+    return frame
+
+
+LIST_BOX = (0.40, 0.20, 0.70, 0.85)      # 行区：右缘 0.70（滑块带 = 0.705~0.855）
+THUMB_STRIP = (0.714, 0.734)             # 御魂页面板实测滑块条（243-245 批次）
+ICON_COL = (0.74, 0.79)                  # 行尾图标列（多段亮块，应在检测中被淘汰）
+
+
+def _panel_frame(thumb_y0, thumb_y1, rows_shift=0.0):
+    """合成「列表面板」两帧之一：暗底 + 行区内移动行块（亮度 120）+ 行尾三图标
+    （0.03 高亮块 ×3，随 rows_shift 平移）+ 滑块条内亮滑块。行块/图标只画在
+    list_box 内，滑块条在右缘带内——复现御魂页 243-245 实拍布局。"""
+    frame = np.full((1080, 1920, 3), 18, dtype=np.uint8)
+    rx0, rx1 = int(LIST_BOX[0] * 1920), int(0.68 * 1920)
+    for i in range(4):   # 四行行块（高 0.12×1080=130px > 段高上限，且不在带内）
+        ry = int((0.22 + i * 0.15 + rows_shift) * 1080)
+        frame[ry:ry + int(0.12 * 1080), rx0:rx1] = (120, 120, 120)
+    ix0, ix1 = int(ICON_COL[0] * 1920), int(ICON_COL[1] * 1920)
+    for i in range(3):   # 三个行尾图标（0.03 高，带间隔 → 窗口内多段，淘汰）
+        iy = int((0.26 + i * 0.17 + rows_shift) * 1080)
+        frame[iy:iy + int(0.03 * 1080), ix0:ix1] = (200, 200, 200)
+    tx0, tx1 = int(THUMB_STRIP[0] * 1920), int(THUMB_STRIP[1] * 1920)
+    ty0, ty1 = int(thumb_y0 * 1080), int(thumb_y1 * 1080)
+    frame[ty0:ty1, tx0:tx1] = (200, 200, 200)
     return frame
 
 
@@ -178,7 +205,104 @@ class SwipeListToTopTest(unittest.TestCase):
 
 
 @_requires_ok
-class AttemptsToastVetoTest(unittest.TestCase):
+class AutoScrollbarDetectTest(unittest.TestCase):
+    """自适应滑块定位（2026-12 用户定版「其余列表通用滑块方式，不每页要截图」）：
+    两帧差分在列表右缘带内找「双帧唯一紧凑亮段」的细条，行尾图标列/行块淘汰。"""
+
+    def _detect(self, prev, cur, list_box=LIST_BOX):
+        t = _make_task(GoldYoukaiTask)
+        t.frame = cur
+        return t._detect_scrollbar_thumb(list_box, prev)
+
+    def test_soul_zone_geometry_finds_thumb(self):
+        """御魂页实测布局（滑块 0.714-0.734，行尾图标列 0.74-0.79 干扰）：
+        滑块中位 → 顶部，定位返回滑块条与滑动后滑块中心。"""
+        prev = _panel_frame(0.30, 0.33, rows_shift=0.0)
+        cur = _panel_frame(0.22, 0.25, rows_shift=0.04)
+        hit = self._detect(prev, cur)
+        self.assertIsNotNone(hit)
+        sx0, sx1, cy = hit
+        self.assertAlmostEqual((sx0 + sx1) / 2, sum(THUMB_STRIP) / 2, delta=0.012)
+        self.assertAlmostEqual(cy, 0.235, delta=0.02)
+
+    def test_row_icons_not_mistaken_for_thumb(self):
+        """行尾图标列（三段亮块）双帧都多段 → 不得当选；选中的必须是滑块条。"""
+        prev = _panel_frame(0.30, 0.33)
+        cur = _panel_frame(0.44, 0.47, rows_shift=0.02)
+        hit = self._detect(prev, cur)
+        self.assertIsNotNone(hit)
+        self.assertLess(hit[1], ICON_COL[0])   # strip 右缘在图标列左缘之前
+
+    def test_no_thumb_band_returns_none(self):
+        """带内只有移动行块（无滑块条）→ None（fail-open，调用方退回文本判据）。"""
+        prev = np.full((1080, 1920, 3), 18, dtype=np.uint8)
+        cur = np.full((1080, 1920, 3), 18, dtype=np.uint8)
+        cur[int(0.3 * 1080):int(0.5 * 1080), int(0.72 * 1920):int(0.80 * 1920)] = 120
+        self.assertIsNone(self._detect(prev, cur))
+
+    def test_bad_frame_returns_none(self):
+        """帧缺失/形状不一致 → None。"""
+        cur = _panel_frame(0.22, 0.25)
+        self.assertIsNone(self._detect(None, cur))
+        t = _make_task(GoldYoukaiTask)
+        t.frame = cur
+        self.assertIsNone(t._detect_scrollbar_thumb(LIST_BOX, cur[:-1]))
+
+
+@_requires_ok
+class SwipeListToTopAutoModeTest(unittest.TestCase):
+    """回顶三层 fallback：自适应定位拖滑块一步回顶；定位失败退文本 stale-2。"""
+
+    def test_auto_drag_to_top_verified(self):
+        """无标定几何：探测滑（0.4）→ 差分定位滑块 → 拖动（0.6）→ 滑块贴列表顶
+        （中心 ≤ 列表顶+0.06）→ True。全程两手势，无逐屏滑动。"""
+        t = _make_task(GoldYoukaiTask)
+        states = iter([(0.30, 0.33, 0.0), (0.50, 0.53, 0.04), (0.22, 0.25, 0.0)])
+        t.frame = _panel_frame(*next(states))
+        gestures = []
+
+        def on_swipe(*a, **k):
+            gestures.append(a[-1] if a else k.get('duration'))
+            try:
+                thumb = next(states)
+                t.frame = _panel_frame(thumb[0], thumb[1], thumb[2])
+            except StopIteration:
+                pass
+
+        t._swipe = on_swipe
+        self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX))
+        self.assertEqual(gestures, [0.4, 0.6])   # 探测滑 1 次 + 拖滑块 1 次即到顶
+
+    def test_auto_detect_fail_falls_back_to_text(self):
+        """带内无滑块可定位 → 退回文本判据：auto 探测滑 1 次 + 循环 2 轮 stale-2。"""
+        t = _make_task(GoldYoukaiTask)
+        flat = np.full((1080, 1920, 3), 18, dtype=np.uint8)
+        t.frame = flat
+        t.page_texts = lambda: ('a',)
+        swipes = []
+        t._swipe = lambda *a, **k: swipes.append(1)
+        self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX,
+                                             page_texts=t.page_texts, max_rounds=4))
+        self.assertEqual(len(swipes), 3)   # 1 探测滑 + 2 轮文本兜底
+
+    def test_drag_missed_thumb_falls_back_after_two_drags(self):
+        """定位到滑块但拖不动（帧恒中位）：拖 2 次（0.6）后退回文本 stale-2
+        （循环 2 轮各 1 次滑动）。"""
+        t = _make_task(GoldYoukaiTask)
+        t.frame = _panel_frame(0.50, 0.53, rows_shift=0.04)
+        t.page_texts = lambda: ('a',)
+        gestures = []
+
+        def on_swipe(*a, **k):
+            gestures.append(a[-1] if a else k.get('duration'))
+
+        t._swipe = on_swipe
+        self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX,
+                                             page_texts=t.page_texts, max_rounds=4))
+        self.assertEqual(gestures, [0.4, 0.6, 0.6, 0.4, 0.4])   # 探测 + 2 拖 + 2 兜底
+
+
+
     """「今日已打完」toast 兜底（14-47-49 实拍）：auto_match 快速失败 + 御魂任务不误伤。"""
 
     def _gold_with_toast(self):
