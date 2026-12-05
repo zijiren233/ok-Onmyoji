@@ -198,6 +198,9 @@ msgstr "循环总时长(分钟)"
 msgid "Low HP Skip"
 msgstr "低血量延后"
 
+msgid "Low HP Tactic"
+msgstr "低血量打法"
+
 msgid "Match Wait"
 msgstr "匹配等待上限(秒)"
 

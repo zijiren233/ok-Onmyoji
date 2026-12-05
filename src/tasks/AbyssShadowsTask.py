@@ -39,6 +39,58 @@ def _seal_binary(mat):
     return cv2.cvtColor(cv2.GaussianBlur(m, (5, 5), 0), cv2.COLOR_GRAY2BGR)
 
 
+def _hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
+    """怪物页血条红色填充占比（0-1），条上文字被特效/伤害数字遮挡致 OCR 失败时的兜底；
+    定位不到血条返回 None。真实帧实测与条上文字读数一致（误差 ≤1px；五帧
+    100.00×3/81.35%/11.50% ↔ 1.0000/0.8135/0.1149），非怪物页 15 帧恒定位不到。
+    结构（1080p）：[金芯] [暗线] [内轨 x576..1358] [暗线] [金芯]，填充右缘为 1px 竖直突变；
+    空轨 BGR≈(20,17,38)，金边 BGR≈(95,159,196)，填充色左右段色相略异（跨 0/180）。"""
+    ih, iw = mat.shape[:2]
+    x0, y0 = int(roi[0] * iw), int(roi[1] * ih)
+    crop = mat[y0:int(roi[3] * ih), x0:int(roi[2] * iw)]
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
+    reddish = (h <= 5) | (h >= 172)                       # 红色跨 0/180
+    red = reddish & (s >= 170) & (v >= 120)               # 填充：S188-205 V152-200
+    empty = reddish & (s >= 100) & (s <= 165) & (v <= 70)  # 空轨：S141 V38
+    gold = (h >= 12) & (h <= 26) & (s >= 100) & (v >= 150)  # 金芯：H19 S131 V196
+    track = red | empty
+    # 中心行 = 金色横向跨度最大的那些行（容差内）的中位；最大跨度不足即没有血条
+    ch, cw = crop.shape[:2]
+    # ndarray.ptp 在 numpy 2.x 已移除：用 max-min 求金色横向跨度
+    spans = np.array([(int(np.nonzero(gold[y])[0].max() - np.nonzero(gold[y])[0].min())
+                      if gold[y].any() else -1) for y in range(ch)])
+    mx = int(spans.max())
+    if mx < 40 * iw / 1920.0:
+        return None
+    yc = int(np.median(np.nonzero(spans >= mx - max(2, mx * 0.005))[0]))
+    # 中心 ±band 行逐行量内轨占比，取中位（band 按分辨率缩放）
+    band = max(1, int(round(3 * ih / 1080.0)))
+    run = max(20, int(20 * iw / 1920.0))
+    ratios = []
+    for y in range(yc - band, yc + band + 1):
+        tr = np.nonzero(track[y])[0]
+        if not len(tr):
+            continue
+        starts = [x for x in tr if track[y, x:x + run].sum() >= 15]   # 跳过装饰尖角零星像素
+        if not starts:
+            continue
+        l0 = starts[0]
+        left = [x for x in range(l0 - 1, -1, -1) if gold[y, x]]
+        right = [x for x in range(l0 + 1, cw) if gold[y, x]]
+        if not left or not right or right[0] - left[0] < 0.5 * mx:
+            continue
+        xl, xr = left[0], right[0]
+        # 结构校验：内轨端点须为轨道色且其外 1px 为暗线；否则内缩一位再试
+        ln = xl + 3 if track[y, xl + 3] and v[y, xl + 2] < 80 else xl + 2
+        en = xr - 3 if track[y, xr - 3] and v[y, xr - 2] < 80 else xr - 2
+        if not track[y, ln] or not track[y, en] or en <= ln:
+            continue
+        r = np.nonzero(red[y, ln:en + 1])[0]
+        ratios.append((int(r.max()) + 1) / (en - ln + 1) if len(r) else 0.0)
+    return float(np.median(ratios)) * 100 if ratios else None
+
+
 class _AbyssLedger:
     """狭间暗域个人账本（落盘 <配置目录>/abyss_ledger.json，寮突破 ryou_failed.json 同款位置）。
 
@@ -160,8 +212,12 @@ class AbyssShadowsTask(BaseBattleTask):
 - **奖励=次数+档位**：个人前 6 只精英、4 只副将、2 只首领有奖励，按「只」计（同一只
   重复打成绩累计、只占一次名额）；档位看该怪的**累计伤害**，活动结束时没跨过档位线的
   进度不算数，所以高价值怪要一次打够。
-- **怪物血量全寮共享**：别人也在打同一只怪。被别人打残的怪成绩上限低（血少可打的就少），
-  还可能在打到一半时被别人击杀导致战斗提前结束；人多的寮要抢先打满血、高价值的怪。
+- **怪物血量全寮共享**：别人也在打同一只怪。按攻略口径，被别人打残的怪成绩上限低（血少
+  可打的就少，未实测），还可能在打到一半时被别人击杀导致战斗提前结束；人多的寮要抢先
+  打满血、高价值的怪。
+- **大寮/顺位寮的节奏**（攻略口径）：满血怪打到目标档位就退，残血怪只「摸一下」占住名额、
+  不为它恋战；小寮没人抢怪，每场打满 3 分钟即可。前者用《挑战顺序》+《奖励挡位》（达标
+  即退）+《低血量打法》实现，后者用《限时打满》。
 - **连协**：同暗域内击败精英/副将，高级战斗里的同名小怪血量 -50%。官方说明削减的血量
   **不影响奖励结算**，连协是为了更快清场，不是先打精英抢伤害的理由。
 - **一场上限 3 分钟**：30 分钟挑战期算上跑图换阵约 8-9 场，打不满 12 个名额，所以任务
@@ -192,9 +248,13 @@ class AbyssShadowsTask(BaseBattleTask):
   可选，填了会先切到该分组再找队伍。出战后的「契灵已装配」确认弹窗自动确认。
 - 《挑战顺序》：同区域内按类型先后挑怪。默认《首领→副将→精英》（大寮抢伤害：首领名额少、
   单档价值高、血量厚，先打）；小寮或想靠连协更快清场可改《精英→副将→首领》。
-- 《低血量延后》：怪物页血量低于该百分比先不打（被别人打残的怪成绩上限低），所有区域
-  都没得打时再回头补；默认 30%，0=不启用。血量只在打开怪物页时才读得到，所以是
+- 《低血量延后》：怪物页血量低于该百分比先不打（按攻略口径，被别人打残的怪成绩上限低），
+  所有区域都没得打时再回头补；默认 30%，0=不启用。血量只在打开怪物页时才读得到，所以是
   「打到时才看、延后的最后补」，不做额外扫描。
+- 《低血量打法》：轮到低血量怪时怎么打（仅《奖励挡位》《自定义成绩》两种模式生效）。
+  默认《延后补打》：和其他奖励怪一样打到目标或战斗结束；《摸一下》：只打一下占住名额，
+  战斗内一出成绩就退出、之后也不回打——大寮抢伤害时把时间留给满血怪，每只能省出两三
+  分钟；若实测残血怪伤害并不受限，就不要开。
 - 《同怪连打上限》：同一只怪整个活动最多打几场（默认 0=不限）。
 - 《档位表难度》：奖励档位的伤害下界按哪个难度的档位表算（怪物血量越低阈值越低）。
   默认《跟随挑战难度》；活动已由别人开启、或《极》血量动态调整后想精确控制时手动指定。
@@ -212,7 +272,12 @@ class AbyssShadowsTask(BaseBattleTask):
   显示「挑战」。
 - 奖励无需手动领取（活动结束后自动发邮件）；「无法获得奖励」弹窗自动勾选
   「本次活动不再提醒」并确定继续；切区被迫触发的红蛋奖励弹窗只点掉不领取。
-- 任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打。"""
+- 任务可重入：崩溃重启后已在狭间战斗内/场景中会被识别并续打。
+- **活动收尾**：顶栏出现「挑战结束」即收工（每次切区落地、每场战后各查一次）。任务亲历
+  集结结束的，还会按 30 分钟挑战期推算截止，剩余不够再打一场（约 3 分半）就不再开新场——
+  所以《帮打》会比活动结束略早收工，属正常。
+- 怪物页「N人在挑战」、战报「×N人」（正在打这只怪的人数）任务不读取、不参与调度：其
+  含义未实测，想避开人流请用《低血量延后》和《挑战顺序》。"""
 
     FLOW_CHART = [
         ("start", "启动：日常-寮内-狭间暗域"),
@@ -233,6 +298,8 @@ class AbyssShadowsTask(BaseBattleTask):
             ]),
         ]),
         ("step", "进所在暗域 → 集结期等「集结中」消失（顶栏「挑战结束」=活动已结束直接收工）"),
+        ("note", "此后每次切区落地、每场战后都复查顶栏「挑战结束」；任务亲历集结结束的，"
+                 "另按 30 分钟挑战期推算截止，剩余不够再打一场即收工"),
         ("loop", "阶段一：每只奖励怪先打一轮（逐区环形推进）", [
             ("loop", "本区还有未占名额的奖励怪?", [
                 ("step", "按「挑战顺序」挑怪 → 点卡片开怪物页（打不开=已击败跳过）"),
@@ -244,7 +311,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 ("step", "点「前往/挑战」（前往=同区走图后按钮变「挑战」再点，跨区弹窗照常确定；"
                          "零奖励弹窗勾「本次活动不再提醒」后确定）→ 战斗"),
                 ("dec", "成绩模式?", [
-                    ("奖励挡位/自定义成绩", [("step", "「当前成绩」（游戏侧按怪累计）达到目标 → 左上退出+确认弹窗；否则等战斗倒计时结束")]),
+                    ("奖励挡位/自定义成绩", [("step", "「当前成绩」（游戏侧按怪累计）达到目标 → 左上退出+确认弹窗；否则等战斗倒计时结束"
+                                                              "（「低血量打法」=摸一下的残血怪一出成绩就退）")]),
                     ("限时打满", [("step", "不提前退，等战斗倒计时结束")]),
                     ("打死为止", [("step", "同怪连打到已击败或「同怪连打上限」")]),
                 ]),
@@ -363,8 +431,13 @@ class AbyssShadowsTask(BaseBattleTask):
                    '副将→精英→首领', '精英→副将→首领', '精英→首领→副将']
     COOP_ORDER = ('elite', 'general', 'boss')         # 帮打固定连协顺序（先低级后高级）
     AFTER_ROUND_OPTIONS = ['退出', '回打达标', '帮打', '回打达标后帮打']
+    LOW_HP_TACTICS = ['延后补打', '摸一下']            # 低血量怪最终怎么打（摸一下=出成绩即退）
     ASSEMBLY_WAIT = 240                             # 集结期兜底上限（官方 3 分钟 + 余量）
     STALL_GIVEUP = 3                                # 回打连续 N 场无有效伤害即放弃该怪
+    # 官方挑战期 30 分钟。开一场前若剩余时间不够打完一场（单场 3 分钟 + 进场跑图余量）
+    # 就不再开新场——否则这一场会在挑战期结束时被中途打断，成绩只打出半截
+    CHALLENGE_SECS = 30 * 60
+    FIGHT_RESERVE = 200                             # 开新场所需剩余秒数（180s 单场 + 20s 余量）
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -376,6 +449,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._ledger_fresh = False     # 本任务刚开启活动：账本从空起步
         self._reopen = False           # 名额被按游戏侧重建：回头补一轮
         self._finish = False           # 顶栏「挑战结束」
+        self._deadline = None          # 挑战期截止时刻（亲历集结结束时设定；None=不设）
         self._regions = list(self.BOOK_POINTS)
         self._fought_run = set()       # 本次运行已打过的怪（账本身份作废时仍可防止同一只重复占名额）
         self._skip_keys = set()        # 两连判死拉黑的卡
@@ -398,6 +472,7 @@ class AbyssShadowsTask(BaseBattleTask):
             "After Round": "回打达标后帮打",
             "Challenge Order": self.TYPE_ORDERS[0],
             "Low HP Skip": 30,
+            "Low HP Tactic": "延后补打",
             "Tier Difficulty": "跟随挑战难度",
             "Preset Enable": False,
             "Team Name": "",
@@ -425,6 +500,7 @@ class AbyssShadowsTask(BaseBattleTask):
             "After Round": {"type": "drop_down", "options": list(self.AFTER_ROUND_OPTIONS)},
             "Challenge Order": {"type": "drop_down", "options": list(self.TYPE_ORDERS)},
             "Low HP Skip": {"min": 0, "max": 100},
+            "Low HP Tactic": {"type": "drop_down", "options": list(self.LOW_HP_TACTICS)},
             "Elite Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档"]},
             "General Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
             "Boss Tier": {"type": "drop_down", "options": ["不打", "1档", "2档", "3档", "4档", "5档", "6档"]},
@@ -463,8 +539,13 @@ class AbyssShadowsTask(BaseBattleTask):
                                "默认首领→副将→精英（大寮抢伤害：首领名额少、单档价值高、血量厚，先打）；"
                                "小寮或想靠连协更快清场可改精英→副将→首领。帮打与打死为止固定按连协顺序"
                                "精英→副将→首领",
-            "Low HP Skip": "怪物页血量低于该百分比时先不打（大寮里被别人打残的怪成绩上限低，"
-                           "把奖励名额留给血量多的怪），所有区域都没得打时再回头打这些；0=不启用",
+            "Low HP Skip": "怪物页血量低于该百分比时先不打（按攻略口径，大寮里被别人打残的怪成绩"
+                           "上限低，把奖励名额留给血量多的怪），所有区域都没得打时再回头打这些；"
+                           "0=不启用",
+            "Low HP Tactic": "低血量怪最终轮到它时怎么打（仅奖励挡位/自定义成绩模式、且「低血量"
+                             "延后」大于 0 时生效）：延后补打=和其他奖励怪一样打到目标或战斗结束；"
+                             "摸一下=只打一下占住名额，战斗内一出成绩就退出、之后不回打（攻略里"
+                             "大寮的做法：省下时间去打满血怪；若实测残血怪伤害并不受限则不要开）",
             "Preset Enable": "预设换队：怪物页「队伍预设」面板按「队伍名」选队出战（同时替换御魂和"
                              "队伍）并锁定阵容；换队失败即结束任务",
             "Team Name": "要应用的队伍预设名称（游戏内「队伍预设」里的名字）；留空跳过换队，按当前阵容战斗",
@@ -766,7 +847,7 @@ class AbyssShadowsTask(BaseBattleTask):
                       f"奖励剩余 {reward[0] if reward else '?'} "
                       f"血量 {f'{hp:g}%' if hp is not None else '?'}")
         threshold = self._low_hp_threshold()
-        if defer_hp and threshold > 0 and hp is not None and hp < threshold:
+        if defer_hp and self._is_low_hp(hp):
             self.log_info(f"{key} 血量 {hp:g}% 低于延后阈值 {threshold}%，先不打"
                           "（所有区域都没得打再回头打）")
             self._close_monster_page()
@@ -774,10 +855,15 @@ class AbyssShadowsTask(BaseBattleTask):
         if not self._deploy_preset_and_lock():
             self._close_monster_page()
             return 'failed', None
-        return self._fight_from_page(card, key, early_exit=early_exit)
+        # 摸一下（仅成绩达标即退的场）：残血怪只为占名额拿最低档，一出成绩就退
+        tap = self._tap_low_hp() and early_exit and self._is_low_hp(hp)
+        if tap:
+            self.log_info(f"{key} 血量 {hp:g}%：摸一下（一出成绩就退，只占名额不追档位）")
+        return self._fight_from_page(card, key, early_exit=early_exit, tap=tap)
 
     def _read_hp(self):
-        """怪物页血量百分比（0-100，条上文字「100.00%」）；读不出返回 None（按不低处理）。"""
+        """怪物页血量百分比（0-100）：条上文字「100.00%」OCR 为主；读不到再量血条红色填充
+        占比兜底（文字被特效遮挡时不致让「低血量延后」静默失效）。都没有返回 None（按不低处理）。"""
         for b in self.ocr(box=self.box_of_screen(*self.HP_BOX)):
             m = _HP_PCT_RE.search(b.name)
             if m:
@@ -785,7 +871,10 @@ class AbyssShadowsTask(BaseBattleTask):
                     return float(m.group(1))
                 except ValueError:
                     continue
-        return None
+        try:
+            return _hp_fill_ratio(self.frame)
+        except Exception:
+            return None
 
     def _note_reward_left(self, card_type, reward):
         """用怪物页「奖励剩余 N/M」校验账本名额：N=0 该类型名额用完；与账本对不上
@@ -824,8 +913,9 @@ class AbyssShadowsTask(BaseBattleTask):
         self._ledger.close_type(card_type, self.QUOTA[card_type])
         self.log_info(f"{self.TYPE_ZH[card_type]}名额已用完（{why}），本轮不再为奖励打{self.TYPE_ZH[card_type]}")
 
-    def _fight_from_page(self, card, region_key, early_exit=True):
-        """怪物页点「前往/挑战」→ 战斗 → 结算。返回 (status, damage)。"""
+    def _fight_from_page(self, card, region_key, early_exit=True, tap=False):
+        """怪物页点「前往/挑战」→ 战斗 → 结算。返回 (status, damage)。tap=摸一下：
+        战斗内一出成绩（≥1 万，即最低一档）就提前退出。"""
         # 判死是低频路径：先短等一拍再下结论，防菱形钮文字 OCR 单帧抖动把活卡误拉黑
         go = self.wait_ocr(match=_GO_RE, box=self.box_of_screen(*self.GO_BOX),
                            raise_if_not_found=False, time_out=2)
@@ -859,8 +949,9 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("准备页点准备未进战斗", screenshot=True)
                 return 'failed', None
         self.change_auto()
-        damage = self._battle_watch(card, region_key,
-                                    target=self._tier_target(card['type']) if early_exit else None)
+        # 摸一下的目标=最低一档（1 万）；否则按成绩模式（不做提前退出的场传 None）
+        target = 1 if tap else self._tier_target(card['type'])
+        damage = self._battle_watch(card, region_key, target=target if early_exit else None)
         if damage is None and not self._wait_settle_click_through():
             return 'failed', None
         return 'ok', damage
@@ -1040,6 +1131,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._ghost_miss = {}
         self._reopen = False
         self._finish = False
+        self._deadline = None        # 仅本次运行亲历集结结束才设（恢复路径不知道何时开的场）
         start = None
         collect = False
         if resume:
@@ -1055,6 +1147,8 @@ class AbyssShadowsTask(BaseBattleTask):
                                      screenshot=True, notify=True)
                     return False
                 start = self._current_region_name() or start
+                # 接管场收尾若落怪物页先关页（与 _fight_once 同口径），再在干净场景查横幅
+                self._close_monster_page()
                 self._check_finish()
             else:
                 if resume is None:
@@ -1063,8 +1157,13 @@ class AbyssShadowsTask(BaseBattleTask):
                     if not self.enter_region(start, first=True):
                         return False
                 # 已在场内不重复进；集结照常等（顶栏「挑战结束」=活动已结束直接收工）
-                if self.wait_assembly() == 'finish':
+                state = self.wait_assembly()
+                if state == 'finish':
                     self._finish = True
+                elif resume is None:
+                    # 亲历集结结束=挑战期刚开场：据此设活动截止，作为「挑战结束」横幅
+                    # OCR 漏读时的硬兜底（恢复路径不知道活动何时开的，不设截止）
+                    self._deadline = time.time() + self.CHALLENGE_SECS
             regions = list(self.BOOK_POINTS)
             i = regions.index(start) if start in regions else 0
             self._regions = regions[i:] + regions[:i]
@@ -1269,9 +1368,17 @@ class AbyssShadowsTask(BaseBattleTask):
             if i > 0 or not first_entered:
                 if not self.enter_region(region):
                     return False
+                # 刚落地是无面板的干净场景：「挑战结束」签在这里最易读（战报/总览面板
+                # 开着时顶栏签被压暗、跑马灯上移压住，实测 OCR 读不出）
+                self._check_finish()
+                if self._finish:
+                    return True
             self.info_set("步骤", f"{region}（区 {i + 1}/{len(self._regions)}）")
             if not self._open_report():
                 return False
+            self._check_finish()     # 面板后复查：截止已到即不再进本区排卡
+            if self._finish:
+                return True
             if visit(region) is False:
                 return False
         return True
@@ -1302,17 +1409,28 @@ class AbyssShadowsTask(BaseBattleTask):
         self._bump('win')
         self._progress(region)
         self._close_monster_page()   # 结算后若落怪物页先关页，防页上叠开战报
+        self._ledger_save()          # 先落账再导航：战报打不开也不丢这一场
+        self._check_finish()         # 关页后同为干净场景：活动已结束就不必再开战报
+        if self._finish:
+            return None
         if not self._open_report():
             return False
-        self._ledger_save()
         self._check_finish()
         return None
 
     def _check_finish(self):
-        """顶栏「挑战结束」横幅复核（战斗内不会出现，战后/切区后查）。"""
-        if not self._finish and self.ocr(match=_FINISH_RE, box=self.box_of_screen(*self.STATUS_BOX)):
+        """活动是否结束：顶栏「挑战结束」横幅（战斗内不会出现，战后/切区后查），或按
+        亲历的挑战期开场时刻推算剩余时间已不够再打一场（横幅 OCR 漏读时的硬兜底）。
+        横幅在无面板的干净场景（切区落地、战后关页）最易读；面板开着时仅作复查。"""
+        if self._finish:
+            return
+        if self.ocr(match=_FINISH_RE, box=self.box_of_screen(*self.STATUS_BOX)):
             self._finish = True
             self.log_info("顶栏出现「挑战结束」，活动已结束")
+            return
+        if self._deadline and time.time() > self._deadline - self.FIGHT_RESERVE:
+            self._finish = True
+            self.log_info(f"挑战期剩余不足 {self.FIGHT_RESERVE} 秒，不再开新场，收工")
 
     def _progress(self, region):
         used = {t: self._ledger.used(t) for t in self.QUOTA}
@@ -1346,6 +1464,17 @@ class AbyssShadowsTask(BaseBattleTask):
         except (TypeError, ValueError):
             return 0
 
+    def _is_low_hp(self, hp):
+        """血量是否低于「低血量延后」阈值；阈值 0（未启用）或读不出（None）恒 False。"""
+        threshold = self._low_hp_threshold()
+        return threshold > 0 and hp is not None and hp < threshold
+
+    def _tap_low_hp(self):
+        """「低血量打法」=摸一下，且只在有成绩目标的模式（奖励挡位/自定义成绩）下：
+        限时打满本来就要打满一场、打死为止要清场，都不适用。"""
+        return (self.config.get("Low HP Tactic") == "摸一下"
+                and self.config.get("Score Mode") in ("奖励挡位", "自定义成绩"))
+
     def _capped(self, key):
         """该怪场次是否已达「同怪连打上限」（0=不限）。"""
         cap = self._refight_cap()
@@ -1372,7 +1501,6 @@ class AbyssShadowsTask(BaseBattleTask):
     def _pick_first_round(self, alive, region, defer_hp):
         """阶段一候选：该类型还有奖励名额、本怪本次运行未打过也未计入过名额；
         defer_hp=True（首扫）时已知低血量的怪不选，留给补扫。"""
-        threshold = self._low_hp_threshold()
         out = []
         # 打死为止目的是清场：固定连协顺序（先低级后高级）
         for card in self._ordered(alive, coop=self._kill_mode()):
@@ -1381,7 +1509,7 @@ class AbyssShadowsTask(BaseBattleTask):
             rec = self._ledger.rec(key, t)
             if not self._type_open(t) or key in self._fought_run or rec['rw']:
                 continue
-            if defer_hp and threshold > 0 and rec['hp'] is not None and rec['hp'] < threshold:
+            if defer_hp and self._is_low_hp(rec['hp']):
                 continue
             out.append(card)
         return out
@@ -1410,6 +1538,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 continue
             if rec['stall'] >= self.STALL_GIVEUP:
                 continue
+            if self._tap_low_hp() and self._is_low_hp(rec['hp']):
+                continue    # 摸一下的残血怪：目标就是占名额拿最低档，不回打
             total = _AbyssLedger.total(rec)
             gap = next((b - total for b in bounds if b > total), None)
             if gap is not None:

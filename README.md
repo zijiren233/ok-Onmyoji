@@ -127,8 +127,9 @@ python tools/export_flowcharts.py --task AbyssShadowsTask --scale 3
 python tools/export_flowcharts.py --check          # 只校验能否渲染，不写文件
 ```
 
-同一份源码重复生成的图片逐字节一致；流程 DSL 与说明的书写约定由单测守卫（语法可解析、符号成对、
-配置引用有效）。
+同一份源码重复生成的图片逐字节一致。Windows 下默认的离屏渲染会自动指向系统字体目录（否则文字全是
+方框）；想与界面字体度量完全一致，可设 `QT_QPA_PLATFORM=windows` 后再导出。流程 DSL 与说明的书写约定
+由单测守卫（语法可解析、符号成对、配置引用有效、导出环境的字体真实可用）。
 
 ## 构建与发布
 

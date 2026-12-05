@@ -31,6 +31,9 @@ except ImportError:
 
 _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
+# 本地素材库（AGENTS.md 约定路径，可由 OK_ASSET_LIB 覆写）；缺失时依赖真实帧的用例整类跳过
+_ASSET_LIB = os.environ.get("OK_ASSET_LIB", r"C:\Users\ZiJiR\.zcode\assets\ok-Onmyoji")
+
 if OK_AVAILABLE:
     from src.tasks.AbyssShadowsTask import AbyssShadowsTask, _AbyssLedger
     from tests.test_team_hub import FakeFrame, FakePrimitives
@@ -272,6 +275,22 @@ class PlanAndPickTest(unittest.TestCase):
         task.config["Refight Cap"] = 0
         led.monsters['神龙暗域#2']['stall'] = task.STALL_GIVEUP
         self.assertEqual(pick(), [0])                           # 读不到伤害放弃的不回打
+
+    def test_refight_skips_tapped_low_hp(self):
+        """《低血量打法》=摸一下：残血怪只为占名额，摸过之后不进回打候选；默认「延后补打」
+        时残血怪照常回打；「低血量延后」=0（未启用）时没有低血量怪可言。"""
+        task = _fake_task()
+        region = '神龙暗域'
+        led = task._ledger
+        led.fought('神龙暗域#1', 'elite', 1600, reward=True)
+        led.fought('神龙暗域#2', 'elite', 300, reward=True)
+        led.monsters['神龙暗域#2']['hp'] = 11.5                 # 摸一下占过名额的残血怪
+        pick = lambda: [c['idx'] for c in task._pick_refight(task.CARDS, region)]
+        self.assertEqual(pick(), [1, 0])                        # 默认：残血怪照常回打（距 2 档最近）
+        task.config["Low HP Tactic"] = "摸一下"
+        self.assertEqual(pick(), [0])                           # 摸一下：残血怪不回打
+        task.config["Low HP Skip"] = 0
+        self.assertEqual(pick(), [1, 0])
 
     def test_help_pick_skips_no_fight_types_and_capped(self):
         """帮打候选：「不打」的类型照旧不打；达连打上限的跳过。"""
@@ -659,6 +678,7 @@ class FightFlowTest(unittest.TestCase):
         task.texts = []
         self.assertIsNone(task._read_hp())
 
+
     def test_fight_card_defers_low_hp(self):
         """首扫（defer_hp）读到血量 11.5% < 阈值 30% → 关页延后不开打并记血量；
         补扫（defer_hp=False）照常打；血量读不出按不低处理。"""
@@ -679,6 +699,46 @@ class FightFlowTest(unittest.TestCase):
         self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=False)[0], 'ok')
         task.texts = [TAG, CHALLENGE_BTN]
         self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#2', defer_hp=True)[0], 'ok')
+
+    def test_tap_low_hp_exits_at_first_score(self):
+        """《低血量打法》=摸一下：残血怪（11.5% < 延后阈值 30%）战斗内一出成绩就退——
+        500 万远不到 5 档目标 6116 万也退出。默认「延后补打」没到目标不退；满血怪、
+        限时打满（本就要打满一场）下摸一下都不生效。"""
+        import src.tasks.AbyssShadowsTask as ab
+        real = ab.time
+
+        class Clock:
+            t = real.time()
+
+            def time(self):
+                Clock.t += 50            # 看护循环几轮即到等待上限，不空转真实时间
+                return Clock.t
+
+        def run(mode, tactic, hp_text):
+            ab.time = Clock()
+            try:
+                task = self._battle_task(mode=mode, tier="5档")
+                task.config["Low HP Tactic"] = tactic
+                task.texts = [TAG, CHALLENGE_BTN, (0.502, 0.750, hp_text), SCORE_NUM]
+
+                def on_click(kind, key):
+                    if kind == 'rel' and key == EXIT_CENTER:
+                        task.texts.append(CONFIRM)
+                    elif kind == 'ocr' and key == '确定':
+                        task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])     # 提前退出即结算
+                    elif kind == 'rel' and key == CONTINUE_CENTER:
+                        task.remove_text(TIP)
+
+                task.on_click = on_click
+                status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=False)
+                return status, task.clicks.count(('rel', EXIT_CENTER))
+            finally:
+                ab.time = real
+
+        self.assertEqual(run("奖励挡位", "摸一下", '11.50%'), ('ok', 1))
+        self.assertEqual(run("奖励挡位", "延后补打", '11.50%'), ('failed', 0))   # 没到目标，等结算到超时
+        self.assertEqual(run("奖励挡位", "摸一下", '100.00%'), ('failed', 0))    # 满血怪不受影响
+        self.assertEqual(run("限时打满", "摸一下", '11.50%'), ('failed', 0))
 
     def test_reward_left_mismatch_rebuilds_slots(self):
         """怪物页「奖励剩余」校验账本：一致不动；对不上 → 该类型记录作废、名额按游戏侧
@@ -773,6 +833,60 @@ class LoopAndResumeTest(unittest.TestCase):
         task.texts = [(0.513, 0.105, '挑战结束 00:36')]
         self.assertTrue(task._hunt_loop())
         self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
+
+    def test_finish_banner_checked_on_region_landing(self):
+        """切区落地（无面板的干净场景）即查「挑战结束」：命中就不再开该区战报。
+        战报/总览面板开着时顶栏签被压暗、被上移的跑马灯压住，实测 OCR 读不出——
+        落地这一查是活跃寮里横幅的主读点。"""
+        task = self._loop_task()
+        real_enter = task.enter_region
+        regions = list(task.BOOK_POINTS)
+
+        def enter(region, first=False):
+            real_enter(region, first)
+            if region == regions[1]:
+                task.texts = [(0.513, 0.105, '挑战结束 00:36')]     # 切到第 2 区时活动已结束
+            return True
+
+        task.enter_region = enter
+        self.assertTrue(task._hunt_loop())
+        landed = task.calls.index(('enter', regions[1]))
+        self.assertEqual(task.calls[landed + 1:], [])                 # 落地即收工：没再开战报
+        self.assertTrue(task._finish)
+
+    def test_finish_banner_checked_after_closing_monster_page(self):
+        """战后关怪物页（干净场景）即查横幅：命中就不再开战报、不再排下一场。
+        限时/帮打打满 30 分钟时活动在战斗中结束——战后这一次读是收工的主读点。"""
+        task = self._loop_task(lambda region: [task.CARDS[0]])
+        task.config["Score Mode"] = "限时打满"
+        fights = []
+
+        def fight_then_banner(card, key, **kw):
+            fights.append(key)
+            task.texts = [(0.513, 0.105, '挑战结束 00:36')]         # 这场打完活动正好结束
+            return 'ok', 100
+
+        task.fight_card = fight_then_banner
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(len(fights), 1)
+        # 战报只在开打前开过一次；战后读到横幅就不再开
+        self.assertEqual([c for c in task.calls if c[0] == 'report'], [('report',)])
+        self.assertTrue(task._finish)
+
+    def test_fight_ledger_saved_even_if_report_reopen_fails(self):
+        """战后战报打不开（任务失败）也不丢这一场的账：落盘先于导航。"""
+        task = self._loop_task(lambda region: [task.CARDS[0]])
+        task.config["Score Mode"] = "限时打满"
+        task.fight_card = lambda c, k, **kw: ('ok', 100)
+
+        def report():
+            task.calls.append(('report',))
+            return len([c for c in task.calls if c[0] == 'report']) <= 1     # 战后那一次打不开
+
+        task._open_report = report
+        self.assertFalse(task._hunt_loop())
+        self.assertEqual(task.saves, [1])
+        self.assertEqual(task._ledger.monsters['神龙暗域#1']['fights'], 1)
 
     def test_wait_assembly_states(self):
         """集结等待三态：挑战结束→finish；无集结签→ready；超时 fail-open→ready。"""
@@ -1011,6 +1125,120 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual(task._ledger.used('elite'), 2)
         self.assertTrue(all(task._ledger.monsters[k]['rw'] for k in ('神龙暗域#1', '神龙暗域#2')))
         self.assertTrue(task._ledger.data['p1_done'])
+
+    # ---- 活动级截止（「挑战结束」横幅 OCR 漏读的硬兜底）----
+    def _endless_task(self):
+        """怪永远打不完的帮打场景：每场 60 秒（假时钟），没有「挑战结束」横幅。"""
+        import src.tasks.AbyssShadowsTask as ab
+        task = self._loop_task(lambda region: [task.CARDS[0]] if region == '神龙暗域' else [])
+        task.config.update({"Score Mode": "限时打满", "After Round": "帮打"})
+        clock = {'t': 1_000_000.0}
+
+        class FakeTime:
+            @staticmethod
+            def time():
+                return clock['t']
+
+        def fake_fight(card, key, **kw):
+            clock['t'] += 60          # 每场战斗推进 60 秒
+            return 'ok', 100
+
+        task.fight_card = fake_fight
+        return task, ab, FakeTime, clock
+
+    def test_deadline_stops_help_stage(self):
+        """亲历集结结束 → 设 30 分钟截止；横幅从未出现时，剩余不够打一场即收工
+        （帮打不会再无限开新场）。"""
+        task, ab, FakeTime, clock = self._endless_task()
+        real = ab.time
+        ab.time = FakeTime
+        try:
+            self.assertTrue(task._hunt_loop())
+        finally:
+            ab.time = real
+        # 开场时刻 + 30 分钟 - 200 秒余量之后不再开新场：每场 60 秒 → 约 28 场
+        self.assertGreaterEqual(len([c for c in task.calls if c[0] == 'report']), 26)
+        self.assertLess(clock['t'] - 1_000_000.0, task.CHALLENGE_SECS)
+        self.assertTrue(task._finish)
+
+    def test_no_deadline_on_resume_path(self):
+        """崩溃恢复路径不知道活动何时开场 → 不设截止（只靠「挑战结束」横幅）。"""
+        task, ab, FakeTime, clock = self._endless_task()
+        real = ab.time
+        ab.time = FakeTime
+        try:
+            # 恢复路径没有截止：这里让第 5 场后横幅出现，验证收工靠的是横幅而非时间
+            inner = task.fight_card
+            n = {'i': 0}
+
+            def fight_then_banner(card, key, **kw):
+                n['i'] += 1
+                if n['i'] >= 5:
+                    task.texts = [(0.513, 0.105, '挑战结束 00:36')]
+                return inner(card, key, **kw)
+
+            task.fight_card = fight_then_banner
+            self.assertTrue(task._hunt_loop(resume=('scene', '孔雀暗域')))
+        finally:
+            ab.time = real
+        self.assertIsNone(task._deadline)
+        self.assertEqual(n['i'], 5)
+        self.assertTrue(task._finish)
+
+    def test_deadline_not_set_when_assembly_already_over(self):
+        """迟到进场（到场时集结已结束）没法亲历开场 → 按「此刻=开场」给一个上界：
+        真实截止只会更早（最多早一个迟到量），届时由横幅收工；兜底范围缩小但仍有上界。"""
+        task, ab, FakeTime, clock = self._endless_task()
+        real = ab.time
+        ab.time = FakeTime
+        try:
+            self.assertTrue(task._hunt_loop())
+        finally:
+            ab.time = real
+        self.assertEqual(task._deadline, 1_000_000.0 + task.CHALLENGE_SECS)
+
+
+@_requires_ok
+@unittest.skipUnless(os.path.isdir(_ASSET_LIB), "需要本地素材库（怪物页血条真实帧）")
+class HpFillRatioTest(unittest.TestCase):
+    """血量像素兜底：条上文字 OCR 失败时量血条红色填充占比。真实帧验证——五帧怪物页与
+    条上文字读数一致（≤0.15 个百分点），非怪物页一律定位不到（None），重采样分辨率稳定。"""
+
+    @staticmethod
+    def _frame(num):
+        import cv2
+        import numpy as np
+        path = next(p for p in os.listdir(_ASSET_LIB)
+                    if p.startswith(f'{num}_') and p.endswith('_orig.png'))
+        return cv2.imdecode(np.fromfile(os.path.join(_ASSET_LIB, path), dtype=np.uint8), cv2.IMREAD_COLOR)
+
+    def test_fill_ratio_matches_bar_text(self):
+        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        for num, want in (('270', 100.0), ('271', 100.0), ('278', 81.35), ('279', 100.0), ('289', 11.5)):
+            with self.subTest(frame=num):
+                got = _hp_fill_ratio(self._frame(num))
+                self.assertIsNotNone(got)
+                self.assertLessEqual(abs(got - want), 0.15)
+
+    def test_resampled_resolutions(self):
+        import cv2
+        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        for height, width in ((720, 1280), (1440, 2560)):
+            for num, want in (('278', 81.35), ('289', 11.5)):
+                with self.subTest(frame=num, res=height):
+                    img = cv2.resize(self._frame(num), (width, height), interpolation=cv2.INTER_CUBIC)
+                    got = _hp_fill_ratio(img)
+                    self.assertIsNotNone(got)
+                    self.assertLessEqual(abs(got - want), 0.3)
+
+    def test_non_monster_pages_return_none(self):
+        import numpy as np
+        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        for num in ('274', '275', '276', '280', '281', '283', '284', '285', '287', '290', '292',
+                    '261', '268', '272', '286'):
+            with self.subTest(frame=num):
+                self.assertIsNone(_hp_fill_ratio(self._frame(num)))
+        self.assertIsNone(_hp_fill_ratio(np.zeros((1080, 1920, 3), np.uint8)))   # 测试桩假帧
 
 
 if __name__ == '__main__':

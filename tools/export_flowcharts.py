@@ -10,6 +10,8 @@ Usage: python tools/export_flowcharts.py [--out DIR] [--task 类名 ...] [--scal
   --scale N    导出倍率（默认 2.0）
   --check      只校验：每个流程图都能解析并渲染，不写文件（CI/提交前用）
 渲染走 src/ui/flowchart.render_flow_png（与 GUI 页签、单测同一实现，不另写一套）。
+默认离屏渲染（offscreen）；Windows 下 offscreen 不带系统字体库，本工具会把 Qt 指到系统
+字体目录，否则文字全是方框。想与 GUI 字体度量完全一致可设 QT_QPA_PLATFORM=windows。
 """
 import argparse
 import os
@@ -24,6 +26,18 @@ _STDOUT = sys.stdout
 
 def _say(msg=""):
     print(msg, file=_STDOUT, flush=True)
+
+
+def _setup_qt_platform():
+    """离屏渲染也得有字可画。Windows 的 offscreen 插件不挂系统字体库：不指定字体目录时
+    全部文字都画成方框（同一份源码实测——offscreen 全方框，指定系统字体目录后正常），所以
+    offscreen 下把 Qt 指到系统字体目录。调用方显式设了 QT_QPA_PLATFORM（如 windows，字体
+    度量与 GUI 一致）则不干预。"""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if os.environ["QT_QPA_PLATFORM"] == "offscreen" and sys.platform == "win32":
+        fonts = os.path.join(os.environ.get("WINDIR") or r"C:\Windows", "Fonts")
+        if os.path.isdir(fonts):
+            os.environ.setdefault("QT_QPA_FONTDIR", fonts)
 
 
 def _fallback_framework():
@@ -56,7 +70,7 @@ def main():
     ap.add_argument("--scale", type=float, default=2.0)
     ap.add_argument("--check", action="store_true", help="render only, write nothing")
     args = ap.parse_args()
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    _setup_qt_platform()
     _fallback_framework()
     import logging
 

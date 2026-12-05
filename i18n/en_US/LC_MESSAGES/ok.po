@@ -151,6 +151,9 @@ msgstr "Locale"
 msgid "Low HP Skip"
 msgstr "Defer Low HP"
 
+msgid "Low HP Tactic"
+msgstr "Low HP Tactic"
+
 #. Qt context: O_Settings
 msgid "Minimal"
 msgstr "Minimal"
