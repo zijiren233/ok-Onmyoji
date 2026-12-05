@@ -294,7 +294,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         # 调用方先判开关的历史口径（现有调用点都在开关门禁内）
         t.config = {"Preset Enable": True, "Team Name": ""}
         t.soul_calls = []
-        t._shikigami_apply_souls = lambda name: t.soul_calls.append(name) or True
+        t._shikigami_apply_souls = lambda name, group="": t.soul_calls.append(name) or True
         self.assertTrue(t._apply_preset_souls())   # 空名跳过：不进式神录
         self.assertEqual(t.soul_calls, [])
         t.config["Preset Enable"] = False
@@ -324,7 +324,7 @@ class MigrationAndBootstrapTest(unittest.TestCase):
         self.assertEqual(bad, [], f"self.ocr() 传了不支持的参数: {bad}")
 
     def test_preset_config_ownership_matches_scenario(self):
-        """预设配置归属契约：面板类任务含分组键，式神录御魂类任务无分组键，不换队任务无预设键。"""
+        """预设配置归属契约：面板类与式神录御魂类任务都含分组键（2026-12 起御魂应用也按分组定位），不换队任务无预设键。"""
         from src.tasks.AreaBossTask import AreaBossTask
         from src.tasks.AwakeTask import AwakeTask
         from src.tasks.BondlingTask import BondlingTask
@@ -370,16 +370,17 @@ class MigrationAndBootstrapTest(unittest.TestCase):
                 self.assertNotIn(key, keys(t), f"{cls.__name__} 未接入不应声明 {key}")
                 self.assertNotIn(key, t.config_description, f"{cls.__name__} 未接入不应声明 {key} 描述")
 
-        # 式神录御魂类：开关 + 队伍名，无分组名（式神录列表搜索不用分组过滤）
-        souls_tasks = (DuelTask, GoldYoukaiTask)
+        # 式神录御魂类：开关 + 队伍名 + 分组名（2026-12 定版：御魂应用也按分组名定位，
+        # 跨分组自动搜索已删除；石距此前裁掉的 Group Name 一并恢复）
+        from src.tasks.SekijiTask import SekijiTask
+        souls_tasks = (DuelTask, GoldYoukaiTask, SekijiTask)
         for cls in souls_tasks:
             t = cls(_stub_executor(), None)
-            self.assertIn("Preset Enable", keys(t), f"{cls.__name__} 缺少 Preset Enable")
-            self.assertIn("Team Name", keys(t), f"{cls.__name__} 缺少 Team Name")
-            self.assertNotIn("Group Name", keys(t), f"{cls.__name__} 不应声明 Group Name")
+            for key in ("Preset Enable", "Team Name", "Group Name"):
+                self.assertIn(key, keys(t), f"{cls.__name__} 缺少 {key}")
+                self.assertIn(key, t.config_description, f"{cls.__name__} 缺少 {key} 描述")
 
-        # 秘闻竞速（混合类）：式神录套御魂（无分组概念）+ 首场准备页面板换式神
-        # （面板有分组列，2026-12 起 Group Name 参与面板定位）
+        # 秘闻竞速（混合类）：式神录套御魂 + 首场准备页面板换式神（分组名两路共用）
         t = SecretTask(_stub_executor(), None)
         for key in ("Preset Enable", "Team Name", "Group Name"):
             self.assertIn(key, keys(t), f"SecretTask 缺少 {key}")

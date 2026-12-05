@@ -157,6 +157,8 @@ class BaseBattleTask(BaseOmjTask):
     #    替换御魂和队伍，识别失败应当失败收尾，不允许回落到战斗内再换。
     # 2) 式神录预设应用（斗技/妖气组队/秘闻等）：这些场景的战斗准备界面预设不会替换
     #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
+    #    两条路径的分组定位同口径（2026-12 定版）：分组名非空先点分组列再找队伍，
+    #    留空在当前分组直接找，禁止跨分组自动搜索。
 
     def switch_team_by_page_preset(self, team_name, group_name=""):
         """页面级「队伍预设」面板换队的统一入口：按本任务声明的 _PRESET_* 几何常量
@@ -339,10 +341,11 @@ class BaseBattleTask(BaseOmjTask):
     def _apply_preset_souls(self, team_name=None):
         """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
 
-        team_name=None 读取「队伍名」配置。返回 False 表示填了名但应用失败，调用方必须
-        按失败收尾；开关未开启返回 False 是历史口径（现有调用方都先判开关再调用），
-        未填名返回 True（空名=明确不换队，按当前御魂战斗，爬塔先例）——绝不允许的
-        只是「填了名应用失败还拿错误御魂继续战斗」。
+        team_name=None 读取「队伍名」配置；分组名读「Group Name」配置（可空），
+        随队伍名一起在式神录预设列表定位（不跨分组自动搜索）。返回 False 表示填了名
+        但应用失败，调用方必须按失败收尾；开关未开启返回 False 是历史口径（现有调用方
+        都先判开关再调用），未填名返回 True（空名=明确不换队，按当前御魂战斗，爬塔
+        先例）——绝不允许的只是「填了名应用失败还拿错误御魂继续战斗」。
         """
         if not self.config.get("Preset Enable"):
             return False
@@ -350,7 +353,7 @@ class BaseBattleTask(BaseOmjTask):
         if not name:
             self.log_info("开启了预设换队但未填队伍名，跳过御魂应用，按当前配置战斗")
             return True
-        return self._shikigami_apply_souls(name)
+        return self._shikigami_apply_souls(name, str(self.config.get("Group Name") or "").strip())
 
     def _warn_preset_panel_pending(self, page_name):
         """页面级「队伍预设」面板尚未接入时的诚实告警：开启预设但不做任何换队动作。"""
@@ -358,13 +361,15 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning(f"{page_name}页面「队伍预设」面板尚未接入自动选队，本次按当前锁定阵容继续（换队未生效）",
                              notify=True)
 
-    def _preset_tab_apply_souls(self, team_name: str):
+    def _preset_tab_apply_souls(self, team_name: str, group_name: str = ""):
         """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
-        先搜当前列表，再按右栏 OCR 到的各分组依次过滤搜索，每组内自动翻页；应用时点
-        队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到「预设」页签时告警返回
-        False（不负责退出式神录：通用 Back 模板在此页实测全 MISS，由调用方按
-        SHIKIGAMI_BACK_RECT 盲点收尾）。返回是否应用成功；失败时调用方按失败收尾
-        （失败即败口径）。"""
+        group_name 非空先在分组列定位该分组（与页面「队伍预设」面板同口径：正则子串
+        首个命中即点击，找不到即失败），再只在当前所选分组内翻页搜队伍——不跨分组
+        自动搜索（2026-12 用户定版：分组由配置显式指定）；group_name 留空在当前分组
+        直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
+        「预设」页签时告警返回 False（不负责退出式神录：通用 Back 模板在此页实测全
+        MISS，由调用方按 SHIKIGAMI_BACK_RECT 盲点收尾）。返回是否应用成功；失败时
+        调用方按失败收尾（失败即败口径）。"""
         if not team_name:
             return False
         if not self.wait_click_ocr(match='预设',
@@ -374,9 +379,19 @@ class BaseBattleTask(BaseOmjTask):
             return False
         self.sleep(1)
 
+        group_name = str(group_name or "").strip()
+        if group_name:
+            grp = self.wait_ocr(match=re.compile(re.escape(group_name)),
+                                box=self.B('Home_Shikigami_Group'),
+                                raise_if_not_found=False, time_out=2)
+            if not grp:
+                self.log_warning(f"式神录预设分组列中未找到分组「{group_name}」")
+                return False
+            self.click_box(grp[0], after_sleep=0.8)
+            self.log_info(f"已定位预设分组「{group_name}」")
+
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
         name_box = self.B('Home_Shikigami_Group_Name')
-        group_box = self.B('Home_Shikigami_Group')
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
@@ -401,32 +416,6 @@ class BaseBattleTask(BaseOmjTask):
             return None
 
         target = search_current_view()
-        if target is None:
-            # 右栏单屏可显示 8 个分组：按 OCR 分组名逐个切换，翻页无新分组即停
-            visited_groups = set()
-            for _round in range(4):
-                gboxes = sorted(self.ocr(box=group_box) or [], key=lambda b: b.y)
-                h = self.frame.shape[0]
-                new_found = False
-                for gb in gboxes:
-                    cy = (gb.y + gb.height / 2) / h
-                    # 过滤滚动边缘被裁切的残缺项（如 39 顶部半截「分组2」）
-                    if cy < 0.115 or cy > 0.895 or gb.height / h < 0.025:
-                        continue
-                    gname = gb.name.strip()
-                    if not gname or gname in visited_groups:
-                        continue
-                    visited_groups.add(gname)
-                    new_found = True
-                    self.click_box(gb, after_sleep=0.8)
-                    target = search_current_view()
-                    if target is not None:
-                        break
-                if target is not None or not new_found:
-                    break
-                self._swipe(0.91, 0.80, 0.91, 0.22, 0.45)
-                self.sleep(random.uniform(1.0, 1.3))
-
         found = target is not None
         if found:
             h = self.frame.shape[0]
@@ -444,10 +433,10 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning(f"式神录预设列表中未找到名为「{team_name}」的队伍")
         return found
 
-    def _shikigami_apply_souls(self, team_name: str):
+    def _shikigami_apply_souls(self, team_name: str, group_name: str = ""):
         """式神录→预设：在预设列表中按名字找到队伍并应用其御魂配置，完成后回主页。
-        入口走主页底栏式神录；搜索/应用核心见 _preset_tab_apply_souls（与场景内嵌
-        式神录入口共用）。"""
+        入口走主页底栏式神录；group_name 可选先定位分组（口径见 _preset_tab_apply_souls，
+        与场景内嵌式神录入口共用）。"""
         if not team_name:
             return False
         if self.wait_click_feature('Home_Shikigami_Chronicles', threshold=0.7,
@@ -458,7 +447,7 @@ class BaseBattleTask(BaseOmjTask):
             self.log_warning('找不到式神录入口')
             return False
 
-        found = self._preset_tab_apply_souls(team_name)
+        found = self._preset_tab_apply_souls(team_name, group_name)
         # 式神录左上是灯笼罩式返回箭头，通用 Back 模板（浅黄横幅式）在此页实测全 MISS
         # （审计 C-F1）：盲点箭头 + 主页特征复验，未回主页补点一次，再走 in_home_and_back 兜底
         self.log_info('御魂应用完成，返回主页')

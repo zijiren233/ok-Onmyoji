@@ -60,6 +60,7 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
             "FindMode": "最近",
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
             "Team Entry": "场景",
         })
         self.config_description.update({
@@ -72,6 +73,8 @@ class BaseYoukaiTask(TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
+            "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
+                          "留空在当前分组里直接找",
             "Team Entry": "队长模式建队入口：场景（默认）=妖气探索页点副本位创建队伍（实测"
                           "最稳）；大厅=回庭院底栏点「组队」进组队大厅左列选目标建队"
                           "（弹窗不公开默认已勾）；智能匹配=大厅选目标后点「自动匹配」"

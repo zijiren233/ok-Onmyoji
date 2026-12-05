@@ -150,8 +150,9 @@ class VerifyRyouPage(VerifyTask):
 
 class VerifyShikigamiSouls(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "式神录预设应用御魂（按队伍名）"
-    DESC = ("按本任务配置的「队伍名」进式神录预设列表应用对应御魂配置"
-            "（只套御魂不换出战式神，斗技/妖气组队/秘闻类场景用），核对应用成功并回主页。")
+    DESC = ("按本任务配置的「队伍名」（可配「队伍分组名」定位分组）进式神录预设列表"
+            "应用对应御魂配置（只套御魂不换出战式神，斗技/妖气组队/秘闻类场景用），"
+            "核对应用成功并回主页。")
     # 会实际改动账号御魂配置，且强依赖手动填写「队伍名」（默认空=必失败），不进全量自检
     IN_ALL = False
 
@@ -160,7 +161,8 @@ class VerifyShikigamiSouls(VerifyTask):
         preset = self._resolve_preset()
         if not self.check("已填队伍名", preset is not None, str(preset)):
             return False
-        self.check("式神录应用御魂成功", self._shikigami_apply_souls(preset[1]))
+        self.check("式神录应用御魂成功",
+                   self._shikigami_apply_souls(preset[1], str(self.config.get("Group Name") or "").strip()))
         self.back_home_checked("应用御魂后")
         return self.passed
 

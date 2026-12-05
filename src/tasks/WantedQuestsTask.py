@@ -103,8 +103,8 @@ class WantedQuestsTask(BaseBattleTask):
                                 "进入秘闻副本后在页内「式神录」按此队伍名套御魂，每场准备页再在「预设」面板"
                                 "选同名队伍换出战式神（点出战无提示直接关闭）；留空或关闭预设换队则不换队"
                                 "按当前阵容打，失败直接结束任务",
-            "Secret Group Name": "秘闻队伍分组名（可选）：首场准备页「预设」面板先定位到该分组再找队伍"
-                                 "（页内式神录套御魂不受此项影响，自动跨分组搜索），留空在当前分组里直接找",
+            "Secret Group Name": "秘闻队伍分组名（可选）：页内式神录套御魂和每场准备页「预设」面板"
+                                 "都先定位到该分组再找队伍，留空在当前分组里直接找",
         })
 
     def run(self):
@@ -274,20 +274,21 @@ class WantedQuestsTask(BaseBattleTask):
             self.log_info("开启了预设换队但未填秘闻队伍名，跳过换装，按当前阵容战斗")
         return name
 
-    def _apply_souls_from_secret_page(self, team_name, dungeon):
+    def _apply_souls_from_secret_page(self, team_name, dungeon, group_name=""):
         """秘闻副本页内换御魂（218 实测：页内式神录与主页完全同版式，预设页签可应用）：
-        右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心 → 盲点左上箭头
-        回副本页（Back 模板在式神录实测全 MISS，审计 C-F1；以副本标题复验，必要时补点）。
-        返回 True=已应用且回到副本页；False=应用失败（入口/页签/找不到队伍，配置类
-        问题，调用方按失败收尾）；None=已应用但回不到副本页（已回列表取证，调用方
-        跳过该卡——御魂已生效，进度未动，下轮再打）。"""
+        右栏「式神录」入口 → 复用 _preset_tab_apply_souls 搜索/应用核心（group_name
+        可选先定位分组）→ 盲点左上箭头回副本页（Back 模板在式神录实测全 MISS，
+        审计 C-F1；以副本标题复验，必要时补点）。
+        返回 True=已应用且回到副本页；False=应用失败（入口/页签/找不到分组或队伍，
+        配置类问题，调用方按失败收尾）；None=已应用但回不到副本页（已回列表取证，
+        调用方跳过该卡——御魂已生效，进度未动，下轮再打）。"""
         if not self.wait_click_ocr(match='式神录',
                                    box=self.box_of_screen(*self._SECRET_RECORD_BOX),
                                    raise_if_not_found=False, time_out=4, after_sleep=1):
             self.log_warning("秘闻副本页找不到「式神录」入口", screenshot=True)
             return False
         self.log_info("进入副本页式神录")
-        found = self._preset_tab_apply_souls(team_name)
+        found = self._preset_tab_apply_souls(team_name, group_name)
         if not found:
             # 仍在式神录：盲点箭头退回副本页再交调用方收尾（Back 模板在此页实测 MISS）
             self.click_rect_random(self.SHIKIGAMI_BACK_RECT, after_sleep=1)
@@ -353,7 +354,8 @@ class WantedQuestsTask(BaseBattleTask):
         # 配置；出战式神则由每场准备页的预设面板换（220 实测只换式神）。
         # 开关关或秘闻队伍名空=不换队直接打
         if team_name := self._secret_preset_team():
-            applied = self._apply_souls_from_secret_page(team_name, dungeon)
+            applied = self._apply_souls_from_secret_page(
+                team_name, dungeon, str(self.config.get("Secret Group Name") or "").strip())
             if applied is False:
                 self.log_warning("秘闻队伍御魂应用失败（找不到队伍或式神录未响应），结束悬赏封印")
                 # 仍在副本页：先退出回列表再收尾，别把 Back_Home 留在副本页死角（审计 C-F2）

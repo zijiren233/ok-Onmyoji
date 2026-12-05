@@ -214,8 +214,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
                 task.texts.append((0.332, 0.925, '出战'))
                 if team:
                     task.texts.append((0.218, 0.338, team))
+                grp = str(task.config.get("Secret Group Name") or "").strip()
+                if grp:
+                    task.texts.append((0.078, 0.370, grp))   # 面板分组列（组列 x≈0.078）
             elif key == '出战':   # 面板关闭（无提示），按「出战」消失判收
-                task.texts = [t for t in task.texts if t[2] not in ('出战', team)]
+                grp = str(task.config.get("Secret Group Name") or "").strip()
+                task.texts = [t for t in task.texts if t[2] not in ('出战', team, grp)]
                 task.texts.append((0.047, 0.947, '预设'))
                 task.order.append('panel')
             elif key == '准备':   # 准备页 → 战斗开始（ready_needs_two_clicks 首点未生效）
@@ -330,8 +334,8 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
         task.Find_finish = fake_find
 
-        def fake_apply(name, dungeon):
-            task.apply_calls.append((name, dungeon))
+        def fake_apply(name, dungeon, group=""):
+            task.apply_calls.append((name, dungeon, group))
             task.order.append('apply')
             return apply_result
 
@@ -343,7 +347,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         task = self._task_with_souls(True)
         res = task._secret_recommended_battle(dict(self.PICK))
         self.assertIs(res, True)
-        self.assertEqual(task.apply_calls, [('秘闻队', '烽火寄情')])
+        self.assertEqual(task.apply_calls, [('秘闻队', '烽火寄情', '')])
         self.assertEqual(task.order, ['apply', 'panel', 'fight', 'panel', 'fight', 'panel', 'fight'])
         clicks = [c for c in task.clicks if c[0] == 'box']
         self.assertEqual(clicks.count(('box', '挑战')), 3)
@@ -378,6 +382,14 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertIsNone(res)
         self.assertEqual(task.order, ['apply'])   # 应用成功，导航回副本失败
         self.assertNotIn(('box', '挑战'), task.clicks)
+
+    def test_secret_group_name_passed_to_souls(self):
+        """「秘闻队伍分组名」随套御魂一起下发（2026-12 定版：分组显式定位，不自动跨组）。"""
+        task = self._task_with_souls(True)
+        task.config["Secret Group Name"] = "分组2"
+        res = task._secret_recommended_battle(dict(self.PICK))
+        self.assertIs(res, True)
+        self.assertIn(('秘闻队', '烽火寄情', '分组2'), task.apply_calls)
 
     def test_ready_needs_reclick_then_fights(self):
         """首点「准备」未生效 → 补点一次成功：两准备点击、正常连打（审计 D-F2 补点路径）。"""
@@ -438,17 +450,17 @@ class EmptyNameSkipSemanticsTest(unittest.TestCase):
         """A 类空名：info 跳过返回 True，不进式神录（不换队按当前御魂战斗）。"""
         task = self._task(True, "")
         task.soul_calls = []
-        task._shikigami_apply_souls = lambda name: task.soul_calls.append(name) or True
+        task._shikigami_apply_souls = lambda name, group="": task.soul_calls.append(name) or True
         self.assertTrue(task._apply_preset_souls())
         self.assertEqual(task.soul_calls, [])
 
     def test_apply_preset_souls_fail_after_named(self):
         """A 类填名应用失败：返回 False，调用方按失败收尾（失败即败口径不变）。"""
         task = self._task(True, "魂土队")
-        task._shikigami_apply_souls = lambda name: False
+        task._shikigami_apply_souls = lambda name, group="": False
         self.assertFalse(task._apply_preset_souls())
         task2 = self._task(True, "魂土队")
-        task2._shikigami_apply_souls = lambda name: True
+        task2._shikigami_apply_souls = lambda name, group="": True
         self.assertTrue(task2._apply_preset_souls())
 
     def test_gameevents_switch_gates_panel_swap(self):
@@ -554,6 +566,47 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
         res = task._apply_souls_from_secret_page('秘闻队', '烽火寄情')
         self.assertIsNone(res)
         self.assertEqual(task.home_calls, [1])   # 走了 Back_Home 重进兜底
+
+
+@_requires_ok
+class PresetTabGroupSelectTest(unittest.TestCase):
+    """式神录预设页签分组定位直测（2026-12 定版：分组名显式定位，删除跨分组自动搜索）。"""
+
+    def _task(self, group="分组2"):
+        class FakeBattle(FakePrimitives, BaseBattleTask):
+            frame = None
+
+        task = FakeBattle()
+        task.frame = FakeFrame()
+        texts = [(0.31, 0.14, '预设'), (0.55, 0.30, '秘闻队')]
+        if group:
+            texts.insert(1, (0.15, 0.40, group))
+        task.texts = texts
+        return task
+
+    @staticmethod
+    def _apply_icon_clicked(task):
+        return any(k[0] == 'rel' and abs(k[1][0] - 0.775) < 0.005 for k in task.clicks)
+
+    def test_group_located_then_team_found(self):
+        """分组列先点「分组2」定位，再在卡片列找到队伍并点应用御魂图标。"""
+        task = self._task()
+        self.assertTrue(task._preset_tab_apply_souls('秘闻队', '分组2'))
+        self.assertIn(('box', '分组2'), task.clicks)     # 分组列点击
+        self.assertTrue(self._apply_icon_clicked(task))  # 应用御魂图标
+
+    def test_group_missing_fails_without_apply(self):
+        """分组列没有配置的分组名 → 即败返回 False，不碰应用御魂图标。"""
+        task = self._task(group="")
+        self.assertFalse(task._preset_tab_apply_souls('秘闻队', '不存在分组'))
+        self.assertFalse(self._apply_icon_clicked(task))
+
+    def test_empty_group_searches_current_view(self):
+        """分组名留空：跳过分组定位，直接在当前分组列表里找队伍。"""
+        task = self._task(group="")
+        self.assertTrue(task._preset_tab_apply_souls('秘闻队'))
+        self.assertFalse(any(k[0] == 'box' and k[1] == '分组2' for k in task.clicks))
+        self.assertTrue(self._apply_icon_clicked(task))
 
 
 if __name__ == '__main__':

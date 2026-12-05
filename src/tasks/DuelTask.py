@@ -53,6 +53,7 @@ class DuelTask(BaseBattleTask):
             "Duel": "一段",
             "Preset Enable": False,
             "Team Name": "",
+            "Group Name": "",
         })
         self.config_type.update({
             "Duel": {
@@ -67,6 +68,8 @@ class DuelTask(BaseBattleTask):
                              "开启后进战斗前在式神录按「队伍名」应用对应御魂配置（不换出战式神），"
                              "应用失败时直接结束任务，不拿错误御魂硬打",
             "Team Name": "要应用的式神录预设名称（预设列表里的队伍名字）；留空跳过御魂应用，按当前配置战斗",
+            "Group Name": "队伍预设分组名（可选）：式神录应用御魂先定位到该分组再找队伍，"
+                          "留空在当前分组里直接找",
         })
 
         # 斗技战斗位与通用位不同：green 固定点表仅作量测记录/矩形中心参考保留
