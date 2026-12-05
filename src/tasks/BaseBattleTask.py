@@ -388,20 +388,44 @@ class BaseBattleTask(BaseOmjTask):
         """在 list_box 右缘外侧带内**自适应定位**滚动条滑块（无需每页面板标定，
         2026-12 用户定版：其余列表不再要截图）。
 
-        原理：滑动前后两帧，在列表右缘带（右缘 +0.005~+0.15）内滑窗（宽 0.02）评分：
-        双帧各**恰有一个紧凑亮段**（高 0.015~0.15×带高）+ 滑块位移量 + 越贴近列表右缘
-        越好。排除面：行尾图标列（多段亮块）、面板装饰（超大亮区）、行边框（段高不足）。
+        原理（**差分主导**，241-258 真图审计定版）：滑动前后两帧逐像素差分，
+        检测带内找「**窄差分列簇**」——实测定标：滑块簇宽 32-41px、差分行占比峰
+        ≤0.19；行文本/装饰宽簇 ≥54px、峰 0.5-0.9。判别三则：簇宽 12~54px、
+        colmoved 峰 ≤0.35、面板边线（6px）被宽度下限排除；滑块跨骑/贴边与行文本
+        连通成宽簇时（御魂 244→245 实测 157px），按「滑块列=簇内 colmoved 低谷」
+        二次剖分分离候选。静态装饰零差分天然出局。滑块现位置 y：差分行内取
+        **当前帧最亮行簇**
+        （滑块到达行亮度最高，离开行露出轨道变暗——地域鬼王六边形滑块 45 vs 轨道
+        42 的 3 级亮度差即可分辨，亮度剖面 percentile 归一化无法跨过的低对比滑块
+        由差分通路解决）。列簇评分 = 差分行占比峰值 + 贴近列表右缘加分。
+        检测带 **(右缘-0.05, 右缘+0.155)**：滑块可跨骑行区右缘（地域鬼王页六边形
+        滑块 0.883-0.897 vs 行区右缘 0.893、页面B 0.905-0.915 vs 0.914，247-255
+        实拍；247-249 素材名误标「藏经阁」，实为地域鬼王队伍预设面板）。
+        右缘 ≥0.94 贴屏（式神录分组列滑块 0.982-0.995 实测）：带内收
+        (右缘-0.05, 右缘+0.02) 防越过屏幕右缘。
         prev_frame=滑动前帧（ndarray copy），与 self.frame（滑动后）差分。
+        框架契约：两帧差分依赖 `_swipe` 内 `reset_scene()` 使下一次 `self.frame`
+        访问触发新采集——新增滑动路径若绕过 reset_scene，差分会静默退化为零位移。
         返回 (strip_x0, strip_x1, thumb_cy_abs) 或 None（fail-open，调用方退回文本判据）。"""
         frame = getattr(self, 'frame', None)
         if (not isinstance(frame, np.ndarray) or not isinstance(prev_frame, np.ndarray)
                 or frame.shape != prev_frame.shape or frame.ndim != 3):
             return None
         fh, fw = frame.shape[:2]
-        x0 = min(max(list_box[2] + 0.005, 0.0), 0.985)
-        x1 = min(x0 + 0.15, 1.0)
+        if not isinstance(list_box, tuple) and hasattr(list_box, 'width'):
+            # 防御归一化：误传 ok Box 对象（绝对像素 x/y/width/height）时转换，
+            # 不让 list_box[2] 直接 TypeError 崩任务（审计 4a）
+            list_box = (list_box.x / fw, list_box.y / fh,
+                        (list_box.x + list_box.width) / fw,
+                        (list_box.y + list_box.height) / fh)
+        if list_box[2] >= 0.94:     # 贴屏：滑块被切在列表右缘与屏幕边之间
+            x0 = max(list_box[2] - 0.05, 0.0)
+            x1 = min(list_box[2] + 0.02, 1.0)
+        else:
+            x0 = max(list_box[2] - 0.05, 0.0)   # 左扩跨骑行区右缘的滑块
+            x1 = min(list_box[2] + 0.155, 1.0)
         y0, y1 = int(list_box[1] * fh), int(list_box[3] * fh)
-        if y1 - y0 < 40 or x1 - x0 < 0.02:
+        if y1 - y0 < 40 or x1 - x0 < 0.012:
             return None
 
         def lum(img):
@@ -409,40 +433,64 @@ class BaseBattleTask(BaseOmjTask):
                     + img[..., 2].astype(int)) // 4
 
         cur, prv = lum(frame)[y0:y1], lum(prev_frame)[y0:y1]
-        min_h = 0.015 * (y1 - y0)
-        max_h = 0.15 * (y1 - y0)
-
-        def segs(strip):
-            prof = np.median(strip, axis=1)
-            base = np.percentile(prof, 30)
-            hi = np.percentile(prof, 90)
-            on = prof > base + max(8, (hi - base) * 0.45)
-            out = []
-            s = None
-            for i, v in enumerate(on):
-                if v and s is None:
-                    s = i
-                elif not v and s is not None:
-                    out.append((s, i))
-                    s = None
-            if s is not None:
-                out.append((s, len(on)))
-            return [(a, b) for a, b in out if min_h <= b - a <= max_h]
-
+        moved = np.abs(cur - prv) > 22
+        colmoved = moved.mean(axis=0)
+        band_mask = np.zeros(fw, dtype=bool)
+        band_mask[int(x0 * fw):int(x1 * fw) + 1] = True     # 只在检测带内找列簇
+        on = np.nonzero((colmoved > 0.015) & band_mask)[0]
+        if not len(on):
+            return None
+        clusters = []
+        start = on[0]
+        for p, q in zip(on, on[1:], strict=False):    # 列簇（合并 ≤3px 断口）
+            if q - p > 3:
+                clusters.append((start, p))
+                start = q
+        clusters.append((start, on[-1]))
+        max_w = int(0.028 * fw)     # 滑块簇宽上限：实测窄簇 32-41px（241-258 审计）
+        min_w = 12                  # 下限：排除面板边线（式神录 0.841-0.843 实测 6px）
+        cands = []
+        for g0, g1 in clusters:
+            seg = colmoved[g0:g1 + 1]
+            width = g1 - g0 + 1
+            if width > max_w:
+                # 宽簇（行文本/装饰差分带）二次剖分：滑块跨骑/贴边时与行文本差分
+                # 连通成宽簇（御魂 244→245 实测 157px、页面B 128px），滑块列是簇内
+                # colmoved 低谷（峰 ≤0.19 vs 文本 0.5-0.9）——分离「弱差分连续段」
+                # （≥0.015 且 <峰×0.25，边框过渡带 0.2 级不入段，页面B 实测教训）
+                # 为候选；右端纯零区不计入段宽。剖分段在行区内，评分 ×0.7 降权
+                # （独立窄簇优先，如地域鬼王装饰带尾部 vs 真滑块）
+                low_thr = max(seg.max() * 0.25, 0.015)
+                idx = np.nonzero((seg >= 0.015) & (seg < low_thr))[0]
+                if not len(idx):
+                    continue
+                lstart = idx[0]
+                for p, q in zip(idx, idx[1:], strict=False):
+                    if q - p > 3:
+                        cands.append((g0 + lstart, g0 + p, 0.7))
+                        lstart = q
+                cands.append((g0 + lstart, g0 + idx[-1], 0.7))
+                continue
+            if seg.max() > 0.35:
+                continue    # 行文本/装饰强差分簇（峰 0.5-0.9），滑块簇峰实测 ≤0.19
+            cands.append((g0, g1, 1.0))
         best = None
-        win = max(4, int(0.02 * fw))
-        step = max(2, int(0.004 * fw))
-        xa, xb = int(x0 * fw), int(x1 * fw)
-        for sx in range(xa, max(xa + 1, min(xb, fw) - win), step):
-            cs, ps = segs(cur[:, sx:sx + win]), segs(prv[:, sx:sx + win])
-            if len(cs) != 1 or len(ps) != 1:
-                continue    # 图标列=多段、装饰=超限高，双双淘汰
-            (a1, b1), (a2, b2) = cs[0], ps[0]
-            move = min(abs((a1 + b1) - (a2 + b2)) / 2, 0.2 * (y1 - y0)) / (y1 - y0)
-            near = 1.0 - (sx - xa) / max(1, xb - xa)   # 越贴近列表右缘加分
-            score = move * 2 + near * 0.3
+        for g0, g1, penalty in cands:
+            width = g1 - g0 + 1
+            if width < min_w or width > max_w:
+                continue
+            strip_moved = moved[:, g0:g1 + 1]
+            mrows = np.nonzero(strip_moved.mean(axis=1) > 0.30)[0]
+            if not len(mrows):
+                continue
+            prof = np.percentile(cur[:, g0:g1 + 1], 75, axis=1)
+            vals = prof[mrows]
+            cand = mrows[vals >= np.percentile(vals, 85)]   # 差分行中最亮 15% ≈ 滑块现位置
+            cy = (y0 + (cand[0] + cand[-1]) / 2) / fh
+            near = 1.0 - (g0 - (x0 * fw)) / max(1.0, (x1 - x0) * fw)
+            score = (colmoved[g0:g1 + 1].max() * 2 + near * 0.3) * penalty
             if best is None or score > best[0]:
-                best = (score, (sx / fw, (sx + win) / fw, (y0 + (a1 + b1) / 2) / fh))
+                best = (score, (g0 / fw, g1 / fw, cy))
         if best is None:
             return None
         _, (sx0, sx1, cy) = best
@@ -507,7 +555,8 @@ class BaseBattleTask(BaseOmjTask):
                     return True
         if not explicit and list_box is not None:
             # ② 自适应滑块定位：留存滑动前帧 → 一次下滑 → 两帧差分找滑块细条
-            # → 拖到列表顶一步回顶 → 复核滑块贴列表顶（拖不动退回文本判据）
+            # （候选须随滚动位移，静态装饰伪命中被硬性排除）→ 拖到列表顶一步回顶
+            # → 复核滑块贴列表顶（拖不动/无候选退回文本判据）
             prev = getattr(self, 'frame', None)
             prev = prev.copy() if isinstance(prev, np.ndarray) else None
             self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.4)
@@ -644,7 +693,10 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info(f"已定位预设分组「{group_name}」")
 
         # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
-        name_box = self.B('Home_Shikigami_Group_Name')
+        # 直接用 BOX tuple（self.B() 返回 Box 对象，无下标且为绝对像素，
+        # 传入 _swipe_list_to_top 的 list_box 会在自适应分支崩任务——审计必修项）
+        from src.feature_boxes import BOX
+        name_box = BOX['Home_Shikigami_Group_Name']
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」（见 38_式神录_预设列表）
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 

@@ -222,7 +222,8 @@ class AutoScrollbarDetectTest(unittest.TestCase):
         hit = self._detect(prev, cur)
         self.assertIsNotNone(hit)
         sx0, sx1, cy = hit
-        self.assertAlmostEqual((sx0 + sx1) / 2, sum(THUMB_STRIP) / 2, delta=0.012)
+        # 带左扩（跨骑）后窗口量化漂移 ~0.014：容差 0.02 仍覆盖真实窄滑块
+        self.assertAlmostEqual((sx0 + sx1) / 2, sum(THUMB_STRIP) / 2, delta=0.02)
         self.assertAlmostEqual(cy, 0.235, delta=0.02)
 
     def test_row_icons_not_mistaken_for_thumb(self):
@@ -286,23 +287,102 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
         self.assertEqual(len(swipes), 3)   # 1 探测滑 + 2 轮文本兜底
 
     def test_drag_missed_thumb_falls_back_after_two_drags(self):
-        """定位到滑块但拖不动（帧恒中位）：拖 2 次（0.6）后退回文本 stale-2
+        """定位到滑块但拖不动（拖后帧不变）：拖 2 次（0.6）后退回文本 stale-2
         （循环 2 轮各 1 次滑动）。"""
         t = _make_task(GoldYoukaiTask)
-        t.frame = _panel_frame(0.50, 0.53, rows_shift=0.04)
+        t.frame = _panel_frame(0.30, 0.33)   # 初始滑块中上
         t.page_texts = lambda: ('a',)
         gestures = []
 
         def on_swipe(*a, **k):
             gestures.append(a[-1] if a else k.get('duration'))
+            if len(gestures) == 1:
+                # 探测滑生效：滑块滑到中低位（两帧差分有位移）；之后拖不动（帧不再变）
+                t.frame = _panel_frame(0.50, 0.53, rows_shift=0.04)
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX,
                                              page_texts=t.page_texts, max_rounds=4))
         self.assertEqual(gestures, [0.4, 0.6, 0.6, 0.4, 0.4])   # 探测 + 2 拖 + 2 兜底
 
+    def test_static_decoration_not_detected(self):
+        """静态装饰亮段（两帧零位移）不得当选——页面B/C/地域鬼王右缘带伪命中教训。"""
+        t = _make_task(GoldYoukaiTask)
+        f = _panel_frame(0.30, 0.33)          # 前后同帧：滑块也没动
+        t.frame = f
+        self.assertIsNone(t._detect_scrollbar_thumb(LIST_BOX, f))
+
+    def test_riding_band_finds_hex_thumb(self):
+        """跨骑带：六边形滑块紧贴/跨骑行区右缘（地域鬼王页 0.883-0.897 vs 右缘
+        0.90，247-255 实拍）——带左扩 0.05 后命中；行区文字列（全高超限段）淘汰。"""
+        t = _make_task(GoldYoukaiTask)
+        box = (0.55, 0.22, 0.90, 0.84)        # 地域鬼王行区右缘 0.90
+
+        def riding_frame(ty0, ty1):
+            f = np.full((1080, 1920, 3), 30, dtype=np.uint8)
+            f[int(0.24 * 1080):int(0.80 * 1080), int(0.55 * 1920):int(0.88 * 1920)] = 70
+            f[int(ty0 * 1080):int(ty1 * 1080), int(0.883 * 1920):int(0.897 * 1920)] = 200
+            return f
+
+        t.frame = riding_frame(0.30, 0.33)
+        hit = t._detect_scrollbar_thumb(box, riding_frame(0.50, 0.53))
+        self.assertIsNotNone(hit)
+        self.assertAlmostEqual((hit[0] + hit[1]) / 2, 0.890, delta=0.015)
+
+    def test_edge_screen_narrow_window_finds_thumb(self):
+        """贴屏窄窗：分组列滑块 0.982-0.995（list_box 右缘 0.98 贴屏）——0.01 窗
+        让窄滑块占满窗口（p75 落到亮列），带内收 (右缘-0.05, 右缘+0.02)。"""
+        t = _make_task(GoldYoukaiTask)
+        box = (0.85, 0.10, 0.98, 0.90)
+
+        def group_col_frame(ty0, ty1):
+            # 分组列场景：滑块窄条 0.982-0.995 + 槽底微亮，行区文字在 0.86-0.93
+            f = np.full((1080, 1920, 3), 30, dtype=np.uint8)
+            f[int(0.15 * 1080):int(0.85 * 1080), int(0.86 * 1920):int(0.93 * 1920)] = 60
+            f[int(ty0 * 1080):int(ty1 * 1080), int(0.982 * 1920):int(0.995 * 1920)] = 200
+            return f
+
+        t.frame = group_col_frame(0.55, 0.58)
+        hit = t._detect_scrollbar_thumb(box, group_col_frame(0.30, 0.33))
+        self.assertIsNotNone(hit)
+        self.assertGreater((hit[0] + hit[1]) / 2, 0.975)
+
+    def test_box_object_normalized_not_crash(self):
+        """误传 ok Box 对象（绝对像素、无下标）→ 防御归一化为 tuple，不崩任务
+        （审计 4a：self.B() 返回值传入 list_box 曾 TypeError）。"""
+        t = _make_task(GoldYoukaiTask)
+
+        class FakeBox(object):
+            x = int(0.43 * 1920)
+            y = int(0.16 * 1080)
+            width = int(0.26 * 1920)
+            height = int(0.74 * 1080)
+
+        prev = _panel_frame(0.30, 0.33)
+        t.frame = _panel_frame(0.50, 0.53, rows_shift=0.04)
+        hit = t._detect_scrollbar_thumb(FakeBox(), prev)   # 不抛 TypeError
+        self.assertIsNotNone(hit)
+        self.assertAlmostEqual((hit[0] + hit[1]) / 2, sum(THUMB_STRIP) / 2, delta=0.02)
+
+    def test_explicit_scrollbar_suppresses_auto(self):
+        """scrollbar+list_box 双参且标定可读 → 自适应层不跑（无 0.4 探测滑）。"""
+        t = _make_task(GoldYoukaiTask)
+        geom = (0.806, 0.826, 0.15, 0.62)
+        t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)
+        gestures = []
+
+        def on_swipe(*a, **k):
+            gestures.append(a[-1] if a else k.get('duration'))
+            t.frame = _frame_with_thumb(geom[0], geom[1], 0.157, 0.191)   # 拖后到顶
+
+        t._swipe = on_swipe
+        self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom,
+                                             list_box=(0.43, 0.16, 0.69, 0.90)))
+        self.assertEqual(gestures, [0.6])   # 只拖标定滑块，无自适应探测滑
 
 
+@_requires_ok
+class AttemptsToastVetoTest(unittest.TestCase):
     """「今日已打完」toast 兜底（14-47-49 实拍）：auto_match 快速失败 + 御魂任务不误伤。"""
 
     def _gold_with_toast(self):
