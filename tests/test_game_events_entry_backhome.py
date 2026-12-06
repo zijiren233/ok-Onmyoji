@@ -226,6 +226,28 @@ class EventPageSettleLoopTest(unittest.TestCase):
             self.assertFalse(task.event_page())
         self.assertTrue(any('点了活动入口但没等到活动主界面' in w for w in task.warnings))
 
+    def test_supply_close_one_click_within_own_budget(self):
+        """补给页 X 关闭走独立预算：命中即关（1 次点击），不动入场检测预算。"""
+        task = self._task()
+        task.add_text(0.25, 0.35, '归席补给')          # SUPPLY_TITLE_BOX (0.06,0.24,0.44,0.48) 内
+
+        def on_click(kind, key):
+            if kind == 'rel' and key[0] > 0.7 and key[1] < 0.4:   # SUPPLY_CLOSE_RECT 内
+                task.remove_text('归席补给')
+        task.on_click = on_click
+        task._dismiss_daily_entry_claim()
+        self.assertEqual(len([c for c in task.clicks if c[0] == 'rel']), 1)
+        self.assertFalse(any('仍未关闭' in w for w in task.warnings))
+
+    def test_supply_close_budget_exhaust_warns(self):
+        """关闭预算（可注入）耗尽：不再点击、按警告收（调用方主界面确认兜底留证）。"""
+        task = self._task()
+        task.POPUP_SETTLE_SECONDS = 0
+        task.add_text(0.25, 0.35, '归席补给')
+        task._dismiss_daily_entry_claim()
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
+        self.assertTrue(any('归席补给页关闭预算内仍未关闭' in w for w in task.warnings))
+
 
 if __name__ == '__main__':
     unittest.main()

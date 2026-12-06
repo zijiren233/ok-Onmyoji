@@ -56,9 +56,11 @@ class GameEventsBattleTask(BaseBattleTask):
                                                    # 非目标页背景 ≤0.36
     EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)      # 活动主界面确认（左缘竖排卡名：牌中幻境
                                                    # x≈0.20-0.24 / 罪狱试炼 x≈0.16-0.20，实测）
-    ENTRY_SETTLE_SECONDS = 30                      # 入口→主界面有界交错收尾期限：当期转场
-                                                   # 动画偏长（实机 15:05 动画吃满旧 10s 窗口、
-                                                   # 领票弹窗晚到没人收），30s 覆盖动画+两次弹窗
+    ENTRY_SETTLE_SECONDS = 15                      # 入场检测预算：主界面/领票锚点任一出现的
+                                                   # 等待上限（转场动画长度逐期会变，当期吃满
+                                                   # 旧 10s 窗口）；确认/关闭动作单独计（下）
+    POPUP_SETTLE_SECONDS = 8                       # 领票收尾动作预算：点确认+关补给页独立计，
+                                                   # 不挤占入场检测预算（预算区分定版）
     TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（实测）
     TITLE_BOX = (0.10, 0.01, 0.24, 0.09)           # 试炼页标题「罪狱试炼」
     TICKET_PILL_BOX = (0.545, 0.02, 0.67, 0.09)    # 顶部每日票药丸数字（兜底计数）
@@ -168,7 +170,9 @@ class GameEventsBattleTask(BaseBattleTask):
         # 每日首次进活动会自动领票（归席补给）：获得奖励弹窗 → 归席补给页顶在活动首页前，
         # 收掉才见主界面；平日两处锚点零命中零点击。领票弹窗何时浮现跟随转场动画长度
         # （当期爬塔入场动画偏长，旧的一次性收尾在动画里全空转、弹窗晚到没人收，实机
-        # 15:05 复盘）——改为有界交错收尾：主界面确认与领票收尾轮流探测直到期限
+        # 15:05 复盘）——预算区分定版：检测预算 ENTRY_SETTLE_SECONDS 内主界面/领票锚点
+        # 任一出现即走（同时探测）；确认与关闭动作在 _dismiss_daily_entry_claim 内另有
+        # POPUP_SETTLE_SECONDS 独立预算，不挤占检测预算。超期快速失败交调度重试
         deadline = time.time() + self.ENTRY_SETTLE_SECONDS
         while True:
             if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
@@ -185,23 +189,26 @@ class GameEventsBattleTask(BaseBattleTask):
     def _dismiss_daily_entry_claim(self):
         """每日首进活动的自动领票收尾：点掉「获得奖励」结算弹窗（基类 dismiss_reward_scroll
         单源；本活动点弹窗内下方空白条确认领取）→ 关「归席补给」页右上 X，回到活动首页。
+        锚点探测用短超时（探测耗时计入调用方的入场检测预算 ENTRY_SETTLE_SECONDS）；
+        确认/关闭动作有独立预算（POPUP_SETTLE_SECONDS，不挤占检测预算——预算区分定版）。
         只在对应锚点出现时动作；归席补给页的关闭是本活动入场的副作用，职责留在本任务
         （navigation 的 _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，但那是印记弹窗）。
         失败不抛——下方主界面确认会兜底留证，调度重试一次（领票态当日只出现一次，重试即
         常态路径）。"""
-        if self.dismiss_reward_scroll(time_out=1.5, tap_rect=self.CLAIM_REWARD_CLICK) is not None:
+        if self.dismiss_reward_scroll(time_out=1, tap_rect=self.CLAIM_REWARD_CLICK) is not None:
             self.log_info("每日首次进活动，领取归席补给奖励")
         if not self.wait_ocr(match=re.compile('归席补给'),
                              box=self.box_of_screen(*self.SUPPLY_TITLE_BOX),
-                             raise_if_not_found=False, time_out=2):
+                             raise_if_not_found=False, time_out=1):
             return
         self.log_info("关闭归席补给页回活动首页")
-        for _ in range(2):
+        deadline = time.time() + self.POPUP_SETTLE_SECONDS
+        while time.time() < deadline:
             self.click_rect_random(self.SUPPLY_CLOSE_RECT, after_sleep=1)
             if not self.ocr(match=re.compile('归席补给'),
                             box=self.box_of_screen(*self.SUPPLY_TITLE_BOX)):
                 return
-        self.log_warning("归席补给页 X 补点一次后仍未关闭", screenshot=True)
+        self.log_warning("归席补给页关闭预算内仍未关闭", screenshot=True)
 
     def trial_page(self):
         """活动主界面 → 点「罪狱试炼」卡片 → 试炼页（标题确认）。
