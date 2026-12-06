@@ -199,11 +199,9 @@ class RaidLineupTest(unittest.TestCase):
         task.features = [(x, y, 'Real_Raid_Finish') for i, (y, x) in enumerate(slots, 1) if i in broken]
 
     def test_personal_needs_current_tickets_and_positive_budget(self):
-        for tickets, minimum, broken, cap in [(0, 0, 0, None), (2, 5, 0, None), (None, 1, 0, None),
-                                               (1, 1, 8, None), (10, 1, 0, 0)]:
-            with self.subTest(tickets=tickets, minimum=minimum, broken=broken, cap=cap):
+        for tickets, minimum, cap in [(0, 0, None), (2, 5, None), (None, 1, None), (10, 1, 0)]:
+            with self.subTest(tickets=tickets, minimum=minimum, cap=cap):
                 task = self.task(tickets=tickets, config={'Tickets': minimum, 'Raid Level': 58})
-                self.personal_board(task, range(1, broken + 1))
                 task._board_level_majority = mock.Mock()
                 self.assertFalse(task.realmraid_battle(max_attacks=cap))
                 task._apply_raid_team.assert_not_called()
@@ -221,7 +219,7 @@ class RaidLineupTest(unittest.TestCase):
         task.Lock_team.assert_not_called()
 
     def test_personal_retires_and_attacks_with_selected_team(self):
-        task = self.task(tickets=4)
+        task = self.task(tickets=1)
         self.personal_board(task, range(1, 9))
         events = []
         task._apply_raid_team.side_effect = lambda spec, page: events.append(page) or True
@@ -230,7 +228,7 @@ class RaidLineupTest(unittest.TestCase):
         task._enter_raid_target = lambda *_: events.append('attack') or 'entered'
         task._settle_raid_battle = lambda *_: 'done'
         task._grind_rest = lambda *_: None
-        self.assertTrue(task.realmraid_battle(max_attacks=1))
+        self.assertTrue(task.realmraid_battle())
         self.assertEqual(events, ['personal', 'lock', *['retreat'] * 4, 'attack'])
         task.ryou_certainly_done = False
         task.features = []
@@ -244,6 +242,28 @@ class RaidLineupTest(unittest.TestCase):
             self.assertTrue(task.ryoutoppa_battle())
         self.assertEqual(events[-5:], ['ryou', 'card', 'attack', 'card', 'attack'])
         self.assertEqual(task._apply_raid_team.call_count, 2)
+
+    def test_climbing_can_clear_a_board_with_exactly_enough_tickets(self):
+        for won, cap in [(8, None), (0, None), (0, 3)]:
+            with self.subTest(won=won, cap=cap):
+                task = self.task(tickets=9 - won, config={'Raid Level': 58})
+                broken = set(range(1, won + 1))
+                self.personal_board(task, broken)
+                task._last_level_reads = [57] * 9
+                task._board_level_majority = lambda: 57
+                task._raid_retreat_once = mock.Mock(side_effect=AssertionError('爬级无需退战'))
+                task._enter_raid_target = mock.Mock(return_value='entered')
+                task._grind_rest = lambda *_: None
+
+                def win(state, target):
+                    self.assertNotIn(target, broken)
+                    broken.add(target)
+                    self.personal_board(task, broken)
+                    return 'done'
+
+                task._settle_raid_battle = win
+                self.assertTrue(task.realmraid_battle(max_attacks=cap))
+                self.assertEqual(len(broken), 9 if cap is None else won + cap)
 
     def test_downgrade_applies_before_first_retreat(self):
         task = self.task(config={'Raid Level': 58})

@@ -61,7 +61,7 @@ class RealmRaidTask(BaseBattleTask):
 个人与寮分别保存阵容。选出本页首个可挑战对手后才应用预设，再次回到该页时沿用已选队伍。
 关闭预设或留空队伍名时使用当前阵容。指定的预设无法出战时，任务结束。
 ## 个人突破
-获胜消耗一张突破券，战败和主动退战均不耗券。票数恰好够清完最后一盘时会留一张卡。
+获胜消耗一张突破券，战败和主动退战均不耗券。最后一张票也可以用来打完本盘。
 - 保级时，在最后一个可打对手处退战，已有败场从四次退战中扣除。
 - 盘面等级低于目标且读数可信时，打满九张升一级。等级读不清时按保级处理。
 - 盘面等级高于目标时，只在完整新盘开始降级。逐张进场退战，刷新后重新判级。
@@ -74,7 +74,7 @@ class RealmRaidTask(BaseBattleTask):
         ("step", "进个人突破页，读右上角票数", "读不到则重读，仍读不到就跳过个人阶段"),
         ("dec", "有票且达到配置门槛?", [
             ("是", [
-                ("step", "计算本轮可打场数", "按当前票数、留卡规则和时限计算，场数为零时结束个人阶段"),
+                ("step", "按当前票数安排挑战", "困28突破循环还会按剩余时间限制场数"),
             ]),
             ("否", [
                 ("step", "个人阶段结束", "票不足不开面板；下一阶段转寮突破"),
@@ -625,6 +625,9 @@ class RealmRaidTask(BaseBattleTask):
         if tickets < minimum:
             self.log_info(f"个人突破券 {tickets} 张，至少需要 {minimum} 张，跳过个人阶段")
             return None
+        attack_num = tickets if max_attacks is None else min(tickets, max_attacks)
+        if attack_num <= 0:
+            return None
         self.count = 1
         self.trigger_count = 1
 
@@ -645,15 +648,7 @@ class RealmRaidTask(BaseBattleTask):
         else:
             self.forward = True
 
-        # 若已有破标数与票数之和恰好为 9 的倍数，则少打 1 场，保证盘面至少留 1 个目标
-        attack_num = tickets - 1 if (lens + tickets) % 9 == 0 else tickets
-        if max_attacks is not None and attack_num > max_attacks:
-            # 外层长任务（困28突破循环）按剩余时间截断本轮场数，打完交回外层决策
-            self.log_info(f"时间余量限制本轮最多打 {max_attacks} 场（原计划 {attack_num} 场）")
-            attack_num = max_attacks
         self.log_info(f"个人突破券 {tickets} 张，已破 {lens} 张，本轮可打 {attack_num} 场")
-        if attack_num <= 0:
-            return None
         # 按当前破标数定位下一目标序号，取模防止 9 破时越界（卡片序号仅含 1~9）
         self.count = lens % 9 + 1
         state = _RaidSessionState(attack_num=attack_num, saw_broken=lens > 0)
