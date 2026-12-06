@@ -112,7 +112,7 @@ class AbyssShadowsTask(BaseBattleTask):
         {'idx': 4, 'type': 'general', 'box': (0.650, 0.397, 0.725, 0.507), 'click': (0.687, 0.451)},
         {'idx': 5, 'type': 'boss', 'box': (0.528, 0.202, 0.600, 0.325), 'click': (0.561, 0.262)},
     ]
-    SEAL_THRESHOLD = 0.7                            # Abyss_Sealed 定版矩阵（正 ≥0.821/负 ≤0.352）
+    SEAL_THRESHOLD = 0.7
 
     # ---- 怪物页（实测）----
     TYPE_TAG_BOX = (0.29, 0.19, 0.37, 0.29)        # 精英/副将/首领竖签 @(0.330,0.242)（OCR 可读）
@@ -904,7 +904,6 @@ class AbyssShadowsTask(BaseBattleTask):
                 if not settled:
                     self.log_warning("恢复战斗时未能离开结算画面", screenshot=True, notify=True)
                     return False
-                self._close_monster_page()
                 region = self._current_region_name()
                 if region:
                     start = region
@@ -1129,7 +1128,7 @@ class AbyssShadowsTask(BaseBattleTask):
         return True
 
     def _fight_once(self, region, card, early_exit=True, defer_hp=False, can_claim=True):
-        """打一场并记账、回战报页。返回 None=本场完成；'deferred'=低血量延后；
+        """完成结算后在怪物所在地图记账。返回 None=本场完成；'deferred'=低血量延后；
         'dead'=判死跳过；False=任务失败。can_claim=这场能否占一个奖励名额。"""
         key = self._key(region, card)
         t = card['type']
@@ -1159,8 +1158,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._bump('win')
         self._progress(region)
         self._ledger_save()
-        self._close_monster_page()
-        self._check_finish()         # 关页后同为干净场景：活动已结束就不必再开战报
+        self._check_finish()
         return None
 
     def _check_finish(self):

@@ -45,9 +45,9 @@ def bar_max_hp(texts, card_type):
 
 
 def seal_binary(mat):
-    """提取红章并平滑边缘，与 Abyss_Sealed 模板使用相同的预处理。"""
+    """提取印章的鲜红笔画，排除头像服饰中的暗红和棕色。"""
     b, g, r = cv2.split(mat[..., :3].astype(np.int16))
-    m = ((r > 110) & (r - g > 40) & (r - b > 40)).astype(np.uint8) * 255
+    m = ((r > 110) & (r - g > 75) & (r - b > 65)).astype(np.uint8) * 255
     return cv2.cvtColor(cv2.GaussianBlur(m, (5, 5), 0), cv2.COLOR_GRAY2BGR)
 
 

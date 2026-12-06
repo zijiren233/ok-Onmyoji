@@ -1646,10 +1646,10 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
         self.assertTrue(task._finish)
 
-    def test_finish_banner_checked_after_closing_monster_page(self):
-        """战后关怪物页（干净场景）即查横幅：命中就不再开战报、不再排下一场。
-        限时/帮打打满 30 分钟时活动在战斗中结束——战后这一次读是收工的主读点。"""
+    def test_finish_banner_checked_on_map_after_settlement(self):
+        """战后回到怪物所在地图，直接查结束横幅。"""
         task = self._loop_task(lambda region: [task.CARDS[0]])
+        task._close_monster_page = lambda: self.fail('结算返回地图后不应关闭怪物详情')
         task.config["Score Mode"] = "限时打满"
         fights = []
 
@@ -1727,6 +1727,7 @@ class LoopAndResumeTest(unittest.TestCase):
 
     def test_settlement_resume_reenters_named_region_before_fighting(self):
         task = self._loop_task()
+        task._close_monster_page = lambda: self.fail('恢复结算后已在地图上')
         task._settle_click_through = lambda: (True, 6436)
         self.assertTrue(task._hunt_loop(('settlement', None)))
         self.assertEqual([r for action, *r in task.calls if action == 'enter'],
@@ -2113,8 +2114,10 @@ class HpFillRatioTest(unittest.TestCase):
         self.assertIsNone(hp_fill_ratio(np.zeros((1080, 1920, 3), np.uint8)))   # 测试桩假帧
 
 
+_requires_report_frames = unittest.skipUnless(_ASSET_LIB.is_dir(), "需要本地战报素材")
+
+
 @_requires_ok
-@unittest.skipUnless(os.path.isdir(_ASSET_LIB), "需要本地素材库（战报左列红蛋/封真实帧）")
 class RegionStateFrameTest(unittest.TestCase):
     """用运行时模板验证战报左列的红蛋与封印，以及怪物卡片上的已击败印章。"""
 
@@ -2128,6 +2131,22 @@ class RegionStateFrameTest(unittest.TestCase):
                         default_threshold=0.8, template_folder=os.path.join(assets, 'templates'))
         self.task = _vision_task(feature_set=fs)
 
+    def test_stamp_over_red_portrait(self):
+        import cv2
+        import numpy as np
+
+        crop = Path(__file__).with_name('fixtures') / 'abyss_elite_cards.png'
+        portraits = cv2.imdecode(np.fromfile(crop, np.uint8), cv2.IMREAD_COLOR)
+        report = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        report[610:750, 650:1150] = portraits
+        for w, h in ((1920, 1080), (1280, 720), (2560, 1440)):
+            with self.subTest(size=(w, h)):
+                self.task.executor.method = SimpleNamespace(width=w, height=h)
+                self.task.executor.frame = cv2.resize(report, (w, h), interpolation=cv2.INTER_CUBIC)
+                self.assertFalse(self.task._card_sealed(self.task.CARDS[0]))
+                self.assertTrue(self.task._card_sealed(self.task.CARDS[1]))
+
+    @_requires_report_frames
     def test_states_on_real_frames(self):
         for size in ((1920, 1080), (2560, 1440), (1280, 720)):
             for num in ('284', '285', '287', '290', '291'):
@@ -2138,6 +2157,7 @@ class RegionStateFrameTest(unittest.TestCase):
                     with self.subTest(frame=num, region=region, size=size):
                         self.assertEqual(self.task.region_state(region), want)
 
+    @_requires_report_frames
     def test_card_stamps_on_real_reports(self):
         # 卡位按 CARDS 排列，自下而上、同排从左到右。奖励弹窗盖住底层红章。
         defeated = {'284': {2}, '285': {0, 1, 2}, '287': {1, 2, 3, 4},
@@ -2149,6 +2169,7 @@ class RegionStateFrameTest(unittest.TestCase):
                     hits = {card['idx'] for card in self.task.CARDS if self.task._card_sealed(card)}
                     self.assertEqual(hits, expected)
 
+    @_requires_report_frames
     def test_selected_report_region(self):
         for size in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
             for num, region in (('284', '孔雀暗域'), ('285', '神龙暗域'), ('287', '白藏主暗域'),
