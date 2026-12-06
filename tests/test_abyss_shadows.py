@@ -105,6 +105,9 @@ def _fake_task():
     class FakeAbyss(FakePrimitives, AbyssShadowsTask):
         frame = None
 
+        def _read_score(self):
+            return self._read_damage_points(self.SCORE_BOX, ('当前成绩',))
+
     task = FakeAbyss()
     task.frame = FakeFrame()
     task._enabled = True
@@ -755,8 +758,13 @@ class BattleScoreTargetTest(unittest.TestCase):
                         task.texts.clear()
 
                 task.on_click = on_click
-                # 达标应当即退出。下一帧自然结算，防止有缺陷的判定让测试空等。
-                task.sleep = lambda seconds: task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
+                # 保留两次当前成绩，第三次轮询保底自然结算，防止测试空等。
+                waits = []
+                def sleep(seconds):
+                    waits.append(seconds)
+                    if len(waits) >= 2:
+                        task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
+                task.sleep = sleep
                 self.assertEqual(task._battle_watch({'type': 'elite'}, '神龙暗域#1'), (True, 64_363_257))
                 self.assertEqual(task.clicks.count(('rel', EXIT_CENTER)), 1)
 
@@ -802,8 +810,10 @@ class BattleScoreTargetTest(unittest.TestCase):
         task._start_challenge = start
         task.change_auto = lambda: None
         task.on_click = click
-        task.sleep = lambda seconds: self.fail('已达到累计目标，应当立即结算')
+        from unittest.mock import Mock
+        task.sleep = Mock(side_effect=[None])
         self.assertEqual(task._fight_from_page(task.CARDS[0], key), ('ok', 1))
+        task.sleep.assert_called_once_with(1)
         self.assertEqual(task.clicks.count(('rel', EXIT_CENTER)), 1)
 
 
@@ -1524,20 +1534,6 @@ class FightFlowTest(unittest.TestCase):
         task.texts = [(0.88, 0.938, '奖励剩余8/6'), (0.88, 0.938, '奖励剩余0/0')]
         self.assertIsNone(task._read_reward_left())
 
-    def test_read_score_strips_commas(self):
-        """一帧只读一次。缺少标签或同时出现多个不同数字时等待下一帧。"""
-        from unittest.mock import patch
-
-        task = _fake_task()
-        task.texts = [SCORE_LABEL, (0.162, 0.186, '3,083,419')]
-        with patch.object(task, 'ocr', wraps=task.ocr) as ocr:
-            self.assertEqual(task._read_score(), 3_083_419)
-            ocr.assert_called_once()
-        task.texts.append(SCORE_NUM)
-        self.assertIsNone(task._read_score())
-        task.texts = [SCORE_NUM]
-        self.assertIsNone(task._read_score())
-
     def test_read_hp(self):
         """怪物页血量百分比（真实帧取值 100.00/81.35/11.50，文字 @(0.502,0.750)）；
         提示行「减少50%」无小数点不匹配；读不出 None。"""
@@ -1749,7 +1745,8 @@ class LoopAndResumeTest(unittest.TestCase):
                 def fight(card, key, **kw):
                     task.texts = [SCORE_LABEL, (0.162, 0.186, '1')]
                     task._exit_via_topleft_confirm = lambda: settle() or True
-                    task.sleep = lambda seconds: settle()
+                    waits = iter((None, True))
+                    task.sleep = lambda seconds: settle() if next(waits, True) else None
                     return ('ok', task._battle_watch(card, key)[1])
 
                 click_report = task.on_click
@@ -2035,11 +2032,12 @@ class LoopAndResumeTest(unittest.TestCase):
         task._settle_click_through = lambda: (False, None)
         self.assertFalse(task._hunt_loop(('settlement', None)))
 
-    def test_resume_confirms_pending_exit_before_watching_battle(self):
+    def test_resume_cancels_exit_without_a_saved_target_and_confirmed_score(self):
         task = self._loop_task()
-        task.texts = [(0.5, 0.4, '确认退出战斗吗？'), CONFIRM]
-        task._battle_watch = lambda *a, **kw: (('ocr', '确定') in task.clicks, None)
+        task.texts = [(0.5, 0.4, '确认退出战斗吗？'), CONFIRM, (0.41, 0.61, '取消')]
+        task._battle_watch = lambda *a, **kw: (('ocr', '取消') in task.clicks, None)
         self.assertTrue(task._hunt_loop(('battle', None)))
+        self.assertNotIn(('ocr', '确定'), task.clicks)
 
     def test_resume_scene_missing_region_falls_back_to_first(self):
         """崩溃恢复-区名读不出：回退首区续打（后续区正常切）。"""
@@ -2844,7 +2842,7 @@ class AbyssOcrFrameTest(unittest.TestCase):
 
     def test_battle_score_and_settlement_damage(self):
         for num, expected in (
-            ('274', (None, None)), ('275', (3_083_419, None)), ('276', (40_127_132, None)),
+            ('274', (0, None)), ('275', (3_083_419, None)), ('276', (40_127_132, None)),
             ('277', (None, 64_363_257)), ('281', (None, None)), ('294', (None, None)),
         ):
             with self.subTest(frame=num):

@@ -545,9 +545,7 @@ class BaseBattleTask(ScrollingListMixin, BaseOmjTask):
         return values.pop() if len(values) == 1 else None
 
     def _exit_via_topleft_confirm(self, confirm_box=None):
-        """点左上退出按钮 → 确认弹窗点「确定/确认」（单源：契灵 _exit_no_plate 与
-        阴界之门目标轮收工共用）。返回是否点到确认（False=弹窗没出现，调用方按
-        页面状态兜底）；confirm_box 缺省用 POPUP_OK_BOX（同版式弹窗通用位）。"""
+        """点左上角退出战斗，在指定区域点击「确认」或「确定」，返回是否点到按钮。"""
         self.click_rect_random(self.BATTLE_EXIT_RECT, after_sleep=1)
         return bool(self.wait_click_ocr(match=re.compile('确认|确定'),
                                         box=self.box_of_screen(*(confirm_box or self.POPUP_OK_BOX)),

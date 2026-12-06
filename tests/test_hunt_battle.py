@@ -88,7 +88,7 @@ class HuntBattleTest(unittest.TestCase):
         task.find_one = find_one
         task.click_rect_random.side_effect = click_rect
         task.click_box.side_effect = lambda button, **_: self.pressed.append(button.name)
-        with (patch("src.tasks.HuntTask.read_hunt_score", side_effect=lambda _: frame.live),
+        with (patch("src.tasks.HuntTask.read_battle_score", side_effect=lambda _: frame.live),
               patch("src.tasks.HuntTask.time.monotonic", side_effect=lambda: 10 + frame_index)):
             return task.run() if run else task.battle()
 
@@ -218,7 +218,7 @@ class HuntResultFrameTest(VisionFrameTest):
                 if event := condition():
                     return event
         task.wait_until = wait
-        with patch("src.tasks.HuntTask.read_hunt_score", return_value=1):
+        with patch("src.tasks.HuntTask.read_battle_score", return_value=1):
             self.assertTrue(task._wait_hunt_result(1))
         task.info_set.assert_called_once_with("本次伤害", "71,160,000")
         task.click_box.assert_not_called()

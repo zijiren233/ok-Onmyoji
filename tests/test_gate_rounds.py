@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""阴界之门连战收尾两路共同口径：
-- 目标轮数达成 → 下一轮准备页落定 → 左上退出按钮（基类 BATTLE_EXIT_RECT 单源）→
-  确认弹窗点确定 → 模式结算页点屏幕继续 → 主界面标题回归；
-- 打满自然结束（70 层）→ 无准备鼓无标题 → 模式结算页出现即点屏幕继续收工。"""
+"""阴界之门从顶部轮次判断提前退出；打满和提前退出都经过游戏结算。"""
 import unittest
 
-from src.tasks.GateTask import GateTask
+from tests._support import OK_AVAILABLE
 from tests.test_team_hub import FakeFrame, FakePrimitives
+
+if not OK_AVAILABLE:
+    raise unittest.SkipTest('需要 ok-script 框架')
+
+from src.tasks.GateTask import GateTask
 
 DRUM = (0.91, 0.85, '准备')
 TITLE = (0.49, 0.09, '阴界之门')
@@ -17,7 +19,7 @@ CONTINUE_CENTER = (0.51, 0.89)     # 结算页点屏幕继续矩形中心
 
 
 class GateReadyLoopTest(unittest.TestCase):
-    """_ready_loop 收尾路径：目标达成退出链 / 打满自然结束 / 标题直接回归。"""
+    """提前退出和自然结算都要确认游戏的结算页面。"""
 
     def _task(self, texts):
         class FakeGate(FakePrimitives, GateTask):
@@ -38,62 +40,119 @@ class GateReadyLoopTest(unittest.TestCase):
         return task
 
     def test_target_reached_exits_and_settles(self):
-        """打满目标轮：准备页落定 → 左上退出按钮 → 确定弹窗 → 结算页点继续 → 主界面。"""
         task = self._task([DRUM])
-        finds = []
+        frames = iter(['第36轮', '第39轮', '第36轮', '第37轮', '', '第37轮', '第37轮'])
+        observed = []
 
-        def fake_find(bt):
-            finds.append(bt)
-            task.texts.remove(DRUM)
-            task.texts.append(DRUM)   # 下一轮准备鼓（目标轮结算后转入，不点）
-            return 1
-
-        task.Find_finish = fake_find
+        def wait_until(condition, **_):
+            if not task.texts:
+                for current in frames:
+                    task.texts = [(0.455, 0.04, current)]
+                    observed.append(current)
+                    if state := condition():
+                        return state
+            return condition()
+        task.wait_until = wait_until
 
         def on_click(kind, key):
             k = (round(key[0], 3), round(key[1], 3)) if kind == 'rel' else key
+            if kind == 'box' and key == '准备':
+                task.texts = []
             if kind == 'rel' and k == EXIT_CENTER:
-                task.texts.append(CONFIRM)   # 点退出按钮弹「退出后根据当前消灭数…」确认弹窗
-            if kind == 'ocr' and key == '确定':
+                task.texts = [(0.50, 0.395, '退出后根据当前消灭数立即结算奖励，但今日将无法再参与阴界之门'), CONFIRM]
+            if kind == 'box' and key == '确定':
                 task.texts.append(SETTLE)    # 确认退出后落模式结算页
             if kind == 'rel' and k == CONTINUE_CENTER:
                 task.texts.append(TITLE)     # 点屏幕继续后回主界面
 
         task.on_click = on_click
-        res = task._ready_loop(target=2, start_round=1)
+        res = task._ready_loop(target=36)
         self.assertTrue(res)
-        self.assertEqual(len(finds), 2)   # 从第 1 轮开始，打完第 2 轮后退出
+        self.assertEqual(observed, ['第36轮', '第39轮', '第36轮', '第37轮', '', '第37轮', '第37轮'])
         names = task.clicks
-        self.assertIn(('ocr', '确定'), names)                       # 退出确认弹窗点确定
+        self.assertIn(('box', '确定'), names)
         self.assertEqual(names.count(('rel', EXIT_CENTER)), 1)      # 左上退出按钮一次
         self.assertEqual(names.count(('rel', CONTINUE_CENTER)), 1)  # 结算页点屏幕继续一次
         # 顺序：退出按钮 → 确定 → 屏幕继续
-        self.assertLess(names.index(('rel', EXIT_CENTER)), names.index(('ocr', '确定')))
-        self.assertLess(names.index(('ocr', '确定')), names.index(('rel', CONTINUE_CENTER)))
+        self.assertLess(names.index(('rel', EXIT_CENTER)), names.index(('box', '确定')))
+        self.assertLess(names.index(('box', '确定')), names.index(('rel', CONTINUE_CENTER)))
+
+    def test_unrelated_confirm_after_target_is_left_alone(self):
+        task = self._task([(0.455, 0.04, '第37轮')])
+        def wait_until(condition, **_):
+            return condition() or condition()
+        task.wait_until = wait_until
+        task.on_click = lambda kind, key: setattr(task, 'texts', [CONFIRM, (0.50, 0.395, '确认退出探索吗？')])
+        self.assertFalse(task._ready_loop(target=36))
+        self.assertNotIn(('box', '确定'), task.clicks)
+
+    def test_mode_settlement_wins_over_round_marker(self):
+        task = self._task([(0.455, 0.04, '第37轮'), SETTLE])
+        task.wait_until = lambda condition, **_: condition() or condition()
+        task.on_click = lambda kind, key: task.texts.append(TITLE) if key == CONTINUE_CENTER else None
+        self.assertTrue(task._ready_loop(target=36))
+        self.assertNotIn(('rel', EXIT_CENTER), task.clicks)
 
     def test_natural_end_settlement_clicked(self):
-        """打满自然结束：准备鼓消失、标题未回 → 结算页出现点屏幕继续收工，无告警。"""
-        task = self._task([DRUM])
-        finds = []
+        for target in (0, 70):
+            with self.subTest(target=target):
+                task = self._task([DRUM])
+                def on_click(kind, key):
+                    if key == '准备':
+                        task.texts = [(0.455, 0.04, '第70轮')]
+                    elif key == CONTINUE_CENTER:
+                        task.texts = [TITLE]
+                def wait_until(condition, **_):
+                    if task.texts == [DRUM]:
+                        return condition()
+                    self.assertIsNone(condition())
+                    self.assertIsNone(condition())
+                    task.texts = [SETTLE]
+                    return condition()
+                task.on_click = on_click
+                task.wait_until = wait_until
+                self.assertTrue(task._ready_loop(target))
+                self.assertNotIn(('rel', EXIT_CENTER), task.clicks)
+                self.assertIn(('rel', CONTINUE_CENTER), task.clicks)
+                self.assertEqual(task.warnings, [])
 
-        def fake_find(bt):
-            finds.append(bt)
-            task.texts.remove(DRUM)
-            task.texts.append(SETTLE)   # 最后一轮结算即模式终点页
-            return 1
+    def test_delayed_entry_can_show_ready_battle_or_settlement(self):
+        for first_page in ([DRUM], [(0.455, 0.04, '第36轮')], [SETTLE]):
+            with self.subTest(page=first_page):
+                task = self._task([])
+                task._watch_target = lambda target: target == 36
 
-        task.Find_finish = fake_find
+                def wait_until(condition, **_):
+                    self.assertIsNone(condition())
+                    task.texts = first_page.copy()
+                    return condition()
 
-        def on_click(kind, key):
-            if kind == 'rel' and key == CONTINUE_CENTER:
-                task.texts.append(TITLE)
+                task.wait_until = wait_until
+                task.on_click = lambda kind, key: task.texts.append(TITLE) if key == CONTINUE_CENTER else None
+                self.assertTrue(task._ready_loop(36))
+                self.assertEqual(('box', '准备') in task.clicks, DRUM in first_page)
+                self.assertNotIn(('rel', EXIT_CENTER), task.clicks)
 
-        task.on_click = on_click
-        res = task._ready_loop()   # 无目标：打满自然结束
-        self.assertTrue(res)
-        self.assertEqual(len(finds), 1)
-        self.assertIn(('rel', CONTINUE_CENTER), task.clicks)
-        self.assertEqual(task.warnings, [])
+    def test_progress_extends_timeout_but_stuck_round_does_not(self):
+        from unittest.mock import patch
+
+        task = self._task([])
+        task.config['BattleTime'] = 60
+        with patch('src.tasks.GateTask.time.monotonic') as clock:
+            clock.return_value = 0
+
+            def wait_until(condition, **_):
+                for now, number in ((0, 36), (1, 36), (12, 69), (13, 36),
+                                    (54, 37), (55, 37), (68, 37), (111, 38), (112, 38), (160, 38)):
+                    clock.return_value = now
+                    task.texts = [(0.455, 0.04, f'第{number}轮')]
+                    self.assertIsNone(condition())
+                clock.return_value = 173
+                return condition()
+
+            task.wait_until = wait_until
+            self.assertFalse(task._watch_target(50))
+        self.assertEqual(task.clicks, [])
 
     def test_gate_map_banner_click_confirms(self):
         """寮活动地图横幅点击走 click_entry_confirm：点击后主界面标题出现即收口。"""
@@ -108,12 +167,11 @@ class GateReadyLoopTest(unittest.TestCase):
         self.assertTrue(task._to_gate_main())
         self.assertIn(('box', '阴界之门 攻打中'), task.clicks)
 
-    def test_title_return_finishes_without_fights(self):
-        """主界面标题直接回归（异常兜底口径）→ True，零战斗零退出点击。"""
+    def test_title_without_settlement_cannot_complete_a_new_challenge(self):
         task = self._task([TITLE])
         task.Find_finish = lambda bt: self.fail('不应进战斗')
         res = task._ready_loop()
-        self.assertTrue(res)
+        self.assertFalse(res)
         self.assertNotIn(('ocr', '准备'), task.clicks)
         self.assertNotIn(('rel', EXIT_CENTER), task.clicks)
 

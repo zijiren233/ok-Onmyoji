@@ -2,7 +2,7 @@ import re
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
-from src.tasks.hunt_score import read_hunt_score
+from src.tasks.battle_readings import ConsecutiveThreshold, read_battle_score
 
 
 class HuntTask(BaseBattleTask):
@@ -199,15 +199,15 @@ class HuntTask(BaseBattleTask):
         return None
 
     def _wait_hunt_result(self, target):
-        previous_score = None
+        threshold = ConsecutiveThreshold(target) if target is not None else None
         exit_clicks = confirm_clicks = 0
         next_click = 0
 
         def observe():
-            nonlocal previous_score, exit_clicks, confirm_clicks, next_click
+            nonlocal exit_clicks, confirm_clicks, next_click
             if self._result_button():
                 return 'result', self._read_damage_points(self.RESULT_BOX, ('本次伤害',))
-            if target is None:
+            if threshold is None:
                 return None
             now = time.monotonic()
             if exit_clicks:
@@ -223,14 +223,11 @@ class HuntTask(BaseBattleTask):
                     return None
             if confirm_clicks or exit_clicks >= 2 or now < next_click:
                 return None
-            score = read_hunt_score(self)
-            reached = previous_score is not None and score is not None and target <= previous_score <= score
-            previous_score = score
-            if reached:
-                self.log_info(f"狩猎当前成绩 {score:,}，已达到目标 {target:,}，请求提前结算")
+            if threshold.observe(read_battle_score(self)):
+                self.log_info(f"狩猎连续两帧成绩至少 {threshold.confirmed:,}，已达到目标 {target:,}，请求提前结算")
                 self.click_rect_random(self.BATTLE_EXIT_RECT, after_sleep=0.3)
                 exit_clicks += 1
-                previous_score = None
+                threshold.reset()
                 next_click = now + 1
             return None
 

@@ -166,6 +166,103 @@ class FightRecoveryTest(unittest.TestCase):
             self.assertTrue(restored._hunt_loop(('settlement', None)))
             self.assertEqual(self.task(folder)._ledger.monsters[self.key]['dmg'], [9])
 
+    def test_legacy_single_read_is_never_used_as_recovered_damage(self):
+        for saved_damage, want in (({}, []), ({'damage': 900}, []), ({'damage': 87}, [87])):
+            with self.subTest(saved_damage=saved_damage), tempfile.TemporaryDirectory() as folder:
+                task = self.task(folder)
+                task._ledger.rec(self.key, 'elite')
+                task._ledger.data['pending'] = {'key': self.key, 'target': 100, 'claim': True,
+                                                'started': 100, 'expires': 160, 'observed': 900, **saved_damage}
+                task._ledger_save()
+                restored = self.task(folder)
+                restored.texts = [SETTLE_TXT, TIP]
+                with patch('src.tasks.AbyssShadowsTask.time.time', return_value=120):
+                    self.assertTrue(restored._hunt_loop(('settlement', None)))
+                record = self.task(folder)._ledger.monsters[self.key]
+                self.assertEqual((record['fights'], record['dmg'], record['rw']), (1, want, bool(want)))
+
+    def test_interrupted_exit_dialog_requires_a_confirmed_score_for_its_own_target(self):
+        for target, evidence, expected in ((1, {'confirmed_score': 1}, '确定'),
+                                           (500, {'confirmed_score': 499}, '取消'),
+                                           (500, {'observed': 800}, '取消'),
+                                           (None, {'confirmed_score': 1000}, '取消')):
+            with self.subTest(target=target, evidence=evidence), tempfile.TemporaryDirectory() as folder:
+                task = self.task(folder)
+                task._ledger.rec(self.key, 'elite')
+                task._ledger.data['pending'] = {'key': self.key, 'target': target, 'claim': True,
+                                                'started': 100, 'expires': 160, **evidence}
+                task._ledger_save()
+                restored = self.task(folder)
+                restored.texts = [(0.5, 0.40, '确认退出战斗吗？'), (0.41, 0.61, '取消'), (0.58, 0.61, '确定')]
+                restored._battle_watch = Mock(return_value=(True, 71))
+                with patch('src.tasks.AbyssShadowsTask.time.time', return_value=120):
+                    self.assertTrue(restored._hunt_loop(('battle', None)))
+                self.assertEqual([key for kind, key in restored.clicks if kind == 'ocr'], [expected])
+                restored._battle_watch.assert_called_once_with({}, self.key, target=None if expected == '确定' else target)
+
+    def test_interrupted_unreadable_settlement_prefers_actual_damage_on_replay(self):
+        for state, final, want in (('settlement', 129, [129]), ('settlement', 0, []), ('scene', None, [7])):
+            with self.subTest(state=state, final=final), tempfile.TemporaryDirectory() as folder:
+                task = self.task(folder)
+                task._ledger.rec(self.key, 'elite')
+                task._ledger.data['pending'] = {'key': self.key, 'claim': True, 'target': None,
+                                                'started': 100, 'expires': 160}
+                task.texts = [SETTLE_TXT, TIP]
+                task._dismiss_continue_screens = Mock(side_effect=InterruptedError)
+                with self.assertRaises(InterruptedError):
+                    task._settle_click_through(7)
+                restored = self.task(folder)
+                if final is not None:
+                    restored.texts = [SETTLE_TXT, (0.508, 0.657, str(final)), TIP]
+                with patch('src.tasks.AbyssShadowsTask.time.time', return_value=120):
+                    self.assertTrue(restored._hunt_loop((state, '神龙暗域')))
+                record = self.task(folder)._ledger.monsters[self.key]
+                self.assertEqual((record['fights'], record['dmg'], record['rw']), (1, want, bool(want)))
+
+    def test_single_outliers_cannot_trigger_retreat_or_credit_unconfirmed_damage(self):
+        for mode, tap, previous in (('摸一下', False, 0), ('奖励挡位', False, 0),
+                                    ('自定义成绩', False, 0), ('自定义成绩', True, 0),
+                                    ('自定义成绩', False, 9999)):
+            with self.subTest(mode=mode, tap=tap, previous=previous):
+                task = _fake_task()
+                task.config.update({'Score Mode': mode, 'Elite Score': 1, 'Elite Tier': '2档'})
+                if previous:
+                    task._ledger.fought(self.key, 'elite', previous, reward=True)
+                target = task._fight_target('elite', self.key, tap=tap)
+                scores = [target + 300, None, target, target - 1, target, target + 1_000_000]
+                task._read_score = Mock(side_effect=scores)
+                task._ledger.data['pending'] = {'key': self.key, 'claim': True, 'target': target}
+                task._exit_via_topleft_confirm = Mock(side_effect=lambda: task.texts.extend([SETTLE_TXT, TIP]) or True)
+                task.on_click = lambda kind, key: task.texts.clear() if key == CONTINUE_CENTER else None
+                self.assertEqual(task._battle_watch(task.CARDS[0], self.key, target=target), (True, target))
+                self.assertEqual(task._read_score.call_count, len(scores))
+                task._exit_via_topleft_confirm.assert_called_once()
+                self.assertEqual(task._ledger.data['pending']['confirmed_score'], target)
+
+    def test_natural_settlement_under_target_uses_confirmed_lower_bound(self):
+        for target in (None, 800):
+            for scores, lower_bound in (([700], None), ([700, None, 700], None), ([700, 600], None),
+                                        ([7, 700], 7), ([7, 7, 19, 19], 7 if target is None else 19)):
+                with self.subTest(target=target, scores=scores):
+                    task = _fake_task()
+                    task._read_score = Mock(side_effect=scores)
+                    task._exit_via_topleft_confirm = Mock()
+                    task._ledger.data['pending'] = {'key': self.key, 'claim': True, 'target': target}
+                    ticks = 0
+                    def next_frame(_):
+                        nonlocal ticks
+                        ticks += 1
+                        if ticks == len(scores):
+                            task.texts = [SETTLE_TXT, TIP]
+                    task.sleep = next_frame
+                    task.on_click = lambda kind, key: task.texts.clear() if key == CONTINUE_CENTER else None
+                    self.assertEqual(task._battle_watch(task.CARDS[0], self.key, target=target), (True, lower_bound))
+                    expected_reads = 2 if target is None and lower_bound else len(scores)
+                    self.assertEqual(task._read_score.call_count, expected_reads)
+                    task._exit_via_topleft_confirm.assert_not_called()
+                    self.assertIsNone(task._ledger.data['pending']['damage'])
+                    self.assertEqual(task._ledger.data['pending'].get('confirmed_score'), lower_bound)
+
     def test_settlement_is_left_open_if_its_checkpoint_cannot_be_written(self):
         with tempfile.TemporaryDirectory() as folder:
             task = self.task(folder)
@@ -199,6 +296,7 @@ class FightRecoveryTest(unittest.TestCase):
                 task = _fake_task()
                 task.texts = [SCORE_LABEL, (0.162, 0.186, '1')]
                 task._bump = Mock()
+                task._read_score = Mock(return_value=1)
                 attempts = []
                 def try_exit():
                     attempts.append(1)
@@ -210,6 +308,7 @@ class FightRecoveryTest(unittest.TestCase):
                 task.on_click = lambda kind, key: task.texts.clear() if key == CONTINUE_CENTER else None
                 self.assertEqual(task._battle_watch(task.CARDS[0], self.key, target=1), (True, 129))
                 self.assertEqual(len(attempts), 3)
+                self.assertEqual(task._read_score.call_count, 6)
                 if confirmed:
                     task._bump.assert_called_once_with('retreat')
                 else:

@@ -78,6 +78,42 @@ class BattlePageFrameTest(VisionFrameTest):
             self.set_frame(frame)
             self.assertEqual(boss._boss_daily_cap_toast(), expected)
 
+    def test_duel_rank_needs_two_consecutive_lobby_readings(self):
+        from src.tasks.DuelTask import DUEL_RANKS, DuelTask
+
+        task = self.task(DuelTask)
+        self.set_frame("33")
+        frames_read = []
+
+        def replay_rank(condition, **_):
+            for frame in ("33", "115", "33", "33"):
+                self.set_frame(frame)
+                frames_read.append(frame)
+                if rank := condition():
+                    return rank
+
+        task.wait_until = replay_rank
+        task.click_rect_random = Mock()
+        self.assertEqual(task._current_rank_idx(), DUEL_RANKS.index("七段"))
+        self.assertEqual(frames_read, ["33", "115", "33", "33"])
+        task.click_rect_random.assert_not_called()
+
+    def test_duel_target_prevents_matching_on_confirmed_goal_or_unreadable_rank(self):
+        from src.tasks.DuelTask import DUEL_RANKS, DuelTask
+
+        for index, expected in ((DUEL_RANKS.index("七段"), True), (-1, False)):
+            with self.subTest(index=index):
+                self.set_frame("33")
+                task = self.task(DuelTask)
+                self.replay_wait_ocr(task)
+                task.config["Duel"] = "七段"
+                task._time_up = Mock(return_value=False)
+                task._current_rank_idx = Mock(return_value=index)
+                task.Back_Home = Mock()
+                task.click_rect_random = Mock(side_effect=AssertionError("不应开始匹配"))
+                self.assertEqual(task.battle(), expected)
+                task.Back_Home.assert_called_once()
+
     def test_duel_equipment_prompt_and_two_result_screens(self):
         from src.tasks.DuelTask import DuelTask
 

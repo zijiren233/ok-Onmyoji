@@ -7,6 +7,7 @@ from src.tasks import abyss_guide, abyss_order
 from src.tasks.abyss_ledger import AbyssLedger
 from src.tasks.abyss_vision import bar_max_hp, hp_fill_ratio, region_label_selected, report_card_hp, seal_binary
 from src.tasks.BaseBattleTask import BaseBattleTask
+from src.tasks.battle_readings import ConsecutiveThreshold, read_battle_score
 
 _TITLE_RE = re.compile('暗域')
 _SELECT_TITLE_RE = re.compile('^狭间暗域$')
@@ -950,27 +951,36 @@ class AbyssShadowsTask(BaseBattleTask):
             target = self._fight_target(card['type'], region_key)
         deadline = time.time() + max(60, self.BattleTime) + 30
         exited = False
-        observed = 0
+        checkpoint = self._ledger.data.get('pending')
+        observed = checkpoint.get('confirmed_score', 0) if checkpoint else 0
+        checker = ConsecutiveThreshold(1)
         while time.time() < deadline and self.enabled:
             if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
                              raise_if_not_found=False, time_out=0.5):
                 break
-            if not exited and (target is not None or not observed):
-                score = self._read_score()
-                if score is not None:
-                    observed = max(observed, score)
-                pending = self._ledger.data.get('pending')
-                if observed and pending and 'observed' not in pending and (target is None or observed >= target):
-                    pending['observed'] = observed
-                    self._ledger_save()
-                if target is not None and score is not None and score >= target:
-                    self.log_info(f"{region_key} 当前成绩 {_damage_text(score)}，"
+            # 等自然结算的打法只需确认一次参与，最终伤害从结算页读取。
+            needs_score = target is not None or not observed
+            if not exited and needs_score and checker.observe(self._read_score()):
+                # 两次读数中较低的一次才是可确认的下界。把第二帧突高记账会虚增成绩。
+                confirmed = checker.confirmed
+                observed = max(observed, confirmed)
+                reached = target is not None and confirmed >= target
+                if checkpoint is not None:
+                    saved = checkpoint.get('confirmed_score', 0)
+                    # 首次确认有伤害、首次达标各存一次，崩溃后仍有本场的参与/达标凭据。
+                    if not saved or (reached and saved < target):
+                        checkpoint['confirmed_score'] = observed
+                        if self._ledger_save() is False:
+                            return False, None
+                if reached:
+                    self.log_info(f"{region_key} 已确认成绩至少 {_damage_text(confirmed)}，"
                                   f"已达到本场目标 {_damage_text(target)}，提前结算")
                     if self._exit_via_topleft_confirm():
                         self._bump('retreat')
                         exited = True
                         continue
                     self.log_warning("未确认退出，下一帧重新检查结算和成绩")
+                    checker.reset()
             self.sleep(1)
         else:
             if not self.enabled:
@@ -984,25 +994,27 @@ class AbyssShadowsTask(BaseBattleTask):
                 return False, None
         return self._settle_click_through(observed)
 
-    def _read_score(self):
-        return self._read_damage_points(self.SCORE_BOX, ('当前成绩',))
+    _read_score = read_battle_score
 
     def _settle_click_through(self, observed=0):
         """读取本场伤害点数，返回是否已离开结算页及伤害读数。"""
         pending = self._ledger.data.get('pending')
         damage = self._read_settle_damage()
-        if pending:
-            observed = max(observed, pending.get('observed', 0))
-        if damage is None and observed:
-            self.log_info(f"结算伤害未读到，按战斗中已确认的 {_damage_text(observed)} 记账")
-            damage = observed
         if pending is not None:
+            observed = max(observed, pending.get('confirmed_score', 0))
+            if observed:
+                pending['confirmed_score'] = observed
             if pending.get('damage') is not None:
                 damage = pending['damage']
+            # damage 表示已读取结算页。保底成绩单独保存，恢复时优先采用实际结算（包括零分）。
             pending['damage'] = damage
             if self._ledger_save() is False:
                 return False, damage
-        self.log_info(f"结算本次伤害 {_damage_text(damage) if damage is not None else '未读到'}，点屏幕继续")
+        if damage is None and observed:
+            self.log_info(f"结算伤害未读到，按战斗中已确认的下界 {_damage_text(observed)} 记账")
+            damage = observed
+        else:
+            self.log_info(f"结算本次伤害 {_damage_text(damage) if damage is not None else '未读到'}，点屏幕继续")
         closed = self._dismiss_continue_screens(max_rounds=3, probe_time_out=4, what="狭间结算")
         if closed:
             closed = bool(self.wait_until(
@@ -1127,8 +1139,9 @@ class AbyssShadowsTask(BaseBattleTask):
             fresh = _pending_active(pending)
             if pending and 'damage' in pending and not (fresh and resume and resume[0] == 'settlement'):
                 # 结算页已读过，关页前或关页后退出都只补记一次。
+                damage = pending['damage'] if pending['damage'] is not None else pending.get('confirmed_score')
                 self._record_settlement(pending['key'], self._ledger.monsters[pending['key']]['type'],
-                                        pending['damage'], pending['claim'])
+                                        damage, pending['claim'])
                 pending = None
             elif pending and not fresh:
                 self.log_warning("上次挑战已超过恢复时限，当前画面的伤害不计入旧怪物")
@@ -1139,14 +1152,20 @@ class AbyssShadowsTask(BaseBattleTask):
                 if resume[0] == 'settlement':
                     settled, damage = self._settle_click_through()
                 else:
-                    # 接续已打开的退出确认。卡位未知时，只有独立摸一下有统一的成绩目标。
+                    target = 1 if self.config.get("Score Mode") == "摸一下" else None
+                    if pending:
+                        target = pending['target']
                     if self.ocr(match=re.compile('确认退出战斗'), box=self.box_of_screen(*self.POPUP_TEXT_BOX)):
-                        if not self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
+                        confirmed = pending.get('confirmed_score', 0) if pending else 0
+                        if target is not None and confirmed >= max(1, target):
+                            button, box = _OK_RE, self.POPUP_OK_BOX
+                            target = None  # 已接续这次退场，等结算，不再重复退出。
+                        else:
+                            button, box = '取消', self.POPUP_CANCEL_BOX
+                        if not self.wait_click_ocr(match=button, box=self.box_of_screen(*box),
                                                    time_out=3, raise_if_not_found=False, after_sleep=1):
                             return False
-                    target = 1 if self.config.get("Score Mode") == "摸一下" else None
-                    settled, damage = self._battle_watch({}, pending['key'] if pending else '恢复场',
-                                                         target=pending['target'] if pending else target)
+                    settled, damage = self._battle_watch({}, pending['key'] if pending else '恢复场', target=target)
                 if not settled:
                     self.log_warning("恢复战斗时未能离开结算画面", screenshot=True, notify=True)
                     return False

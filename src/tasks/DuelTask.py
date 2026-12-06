@@ -5,8 +5,7 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 DUEL_RANKS = ["一段", "二段", "三段", "四段", "五段", "六段", "七段", "八段", "九段", "名仕"]
 
-# 段位匹配正则模块级预编译，避免循环内重复 compile
-_DUEL_RANKS_RE = re.compile("|".join(DUEL_RANKS))
+_DUEL_RANKS_RE = re.compile(r"^(?:" + "|".join(DUEL_RANKS) + r")$")
 
 
 class DuelTask(BaseBattleTask):
@@ -92,27 +91,25 @@ class DuelTask(BaseBattleTask):
         }
 
     def _current_rank_idx(self):
-        """清弹窗后 OCR 检测当前段位，返回段位索引，识别不到返回 -1。"""
-        res = self.wait_ocr(match=_DUEL_RANKS_RE,
-                            time_out=3,
-                            box=self.box_of_screen(0.42, 0.58, 0.58, 0.74),
-                            raise_if_not_found=False)
-        for _ in range(5):
-            if res:
-                break
-            # 段位文字被弹窗遮挡：点击顶部空白关闭弹窗后重读
-            self.click_rect_random((0.24, 0.16, 0.77, 0.32))
-            self.sleep(1)
-            self.log_info("可能有弹窗，关闭后重读段位")
-            res = self.wait_ocr(match=_DUEL_RANKS_RE,
-                                time_out=3,
-                                box=self.box_of_screen(0.42, 0.58, 0.58, 0.74),
-                                raise_if_not_found=False)
-        if res:
-            text = "".join(r.name for r in res)
-            for i, rank in enumerate(DUEL_RANKS):
-                if rank in text:
-                    return i
+        """大厅段位在两场之间固定，两帧读到同一段位才决定是否继续匹配。"""
+        box = self.box_of_screen(0.42, 0.58, 0.58, 0.74)
+        previous = None
+
+        def confirmed_rank():
+            nonlocal previous
+            hits = self.ocr(match=_DUEL_RANKS_RE, box=box)
+            rank = hits[0].name if len(hits) == 1 else None
+            confirmed = rank if rank == previous else None
+            previous = rank
+            return confirmed
+
+        for attempt in range(6):
+            if attempt:
+                self.click_rect_random((0.24, 0.16, 0.77, 0.32), after_sleep=1)
+                previous = None
+            rank = self.wait_until(confirmed_rank, time_out=3, settle_time=0, post_action=lambda: self.sleep(0.2))
+            if rank:
+                return DUEL_RANKS.index(rank)
         return -1
 
     def _dismiss_passive_popup(self):
@@ -267,10 +264,11 @@ class DuelTask(BaseBattleTask):
                 if cur_idx >= target_idx:
                     self.log_info(f"已达到目标段位 {target}，停止斗技")
                     break
-                if cur_idx >= 0:
-                    self.log_info(f"当前段位:{DUEL_RANKS[cur_idx]}")
-                else:
-                    self.log_info("未识别到段位")
+                if cur_idx < 0:
+                    self.log_warning("无法确认当前段位，停止匹配", screenshot=True)
+                    self.Back_Home()
+                    return False
+                self.log_info(f"当前段位:{DUEL_RANKS[cur_idx]}")
             self.sleep(1)
             # start 鼓：该位读「练」conf 0.999（非「战」）——下游链（匹配→对方选择→
             # 胜利→胜场奖励）端到端实证可跑通；该鼓是否计段位 NEEDS LIVE，实机确认一次

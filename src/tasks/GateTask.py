@@ -2,11 +2,12 @@ import re
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
+from src.tasks.battle_readings import ConsecutiveThreshold
 
 _TITLE_RE = re.compile('阴界之门')
-_READY_RE = re.compile('准备')
 # 提前退出和打满轮数共用结算页。
 _SETTLE_RE = re.compile('共击退了|奖励将通过邮件')
+_ROUND_RE = re.compile(r'^第\s*([1-9][0-9]?)\s*轮$')
 
 
 class GateTask(BaseBattleTask):
@@ -20,7 +21,7 @@ class GateTask(BaseBattleTask):
 - 开启「预设换队」并填写队伍名后，在主界面应用该队伍和御魂。找不到指定队伍时停止。
 - 开启「从寮进度开始」会从页面显示的开始轮数挑战，关闭后从第 1 轮开始。
 - 「目标轮数」指最后要打完的轮次。例如从第 36 轮开始，目标填 36，只需打完一轮。设为 0 会持续挑战至游戏结算，上限为 70 轮。
-- 若主界面和确认弹窗都读不到开始轮数，任务会继续挑战至游戏结算。"""
+- 开战后读取顶部轮次。连续两次读到大于目标的轮数才退出；目标为 0 或 70 时等待自然结算。"""
 
     FLOW_CHART = [
         ("start", "阴界之门"),
@@ -33,8 +34,8 @@ class GateTask(BaseBattleTask):
                 ("step", "点「挑战」，按设置选择从寮进度或第 1 轮开始"),
                 ("step", "在协战房间点「挑战」"),
                 ("loop", "连战", [
-                    ("step", "点准备鼓开战，等待本轮结算"),
-                    ("step", "打完目标轮数后退出并确认结算"),
+                    ("step", "点击准备后，按战斗顶部的轮次确认进度"),
+                    ("step", "打完目标轮后退出结算；目标为 0 或 70 时等待自然结算"),
                 ]),
                 ("step", "在结算页点屏幕继续"),
             ]),
@@ -63,8 +64,8 @@ class GateTask(BaseBattleTask):
     READY_BOX = (0.84, 0.71, 0.99, 0.97)           # 准备鼓（与 matched_room 同位）
     ALREADY_BOX = (0.18, 0.75, 1.0, 0.98)          # 主界面「挑战/已挑战」状态同框检测（底部长条：
                                                    # 已挑战时按钮原位变为「今日已挑战」）
-    ROUND_PILL_BOX = (0.56, 0.83, 0.74, 0.92)      # 主界面「开始轮数 36」药丸（只开打前读一次）（底部长条全覆盖，
-                                                   # 挑战按钮位与右下徽记位两种渲染都扫到）
+    CURRENT_ROUND_BOX = (0.408, 0.0, 0.505, 0.087)
+    EXIT_TEXT_BOX = (0.34, 0.35, 0.66, 0.505)
     # 模式结算页锚文本带（「共击退了58轮妖怪」y0.360-0.446 /「奖励将通过邮件发送」
     # y0.597-0.647，实机 19:27）；左上退出按钮复用基类 BATTLE_EXIT_RECT +
     # _exit_via_topleft_confirm（与契灵结契战斗内退出同钮同弹窗版式）
@@ -97,8 +98,7 @@ class GateTask(BaseBattleTask):
         self.default_config["BattleTime"] = 900
         self.config_type["BattleTime"] = {"min": 60, "max": 1800}
         self.config_description["BattleTime"] = (
-            "单轮连战的战斗超时时间，默认 900 秒；打得更慢可调大，"
-            "超时该轮留证按失败记账并尽快结束本次连战")
+            "等待下一轮或活动结算的最长时间，默认 900 秒。读到更高的轮数后重新计时。")
         # 每日一次连战，次数与时限记账都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
                                "Humanize Enable", "Humanize Min", "Humanize Max")
@@ -150,8 +150,8 @@ class GateTask(BaseBattleTask):
         return True
 
     def battle(self):
-        """主界面 → 挑战 → 房间 → 准备连战；返回是否完成本次每日。
-        所有退出路径统一回主页收尾（_back_home_after_task：挤下线守卫+停止打断补试）。"""
+        """进入连战并等待结算；进场后失去画面时保留现场。"""
+        return_home = True
         try:
             # 「挑战/已挑战」同框等待：可挑战时字样一出现即走挑战分支（零空等），
             # 已挑战即时判定收工；wait_ocr 同时覆盖落位转场的出现延迟。
@@ -166,20 +166,8 @@ class GateTask(BaseBattleTask):
                 self.log_info("今日阴界之门已挑战，无需再打")
                 return True
             self.info_set("步骤", "主界面准备")
-            # 确认弹窗的「取消」会改为从第 1 轮开始，此时忽略寮进度。
             target = int(self.config.get("Target Round") or 0)
             start_from_progress = bool(self.config.get("Start From Progress"))
-            if not target:
-                start_round = None
-            elif start_from_progress:
-                start_round = self._read_start_round()
-                if start_round is None:
-                    self.log_warning("开了目标轮数但没读到「开始轮数」，稍后从轮数弹窗兜底解析", screenshot=True)
-                elif start_round > target:
-                    self.log_info(f"开始轮数 {start_round} 已超过目标轮数 {target}，无需开打")
-                    return True
-            else:
-                start_round = 1
             if team_name := self._preset_swap_team():
                 if not self.switch_team_by_page_panel(
                         team_name,
@@ -201,104 +189,118 @@ class GateTask(BaseBattleTask):
             hit = self.wait_ocr(match=re.compile('战斗开始进行挑战'), box=self.box_of_screen(*self.POPUP_TEXT_BOX),
                                 raise_if_not_found=False, time_out=3)
             if hit:
-                if target and start_from_progress and start_round is None:
-                    m = re.search(r'从\s*第?\s*(\d+)\s*轮', hit[0].name)
-                    if m:
-                        start_round = int(m.group(1))
-                        self.log_info(f"从弹窗文案兜底解析到开始轮数 {start_round}")
-                if start_from_progress:
-                    self.log_info("轮数确认：点「确定」（从寮进度轮开打）")
-                    self.wait_click_ocr(match=re.compile('确定'), box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                        raise_if_not_found=False, time_out=3, after_sleep=1)
-                else:
-                    self.log_info("轮数确认：点「取消」（从第 1 轮开始）")
-                    self.wait_click_ocr(match=re.compile('取消'), box=self.box_of_screen(*self.POPUP_CANCEL_BOX),
-                                        raise_if_not_found=False, time_out=3, after_sleep=1)
+                button, area = ('确定', self.POPUP_OK_BOX) if start_from_progress else ('取消', self.POPUP_CANCEL_BOX)
+                if not self.wait_click_ocr(match=button, box=self.box_of_screen(*area),
+                                           raise_if_not_found=False, time_out=3, after_sleep=1):
+                    self.log_warning("未能选择阴界之门的起始轮数", screenshot=True)
+                    return False
             # 协战队伍房间 → 点右下挑战徽记（固定位点击，靠准备鼓出现验证跳转成功）
             if not self.wait_ocr(match=re.compile('协战队伍'), box=self.box_of_screen(*self.ROOM_TITLE_BOX),
                                  raise_if_not_found=False, time_out=8):
                 self.log_warning("没进到协战队伍房间", screenshot=True)
                 return False
             self.log_info("协战队伍房间就位，点挑战进入准备")
+            return_home = False
             self.click_rect_random(self.ROOM_CHALLENGE_RECT, after_sleep=2)
-            return self._ready_loop(target, start_round)
+            return_home = self._ready_loop(target)
+            return return_home
         finally:
-            self._back_home_after_task()
+            if return_home:
+                self._back_home_after_task()
 
-    def _ready_loop(self, target=0, start_round=None):
-        """准备连战循环：准备鼓出现即点（Find_finish 等每轮结算）。达到目标轮数
-        点左上退出图标+确认弹窗收工；未配目标打满（70 层自然结束）模式结算页停着
-        没有准备鼓时点屏幕继续收工——两路共同落「胜利 共击退了N轮妖怪」结算页。
-        主界面标题回归即收工。"""
-        deadline = time.time() + 60 * 60
-        first = True
-        rounds = 0
-        cleared = 0
-        while time.time() < deadline and self.enabled:
-            if self.wait_click_ocr(match=_READY_RE, box=self.box_of_screen(*self.READY_BOX),
-                                   raise_if_not_found=False, time_out=8 if first else 12, after_sleep=1):
-                rounds += 1
-                if first:
-                    first = False
-                    self.log_info("进入战斗准备页")
-                    self.change_auto()
-                self.log_info(f"第 {rounds} 轮开打")
-                res = self.Find_finish(self.BattleTime)
-                if res == 2:
-                    self.log_warning("连战轮战斗失败")
-                elif res == 3:
-                    self.log_warning("连战轮战斗超时")
-                else:
-                    cleared += 1
-                    if target and start_round is not None and start_round + cleared - 1 >= target:
-                        self.log_info(f"已打完目标轮次 {target}，退出并结算奖励")
-                        return self._leave_and_settle()
-                continue
-            if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
-                             raise_if_not_found=False, time_out=6):
-                self.log_info(f"连战结束回到主界面（共打完 {cleared} 轮）")
-                return True
-            # 打满自然结束（70 层）：无准备鼓无标题，模式结算页停着等点击——点掉收工
-            # （每轮战败也会落类似结算：锚词不命中则走下方既终止口径，不恶化现状）
-            if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX),
-                             raise_if_not_found=False, time_out=4):
-                self.log_info(f"模式结算页出现（打满自动结束，共打完 {cleared} 轮），收工")
-                return self._settle_click_through()
-            self.log_warning("未识别到准备页、结算页或阴界之门主界面，连战中断", screenshot=True)
+    def _ready_loop(self, target=0):
+        """准备鼓用于开战。目标轮取自战斗顶栏，打满 70 轮则等游戏自然结算。"""
+        def entry_state():
+            buttons = self.ocr(match='准备', box=self.box_of_screen(*self.READY_BOX))
+            if buttons:
+                return 'ready', buttons[0]
+            if self._current_round() is not None:
+                return 'battle', None
+            if self.ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX)):
+                return 'settled', None
+
+        entry = self.wait_until(entry_state, time_out=18, settle_time=0, post_action=lambda: self.sleep(0.3))
+        if not entry:
+            self.log_warning("未确认阴界之门已准备、开战或结算", screenshot=True)
             return False
-        self.log_warning("连战超时未结束", screenshot=True)
-        return False
+        state, button = entry
+        if state == 'settled':
+            return self._settle_click_through()
+        if state == 'ready':
+            self.click_box(button, after_sleep=0.5)
+        self.change_auto()
+        return self._watch_target(target)
 
-    def _leave_and_settle(self):
-        """目标轮数达成收工（实机 19:27 定版）：先等下一轮准备页落定（目标轮结算后
-        游戏转入 N+1 轮准备鼓，不点鼓就停在这——退出点稳定，避开结算转场期点击被吞），
-        点左上退出按钮（复用基类 BATTLE_EXIT_RECT）→ 退出确认弹窗「退出后根据当前
-        消灭数立即结算奖励…确定吗?」点确定（复用 _exit_via_topleft_confirm，POPUP_OK_BOX
-        同位）→ 落模式结算页走共同点击继续。确认没点到（异常态）由结算等待/主界面
-        判据兜底。"""
-        self.wait_ocr(match=_READY_RE, box=self.box_of_screen(*self.READY_BOX),
-                      raise_if_not_found=False, time_out=8)
-        self._exit_via_topleft_confirm()
+    def _current_round(self):
+        hits = self.ocr(match=_ROUND_RE, box=self.box_of_screen(*self.CURRENT_ROUND_BOX))
+        if len(hits) == 1:
+            number = int(_ROUND_RE.fullmatch(hits[0].name).group(1))
+            if number <= 70:
+                return number
+        return None
+
+    def _watch_target(self, target):
+        rounds = ConsecutiveThreshold(1)
+        settle_box = self.box_of_screen(*self.MODE_SETTLE_BOX)
+        highest = 0
+        deadline = time.monotonic() + self.BattleTime
+
+        def observe():
+            nonlocal highest, deadline
+            number = self._current_round()
+            if rounds.observe(number):
+                # 用两帧共同支持的轮次刷新超时，单帧误读到高层不能盖过后续进度。
+                if rounds.confirmed > highest:
+                    highest = rounds.confirmed
+                    deadline = time.monotonic() + self.BattleTime
+                if 0 < target < 70 and rounds.confirmed > target:
+                    return 'settled' if self.ocr(match=_SETTLE_RE, box=settle_box) else 'target'
+            if number is None:
+                if self.ocr(match=_SETTLE_RE, box=settle_box):
+                    return 'settled'
+                ready = self.ocr(match='准备', box=self.box_of_screen(*self.READY_BOX))
+                if ready:
+                    self.click_box(ready[0], after_sleep=0.5)
+            if time.monotonic() >= deadline:
+                return 'settled' if self.ocr(match=_SETTLE_RE, box=settle_box) else 'timeout'
+            return None
+
+        state = self.wait_until(observe, time_out=60 * 60, settle_time=0,
+                                post_action=lambda: self.sleep(0.4))
+        if state == 'settled':
+            return self._settle_click_through()
+        if state != 'target':
+            self.log_warning("等待阴界之门轮次或结算超时", screenshot=True)
+            return False
+        self.log_info(f"已确认至少进入第 {rounds.confirmed} 轮，目标第 {target} 轮已打完")
+        self.click_rect_random(self.BATTLE_EXIT_RECT, after_sleep=0.3)
+
+        def exit_or_settlement():
+            if self.ocr(match=_SETTLE_RE, box=settle_box):
+                return 'settled'
+            prompt = ''.join(hit.name for hit in self.ocr(box=self.box_of_screen(*self.EXIT_TEXT_BOX)))
+            if '退出后根据当前消灭数立即结算' in prompt and '无法再参与阴界之门' in prompt:
+                return self.ocr(match='确定', box=self.box_of_screen(*self.POPUP_OK_BOX))
+
+        result = self.wait_until(exit_or_settlement, time_out=5, settle_time=0)
+        if not result:
+            self.log_warning("未能确认阴界之门的退出结算弹窗", screenshot=True)
+            return False
+        if result != 'settled':
+            self.click_box(result[0], after_sleep=0.5)
         return self._settle_click_through()
 
     def _settle_click_through(self):
-        """模式结算页点屏幕继续 → 等主界面标题回归。结算页等不到（Find_finish 已
-        点掉转场完成的态）直接按标题判据收尾，交 finally Back_Home 兜底。"""
-        if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX),
-                         raise_if_not_found=False, time_out=12):
-            self.log_info("模式结算页确认，点屏幕继续")
-            self.click_rect_random((0.30, 0.80, 0.72, 0.98), after_sleep=1)
+        """确认模式结算页后，点屏幕继续并等待回到主界面。"""
+        if not self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.MODE_SETTLE_BOX),
+                             raise_if_not_found=False, time_out=12):
+            self.log_warning("未确认阴界之门结算", screenshot=True)
+            return False
+        self.log_info("模式结算页确认，点屏幕继续")
+        self.click_rect_random((0.30, 0.80, 0.72, 0.98), after_sleep=1)
         if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
                          raise_if_not_found=False, time_out=8):
             self.log_info("已回主界面，连战收工")
             return True
-        self.log_warning("结算后未回主界面，交 Back_Home 兜底", screenshot=True)
+        self.log_warning("结算后未确认已回到阴界之门主界面", screenshot=True)
         return False
-
-    def _read_start_round(self):
-        """读主界面「开始轮数 N」药丸上的数字；读不到返回 None（弹窗文案兜底）。"""
-        for b in self.ocr(box=self.box_of_screen(*self.ROUND_PILL_BOX)):
-            m = re.fullmatch(r'(?:开始轮数\s*)?(\d+)', b.name.strip())
-            if m:
-                return int(m.group(1))
-        return None

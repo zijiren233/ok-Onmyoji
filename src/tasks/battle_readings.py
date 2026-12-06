@@ -1,4 +1,4 @@
-"""读取狩猎战画面左侧的个人成绩。"""
+"""战斗中的个人成绩与跨帧确认。"""
 
 import re
 from itertools import pairwise
@@ -9,7 +9,26 @@ import cv2
 _DIGITS = re.compile(r'^[0-9]+$')
 
 
-def read_hunt_score(task):
+class ConsecutiveThreshold:
+    """两帧均达到目标且数值未下降时，confirmed 给出两帧共同支持的下界。"""
+
+    def __init__(self, target: int):
+        self.target = target
+        self.reset()
+
+    def reset(self):
+        self._previous = None
+        self.confirmed = None
+
+    def observe(self, value: int | None) -> bool:
+        previous = self._previous
+        self._previous = value
+        self.confirmed = (previous if previous is not None and value is not None
+                          and self.target <= previous <= value else None)
+        return self.confirmed is not None
+
+
+def read_battle_score(task):
     """读取同一帧中完整的成绩，数字被战斗特效遮挡时返回 None。"""
     frame = task.frame
     if frame is None:

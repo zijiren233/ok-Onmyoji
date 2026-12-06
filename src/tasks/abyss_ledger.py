@@ -68,11 +68,13 @@ class AbyssLedger:
                 started, expires = pending.get('started'), pending.get('expires')
                 if type(started) is int and type(expires) is int and 0 <= started <= expires:
                     saved.update(started=started, expires=expires)
-                if type(pending.get('observed')) is int and pending['observed'] > 0:
-                    saved['observed'] = pending['observed']
+                confirmed = pending.get('confirmed_score')
+                if type(confirmed) is int and confirmed > 0:
+                    saved['confirmed_score'] = confirmed
                 damage = pending.get('damage')
                 if 'damage' in pending and (damage is None or type(damage) is int and damage >= 0):
-                    saved['damage'] = damage
+                    # 旧版可能已把单帧 observed 作为结算伤害保存。同值时恢复结算页再读。
+                    saved['damage'] = None if damage and damage == pending.get('observed') else damage
                 self.data['pending'] = saved
 
     def rec(self, key, card_type):
