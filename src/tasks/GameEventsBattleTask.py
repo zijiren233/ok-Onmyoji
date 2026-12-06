@@ -61,6 +61,11 @@ class GameEventsBattleTask(BaseBattleTask):
                                                    # 旧 10s 窗口）；确认/关闭动作单独计（下）
     POPUP_SETTLE_SECONDS = 8                       # 领票收尾动作预算：点确认+关补给页独立计，
                                                    # 不挤占入场检测预算（预算区分定版）
+    ENTRY_ANCHORS_BOX = (0.06, 0.17, 0.72, 0.78)   # 入场锚点联合框：罩住主界面左缘竖排卡名
+                                                   # (0.13-0.27,0.26-0.78)、「获得奖励」弹窗标题
+                                                   # (高卷轴 0.499,0.217/矮面板 0.5,0.345)、归席补给
+                                                   # 标题 (0.06-0.44,0.24-0.48)——单次 OCR 三锚点
+                                                   # 同时探测（逐锚点各扫一次纯属浪费）
     TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（实测）
     TITLE_BOX = (0.10, 0.01, 0.24, 0.09)           # 试炼页标题「罪狱试炼」
     TICKET_PILL_BOX = (0.545, 0.02, 0.67, 0.09)    # 顶部每日票药丸数字（兜底计数）
@@ -168,38 +173,48 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_warning("补点后入口图标仍未消失，快速失败", screenshot=True)
                 return False
         # 每日首次进活动会自动领票（归席补给）：获得奖励弹窗 → 归席补给页顶在活动首页前，
-        # 收掉才见主界面；平日两处锚点零命中零点击。领票弹窗何时浮现跟随转场动画长度
-        # （当期爬塔入场动画偏长，旧的一次性收尾在动画里全空转、弹窗晚到没人收，实机
-        # 15:05 复盘）——预算区分定版：检测预算 ENTRY_SETTLE_SECONDS 内主界面/领票锚点
-        # 任一出现即走（同时探测）；确认与关闭动作在 _dismiss_daily_entry_claim 内另有
-        # POPUP_SETTLE_SECONDS 独立预算，不挤占检测预算。超期快速失败交调度重试
+        # 收掉才见主界面；平日锚点零命中零点击。领票弹窗何时浮现跟随转场动画长度（当期
+        # 爬塔入场动画偏长，旧的一次性收尾在动画里全空转、弹窗晚到没人收，实机 15:05
+        # 复盘）。定版=单次联合 OCR 同时探测（ENTRY_ANCHORS_BOX 罩三锚点，一次 ocr 全拿
+        # 到再按命中分发，不做逐锚点轮询）：主界面→成功；获得奖励→点确认；归席补给→关 X。
+        # 预算区分：检测预算 ENTRY_SETTLE_SECONDS（15s）只花在联合探测；确认/关闭动作在
+        # _dismiss_daily_entry_claim 内另有 POPUP_SETTLE_SECONDS（8s）独立预算。超期快速
+        # 失败交调度重试
         deadline = time.time() + self.ENTRY_SETTLE_SECONDS
         while True:
-            if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
-                             raise_if_not_found=False, time_out=2):
+            names = self._entry_anchor_names()
+            if names & {"罪狱试炼", "牌中幻境"}:
                 self.log_info("进入活动主界面")
                 return True
-            self._dismiss_daily_entry_claim()
+            self._dismiss_daily_entry_claim(names)
             if time.time() >= deadline:
                 break
             self.sleep(1)   # 轮间节拍：弹窗晚到期间不忙轮询
         self.log_warning("点了活动入口但没等到活动主界面", screenshot=True)
         return False
 
-    def _dismiss_daily_entry_claim(self):
-        """每日首进活动的自动领票收尾：点掉「获得奖励」结算弹窗（基类 dismiss_reward_scroll
-        单源；本活动点弹窗内下方空白条确认领取）→ 关「归席补给」页右上 X，回到活动首页。
-        锚点探测用短超时（探测耗时计入调用方的入场检测预算 ENTRY_SETTLE_SECONDS）；
-        确认/关闭动作有独立预算（POPUP_SETTLE_SECONDS，不挤占检测预算——预算区分定版）。
-        只在对应锚点出现时动作；归席补给页的关闭是本活动入场的副作用，职责留在本任务
-        （navigation 的 _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，但那是印记弹窗）。
-        失败不抛——下方主界面确认会兜底留证，调度重试一次（领票态当日只出现一次，重试即
-        常态路径）。"""
-        if self.dismiss_reward_scroll(time_out=1, tap_rect=self.CLAIM_REWARD_CLICK) is not None:
-            self.log_info("每日首次进活动，领取归席补给奖励")
-        if not self.wait_ocr(match=re.compile('归席补给'),
-                             box=self.box_of_screen(*self.SUPPLY_TITLE_BOX),
-                             raise_if_not_found=False, time_out=1):
+    def _entry_anchor_names(self):
+        """入场锚点单次联合 OCR（ENTRY_ANCHORS_BOX 罩三锚点）：主界面竖排卡名/获得奖励
+        弹窗标题/归席补给标题同时探测，返回命中名集合（无命中空集）。"""
+        hits = self.ocr(match=re.compile("罪狱试炼|牌中幻境|获得奖励|归席补给"),
+                        box=self.box_of_screen(*self.ENTRY_ANCHORS_BOX))
+        return {b.name for b in (hits or [])}
+
+    def _dismiss_daily_entry_claim(self, names=None):
+        """每日首进活动的自动领票收尾：获得奖励弹窗→点掉（基类 dismiss_reward_scroll
+        单源；本活动点弹窗内下方空白条确认领取）→ 归席补给页→关右上 X 回活动首页。
+        names=调用方联合探测已得的锚点命中集（缺省自查一次，直呼场景用）；确认/关闭
+        动作有独立预算（POPUP_SETTLE_SECONDS，不挤占调用方的入场检测预算——预算区分
+        定版）。只在对应锚点出现时动作；归席补给页的关闭是本活动入场的副作用，职责
+        留在本任务（navigation 的 _dismiss_stamp_popup 是同款"OCR 门+关闭动作"模式，
+        但那是印记弹窗）。失败不抛——调用方主界面确认会兜底留证，调度重试一次（领票态
+        当日只出现一次，重试即常态路径）。"""
+        if names is None:
+            names = self._entry_anchor_names()
+        if "获得奖励" in names:
+            if self.dismiss_reward_scroll(time_out=1, tap_rect=self.CLAIM_REWARD_CLICK) is not None:
+                self.log_info("每日首次进活动，领取归席补给奖励")
+        if "归席补给" not in names:
             return
         self.log_info("关闭归席补给页回活动首页")
         deadline = time.time() + self.POPUP_SETTLE_SECONDS

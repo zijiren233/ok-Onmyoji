@@ -203,7 +203,7 @@ class EventPageSettleLoopTest(unittest.TestCase):
             pass
         dismiss_calls = {'n': 0}
 
-        def dismiss():
+        def dismiss(names=None):
             dismiss_calls['n'] += 1
             if dismiss_calls['n'] >= 2:                  # 弹窗晚到：第 2 轮后才见主界面
                 task.add_text(0.20, 0.50, '罪狱试炼')     # EVENT_MAIN_BOX 左缘竖排卡名
@@ -222,7 +222,7 @@ class EventPageSettleLoopTest(unittest.TestCase):
         def noop_masks(*a, **k):
             pass
         with mock.patch.object(ge_module, 'apply_feature_masks', noop_masks):
-            task._dismiss_daily_entry_claim = lambda: None
+            task._dismiss_daily_entry_claim = lambda names=None: None
             self.assertFalse(task.event_page())
         self.assertTrue(any('点了活动入口但没等到活动主界面' in w for w in task.warnings))
 
@@ -247,6 +247,32 @@ class EventPageSettleLoopTest(unittest.TestCase):
         task._dismiss_daily_entry_claim()
         self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
         self.assertTrue(any('归席补给页关闭预算内仍未关闭' in w for w in task.warnings))
+
+    def test_anchor_scan_single_pass_all_three(self):
+        """联合框单次 OCR 三锚点同时探测（罪狱试炼/获得奖励/归席补给一帧全命中）。"""
+        task = self._task()
+        task.add_text(0.20, 0.50, '罪狱试炼')
+        task.add_text(0.499, 0.217, '获得奖励')
+        task.add_text(0.25, 0.35, '归席补给')
+        self.assertEqual(task._entry_anchor_names(), {'罪狱试炼', '获得奖励', '归席补给'})
+
+    def test_single_pass_handles_both_popups_one_round(self):
+        """获得奖励+归席补给同轮命中：一轮内点确认+关 X 各一次（不逐锚点轮询）。"""
+        task = self._task()
+        task.add_text(0.499, 0.217, '获得奖励')
+        task.add_text(0.25, 0.35, '归席补给')
+
+        def on_click(kind, key):
+            if kind == 'rel':
+                if key[0] < 0.7:                       # 弹窗内空白条确认
+                    task.remove_text('获得奖励')
+                else:                                  # 补给页右上 X
+                    task.remove_text('归席补给')
+        task.on_click = on_click
+        task._dismiss_daily_entry_claim()
+        rels = [c[1] for c in task.clicks if c[0] == 'rel']
+        self.assertEqual(len([r for r in rels if r[0] < 0.7]), 1)   # 确认一次
+        self.assertEqual(len([r for r in rels if r[0] > 0.7]), 1)   # 关 X 一次
 
 
 if __name__ == '__main__':
