@@ -404,3 +404,9 @@ msgstr "Group containing the team preset. Leave blank to search the current grou
 
 msgid "单场等待时间（秒）。任务另留 30 秒处理结算。"
 msgstr "Seconds to wait per battle. An additional 30 seconds is available for the results screen."
+
+msgid "个人和寮各自在选出首个可挑战对手后应用队伍及御魂预设。换队失败会结束任务。"
+msgstr "Personal and guild raids each apply the team and Soul preset after selecting their first eligible opponent. The task stops if the preset cannot be applied."
+
+msgid "个人和寮各自在选出首个可挑战对手后应用预设。困28探索使用游戏内自动轮换。"
+msgstr "Personal and guild raids each apply the preset after selecting their first eligible opponent. Chapter 28 exploration uses the game's automatic team rotation."

@@ -171,7 +171,6 @@ class VerifyRaidLevel(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._raid_page_teams = None
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
         lv = self._board_level_majority()
@@ -223,19 +222,13 @@ class VerifyRaidOne(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._raid_page_teams = None
+        self._raid_page_teams.clear()
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
-        if self.config["Preset Enable"]:
-            # 进页后通过右下角「队伍预设」面板应用个人突破队伍
-            self.check("突破页「队伍预设」应用队伍",
-                       self._apply_raid_team(self._resolve_preset(), 'personal'),
-                       f"spec={self._resolve_preset()}（None=未填队伍名）")
-        self.personal_wait_refresh = False
-        ok = self.realmraid_battle(max_attacks=1)
-        self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
-                                box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)
-        self.Back_Home()
+        try:
+            ok = self.realmraid_battle(max_attacks=1)
+        finally:
+            self._back_home_after_task()
         self.back_home_checked()
         self.check("打完一个目标", ok, f"personal_wait_refresh={self.personal_wait_refresh}")
         return self.passed
@@ -250,21 +243,16 @@ class VerifyRyouRaid(VerifyTask):
 
     def verify(self):
         self.in_home_and_back()
-        self._raid_page_teams = None
+        self._raid_page_teams.clear()
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
         self.click_relative(0.95, 0.6)
         self.sleep(0.5)
-        if self.config["Preset Enable"]:
-            # 进页后通过右下角「队伍预设」面板应用寮突破队伍
-            self.check("寮页「队伍预设」应用队伍",
-                       self._apply_raid_team(self._resolve_preset(), 'ryou'),
-                       f"spec={self._resolve_preset()}（None=未填队伍名）")
-        ok = self.ryoutoppa_battle()
-        self.wait_click_feature("Cancel_Old", time_out=3, threshold=0.8,
-                                box=self.box_of_screen(0.91, 0.13, 0.97, 0.23), raise_if_not_found=False)
-        self.Back_Home()
+        try:
+            ok = self.ryoutoppa_battle()
+        finally:
+            self._back_home_after_task()
         self.back_home_checked()
         self.check("寮突破流程正常结束（全破或次数耗尽）", ok is True,
-                   f"返回 {ok!r}；对手全破={self.ryou_certainly_done}（False 且返回 False = 四个对手都打不了/找不到进攻）")
+                   f"返回 {ok!r}；对手全破={self.ryou_certainly_done}")
         return self.passed

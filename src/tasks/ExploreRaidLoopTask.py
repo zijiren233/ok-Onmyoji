@@ -2,7 +2,7 @@ import re
 import time
 
 from src.tasks.ExplorationTask import ExplorationTask
-from src.tasks.RealmRaidTask import RealmRaidTask
+from src.tasks.RealmRaidTask import RaidPresetError, RealmRaidTask
 
 
 class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
@@ -119,8 +119,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
             "RyouToppa": "突破段包含寮突破（默认开）：个人票尽后若寮有次数会继续打",
             "Ryou First": "寮突破优先：突破段每轮先打寮突破再打个人突破（默认关=先个人），"
                           "先把恢复慢的寮进攻次数用掉；只改先后顺序，冷却转寮等机制不变",
-            "Preset Enable": "突破页换队总开关：开启后进突破页按分组名/队伍名在右下角「队伍预设」面板选队"
-                             "（探索困28不换队，队伍由游戏内「自动轮换」管理）",
+            "Preset Enable": "个人和寮各自在选出首个可挑战对手后应用预设。困28探索使用游戏内自动轮换。",
             "Team Name": "突破队伍预设名字（开启预设换队时在突破页右下角「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
             "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Rest Window": "夜间休息窗（默认空=不用）：如 2:00-8:00，处在这个时段内不开新的一轮，原地等到时段结束（可随时停止）",
@@ -138,6 +137,9 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         t0 = time.time()
         try:
             return self._run_impl()
+        except RaidPresetError as exc:
+            self.log_warning(str(exc))
+            return False
         finally:
             self.close_buff_after_task()  # 兜底确保退出时不残留加成（已关闭时仅补回主页）
             if not getattr(self, '_in_run_safe', False):
@@ -148,7 +150,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
 
     def _run_impl(self):
         self.in_home_and_back()
-        self._raid_page_teams = None  # 记录本次运行各突破页已应用的预设，None 表示首次进页需换队
+        self._raid_page_teams.clear()
         self._buffs_may_be_on = True  # 运行起点加成状态未知，首个突破入口据此防御性关闭
         self._buff_early_done = False  # 实例跨轮复用，清掉上次运行的「加成已提前开启」标记
         self._raid_cooldown_pending = False  # 实例跨轮复用，清掉上次运行可能残留的冷却消磨标记
@@ -318,7 +320,6 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
-        # 突破页阵容独立于式神录，首次进页时 _raid_page_teams 为 None 将触发换队
         ok = self._raid_alternation(max_attacks=cap)
         paused = self.personal_wait_refresh
         self.personal_wait_refresh = False

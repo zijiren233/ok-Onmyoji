@@ -8,6 +8,7 @@
 import os
 import sys
 import unittest
+from itertools import product
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -16,15 +17,15 @@ sys.path.insert(0, REPO_ROOT)
 from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
-    from src.tasks.RealmRaidTask import RealmRaidTask
-    from tests.test_team_hub import FakePrimitives
+    from src.tasks.RealmRaidTask import RealmRaidTask, _RaidSessionState
+    from tests.test_team_hub import FakeFrame, FakePrimitives
 
     RYOU_TAB = (0.95, 0.6)
     PERSONAL_TAB = (0.955, 0.43)
 
 
 def _fake(config=None, page_visible=True, tickets=20, ryou_attempts=6,
-          ryou_done=True, pause_rounds=0):
+          ryou_done=True, pause_rounds=0, real_pages=()):
     """突破任务桩：导航/读票/读次数/战斗全换桩并记账。
     pause_rounds=前 N 次个人战斗以「盘面打空且刷新冷却中」收尾（个人保持待打）。"""
     # frame=None 遮蔽任务的只读 frame 属性——FakePrimitives.__init__ 要给它赋值
@@ -44,7 +45,7 @@ def _fake(config=None, page_visible=True, tickets=20, ryou_attempts=6,
     task.homes = []            # Back_Home 调用
     task.tab_clicks = []       # 页签直切落点
 
-    def realmraid_battle(max_attacks=None, tickets=None):
+    def realmraid_battle(max_attacks=None):
         task.battles.append('personal')
         if task.pause_rounds > 0:
             task.pause_rounds -= 1
@@ -62,8 +63,19 @@ def _fake(config=None, page_visible=True, tickets=20, ryou_attempts=6,
     task._personal_tickets = lambda: task.tickets_now
     task._ryou_attempts = lambda: task.ryou_left
     task._daily_capped = lambda name: False
-    task.realmraid_battle = realmraid_battle
-    task.ryoutoppa_battle = ryoutoppa_battle
+    if 'personal' not in real_pages:
+        task.realmraid_battle = realmraid_battle
+    if 'ryou' not in real_pages:
+        task.ryoutoppa_battle = ryoutoppa_battle
+    task.frame = FakeFrame()
+    task._raid_page_teams = {}
+    task._apply_raid_team = mock.Mock(return_value=True)
+    task.Lock_team = mock.Mock()
+    task._ryou_lock_state = mock.Mock(return_value=('locked', None))
+    task._ryou_failed_today = lambda: set()
+    task._failed_marks = lambda *_: set()
+    task.handle_coop_invite = mock.Mock()
+    task.remember_frame = mock.Mock()
     task.Back_Home = lambda: task.homes.append(1)
     # 页签直切单独记账（其余相对坐标点击走基类桩）
     real_click = task.click_relative
@@ -124,7 +136,7 @@ class RaidAlternationTest(unittest.TestCase):
 
     def test_tickets_short_skips_personal_still_visits_ryou(self):
         """票不足：个人阶段不开打，寮阶段照常（页签直切衔接），收尾归主页。"""
-        task = _fake(tickets=0, config={"Tickets": 5})
+        task = _fake(tickets=2, config={"Tickets": 5}, real_pages=('personal',))
         self.assertTrue(task._raid_alternation())
         self.assertEqual(task.battles, ['ryou'])
         self.assertEqual(task.tab_clicks, [RYOU_TAB])
@@ -142,7 +154,7 @@ class RaidAlternationTest(unittest.TestCase):
     def test_ryou_zero_attempts_in_limited_window_skips(self):
         """限次时段寮次数为 0：本轮跳过寮（不换预设），个人等冷却时下轮再查寮恢复；
         阶段间依旧页签直切。"""
-        task = _fake(ryou_attempts=0, pause_rounds=1)
+        task = _fake(ryou_attempts=0, pause_rounds=1, real_pages=('ryou',))
         with mock.patch('src.tasks.RealmRaidTask._in_ryou_limited_window', return_value=True):
             self.assertTrue(task._raid_alternation())
         self.assertEqual(task.battles, ['personal', 'personal'])  # 寮两次都跳过
@@ -167,12 +179,135 @@ class RaidAlternationTest(unittest.TestCase):
 
     def test_guard_cap_ends_with_home(self):
         """交替守卫 5 轮打满：个人一直冷却、寮一直零次数——照旧收尾归主页，不死循环。"""
-        task = _fake(ryou_attempts=0, pause_rounds=99)
+        task = _fake(ryou_attempts=0, pause_rounds=99, real_pages=('ryou',))
         with mock.patch('src.tasks.RealmRaidTask._in_ryou_limited_window', return_value=True):
             self.assertTrue(task._raid_alternation())
         self.assertEqual(len(task.battles), 5)                    # 守卫上限
         self.assertEqual(task.battles, ['personal'] * 5)
         self.assertEqual(task.homes, [1])
+
+
+@_requires_ok
+class RaidLineupTest(unittest.TestCase):
+    def task(self, **kwargs):
+        return _fake(config={'Preset Enable': True, 'Team Name': '突破', 'Raid Level': 0,
+                             **kwargs.pop('config', {})}, real_pages=('personal', 'ryou'), **kwargs)
+
+    @staticmethod
+    def personal_board(task, broken):
+        slots = product((.28, .48, .67), (.30, .56, .82))
+        task.features = [(x, y, 'Real_Raid_Finish') for i, (y, x) in enumerate(slots, 1) if i in broken]
+
+    def test_personal_needs_current_tickets_and_positive_budget(self):
+        for tickets, minimum, broken, cap in [(0, 0, 0, None), (2, 5, 0, None), (None, 1, 0, None),
+                                               (1, 1, 8, None), (10, 1, 0, 0)]:
+            with self.subTest(tickets=tickets, minimum=minimum, broken=broken, cap=cap):
+                task = self.task(tickets=tickets, config={'Tickets': minimum, 'Raid Level': 58})
+                self.personal_board(task, range(1, broken + 1))
+                task._board_level_majority = mock.Mock()
+                self.assertFalse(task.realmraid_battle(max_attacks=cap))
+                task._apply_raid_team.assert_not_called()
+                task.Lock_team.assert_not_called()
+                task._board_level_majority.assert_not_called()
+
+    def test_empty_personal_board_waits_without_switching(self):
+        task = self.task()
+        self.personal_board(task, range(1, 10))
+        task._try_refresh_board = mock.Mock(return_value=False)
+        self.assertTrue(task.realmraid_battle())
+        task._try_refresh_board.assert_called_once()
+        self.assertTrue(task.personal_wait_refresh)
+        task._apply_raid_team.assert_not_called()
+        task.Lock_team.assert_not_called()
+
+    def test_personal_retires_and_attacks_with_selected_team(self):
+        task = self.task(tickets=4)
+        self.personal_board(task, range(1, 9))
+        events = []
+        task._apply_raid_team.side_effect = lambda spec, page: events.append(page) or True
+        task.Lock_team.side_effect = lambda *_: events.append('lock')
+        task._raid_retreat_once = lambda *_: events.append('retreat') or True
+        task._enter_raid_target = lambda *_: events.append('attack') or 'entered'
+        task._settle_raid_battle = lambda *_: 'done'
+        task._grind_rest = lambda *_: None
+        self.assertTrue(task.realmraid_battle(max_attacks=1))
+        self.assertEqual(events, ['personal', 'lock', *['retreat'] * 4, 'attack'])
+        task.ryou_certainly_done = False
+        task.features = []
+        task._ryou_card_name = lambda _: '对手'
+        task.click_relative = lambda *_a, **_kw: events.append('card')
+        task.wait_click_feature = lambda *_a, **_kw: events.append('attack') or True
+        task._raid_cap_hit = lambda _: True
+        with mock.patch('src.tasks.RealmRaidTask._in_ryou_limited_window', return_value=False):
+            task._ryou_attempts = mock.Mock(side_effect=AssertionError('夜间不查次数'))
+            self.assertTrue(task.ryoutoppa_battle())
+            self.assertTrue(task.ryoutoppa_battle())
+        self.assertEqual(events[-5:], ['ryou', 'card', 'attack', 'card', 'attack'])
+        self.assertEqual(task._apply_raid_team.call_count, 2)
+
+    def test_downgrade_applies_before_first_retreat(self):
+        task = self.task(config={'Raid Level': 58})
+        task._board_level_majority = mock.Mock(side_effect=[59, 58])
+        events = []
+        task._apply_raid_team.side_effect = lambda *_: events.append('team') or True
+        task.Lock_team.side_effect = lambda *_: events.append('lock')
+        task._raid_retreat_once = lambda *_: events.append('retreat') or True
+        task._try_refresh_board = lambda *_a, **_kw: events.append('refresh') or True
+        self.assertIsNotNone(task._init_raid_session(1))
+        self.assertEqual(events, ['team', 'lock', *['retreat'] * 9, 'refresh'])
+
+    def test_transient_missing_stamps_do_not_trigger_downgrade(self):
+        task = self.task(config={'Raid Level': 58})
+        task._scan_personal_broken = mock.Mock(side_effect=[set(), {3}])
+        task._run_personal_level_check = mock.Mock()
+        state = _RaidSessionState(attack_num=1, saw_broken=True)
+        self.assertEqual(task._sync_board_state(state), ({3}, set()))
+        task._run_personal_level_check.assert_not_called()
+
+    def test_ryou_skips_before_preset_or_lock(self):
+        for remaining, marked, lost in [(0, set(), set()), (None, set(), set()),
+                                        (6, set(range(1, 9)), set()), (4, {1}, {'对手'})]:
+            with self.subTest(remaining=remaining, marked=marked, lost=lost):
+                task = self.task(ryou_attempts=remaining)
+                task._failed_marks = lambda *_: marked
+                task._ryou_card_name = lambda _: '对手'
+                task._ryou_failed_today = lambda: lost
+                with mock.patch('src.tasks.RealmRaidTask._in_ryou_limited_window', return_value=True):
+                    task.ryoutoppa_battle()
+                task._apply_raid_team.assert_not_called()
+                task._ryou_lock_state.assert_not_called()
+                self.assertEqual(task.clicks, [])
+
+    def test_preset_failure_stops_task_before_attacking_or_switching_tabs(self):
+        for first in (False, True):
+            with self.subTest(ryou_first=first):
+                task = self.task(config={'Ryou First': first})
+                task._humanize_reset = task.in_home_and_back = task.log_summary = mock.Mock()
+                task._back_home_after_task = mock.Mock()
+                task._ryou_card_name = lambda _: '对手'
+                task._apply_raid_team.return_value = False
+                self.assertFalse(task.run())
+                task._apply_raid_team.assert_called_once_with(('name', '突破'), 'ryou' if first else 'personal')
+                self.assertEqual(task.clicks, [('rel', RYOU_TAB)] if first else [])
+                task._back_home_after_task.assert_called_once()
+
+    def test_recorded_daily_limit_skips_both_pages(self):
+        task = self.task()
+        task._daily_capped = lambda _: True
+        self.assertTrue(task._raid_alternation())
+        self.assertEqual(task.navigations, [])
+        task._apply_raid_team.assert_not_called()
+
+    def test_daily_limit_discovered_on_first_attack_skips_other_page(self):
+        task = self.task()
+        capped = set()
+        task._daily_capped = capped.__contains__
+        task._raid_cap_hit = lambda _: capped.add('突破') or True
+        task.features = [(0.55, 0.56, 'RealmRaid_Attack')]
+        self.assertTrue(task._raid_alternation())
+        self.assertEqual(capped, {'突破'})
+        self.assertEqual(task.tab_clicks, [])
+        task._apply_raid_team.assert_called_once_with(('name', '突破'), 'personal')
 
 
 if __name__ == "__main__":

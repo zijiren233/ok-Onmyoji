@@ -154,7 +154,6 @@ class VerifyRaidPreset(VerifyTask):
         if not self.check("已填队伍名（个人/寮两页共用该队伍）",
                           spec is not None, f"spec={spec}"):
             return False
-        self._raid_page_teams = None
         if not self.check("进入突破页", self.RealmRaid_page()):
             return False
         self.snapshot("突破页-个人")

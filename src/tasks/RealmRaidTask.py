@@ -18,6 +18,10 @@ def _in_ryou_limited_window(now=None):
     return RAID_LIMITED_WINDOW[0] <= hour < RAID_LIMITED_WINDOW[1]
 
 
+class RaidPresetError(RuntimeError):
+    """指定的突破队伍无法出战，终止本次任务。"""
+
+
 @dataclass
 class _RaidSessionState:
     """个人突破单次会话内的盘面与循环共享状态。"""
@@ -31,6 +35,7 @@ class _RaidSessionState:
     retreated: bool = False                           # 本盘或本轮是否已执行过退四
     empty_streak: int = 0                             # 连续无可挑战目标的次数
     refreshed_once: bool = False                      # 卡盘时是否已尝试过刷新
+    lineup_checked: bool = False                      # 本阶段已在个人盘面检查阵容锁
     team_ready: bool = False                          # 首战已检测过准备界面与自动战斗
     relock_once: bool = False                         # 首战意外停在准备界面开战后，回棋盘补锁一次
     saw_broken: bool = False                          # 本盘是否已见过破标，用于识别「有破标→无破标」的换新盘过渡
@@ -50,81 +55,52 @@ class _RaidSessionState:
 
 class RealmRaidTask(BaseBattleTask):
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-个人突破与寮突破交替进行：个人页先读票，票够就打个人盘；个人刷新冷却时转寮突破；交替守卫 5 轮防死转。
-开启《寮突破优先》后每轮先寮后个人。阶段之间人还留在突破页，直接点右侧页签切换，不绕主页重进。
-## 核心规则
-- **突破券只有打赢（打掉一张卡）才扣 1 张**；战败重试、退四保级、主动退战、降级全部免费。
-- **保级**（默认）：打八留一 + 最后一张可打的卡退四——结界等级不变（57=社区黄金等级、部分老区卡 58，勋章基本满、防守练度低）。
-  退四预算 = max(0, 4 − 本盘败数)：已败几场就少退几场（退战是省时间+算清历史败数，与票无关）。
-- **爬升**：目标等级（默认 58）高于当前且盘面判级可信（众数得票 ≥3 且过半）→ 自动暂停退四打满 9/9 升级，到目标恢复保级；读数存疑一律维持保级。
-- **降级**：盘面等级高于目标 → 只在完整新盘开始，未破卡逐张进入即退 + 刷新换盘，每页 -1 级。
-- **换队**：突破页右下角「队伍预设」面板按「队伍名」选卡+出战；全程锁定阵容直进战斗。
-- **寮突破**：以「击败次数 x/6」为准（约每 5 分钟恢复 1 次，21 点后~次日 5 点不限）；输了重试一次，再输记入当日失败名单按寮名跳过。
-- **《寮突破优先》**：个人突破与寮突破都选时，每轮先打寮突破再打个人突破（默认关=先个人）；只改每轮先后顺序，
-  刷新冷却期间转寮消耗等待等机制不变。寮进攻次数恢复慢（约 5 分钟 1 次），想先把次数用掉就开它。
-- 预设出战可能弹确认弹窗（御魂不一致/更换预设），循环探按钮行「确定」最多两层。"""
+    README = """## 突破顺序
+同时开启两种突破时，默认先打个人。开启「寮突破优先」后，每轮先打寮。个人盘刷新冷却时可以转寮，之后再回个人页，最多交替五轮。
+## 队伍预设
+个人与寮分别保存阵容。选出本页首个可挑战对手后才应用预设，再次回到该页时沿用已选队伍。
+关闭预设或留空队伍名时使用当前阵容。指定的预设无法出战时，任务结束。
+## 个人突破
+获胜消耗一张突破券，战败和主动退战均不耗券。票数恰好够清完最后一盘时会留一张卡。
+- 保级时，在最后一个可打对手处退战，已有败场从四次退战中扣除。
+- 盘面等级低于目标且读数可信时，打满九张升一级。等级读不清时按保级处理。
+- 盘面等级高于目标时，只在完整新盘开始降级。逐张进场退战，刷新后重新判级。
+## 寮突破
+每天 5 点至 21 点按剩余次数挑战，约每五分钟恢复一次。21 点至次日 5 点不限次数。"""
     FLOW_CHART = [
-        ("start", "启动：个人↔寮突破交替（可《寮突破优先》；guard < 5 轮防死转）"),
-        ("note", "铁律：突破失败/主动退战不耗突破券，只有打赢扣 1 张"),
-        ("note", "阶段切换不绕主页：人还在突破页就点右侧「个人/阴阳寮」页签直切，页面异常自动回退整套导航"),
+        ("start", "按设置进入个人或寮突破页"),
+        ("note", "已记录今日突破上限时，直接结束任务"),
         ("title", "个人突破"),
-        ("step", "进个人突破页，读右上角票数 HUD", "读不到沿用旧值继续"),
-        ("dec", "结界挑战票 ≥ 配置值?", [
+        ("step", "进个人突破页，读右上角票数", "读不到则重读，仍读不到就跳过个人阶段"),
+        ("dec", "有票且达到配置门槛?", [
             ("是", [
-                ("step", "换预设队", "「队伍预设」面板按名字选卡+出战；出战弹窗探按钮行「确定」最多两层"),
-                ("sub", "进入 realmraid_battle（见下）"),
+                ("step", "计算本轮可打场数", "按当前票数、留卡规则和时限计算，场数为零时结束个人阶段"),
             ]),
             ("否", [
                 ("step", "个人阶段结束", "票不足不开面板；下一阶段转寮突破"),
             ]),
         ]),
-        ("title", "realmraid_battle（每盘）"),
-        ("step", "换新盘后判级一次", "逐徽章 76px 小方块 OCR，读数按 x 拼接，众数得票 ≥3 且过半才算可信"),
-        ("dec", "盘面等级 vs 目标等级（默认 58）?", [
-            ("高于目标", [
-                ("note", "降级模式：只在完整新盘开始——未破卡逐张进入即退 + 刷新换盘，每页 -1 级；退满 8 次封顶"),
-            ]),
-            ("低于目标", [
-                ("note", "爬升模式：本盘暂停退四打满 9/9 升级，到目标恢复保级（续盘入口也判）"),
-            ]),
-            ("等于 / 读不到", [
-                ("note", "保级模式（默认安全态）：读数存疑一律维持退四保级"),
-            ]),
+        ("loop", "本轮还有可打场数", [
+            ("step", "判定盘面等级，选取未破目标", "优先选没有失败标记的对手。降级时在完整新盘逐张退战并刷新"),
+            ("step", "首次选出对手后应用个人预设，检查阵容锁", "常规进攻、保级退战、降级退战共用本页队伍"),
+            ("step", "执行本场挑战", "保级时在最后一个可打目标先补足退战次数。战败可重试一次，超时后按目标是否已破判断结果"),
         ]),
-        ("loop", "打卡循环：盘上还有可打的卡", [
-            ("step", "按「破」角标 3×3 网格归位目标，已破秒级跳过"),
-            ("step", "历史失败标记卡先跳过（只剩标记卡时照打）", "标记=先输后赢的真实败数，每处计 2 败抵退四预算"),
-            ("step", "点卡 → 等「进攻」→ 上锁直进战斗", "意外停在准备界面也能守卫开战"),
-            ("dec", "战斗结果?", [
-                ("赢", [
-                    ("note", "扣 1 张突破券；count+1；打完 9/9 自动翻面换盘"),
-                ]),
-                ("败", [
-                    ("step", "重试同一目标 ×1", "战败不扣券；再败 → 标死亡跳过；换卡即作废重试额度"),
-                ]),
-                ("超时", [
-                    ("step", "跳过本场", "超时后重扫破标：目标已破按胜利计（结算被遮挡拖到超时不误杀）"),
-                ]),
-            ]),
-            ("step", "打最后一张可打的卡 → 退四保级", "预算 = max(0, 4 − 本盘败数)；退战链点返回→确定→再点卡→OCR 找进攻兜底"),
-        ]),
-        ("step", "整盘无目标（连续 9 个）→ 刷新换盘", "确认弹窗只点按钮行的「确定」；刷新冷却中原地等 min(解析+15s, 320s)"),
-        ("title", "寮突破 ryoutoppa_battle"),
-        ("step", "进寮页读「击败次数 x/6」（剩余次数）", "约每 5 分钟恢复 1 次；21 点后~次日 5 点不限；读不到一律照旧走"),
-        ("dec", "剩余次数 > 0?", [
+        ("step", "整盘无目标时刷新", "若仍在冷却，可先转寮突破，或留在个人页等刷新"),
+        ("title", "寮突破"),
+        ("step", "查看寮突破进度", "已全破就结束寮阶段。每天 5 至 21 点还需确认剩余次数，约每 5 分钟恢复 1 次"),
+        ("dec", "有剩余次数或处于不限次时段?", [
             ("是", [
-                ("loop", "8 卡循环：按「破」标数卡（无破=六胜全打第 1 张）", [
-                    ("step", "点卡 → 等「进攻」2s", "面板没弹出=没点到卡，记 skipped 换下一张"),
-                    ("step", "战斗；输了 → 重试一次", "再输记入当日失败名单（按寮名跳过）；重试那一步直通不受名单限制"),
-                    ("step", "点了进攻面板还在 → 读剩余次数", "0 或读不到 → 寮阶段结束；>0 → 这张打不了，回寮页关面板后继续"),
+                ("loop", "从当前列表选择对手", [
+                    ("step", "跳过已破、带失败标记及今日已败的对手", "选出首个可打目标后，才在寮页应用预设"),
+                    ("step", "点卡并进攻", "无法进攻时检查剩余次数，有次数则换对手"),
+                    ("step", "战败或超时后重试一次", "再次失败时跳过，并将识别到的对手名字记入当日失败名单"),
                 ]),
             ]),
             ("否", [
                 ("step", "跳过寮阶段（次数耗尽，下轮冷却再查恢复）"),
             ]),
         ]),
-        ("end", "收尾：回主页 → 小结推送"),
+        ("end", "返回庭院，汇总突破结果"),
     ]
     COUNT_DRIVEN = False  # 票数驱动（不启用按次数/时限截断的「挑战时限」配置）
     # 点击卡片后等待「进攻」按钮出现的超时（秒），个人/寮循环与退战共用
@@ -134,7 +110,7 @@ class RealmRaidTask(BaseBattleTask):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-个人、寮突破"
 
-        self.tickets = 0
+        self._raid_page_teams = {}
         self.forward = True
         # 跨方法共享状态默认初始化，避免直接调用战斗方法时缺少属性
         self.personal_wait_refresh = False
@@ -160,8 +136,7 @@ class RealmRaidTask(BaseBattleTask):
             "Ryou First": "寮突破优先：个人突破与寮突破都选时，每轮先打寮突破再打个人突破"
                           "（默认关=先个人）；只改每轮先后顺序，冷却期间转寮等机制不变",
             "Raid Level": "结界等级目标（默认 58，0 或留空表示不检测等级、仅维持保级）。高于目标时自动降级，低于目标时自动打满升级。",
-            "Preset Enable": "预设换队：开启后进个人/寮突破页时在右下角「队伍预设」面板按「队伍名」选队出战"
-                             "（同时替换御魂和队伍）；换队失败直接结束任务，不按当前阵容硬打",
+            "Preset Enable": "个人和寮各自在选出首个可挑战对手后应用队伍及御魂预设。换队失败会结束任务。",
             "Group Name": "突破队伍预设分组名（留空则不切换分组，直接在当前分组里找队伍）",
             "Team Name": "突破队伍预设名字（开启预设换队后在突破页右下角「队伍预设」面板选队并出战；"
                          "留空跳过换队，按当前阵容战斗）",
@@ -188,11 +163,13 @@ class RealmRaidTask(BaseBattleTask):
         self.ryou_may_have_work = bool(self.config["RyouToppa"])
         self.ryou_certainly_done = False
         self.ryou_detoured = False
-        # 每次运行清空各页已应用的预设缓存，首次进页重新核对换队
-        self._raid_page_teams = None
+        self._raid_page_teams.clear()
         started = time.time()
         try:
             ret = self._raid_alternation()
+        except RaidPresetError as exc:
+            self.log_warning(str(exc))
+            ret = False
         finally:
             # 正常结束或手动停止时均尽力返回主页
             self._back_home_after_task()
@@ -216,8 +193,6 @@ class RealmRaidTask(BaseBattleTask):
         ryou_pending = bool(self.config["RyouToppa"])
         ryou_first = bool(self.config.get("Ryou First"))
         guard = 0
-        applied = getattr(self, '_raid_page_teams', None) or {'personal': None, 'ryou': None}
-        self._raid_page_teams = applied
         paused = False  # 最近一次个人阶段是否以「盘面打空且刷新冷却中」收尾
         on_page = None  # 当前所处突破页页签（'personal'/'ryou'），None=不在页上或状态未知
 
@@ -233,11 +208,9 @@ class RealmRaidTask(BaseBattleTask):
                 if page != 'ryou':
                     on_page = page       # 个人页签由 _personal_tickets 的「刷新」检测自纠
                     return True
-                for _ in range(3):       # 刚切页签可能还在过渡，读不到就稍等重读
-                    if self._ryou_attempts() is not None:
-                        on_page = page
-                        return True
-                    self.sleep(0.6)
+                if self._wait_ryou_attempts() is not None:
+                    on_page = page
+                    return True
                 self.log_info("切到寮页签后读不到「击败次数」，回主页重进突破页")
             if not self.RealmRaid_page():
                 self.log_warning("找不到结界页面")
@@ -249,13 +222,8 @@ class RealmRaidTask(BaseBattleTask):
             on_page = page
             return True
 
-        def bail():
-            self.personal_wait_refresh = paused
-            return False
-
         def leave_page():
             """阶段序列到此结束：关掉突破页回主页（还有下一阶段时不走这里，靠直切衔接）。"""
-            nonlocal on_page
             # 突破页右上角红叉常态可见（0.952 首帧即中），保守缩窗减少异常页等待
             self.wait_click_feature("Cancel_Old", time_out=1.2,
                                     threshold=0.8,
@@ -263,90 +231,33 @@ class RealmRaidTask(BaseBattleTask):
                                     raise_if_not_found=False)
             self.Back_Home()
             self.sleep(1)
-            on_page = None
-
-        def apply_team(page):
-            """把配置的预设应用到该页的锁定阵容上。
-            页面「队伍预设」出战会同时替换御魂和队伍；填了队伍名而应用失败按失败收尾，
-            不允许按当前阵容硬打（面板里没找到队伍/面板没弹出都不回落）。
-            未填队伍名=不换队按当前阵容打（空名语义）。"""
-            if not self.config["Preset Enable"]:
-                return True
-            spec = self._resolve_preset()
-            if spec == applied[page]:
-                return True   # 本页已应用过同一队伍（None=未填队伍名不换队）
-            if self._apply_raid_team(spec, page):
-                applied[page] = spec
-                return True
-            self.log_warning(f"{'寮' if page == 'ryou' else '个人'}突破页换预设失败（面板未响应/找不到队伍），结束任务")
-            return False
 
         while (personal_pending or ryou_pending) and guard < 5:
             guard += 1
             for phase in (('ryou', 'personal') if ryou_first else ('personal', 'ryou')):
-                if phase == 'personal' and personal_pending:
-                    if not enter('personal', direct=on_page is not None):
-                        return bail()
-                    tickets_now = self._personal_tickets()
-                    if tickets_now is not None and tickets_now < self.config["Tickets"]:
-                        # 票数不足时不打开队伍预设面板，直接结束个人阶段
-                        self.log_warning(f"票数只剩 {tickets_now} 张（要求 {self.config['Tickets']}），不换预设，结束个人阶段")
-                        personal_pending = False
-                        paused = False
-                    else:
-                        if not apply_team('personal'):
-                            return bail()
-                        if not self.realmraid_battle(max_attacks=max_attacks, tickets=tickets_now):
-                            # 命中每日上限按正常收尾记录，与异常提前结束区分
-                            if self._daily_capped('突破'):
-                                self.log_info("突破今日次数已达上限，个人阶段结束")
-                            else:
-                                self.log_warning("个人突破未能完成（票数不足或提前结束）")
-                        if not self.personal_wait_refresh:
-                            personal_pending = False
-                        # 暂存本轮冷却标记并立即清除，函数返回前再写回供外层调用方读取
-                        paused = bool(self.personal_wait_refresh)
-                        self.personal_wait_refresh = False
-                    # 本轮寮段还接着跑，或个人仍在等冷却（下一轮再战）→ 留在突破页，靠直切衔接
-                    if ryou_pending or (personal_pending and guard < 5):
-                        continue
-                    leave_page()
-                elif phase == 'ryou' and ryou_pending:
-                    # 寮页的锁定阵容与个人页相互独立：即使两处配置的是同一支队伍，也要在寮页各自应用一次
-                    if not enter('ryou', direct=on_page is not None):
-                        return bail()
-                    ryou_left = None
-                    for _ in range(3):        # 刚切到寮页可能还在过渡，读不到就稍等重读
-                        ryou_left = self._ryou_attempts()
-                        if ryou_left is not None:
-                            break
-                        self.sleep(0.6)
-                    if ryou_left == 0 and _in_ryou_limited_window():
-                        # 限次时段（5:00~21:00）剩余次数为 0 时不换预设，本轮跳过（个人仍在等冷却时下轮再查）
-                        self.log_info("寮突破剩余次数为 0，本轮不换预设直接跳过")
-                        if not personal_pending:
-                            # 个人已彻底结束就不为等寮次数恢复拖长任务，下次任务继续；否则保留 pending 下轮再查
-                            ryou_pending = False
-                        self.ryou_may_have_work = ryou_pending
-                    else:
-                        if not apply_team('ryou'):
-                            return bail()
-                        if self.ryoutoppa_battle():
-                            # 命中每日上限与正常完成均返回 True，分开记日志
-                            if self._daily_capped('突破'):
-                                self.log_info("突破今日次数已达上限，寮阶段结束")
-                            else:
-                                self.log_info("寮突破成功")
-                        else:
-                            self.log_warning("寮突破未完成，跳过")
-                        if self.ryou_certainly_done or not personal_pending:
-                            # 确定全破不再来；或个人已彻底结束——不为等寮次数恢复（每5分钟+1次）拖长任务，下次任务继续
-                            ryou_pending = False
-                        self.ryou_may_have_work = ryou_pending
-                    # 只有下一轮还有阶段可跑才留在突破页；否则关页回主页
-                    if (personal_pending or ryou_pending) and guard < 5:
-                        continue
-                    leave_page()
+                if not (personal_pending if phase == 'personal' else ryou_pending):
+                    continue
+                if self._daily_capped('突破'):
+                    self.log_info("突破今日次数已达上限，结束突破")
+                    self.personal_wait_refresh = False
+                    if on_page is not None:
+                        leave_page()
+                    return True
+                if not enter(phase, direct=on_page is not None):
+                    self.personal_wait_refresh = paused
+                    return False
+                if phase == 'personal':
+                    self.realmraid_battle(max_attacks=max_attacks)
+                    paused = self.personal_wait_refresh
+                    personal_pending = paused
+                    self.personal_wait_refresh = False
+                else:
+                    self.ryoutoppa_battle()
+                    # 只有个人仍在等刷新时，才值得再来查看寮次数是否恢复。
+                    ryou_pending = personal_pending and not self.ryou_certainly_done
+                    self.ryou_may_have_work = ryou_pending
+        if on_page is not None:
+            leave_page()
         self.personal_wait_refresh = paused
         return True
 
@@ -361,6 +272,16 @@ class RealmRaidTask(BaseBattleTask):
     _PRESET_NAME_BOX = (0.605, 0.245, 0.73, 0.705)
     _PRESET_GO_BOX = (0.69, 0.70, 0.80, 0.765)
 
+    def _apply_pending_raid_team(self, page):
+        if not self.config["Preset Enable"]:
+            return
+        spec = self._resolve_preset()
+        if spec is None or self._raid_page_teams.get(page) == spec:
+            return
+        if not self._apply_raid_team(spec, page):
+            raise RaidPresetError(f"{self._TAB_NAMES[page]}突破页换预设失败，结束任务")
+        self._raid_page_teams[page] = spec
+
     def _apply_raid_team(self, spec, page):
         """将解析后的预设应用到指定页面（'personal'/'ryou'）的锁定阵容，返回是否成功。
         按队伍名称通过突破页「队伍预设」面板切换；spec=None（未填队伍名）跳过换队
@@ -372,19 +293,18 @@ class RealmRaidTask(BaseBattleTask):
         return self.switch_team_by_page_preset(spec[1], group_name=group_name)
 
     def _personal_tickets(self):
-        """读取个人突破页右上角票数 HUD 并更新 self.tickets；读不到返回 None。
+        """读取个人突破页右上角票数 HUD，读不到返回 None。
         先检测个人页独有的「刷新」按钮确认页签，若不在个人页签则先切换后再读票。"""
         if not self.wait_ocr(match=re.compile(r'刷新'), box=self.box_of_screen(0.70, 0.76, 0.92, 0.95),
                              raise_if_not_found=False, time_out=1.5):
             self.log_info("突破页未见「刷新」按钮，不在个人页签，点击「个人」页签")
             self.click_relative(0.955, 0.43, after_sleep=1)
-        text = self.wait_ocr(threshold=0.8, box=self.box_of_screen(0.89, 0.02, 0.95, 0.1),
-                             time_out=6)
+        text = self.wait_ocr(match=re.compile(r'^\d{1,2}\s*/\s*30$'), threshold=0.8,
+                             box=self.box_of_screen(0.89, 0.02, 0.95, 0.1), time_out=6,
+                             raise_if_not_found=False)
         if not text:
             return None
-        self.tickets = self._first_int(text[0].name, 0)
-        self.log_info(f"剩余挑战票数：{self.tickets}")
-        return self.tickets
+        return self._first_int(text[0].name, 0)
 
     def _raid_page_visible(self, time_out=6):
         """突破页判定：页首标题模板失败时用 OCR 旁证兜底（滚动公告横幅会盖住标题，
@@ -540,7 +460,7 @@ class RealmRaidTask(BaseBattleTask):
                 self.snapshot("等级读数分歧")  # 读数置信度不足时留证备查
             self.log_info(f"续盘判级 {lv}（目标 {target}，{votes}/{len(reads)} 张）→ 维持退四保级")
 
-    def _personal_downgrade(self, target, group_rows, broken_cards, retreat_fn, refresh_fn, max_pages=6):
+    def _personal_downgrade(self, target, state, max_pages=6):
         """判断盘面结界等级并按目标等级执行降级或设置爬升标记。
         当盘面众数高于 target 时，对未破卡逐张进入即退再刷新换盘（每页 -1 级，刷新冷却中原地等待、
         不绕寮以保持降级连续，退出时恢复原标志）；低于 target 且众数可信（读数 ≥3、众数得票 ≥3 且过半）
@@ -578,12 +498,12 @@ class RealmRaidTask(BaseBattleTask):
                 self.log_info(f"盘面结界等级 {lv} 高于目标 {target}，降级第 {page} 页：未破卡逐张进入即退"
                               f"（每人退一次），退完刷新（-1 级/页）")
                 retreats = 0
-                for card, rect in group_rows.items():
-                    if card in broken_cards:
-                        continue  # 跳过已破卡，对其余未破卡逐张退战
+                # 只从完整新盘进入降级，刷新成功后也是新盘。
+                for card, rect in self._PERSONAL_GROUP_ROWS.items():
+                    self._prepare_personal_lineup(state)
                     x, y = self._rect_random_point(rect)
                     for _try in range(2):
-                        if retreat_fn(x, y):
+                        if self._raid_retreat_once(x, y):
                             retreats += 1
                             self.log_info(f"降级退战 {retreats}：第 {card} 张")
                             break
@@ -597,7 +517,7 @@ class RealmRaidTask(BaseBattleTask):
                     # 命中每日上限后无法继续降级，提前中止交由调用方收尾
                     self.log_info("突破今日次数已达上限，降级中止")
                     return 'capped'
-                if not refresh_fn():
+                if not self._try_refresh_board(state, allow_repeat=True):
                     self.log_warning("刷新不可用，提前结束降级")
                     return 'stuck'
             self.log_warning(f"连降 {max_pages} 页仍未到目标等级，停止降级（防等级识别卡死空转）")
@@ -676,39 +596,35 @@ class RealmRaidTask(BaseBattleTask):
         self.sleep(random.uniform(1.0, 1.5))
         return True
 
-    def _run_personal_level_check(self, state, broken_cards):
+    def _prepare_personal_lineup(self, state):
+        if not state.lineup_checked:
+            self._apply_pending_raid_team('personal')
+            self.Lock_team((0.50, 0.70, 0.70, 0.90))
+            state.lineup_checked = True
+
+    def _run_personal_level_check(self, state):
         """对完整新盘执行一次结界等级判定与降级，返回 False 表示命中每日上限。"""
-        res = self._personal_downgrade(
-            self._num_config("Raid Level", 0),
-            self._PERSONAL_GROUP_ROWS,
-            broken_cards,
-            self._raid_retreat_once,
-            lambda: self._try_refresh_board(state, allow_repeat=True),
-        )
+        res = self._personal_downgrade(self._num_config("Raid Level", 0), state)
         # 本盘判级结束后锁定不再重复判级，待换新盘后重置
         if res in ('ok', 'stuck', 'cap', 'skip', 'capped'):
             state.dg_block = True
         return res != 'capped'
 
-    def _init_raid_session(self, max_attacks, tickets=None):
-        """初始化个人突破会话：校验票数、识别初始盘面与方向、上锁阵容并完成入口判级。
-        tickets 可透传外层刚读到的票数 HUD（中间仅换队不耗票），为 None 时现场读取。
-        返回 _RaidSessionState；若票数不足或入口降级命中每日上限则返回 None。"""
+    def _init_raid_session(self, max_attacks):
+        """核对票数、场数和初始盘面。没有可用场数时跳过判级与退战。"""
         self.personal_wait_refresh = False  # 整盘无目标且刷新冷却时置 True，供外层在寮突破后回头再试
-        # 核对个人页签并读取右上角票数 HUD，读不到时沿用上次票数
-        if tickets is not None:
-            tickets_now = tickets
-            self.tickets = tickets
-        else:
-            tickets_now = self._personal_tickets()
-        if tickets_now is None:
-            pass  # 读不到票数 HUD 时沿用上次票数继续
-        elif tickets_now >= self.config["Tickets"]:
-            self.log_info("开打开打")
-        else:
-            self.log_info("票数不够")
+        if self._daily_capped('突破'):
             return None
-        self.log_info("进入battle")
+        tickets = self._personal_tickets()
+        if tickets is None:
+            tickets = self._personal_tickets()
+        if tickets is None:
+            self.log_warning("未读到个人突破券，跳过个人阶段")
+            return None
+        minimum = max(1, self.config["Tickets"])
+        if tickets < minimum:
+            self.log_info(f"个人突破券 {tickets} 张，至少需要 {minimum} 张，跳过个人阶段")
+            return None
         self.count = 1
         self.trigger_count = 1
 
@@ -730,27 +646,23 @@ class RealmRaidTask(BaseBattleTask):
             self.forward = True
 
         # 若已有破标数与票数之和恰好为 9 的倍数，则少打 1 场，保证盘面至少留 1 个目标
-        if (lens + self.tickets) % 9 != 0:
-            attack_num = self.tickets
-        else:
-            attack_num = self.tickets - 1
+        attack_num = tickets - 1 if (lens + tickets) % 9 == 0 else tickets
         if max_attacks is not None and attack_num > max_attacks:
             # 外层长任务（困28突破循环）按剩余时间截断本轮场数，打完交回外层决策
             self.log_info(f"时间余量限制本轮最多打 {max_attacks} 场（原计划 {attack_num} 场）")
             attack_num = max_attacks
-        self.log_info(f"方向={'正' if self.forward else '倒'} lens={lens} tickets={self.tickets} 本轮打{attack_num}次")
+        self.log_info(f"个人突破券 {tickets} 张，已破 {lens} 张，本轮可打 {attack_num} 场")
+        if attack_num <= 0:
+            return None
         # 按当前破标数定位下一目标序号，取模防止 9 破时越界（卡片序号仅含 1~9）
         self.count = lens % 9 + 1
-        # 队伍已在阶段外通过「队伍预设」面板切换，进场保持锁定阵容直进战斗
-        self.Lock_team((0.50, 0.70, 0.70, 0.90))
-
         state = _RaidSessionState(attack_num=attack_num, saw_broken=lens > 0)
         # 结界等级调控：完整新盘（无破标）执行判级与降级，续盘仅判爬升；每个新盘只判一次
         self._raid_climb = False
         target_level = self._num_config("Raid Level", 0)
         if target_level > 0:
             if lens == 0:
-                if not self._run_personal_level_check(state, {self._personal_card_of(b) for b in res}):
+                if not self._run_personal_level_check(state):
                     return None  # 命中每日上限，直接交由调用方按标记收尾
             else:
                 self.log_info(f"本盘已打过 {lens} 张（续盘），只在完整新盘降级——跳过降级，继续正常打")
@@ -774,8 +686,8 @@ class RealmRaidTask(BaseBattleTask):
                 else:
                     state.reset_board()
             # 新盘执行一次等级判定
-            if not state.dg_block and self._num_config("Raid Level", 0) > 0:
-                if not self._run_personal_level_check(state, set()):
+            if not broken_now and not state.dg_block and self._num_config("Raid Level", 0) > 0:
+                if not self._run_personal_level_check(state):
                     return None, None
 
         # 换盘判定落定后扫描历史失败标记：未在本会话交手过的标记卡每处按 2 败抵扣退四预算，
@@ -891,7 +803,7 @@ class RealmRaidTask(BaseBattleTask):
 
         if self.trigger_count == 1 and not state.team_ready:
             self.log_info("进入检测1")
-            # 队伍已在阶段外换好，锁定直进战斗；若意外停在准备界面，点击「准备」直接开战
+            # 若未锁定而进入准备界面，直接开战并在下一场前补锁。
             if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
                                    box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
                                    raise_if_not_found=False, time_out=2, after_sleep=1):
@@ -958,7 +870,7 @@ class RealmRaidTask(BaseBattleTask):
 
     def _advance_raid_turn(self, state):
         """推进单轮挑战计数、第 9 格翻面换向并触发战间短休。"""
-        self.log_info(f"第 {self.count} 个挑战 总共{self.tickets} 第 {self.trigger_count} 次战斗")
+        self.log_info(f"挑战第 {self.count} 个对手，本轮第 {self.trigger_count}/{state.attack_num} 场")
         if self.count == 9:
             # 打完第 9 个目标后翻面换向并重置本轮退四与连续跳过计数；死亡标记保留至刷新时清空
             self.forward = not self.forward
@@ -968,8 +880,8 @@ class RealmRaidTask(BaseBattleTask):
         self.trigger_count += 1
         self._grind_rest("结界突破")
 
-    def realmraid_battle(self, max_attacks=None, tickets=None):
-        state = self._init_raid_session(max_attacks, tickets=tickets)
+    def realmraid_battle(self, max_attacks=None):
+        state = self._init_raid_session(max_attacks)
         if state is None:
             return False
 
@@ -987,6 +899,7 @@ class RealmRaidTask(BaseBattleTask):
             if action == 'continue':
                 continue
 
+            self._prepare_personal_lineup(state)
             x, y = self._rect_random_point(self._PERSONAL_GROUP_ROWS[target])
             if not self._run_retreat_four(state, target, x, y, broken_now):
                 return False
@@ -1050,6 +963,15 @@ class RealmRaidTask(BaseBattleTask):
                     return int(m.group(1))
         except Exception as e:
             self.log_warning(f"读取寮突破剩余次数失败: {e}")
+        return None
+
+    def _wait_ryou_attempts(self):
+        for attempt in range(3):
+            if attempt:
+                self.sleep(0.6)
+            remaining = self._ryou_attempts()
+            if remaining is not None:
+                return remaining
         return None
 
     def _ryou_reenter(self):
@@ -1128,8 +1050,21 @@ class RealmRaidTask(BaseBattleTask):
         except Exception as e:
             self.log_warning(f"写入寮突破失败名单失败: {e}")
 
+    def _prepare_ryou_lineup(self):
+        self._apply_pending_raid_team('ryou')
+        state, box = self._ryou_lock_state()
+        if state == 'unlocked':
+            self.click(box, after_sleep=0.8)
+            if self._ryou_lock_state(time_out=3)[0] != 'locked':
+                self.log_warning("未确认寮阵容上锁，进入准备页时再开战")
+        elif state != 'locked':
+            self.log_info("未识别到寮阵容锁，进入准备页时再开战")
+            self.snapshot("寮页-锁图标未识别")
+
     def ryoutoppa_battle(self):
         self.ryou_certainly_done = False  # 战斗结束（对手全部打完）时置 True；次数耗尽/挑战失败保持 False 以便下轮再查恢复
+        if self._daily_capped('突破'):
+            return True
         self.count = 1
         # 重置本阶段战斗计数，确保首战检测与补锁时机独立于个人阶段
         self.trigger_count = 1
@@ -1145,22 +1080,7 @@ class RealmRaidTask(BaseBattleTask):
             8: (0.67, 0.775, 0.83, 0.895),
         }
         unlocked_by_us = False
-        if self.config["Preset Enable"]:
-            # 队伍已在阶段外通过「队伍预设」切换，这里兜底确保寮阵容已锁定；
-            # 仅识别到「未锁」时点击上锁，识别不到则不动，若停在准备界面由首战检测开战并补锁
-            self._raid_page_visible()
-            state, box = self._ryou_lock_state()
-            if state == 'locked':
-                self.log_info("寮阵容已锁定")
-            elif state == 'unlocked':
-                self.click(box, after_sleep=0.8)
-                if self._ryou_lock_state(time_out=3)[0] == 'locked':
-                    self.log_info("寮阵容原本未锁，已点击「阵容」上锁")
-                else:
-                    self.log_warning("点击「阵容」后未确认上锁图标；若停在准备界面会由「进入检测1」开战并补锁")
-            else:
-                self.log_info("寮阵容锁图标未识别（两种图标都没到 0.8），不动；若实际未锁会走准备界面自动开战并补锁")
-                self.snapshot("寮页-锁图标未识别")
+        prepare_lineup = self.config["Preset Enable"]
 
         # 寮突破策略：按破标归位 8 卡，跳过带失败标记或当日失败名单的寮；
         # 打赢继续打同一张，打输/超时重试一次（重试不受标记与名单限制），再输则本轮跳过并记入今日失败名单；
@@ -1172,24 +1092,25 @@ class RealmRaidTask(BaseBattleTask):
         while True:
             self.handle_coop_invite()
             self.remember_frame()
-            if self._raid_page_visible():
-                self.log_info("进入突破页面")
-            else:
-                self.log_info('找不到突破')
+            if not self._raid_page_visible():
+                self.log_warning("找不到突破页，结束寮阶段")
+                return False
             stamps = self.find_feature("Real_Raid_Finish",
                                        box=self.box_of_screen(0.32, 0.18, 0.87, 0.92),
                                        threshold=0.7)
-            lens = len(stamps)
-            self.log_info(f"当前已经检测到{lens}已经击破")
-            if lens >= 8:
-                self.log_info("战斗结束")
+            broken = {self._ryou_card_of(b) for b in stamps}
+            lens = len(broken)
+            if lens == len(group_rows) or self.ocr(match=re.compile(r'^100(?:[.．]0+)?\s*[%％]$'),
+                                                   box=self.box_of_screen(0.15, 0.515, 0.255, 0.57)):
+                self.log_info("寮突破已全破")
                 self.ryou_certainly_done = True
                 self.snapshot("寮页-全破")
                 return True
-            broken = {self._ryou_card_of(b) for b in stamps}  # 按「破」标中心位置归到 2 列 × 4 行
-            # 限次时段每轮先查剩余次数，为 0 直接结束；读不到则由点进攻后的面板检查兜底
             if _in_ryou_limited_window():
-                left_now = self._ryou_attempts()
+                left_now = self._wait_ryou_attempts()
+                if left_now is None:
+                    self.log_warning("未读到寮突破剩余次数，跳过本轮寮阶段")
+                    return False
                 if left_now == 0:
                     self.log_info("次数耗尽结束战斗")
                     self.snapshot("寮页-次数耗尽")
@@ -1222,6 +1143,9 @@ class RealmRaidTask(BaseBattleTask):
                     self.log_warning(f"没有可挑战的寮突破对手（已破 {lens} 张，其余今天都打输过）")
                     self.snapshot("寮页-无可挑战对手")
                     return False
+            if prepare_lineup:
+                self._prepare_ryou_lineup()
+                prepare_lineup = False
             if unlocked_by_us and self.trigger_count == 2:
                 # 第二次战斗前重新点击「阵容」锁回阵容，后续战斗直进
                 if self.wait_click_ocr(match=re.compile(r'阵容'),
@@ -1272,7 +1196,7 @@ class RealmRaidTask(BaseBattleTask):
 
             if self.trigger_count == 1:
                 self.log_info("进入检测1")
-                # 队伍已在阶段外换好（「队伍预设」面板），锁定直进战斗；万一停在准备界面则点「准备」直接开战
+                # 阵容未锁时会停在准备界面。
                 if self.wait_click_ocr(match=re.compile(r'准备|挑战'),
                                        box=self.box_of_screen(0.78, 0.68, 1.0, 0.95),
                                        raise_if_not_found=False, time_out=2, after_sleep=1):

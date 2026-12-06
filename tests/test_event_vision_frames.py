@@ -1,6 +1,6 @@
 """用真实截图验证日常、突破和悬赏任务的识别条件。"""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tests._support import OK_AVAILABLE
 from tests._vision_frames import VisionFrameTest
@@ -19,6 +19,31 @@ if OK_AVAILABLE:
 
 
 class EventVisionFrameTest(VisionFrameTest):
+
+    def test_raid_skips_lineup_on_zero_tickets_and_completed_guild(self):
+        task = self.task(RealmRaidTask)
+        task.config.update({'Preset Enable': True, 'Team Name': '突破', 'Tickets': 0})
+        self.replay_wait_ocr(task)
+        task.click_relative = Mock()
+        task._apply_raid_team = Mock(side_effect=AssertionError('空盘不应换队'))
+        task.Lock_team = task._ryou_lock_state = Mock(side_effect=AssertionError('空盘不应检查阵容锁'))
+        for number in ('126', '128'):
+            self.set_frame(number)
+            self.assertEqual(task._personal_tickets(), 0)
+            self.assertFalse(task.realmraid_battle())
+
+        task.handle_coop_invite = task.remember_frame = task.snapshot = Mock()
+        task._ryou_failed_today = lambda: set()
+        task.wait_feature = lambda name, box, threshold, **_: task.find_one(name, box=box, threshold=threshold)
+        for number in ('42', '127'):
+            self.set_frame(number)
+            self.assertEqual(task._ryou_attempts(), 6)
+            self.assertTrue(task.ryoutoppa_battle())
+            self.assertTrue(task.ryou_certainly_done)
+            # 即使破标模板漏检，也能从同一原图的寮突破总进度确认全破。
+            with patch.object(task, 'find_feature', return_value=[]):
+                self.assertTrue(task.ryoutoppa_battle())
+                self.assertTrue(task.ryou_certainly_done)
 
     def test_raid_tickets_levels_attempts_and_settlement(self):
         task = self.task(RealmRaidTask)
