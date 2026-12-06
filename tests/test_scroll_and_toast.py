@@ -20,6 +20,7 @@ import os
 import sys
 import unittest
 
+import cv2
 import numpy as np
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,6 +44,7 @@ except ImportError:
 _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 if OK_AVAILABLE:
+    from src.tasks.BaseBattleTask import BaseBattleTask
     from src.tasks.GoldYoukaiTask import GoldYoukaiTask
     from src.tasks.SoulZonesTask import SoulZonesTask
     from src.tasks.ExperienceYoukaiTask import ExperienceYoukaiTask
@@ -50,14 +52,25 @@ if OK_AVAILABLE:
     from src.tasks.NianBeastTask import NianBeastTask
 
     from tests.test_team_entry_q1 import _make_task
+    from tests.test_team_hub import FakeFrame, FakePrimitives
+
+    # 式神录预设列表标定（单源：真帧夹具测试与合成帧测试共用，禁止再抄字面量）
+    PRESET_SCROLLBAR = BaseBattleTask.SHIKIGAMI_PRESET_SCROLLBAR
 
 
 def _frame_with_thumb(strip_x0, strip_x1, thumb_y0, thumb_y1):
-    """合成帧：暗底面板 + strip 内亮滑块（thumb_y0-thumb_y1 归一化区间）。"""
+    """合成帧：暗底面板 + strip 内粘贴六边形滑块模板（thumb_y0-thumb_y1 取中心落点）。
+    式神录滑块走模板法（剖面法在该 strip 带必咬卡片金边/静态缘），合成帧也须贴真模板。"""
     frame = np.full((1080, 1920, 3), 18, dtype=np.uint8)
-    x0, x1 = int(strip_x0 * 1920), int(strip_x1 * 1920)
-    y0, y1 = int(thumb_y0 * 1080), int(thumb_y1 * 1080)
-    frame[y0:y1, x0:x1] = (200, 200, 200)
+    tpl_path = os.path.join(REPO_ROOT, 'assets', 'templates',
+                            'Shikigami_Preset_Thumb_1920x1080_1537_897.png')
+    tpl = cv2.imread(tpl_path)
+    assert tpl is not None, f'滑块模板缺失：{tpl_path}'
+    th, tw = tpl.shape[:2]
+    cx = int(round((strip_x0 + strip_x1) / 2 * 1920))
+    cy = int(round((thumb_y0 + thumb_y1) / 2 * 1080))
+    x0, y0 = cx - tw // 2, cy - th // 2
+    frame[y0:y0 + th, x0:x0 + tw] = tpl
     return frame
 
 
@@ -95,11 +108,12 @@ class ScrollbarThumbRatioTest(unittest.TestCase):
         return t._scrollbar_thumb_ratio(*geom)
 
     def test_shikigami_three_states(self):
-        """式神录预设列表 strip(0.806,0.826) track(0.174,0.584)（滑块中心行程）：三态。"""
-        geom = (0.806, 0.826, 0.174, 0.584)
-        top = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.157, 0.191), geom)
-        mid = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.474, 0.510), geom)
-        bot = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.572, 0.595), geom)
+        """式神录预设列表 strip(0.806,0.826) track(0.1769,0.8593)（滑块中心行程）：三态。
+        旧 track_y1=0.5843 反推自误标素材，滑块游出旧窗口（真进度 ~60%）即恒读 ~0.98。"""
+        geom = PRESET_SCROLLBAR
+        top = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.160, 0.194), geom)
+        mid = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.497, 0.531), geom)
+        bot = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.843, 0.876), geom)
         self.assertIsNotNone(top)
         self.assertLessEqual(top, 0.05)                 # at-top（行程标定顶部态≈0）
         self.assertGreater(mid, 0.05)
@@ -114,15 +128,138 @@ class ScrollbarThumbRatioTest(unittest.TestCase):
         self.assertLessEqual(top, 0.05)
         self.assertGreaterEqual(bot, 0.95)
 
+    def test_faint_static_edge_ignored(self):
+        """strip 里 5px 静态亮缘（Δ10-12，式神录 y≈0.58 实测）不得当选——旧 floor=8
+        时它压线入选，滑块游出误标窗口后恒读 ~0.98 的直接元凶。"""
+        frame = np.full((1080, 1920, 3), 27, dtype=np.uint8)
+        frame[int(0.580 * 1080):int(0.586 * 1080), int(0.806 * 1920):int(0.826 * 1920)] = 40
+        t = _make_task(GoldYoukaiTask)
+        t.frame = frame
+        self.assertIsNone(t._scrollbar_thumb_ratio(*PRESET_SCROLLBAR))
+
     def test_no_thumb_returns_none(self):
         """轨道内无亮段 → None（fail-open，调用方退回文本判据）。"""
-        geom = (0.806, 0.826, 0.174, 0.584)
+        geom = PRESET_SCROLLBAR
         self.assertIsNone(self._ratio(np.full((1080, 1920, 3), 18, dtype=np.uint8), geom))
 
     def test_no_frame_returns_none(self):
         t = _make_task(GoldYoukaiTask)
         t.frame = None
-        self.assertIsNone(t._scrollbar_thumb_ratio(0.806, 0.826, 0.15, 0.62))
+        self.assertIsNone(t._scrollbar_thumb_ratio(*PRESET_SCROLLBAR))
+
+
+@_requires_ok
+class ScrollbarRealFrameTest(unittest.TestCase):
+    """真实帧回归（tests/fixtures 窄条裁片，原帧存素材库不入仓库）：
+    修正后轨道在真实帧三态上的读数与到界语义——mid 帧真进度 0.83，
+    旧轨道曾把它读成 0.98（未到底即报「到界」，实机曾复现）。"""
+
+    FIXTURES = os.path.join(REPO_ROOT, 'tests', 'fixtures')
+
+    def _ratio(self, fixture, geom):
+        path = os.path.join(self.FIXTURES, fixture)
+        if not os.path.isfile(path):
+            self.skipTest(f'缺夹具 {fixture}')
+        import cv2
+        t = _make_task(GoldYoukaiTask)
+        t.frame = cv2.imread(path)
+        return t._scrollbar_thumb_ratio(*geom)
+
+    def test_preset_top_mid_bottom(self):
+        top = self._ratio('scroll_preset_top.png', PRESET_SCROLLBAR)
+        mid = self._ratio('scroll_preset_mid.png', PRESET_SCROLLBAR)
+        bot = self._ratio('scroll_preset_bottom.png', PRESET_SCROLLBAR)
+        self.assertIsNotNone(top)
+        self.assertLessEqual(top, 0.05)
+        self.assertIsNotNone(mid)
+        self.assertGreaterEqual(mid, 0.75)              # 真帧进度 0.834
+        self.assertLessEqual(mid, 0.90)
+        self.assertLess(mid, 0.95)                      # 未到底：不得报「到界」
+        self.assertIsNotNone(bot)
+        self.assertGreaterEqual(bot, 0.95)
+
+    def test_panel_top_mid_bottom(self):
+        """御魂页面板轨道（0.725,0.737,0.265,0.618）：阈值收紧不伤已验证轨道。"""
+        geom = (0.725, 0.737, 0.265, 0.618)
+        top = self._ratio('scroll_panel_top.png', geom)
+        mid = self._ratio('scroll_panel_mid.png', geom)
+        bot = self._ratio('scroll_panel_bottom.png', geom)
+        self.assertIsNotNone(top)
+        self.assertLessEqual(top, 0.10)                 # 实机 0.025
+        self.assertIsNotNone(mid)
+        self.assertGreater(mid, 0.5)                    # 素材 0.615
+        self.assertLess(mid, 0.75)
+        self.assertIsNotNone(bot)
+        self.assertGreaterEqual(bot, 0.95)
+
+
+@_requires_ok
+class PresetScanLoopTest(unittest.TestCase):
+    """预设列表扫描循环时序（翻页后读比例定版）：日志「第 N 轮翻页后」反映本轮
+    翻完的位置（旧实现翻页前读，日志是上一轮的旧状态，误导排查，实机曾复现）；
+    到界在下一轮开头消费，先补滑验证再决定继续或收工。"""
+
+    def _task(self, ratios, pages):
+        """pages: 逐页文本（列表，第 0 页为进循环时已在屏内容，先于循环植入 texts）；
+        ratios: _scrollbar_thumb_ratio 依序返回的读数（耗尽后 None=不可读）。"""
+        class FakeBattle(FakePrimitives, BaseBattleTask):
+            frame = None
+
+        task = FakeBattle()
+        task.frame = FakeFrame()
+        task.config = {"翻页上限": 15}
+        task.features = [(0.31, 0.14, 'Home_Shikigami_Presets')]   # 预设页签点击生效
+        task.add_text(0.31, 0.14, '预设')            # 页签文本让 wait_click_ocr 命中
+        for cx, cy, name in pages[0]:
+            task.add_text(cx, cy, name)
+        task.infos = []
+        task.log_info = lambda msg, **kw: task.infos.append(msg)
+        task._swipe_list_to_top = lambda *a, **k: True   # 回顶 helper 另有专测，此处隔离
+        order = []
+        seq = iter(ratios)
+        task._scrollbar_thumb_ratio = lambda *a, **k: order.append('read') or next(seq, None)
+        rest = iter(pages[1:])
+
+        def flip(*a, **k):
+            order.append('flip')
+            try:
+                task.texts = list(next(rest))
+            except StopIteration:
+                pass
+        task._swipe = flip
+        return task, order
+
+    def test_ratio_logged_after_each_flip(self):
+        """每轮先翻页后读比例（日志=本轮翻完的位置）；0.99 到界在下一轮开头消费：
+        先补滑一轮，文本无变化 → 判定到底收工（全程只读两次比例）。"""
+        pages = [[(0.55, 0.30, '甲')], [(0.55, 0.30, '乙')], [(0.55, 0.30, '乙')],
+                 [(0.55, 0.30, '乙')], [(0.55, 0.30, '乙')]]
+        task, order = self._task([0.60, 0.99], pages)
+        self.assertFalse(task._preset_tab_apply_souls('不存在'))
+        self.assertEqual(order, ['flip', 'read', 'flip', 'read', 'flip', 'flip'])
+        self.assertIn('预设列表第 1 轮翻页后（滑块比例 0.60）', task.infos)
+        self.assertIn('预设列表第 2 轮翻页后（滑块比例 0.99）', task.infos)
+        self.assertTrue(any('判定到底' in m for m in task.infos))
+
+    def test_at_bottom_misreport_continues(self):
+        """到界先补滑验证：文本仍变化=读数误报 → 顺势常规翻页并重读比例（不整轮跳过）。"""
+        pages = [[(0.55, 0.30, '甲')], [(0.55, 0.30, '乙')], [(0.55, 0.30, '丙')],
+                 [(0.55, 0.30, '丁')], [(0.55, 0.30, '戊')]]
+        task, order = self._task([0.99], pages)
+        self.assertFalse(task._preset_tab_apply_souls('不存在'))
+        self.assertIn('上一轮翻页后滑块到界（比例 0.99），补滑验证是否真到底', task.infos)
+        self.assertIn('滑块读数误报（补滑后文本仍变化），继续翻页', task.infos)
+        # 页0 翻+读0.99；页1 到界补滑（flip）；误报后立即照常翻页+重读（序列耗尽=None）
+        self.assertEqual(order[:4], ['flip', 'read', 'flip', 'flip'])
+        self.assertIn('预设列表第 2 轮翻页后（滑块比例 不可读）', task.infos)
+
+    def test_at_bottom_confirmed_stops(self):
+        """到界且补滑后文本无变化：判定到底收工，不再翻页。"""
+        pages = [[(0.55, 0.30, '甲')], [(0.55, 0.30, '乙')], [(0.55, 0.30, '乙')]]
+        task, order = self._task([0.99], pages)
+        self.assertFalse(task._preset_tab_apply_souls('不存在'))
+        self.assertTrue(any('滑块到界且补滑后文本无变化，判定到底' in m for m in task.infos))
+        self.assertEqual(order, ['flip', 'read', 'flip'])
 
 
 @_requires_ok
@@ -136,8 +273,8 @@ class SwipeListToTopTest(unittest.TestCase):
     def test_scrollbar_mode_verified_top(self):
         """初始停在列表中部：第一步拖滑块到顶（0.6 慢拖）→ 复核 ≤0.05 → True。"""
         t = self._task()
-        geom = (0.806, 0.826, 0.174, 0.584)
-        states = iter([(0.474, 0.510), (0.157, 0.191)])
+        geom = PRESET_SCROLLBAR
+        states = iter([(0.497, 0.531), (0.160, 0.194)])
         t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
         gestures = []
 
@@ -156,15 +293,15 @@ class SwipeListToTopTest(unittest.TestCase):
     def test_drag_fails_falls_back_to_swipes(self):
         """拖 2 次滑块仍不动（拖偏）：退回逐屏滑动，滑到顶后 True。"""
         t = self._task()
-        geom = (0.806, 0.826, 0.174, 0.584)
-        t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)   # 拖不动：帧恒中部
+        geom = PRESET_SCROLLBAR
+        t.frame = _frame_with_thumb(geom[0], geom[1], 0.497, 0.531)   # 拖不动：帧恒中部
         gestures = []
 
         def on_swipe(*a, **k):
             gestures.append(a[-1] if a else k.get('duration'))
             if len(gestures) > 2 and gestures[-1] == 0.8:
                 # 逐屏滑动第三次生效：滑块到顶
-                t.frame = _frame_with_thumb(geom[0], geom[1], 0.157, 0.191)
+                t.frame = _frame_with_thumb(geom[0], geom[1], 0.160, 0.194)
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
@@ -400,13 +537,13 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
     def test_explicit_scrollbar_suppresses_auto(self):
         """scrollbar+list_box 双参且标定可读 → 自适应层不跑（无 0.4 探测滑）。"""
         t = _make_task(GoldYoukaiTask)
-        geom = (0.806, 0.826, 0.174, 0.584)
-        t.frame = _frame_with_thumb(geom[0], geom[1], 0.474, 0.510)
+        geom = PRESET_SCROLLBAR
+        t.frame = _frame_with_thumb(geom[0], geom[1], 0.497, 0.531)
         gestures = []
 
         def on_swipe(*a, **k):
             gestures.append(a[-1] if a else k.get('duration'))
-            t.frame = _frame_with_thumb(geom[0], geom[1], 0.157, 0.191)   # 拖后到顶
+            t.frame = _frame_with_thumb(geom[0], geom[1], 0.160, 0.194)   # 拖后到顶
 
         t._swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom,

@@ -19,12 +19,21 @@ class BaseBattleTask(BaseOmjTask):
     _buffs_may_be_on = True
     # ── 竖向滚动条滑块识别（标定 track=滑块中心行程：y0=顶部态滑块中心、y1=底部态
     # 滑块中心，顶部态读数≈0 / 底部态读数≈1，与 0.05/0.95 阈值两侧留真实余量）──
-    # 式神录预设列表：strip(0.806,0.826) track(0.174,0.584)——由旧几何 track(0.15,0.62)
-    # 顶部态读 0.051/底部态读 0.924 反推滑块中心行程；at-top ≤0.05 / at-bottom ≥0.95
-    # 对称阈值。其他已实测面板几何（御魂页队伍预设 strip(0.714,0.734) track(0.20,0.66)
-    # 旧口径未接线——如需接线须按中心行程重标；战斗准备/妖气组队左下面板
-    # strip(0.534,0.560) track(0.387,0.824) 同法反推）
-    SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.1741, 0.5843)
+    # 式神录预设列表：strip(0.806,0.826) track(0.1769,0.8593) + 六边形滑块模板——
+    # 模板匹配实测顶/底态滑块中心（顶态 0.177 / 底态 0.859），三态
+    # conf 0.74/0.90/1.00、负样本 ≤0.46。教训：旧 track_y1=0.5843 反推自素材库
+    # 一帧文件名「滑块0.584」，该名系误标——真实滑块中心在 0.859，0.584 只是帧
+    # 里 y≈0.58 处一条 6px 静态亮缘；窗口被误标截短后，滑块一游出窗口（真进度 ~60%）
+    # 就读到静态缘恒 ~0.98→日志恒 0.99、未到底即报到界（实机复现）。此带**不能用
+    # 剖面法**：strip 带内混入列表卡片金边（随滚动移动）与静态亮缘，最上亮段启发式
+    # 必咬错（floor 12-15 全参数实测误读 0.59-0.87）→ 该面板走第 5 元素指定的模板匹配。
+    # at-top ≤0.05 / at-bottom ≥0.95 对称阈值。其他已实测面板几何（御魂页队伍预设
+    # strip(0.725,0.737) track(0.265,0.618)，实机三态 顶0.025/中0.615/底0.980 多帧
+    # 互证；战斗准备/妖气组队左下面板 strip(0.534,0.560)
+    # track(0.387,0.824) 同法反推，复验 顶0.019/中0.524/底0.982）仍走剖面法
+    # （亮度门槛 floor 15/最短段 10px：滑块段对比 ≥19，面板静缘只有 Δ10-12）。
+    SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.1769, 0.8593,
+                                  'Shikigami_Preset_Thumb_1920x1080_1537_897')
     # 标定滑块到顶/到底比例阈值（判定共用，对称 0.05/0.95）；底界收严史：实机出现过
     # 真底前一页读 0.92（惯性步进未贴轨底），0.80 会把接近底/误报读数当到底漏扫末页，
     # 到底判定的主力是补滑交叉验证与文本 stale，比例只收严不做宽
@@ -354,21 +363,29 @@ class BaseBattleTask(BaseOmjTask):
         close_panel()
         return False
 
-    def _scrollbar_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1):
+    _THUMB_TPL_CACHE = {}
+
+    def _scrollbar_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1, template=None):
         """竖向滚动条滑块位置比例（0=轨道顶，1=轨道底）；识别不出返回 None（fail-open）。
 
-        判据（三面板实测校准）：strip x 带内逐行取亮度中值，
+        传第 5 参 template（模板文件名，见 SHIKIGAMI_PRESET_SCROLLBAR）走模板匹配
+        （`_template_thumb_ratio`）；否则走剖面法：strip x 带内逐行取亮度中值，
         在 track y 范围内找**最上连续亮段**（滑块亮于轨道底/面板底色）取其中心。
         track 语义=滑块中心行程（y0/y1=顶部态/底部态滑块中心），顶部态读数≈0、
-        底部态读数≈1。几何按面板实测：式神录预设列表 strip(0.806,0.826)
-        track(0.174,0.584)（旧口径 track(0.15,0.62) 顶/底态读 0.051/0.924 反推）；
-        战斗准备左下预设面板 strip(0.534,0.560) track(0.387,0.824)（旧口径
-        track(0.36,0.85) 顶/底态读 0.055/0.946 反推，单人/妖气组队准备页同版式）。
-        御魂页窄条 strip(0.725,0.737) track(0.265,0.618)（已接线
-        `BaseTeamDungeonTask.PANEL_SCROLLBAR`，复验 顶 0.025/中 0.615/底 0.980；旧口径
-        strip(0.713,0.724) 量到列表卡片亮边、track_y0 0.282 使顶态整段出窗读 None——
-        「仅顶态可读」旧结论系标定错位，非滑块形态不可读）。at-top 阈
-        ≤0.05 / at-bottom 阈 ≥0.95 对称，两侧余量真实（顶部态读数≈0）。"""
+        底部态读数≈1。几何按面板实测：式神录预设列表走模板法（strip 带内混入卡片
+        金边与静态亮缘，剖面法最上亮段必咬错——旧 track_y1=0.5843 反推自误标素材
+        「滑块0.584」，真实滑块中心 0.859，窗口截短后滑块游出即恒读 ~0.98，未到底
+        即报到界，实机复现）；战斗准备左下预设面板 strip(0.534,0.560)
+        track(0.387,0.824)（旧口径 track(0.36,0.85) 顶/底态读 0.055/0.946 反推，
+        单人/妖气组队准备页同版式）。御魂页窄条 strip(0.725,0.737) track(0.265,0.618)
+        （已接线 `BaseTeamDungeonTask.PANEL_SCROLLBAR`，复验 顶 0.025/中 0.615/底 0.980；
+        旧口径 strip(0.713,0.724) 量到列表卡片亮边、track_y0 0.282 使顶态整段出窗读
+        None——「仅顶态可读」旧结论系标定错位，非滑块形态不可读）。at-top 阈
+        ≤0.05 / at-bottom 阈 ≥0.95 对称，两侧余量真实（顶部态读数≈0）。
+        剖面法亮度门槛 floor 8→15、最短段 5→10px：滑块段对比度 ≥19（三轨实测
+        22-48），面板静缘只有 Δ10-12（门槛 15 在御魂/准备页/式神录素材帧上验证）。"""
+        if template is not None:
+            return self._template_thumb_ratio(strip_x0, strip_x1, track_y0, track_y1, template)
         frame = getattr(self, 'frame', None)
         if not isinstance(frame, np.ndarray):
             return None   # 无像素帧（测试桩 FakeFrame 等）fail-open，退回文本判据
@@ -380,7 +397,7 @@ class BaseBattleTask(BaseOmjTask):
         prof = np.median((strip[..., 0] + 2 * strip[..., 1] + strip[..., 2]) // 4, axis=1)
         base = np.percentile(prof, 30)
         hi = np.percentile(prof, 90)
-        on = prof > base + max(8, (hi - base) * 0.45)
+        on = prof > base + max(15, (hi - base) * 0.45)
         start = None
         for i, v in enumerate(on):
             if v and start is None:
@@ -392,10 +409,65 @@ class BaseBattleTask(BaseOmjTask):
         end = start
         while end < len(on) and on[end]:
             end += 1
-        if end - start < 5:
+        if end - start < 10:
             return None
         center = (start + end) / 2 / len(on)
         return float(min(1.0, max(0.0, center)))
+
+    @classmethod
+    def _thumb_template(cls, name):
+        """加载滑块模板（assets/templates，app 根优先、仓库根回退供单测直跑），缓存。"""
+        tpl = cls._THUMB_TPL_CACHE.get(name)
+        if tpl is not None:
+            return tpl
+        import os
+        path = None
+        try:
+            from ok.util.file import get_path_relative_to_exe
+            path = get_path_relative_to_exe(os.path.join('assets', 'templates', f'{name}.png'))
+        except Exception:
+            path = None
+        if not path or not os.path.isfile(path):
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'assets', 'templates', f'{name}.png')
+        if not os.path.isfile(path):
+            return None
+        import cv2
+        tpl = cv2.imread(path)
+        if tpl is None:
+            return None
+        cls._THUMB_TPL_CACHE[name] = tpl
+        return tpl
+
+    def _template_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1, template_name):
+        """滑块比例（模板法）：strip 邻域带内 TM_CCOEFF_NORMED 匹配六边形滑块模板，
+        中心经 track 映射 0..1。conf<0.6 → None（负样本实测 ≤0.46，正样本 ≥0.74，
+        两侧余量足）。帧非模板参考分辨率（1920x1080）时先缩放（框架 FeatureSet 同口径）。"""
+        frame = getattr(self, 'frame', None)
+        if not isinstance(frame, np.ndarray):
+            return None
+        tpl = self._thumb_template(template_name)
+        if tpl is None:
+            return None
+        import cv2
+        th, tw = tpl.shape[:2]
+        fh, fw = frame.shape[:2]
+        if (fh, fw) != (1080, 1920):
+            interp = cv2.INTER_CUBIC if fh * fw < 1080 * 1920 else cv2.INTER_AREA
+            frame = cv2.resize(frame, (1920, 1080), interpolation=interp)
+        pad_x = 20
+        x0 = max(0, int(strip_x0 * 1920) - pad_x)
+        x1 = min(1920, int(strip_x1 * 1920) + pad_x)
+        y0, y1 = int(0.08 * 1080), int(0.97 * 1080)
+        region = frame[y0:y1, x0:x1]
+        if region.shape[0] <= th or region.shape[1] <= tw:
+            return None
+        res = cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(res)
+        if score < 0.6:
+            return None
+        cy = (loc[1] + th / 2 + y0) / 1080
+        return float(min(1.0, max(0.0, (cy - track_y0) / (track_y1 - track_y0))))
 
     def _detect_scrollbar_thumb(self, list_box, prev_frame):
         """在 list_box 右缘外侧带内**自适应定位**滚动条滑块（无需每页面板标定，
@@ -525,8 +597,9 @@ class BaseBattleTask(BaseOmjTask):
 
     def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
         """把滑块拖到轨道顶（一步回顶）：按当前滑块中心比例反推
-        绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。"""
-        strip_x0, strip_x1, track_y0, track_y1 = scrollbar
+        绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。
+        scrollbar 允许带第 5 元素（模板名，式神录），几何只取前 4 项。"""
+        strip_x0, strip_x1, track_y0, track_y1 = scrollbar[:4]
         frame = self.frame
         if not isinstance(frame, np.ndarray):
             return
@@ -798,6 +871,7 @@ class BaseBattleTask(BaseOmjTask):
             last = None
             stale = 0
             rounds = self._scan_rounds()
+            ratio = None   # 上一轮翻页后的滑块比例（本轮开头先消费它判到界）
 
             def find_in(boxes):
                 return next((b for b in boxes if rx.search(b.name.strip())), None)
@@ -838,14 +912,10 @@ class BaseBattleTask(BaseOmjTask):
                 else:
                     stale = 0
                     last = names
-                # 滑块比例逐轮落日志（步长诊断：每滑比例增量≈1/总页数=一视口）
-                ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
-                ratio_txt = f"{ratio:.2f}" if ratio is not None else "不可读"
-                self.log_info(f"预设列表第 {page + 1} 轮（滑块比例 {ratio_txt}）")
                 if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
-                    # 比例到界需交叉验证再判到底：补滑一轮看文本是否仍变化——
-                    # 读数误报时提前停会把后半列表漏扫
-                    self.log_info(f"预设列表滑块到界（比例 {ratio:.2f}），补滑验证是否真到底")
+                    # 上一轮翻页后滑块已在界内：补滑一轮交叉验证是否真到底——
+                    # 比例误报时提前停会把后半列表漏扫
+                    self.log_info(f"上一轮翻页后滑块到界（比例 {ratio:.2f}），补滑验证是否真到底")
                     flip_once()
                     boxes = self.ocr(box=name_box) or []
                     hit = find_in(boxes)
@@ -859,9 +929,13 @@ class BaseBattleTask(BaseOmjTask):
                     self.log_info("滑块读数误报（补滑后文本仍变化），继续翻页")
                     last = names
                     stale = 0
-                    continue
-                # 上滑向后翻页，等待列表停稳
+                    ratio = None   # 已消费；顺势走本轮常规翻页并重读比例（不 continue）
+                # 上滑向后翻页，等待列表停稳；翻完再读滑块——日志反映本轮翻页后的位置
+                # （旧实现翻页前读：日志里的比例其实是上一轮留下的状态，误导排查）
                 flip_once()
+                ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
+                ratio_txt = f"{ratio:.2f}" if ratio is not None else "不可读"
+                self.log_info(f"预设列表第 {page + 1} 轮翻页后（滑块比例 {ratio_txt}）")
             self.log_info(f"预设列表翻满 {rounds} 轮未找到目标"
                           f"（末页读到：{'、'.join(last) if last else '无文本'}）")
             return None
