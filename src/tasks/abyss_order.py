@@ -11,6 +11,17 @@ REGIONS = ("神龙暗域", "孔雀暗域", "白藏主暗域", "黑豹暗域")
 TYPE_ZH = {"elite": "精英", "general": "副将", "boss": "首领"}
 
 
+def repair_order_types(data, warn):
+    """顺序输入框只能接收字符串。读取外部配置时先修正错误类型。"""
+    changed = False
+    for key, default in (("Region Order", DEFAULT_REGION_ORDER), ("Challenge Order", DEFAULT_TYPE_ORDER)):
+        if key in data and not isinstance(data[key], str):
+            warn(f"狭间暗域 {key} 需要逗号分隔的编号，已使用默认顺序 {default}")
+            data[key] = default
+            changed = True
+    return changed
+
+
 def migrate_orders(data):
     """只转换旧版文件中的名称。新版文件中的错误输入交给任务校验。"""
     if ORDER_VERSION in data:

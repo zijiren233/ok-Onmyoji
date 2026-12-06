@@ -40,7 +40,7 @@ class LowHpScheduleTest(unittest.TestCase):
             task.texts = [(0.33, 0.242, task.TYPE_ZH[card["type"]])]
 
         # fight_card 保留真实逻辑：怪物页读血量、延后或开打，由 _fight_target 产生单场目标。
-        def battle(card, key, early_exit, tap, require_reward):
+        def battle(card, key, early_exit, tap, require_reward, can_claim):
             target = task._fight_target(card["type"], key, early_exit=early_exit, tap=tap)
             task.battles.append((key, target))
             damage = task.after_battle(key, target)

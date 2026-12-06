@@ -612,12 +612,18 @@ class HomeNavMixin:
         return False
 
     def _dismiss_exit_confirm(self, time_out=1):
-        """在弹窗按钮行（y>=0.51，避开正文区域）通过 OCR 点击「确定/确认」关闭退出确认弹窗，命中返回 True。"""
-        if self.wait_click_ocr(match=re.compile('确定|确认'), box=self.box_of_screen(0.35, 0.51, 0.85, 0.78),
-                               raise_if_not_found=False, time_out=time_out, after_sleep=1):
-            self.log_warning("OCR 兜底点击确定/确认关闭弹窗")
-            return True
-        return False
+        """回庭院时确认离开当前玩法，遇到消费、出战等其他选择则取消。"""
+        buttons = self.wait_ocr(match=re.compile('^(?:确定|确认)$'), box=self.box_of_screen(0.35, 0.51, 0.85, 0.78),
+                                time_out=time_out, raise_if_not_found=False)
+        if not buttons:
+            return False
+        prompt = ''.join(hit.name for hit in self.ocr(box=self.box_of_screen(0.29, 0.33, 0.73, 0.54)))
+        if not re.search(r'(?:退出|离开)(?!游戏|客户端)|返回(?:庭院|主页)', prompt):
+            buttons = self.ocr(match='取消', box=self.box_of_screen(0.34, 0.55, 0.48, 0.66))
+        if not buttons:
+            return False
+        self.click_box(buttons[0], after_sleep=1)
+        return True
 
     def _dismiss_top_right_cancel(self):
         """点击右上角红叉关闭弹窗（命中 True）。

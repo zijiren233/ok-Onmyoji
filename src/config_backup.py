@@ -118,9 +118,7 @@ def _check_bundle_sections(bundle):
 
 
 def _upgrade_abyss_orders(bundle):
-    """版本 1 的备份可能含旧暗域名称顺序。保留其他任务与调用方的原始数据。"""
-    if bundle.get("version", 1) != 1:
-        return bundle
+    """校验顺序输入框类型，兼容版本 1 的暗域名称顺序。"""
     tasks = dict(bundle.get("tasks") or {})
     profiles = dict(bundle.get("profiles") or {})
 
@@ -128,8 +126,10 @@ def _upgrade_abyss_orders(bundle):
         if not isinstance(config, dict) or not config:
             return config
         converted = dict(config)
-        abyss_order.migrate_orders(converted)
-        converted.pop(abyss_order.ORDER_VERSION, None)
+        if bundle.get("version", 1) == 1:
+            abyss_order.migrate_orders(converted)
+            converted.pop(abyss_order.ORDER_VERSION, None)
+        abyss_order.repair_order_types(converted, logger.warning)
         return converted
 
     if "AbyssShadowsTask" in tasks:

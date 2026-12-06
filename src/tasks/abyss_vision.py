@@ -5,7 +5,7 @@ import re
 import cv2
 import numpy as np
 
-_BAR_SPLIT_RE = re.compile(r'(?<!\d)(\d{1,9})\s*[/|lI]\s*(\d{7,9})(?!\d)')
+_BAR_SPLIT_RE = re.compile(r'(?<!\d)(\d{1,10})\s*[/|lI]\s*(\d{7,10})(?!\d)')
 _BAR_FUSED_RE = re.compile(r'\d{13,}')              # 斜杠被 OCR 读成 7 后粘成的长数字串
 
 
@@ -19,8 +19,8 @@ def hp_base(card_type):
     return int(round(_HP_WAN[2] * _HP_RATIO[card_type] * 10000))
 
 
-def bar_max_hp(texts, card_type):
-    """从「当前/上限」读取主怪血量。斜杠误读为数字时，用已知上限匹配串尾。"""
+def bar_max_hp(texts, card_type, *, known_only=False):
+    """读取主怪血量上限。跨玩法恢复只接受已知血量，场内也接受极难度的动态血量。"""
     base = hp_base(card_type)
     fixed = [int(round(base * s)) for s in (0.33, 0.66, 1.0)]
     known = fixed + [int(round(base * 2 * k / 5)) for k in range(5, 26)]
@@ -29,8 +29,10 @@ def bar_max_hp(texts, card_type):
         m = _BAR_SPLIT_RE.search(t)
         if m:
             hp = int(m.group(2))
-            ok = hp >= base * 1.95 or any(abs(hp - k) <= k * 0.015 for k in fixed)
-            if ok:
+            if int(m.group(1)) > hp:
+                continue
+            if hp in known or (not known_only and
+                               (hp >= base * 1.95 or any(abs(hp - k) <= k * 0.015 for k in fixed))):
                 return hp
     for t in texts:
         m = _BAR_FUSED_RE.search(t)

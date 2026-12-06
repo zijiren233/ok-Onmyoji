@@ -58,6 +58,22 @@ class AbyssLedger:
             if 'used' not in slot:
                 slot['used'] = sum(record['rw'] for record in self.monsters.values()
                                    if record['type'] == card_type)
+        pending = data.get('pending')
+        if isinstance(pending, dict):
+            key = pending.get('key')
+            target = pending.get('target')
+            if (isinstance(key, str) and key in self.monsters and type(pending.get('claim')) is bool and 'target' in pending
+                    and (target is None or type(target) is int and target >= 0)):
+                saved = {'key': key, 'claim': pending['claim'], 'target': target}
+                started, expires = pending.get('started'), pending.get('expires')
+                if type(started) is int and type(expires) is int and 0 <= started <= expires:
+                    saved.update(started=started, expires=expires)
+                if type(pending.get('observed')) is int and pending['observed'] > 0:
+                    saved['observed'] = pending['observed']
+                damage = pending.get('damage')
+                if 'damage' in pending and (damage is None or type(damage) is int and damage >= 0):
+                    saved['damage'] = damage
+                self.data['pending'] = saved
 
     def rec(self, key, card_type):
         monsters = self.data['monsters']

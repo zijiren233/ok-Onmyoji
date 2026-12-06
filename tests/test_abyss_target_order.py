@@ -151,6 +151,43 @@ class AbyssTargetOrderTest(unittest.TestCase):
             ConfigProfiles(name, folder).save("挑战", {"Challenge Order": "3,2,1"})
             self.assertEqual(build_global_bundle(folder, index)["version"], 2)
 
+    def test_imported_order_types_are_safe_for_the_settings_editor(self):
+        import tempfile
+        from unittest.mock import patch
+        from ok.ui.qt.tasks.config_form import ConfigForm
+        from ok.util.config import Config
+        from src.config_backup import import_task_bundle
+        from src.task_profiles import ConfigProfiles
+        from tests.test_abyss_shadows import _vision_task
+        from tests.test_instances import _qapp
+
+        app = _qapp()
+        task = _vision_task()
+        with tempfile.TemporaryDirectory() as folder:
+            config = task.config = Config("AbyssShadowsTask", task.default_config, folder=folder)
+            profiles = ConfigProfiles(task.name, folder)
+            for value in (True, None, 321, ["1", "2"]):
+                data = {"Region Order": value, "Challenge Order": value}
+                for source in ("profile", "backup"):
+                    with self.subTest(value=value, source=source):
+                        config["Region Order"] = "4,3,2,1"
+                        config["Challenge Order"] = "1,2,3"
+                        if source == "profile":
+                            profiles.save("顺序", data)
+                            with patch("src.task_profiles.logger.warning") as warn:
+                                profiles.apply("顺序", config, task.default_config)
+                        else:
+                            bundle = {"kind": "task", "version": 2, "task": task.name,
+                                      "task_names": {"AbyssShadowsTask": task.name},
+                                      "tasks": {"AbyssShadowsTask": data}}
+                            with patch("src.config_backup.logger.warning") as warn:
+                                import_task_bundle(bundle, task.name, task, folder)
+                        self.assertEqual(warn.call_count, 2)
+                        self.assertEqual((config["Region Order"], config["Challenge Order"]), ("1,2,3,4", "3,2,1"))
+                        form = ConfigForm(task, config, task.default_config, task.config_description, task.config_type)
+                        app.processEvents()
+                        form.close()
+
     def test_startup_uses_instance_config_and_leaves_same_named_profiles_alone(self):
         import json
         import tempfile
@@ -182,6 +219,87 @@ class AbyssTargetOrderTest(unittest.TestCase):
         task.config.update({"Challenge Order": "2,1,3", "Region Order": "2,1,3,4"})
         self.assertTrue(task._hunt_loop())
         self.assertEqual(self._fights(task), ["孔雀暗域#5", "神龙暗域#5", "神龙暗域#2", "孔雀暗域#6", "神龙暗域#6"])
+
+    def test_cleared_regions_are_checked_once_in_a_cross_region_sweep(self):
+        for mode in ("奖励挡位", "自定义成绩", "限时打满", "打死为止", "摸一下"):
+            with self.subTest(mode=mode):
+                task = self._task({})
+                task.config.update({"Score Mode": mode, "Elite Score": 1, "General Score": 1, "Boss Score": 1})
+                self.assertTrue(task._hunt_loop())
+                reports = [r for event, r in task.events if event == "report"]
+                self.assertEqual(reports, list(task.BOOK_POINTS))
+
+    def test_refight_visits_only_regions_holding_unfinished_eligible_records(self):
+        for tactic in ("摸一下", "延后补打"):
+            with self.subTest(tactic=tactic):
+                task = self._task({"孔雀暗域": {0: 60}, "白藏主暗域": {0: 100}})
+                task.config.update({"Score Mode": "自定义成绩", "Elite Score": 1, "Low HP Skip": 30,
+                                    "Low HP Tactic": tactic, "Refight Cap": 2})
+                task._ledger.data["low_hp_round"] = True
+                task._ledger.fought("神龙暗域#1", "elite", 10_000, reward=True)
+                task._ledger.fought("孔雀暗域#1", "elite", 9_900, reward=True)
+                task._ledger.fought("白藏主暗域#1", "elite", 1, reward=True)
+                task._ledger.fought("白藏主暗域#1", "elite", 1, reward=False)
+                alive = task._alive_cards
+                def check(region):
+                    self.assertEqual(region, "孔雀暗域")
+                    self.assertFalse(self._fights(task), "达标后仍重开战报")
+                    return alive(region)
+                task._alive_cards = check
+                self.assertTrue(task._refight_stage())
+                self.assertEqual(self._fights(task), ["孔雀暗域#1"])
+
+    def test_focus_never_opens_report_after_reaching_cap_or_losing_reward_identity(self):
+        for situation in ("cap", "reopen"):
+            with self.subTest(situation=situation):
+                task = self._task({})
+                task.config.update({"Score Mode": "打死为止", "Refight Cap": 1 if situation == "cap" else 0})
+                task._ledger.fought("神龙暗域#1", "elite", 10, reward=True)
+                task._reopen = situation == "reopen"
+                task._alive_cards = lambda _: self.fail("已达到上限或需要重扫，仍锁定目标")
+                self.assertIsNone(task._focus("神龙暗域", task.CARDS[0]))
+
+    def test_kill_mode_rechecks_one_unscored_settlement_until_dead_or_stalled(self):
+        region = "神龙暗域"
+        for hits in ((90, 0, 85), (90, 0, 0, 0)):
+            with self.subTest(hits=hits):
+                monsters = {region: {0: 80}}
+                task = self._task(monsters)
+                task.config["Score Mode"] = "打死为止"
+                scores = iter(hits)
+                def battle(card, key, **_):
+                    task.events.append(("fight", key))
+                    value = next(scores)
+                    if value == 85:
+                        monsters[region].clear()
+                    return "ok", value
+                task.fight_card = battle
+                self.assertTrue(task._hunt_loop())
+                self.assertEqual(self._fights(task), [f"{region}#1"] * len(hits))
+                self.assertEqual(task._ledger.used("elite"), 1)
+
+    def test_no_fight_when_scan_observes_stop_or_end_in_second_stage(self):
+        for stage in ("refight", "help", "focus"):
+            for interruption in ("finish", "disable", "reopen"):
+                with self.subTest(stage=stage, interruption=interruption):
+                    task = self._task({"神龙暗域": {0: 80}})
+                    task._ledger.fought("神龙暗域#1", "elite", 1, reward=True)
+                    def alive(_):
+                        if interruption == "disable":
+                            task._enabled = False
+                        elif interruption == "reopen":
+                            task._reopen = True
+                        else:
+                            task._finish = True
+                        return task.CARDS[:1]
+                    task._alive_cards = alive
+                    task._fight_once = lambda *args, **kwargs: self.fail("停止调度后仍尝试进场")
+                    if stage == "focus":
+                        task._focus("神龙暗域", task.CARDS[0])
+                    elif stage == "help":
+                        task._help_stage()
+                    else:
+                        task._refight_stage()
 
     def test_tapped_rewards_refight_by_live_hp_across_regions(self):
         dragon, peacock = '神龙暗域', '孔雀暗域'

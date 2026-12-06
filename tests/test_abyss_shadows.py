@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -43,6 +44,7 @@ def _vision_task(**executor_options):
                                **executor_options)
     task = AbyssShadowsTask(executor, None)
     task._coop_gate = lambda: None
+    task.config = dict(task.default_config)
     return task
 
 
@@ -68,7 +70,10 @@ LODGE = (0.5, 0.917, 'YinYang_Lodge')            # 底栏阴阳寮（真模板�
 CARD = (0.598, 0.688, '狭间暗域')                 # 神社排期卡标题
 SELECT_TITLE = (0.168, 0.05, '狭间暗域')          # 选择页标题
 OPEN_BTN = (0.911, 0.874, '开启')                 # 未开启态菱形钮
-DIFF_OK = (0.588, 0.608, '确定')                  # 开启确认弹窗（POPUP_OK_BOX）
+DIFF_MENU = (0.516, 0.70, '易普难极')
+BOOK_PROGRESS = (0.194, 0.569, '0%')
+OPEN_PROMPT = [(0.5, 0.396, '是否消耗900寮勋章开启'), (0.5, 0.438, '狭间暗域·难?'),
+               (0.588, 0.608, '确定')]
 TAG = (0.330, 0.242, '精英')                      # 怪物页类型签
 GO_BTN = (0.906, 0.875, '前往')                   # 怪物页菱形前往
 CHALLENGE_BTN = (0.904, 0.874, '挑战')            # 怪物页菱形挑战（就近怪/走图后）
@@ -114,6 +119,7 @@ def _fake_task():
     task._reopen = False
     task._finish = False
     task._deadline = None
+    task._timer_seen = False
     task._regions = list(task.BOOK_POINTS)
     task._order_cache = {}
     task._report_region_selected = lambda region: True
@@ -264,10 +270,14 @@ class SelectStateTest(unittest.TestCase):
 
     def test_state_detection(self):
         task = _fake_task()
-        task.texts = [OPEN_BTN]
+        task.texts = [SELECT_TITLE, OPEN_BTN]
         self.assertEqual(task.select_page_state(), 'closed')
         task.remove_text('开启')
+        self.assertIsNone(task.select_page_state())
+        task.texts.append(BOOK_PROGRESS)
         self.assertEqual(task.select_page_state(), 'open')
+        task.texts = [BOOK_PROGRESS]
+        self.assertIsNone(task.select_page_state())
 
     def test_closed_without_open_enable_ends_pass(self):
         task = _fake_task()
@@ -286,15 +296,17 @@ class SelectStateTest(unittest.TestCase):
         task.config["Open Enable"] = True
         task.config["Difficulty"] = "难"
         task.abyss_select_page = lambda: True
-        task.select_page_state = lambda: 'closed'
-        task.texts = [OPEN_BTN, DIFF_OK]
+        task.texts = [OPEN_BTN, SELECT_TITLE]
 
         def on_click(kind, key):
-            k = (round(key[0], 3), round(key[1], 3)) if kind == 'rel' else key
-            if kind == 'rel' and k == (0.911, 0.874):
-                task.remove_text('开启')      # 点开启后按钮消失=开启成功
-            if kind == 'ocr' and key == '确定':
-                pass
+            if kind == 'rel' and key == task.DIFF_ARROW_POINT:
+                task.texts.append(DIFF_MENU)
+            elif kind == 'rel' and key == task.DIFF_POINTS['难']:
+                task.remove_text('易普难极')
+            elif kind == 'ocr' and key == '开启':
+                task.texts += OPEN_PROMPT
+            elif kind == 'box' and key == '确定':
+                task.texts = [SELECT_TITLE, BOOK_PROGRESS]
 
         task.on_click = on_click
         task._hunt_loop = lambda resume=None: task.clicks.append(('nav', 'loop')) or True
@@ -302,22 +314,25 @@ class SelectStateTest(unittest.TestCase):
         names = task.clicks
         self.assertIn(('rel', (0.565, 0.933)), names)      # 难度圆圈箭头（261/264 实测中心）
         self.assertIn(('rel', (0.516, 0.76)), names)       # 「难」圆标
-        self.assertIn(('rel', (0.911, 0.874)), names)      # 开启钮
-        self.assertIn(('ocr', '确定'), names)              # 开启确认弹窗
+        self.assertIn(('box', '确定'), names)
         self.assertLess(names.index(('rel', (0.516, 0.76))),
-                        names.index(('rel', (0.911, 0.874))))
+                        names.index(('ocr', '开启')))
 
     def test_open_activity_missing_confirm_fails(self):
         """无开启权限等：确认弹窗没出现 → open_activity False（run 传播为任务失败）。"""
         task = _fake_task()
-        task.texts = [OPEN_BTN]     # 点开启后不出现确认弹窗
+        task.texts = [OPEN_BTN, DIFF_MENU]
         self.assertFalse(task.open_activity())
+        self.assertIn(('ocr', '开启'), task.clicks)
+        self.assertNotIn(('box', '确定'), task.clicks)
 
-    def test_open_activity_button_not_disappearing_fails(self):
-        """点了开启但按钮未消失（开启未生效）→ False。"""
+    def test_open_activity_missing_progress_fails(self):
         task = _fake_task()
-        task.texts = [OPEN_BTN, DIFF_OK]   # 确定可点，但点后按钮不消失
+        task.config['Difficulty'] = '难'
+        task.texts = [OPEN_BTN, DIFF_MENU, *OPEN_PROMPT]
+        task.on_click = lambda kind, key: task.texts.clear() if (kind, key) == ('box', '确定') else None
         self.assertFalse(task.open_activity())
+        self.assertIn(('box', '确定'), task.clicks)
 
     def test_run_open_failure_returns_false(self):
         """开启失败 → run() False + 回主页收尾（调度记失败，当周可重试）。"""
@@ -647,6 +662,19 @@ class PlanAndPickTest(unittest.TestCase):
         for word in ('难模式奖励表', '双倍血量场次', '估算'):
             self.assertIn(word, table['note'])
 
+    def test_compiled_english_options_and_descriptions(self):
+        from gettext import translation
+
+        tr = translation('ok', localedir=Path(REPO_ROOT) / 'i18n', languages=['en_US']).gettext
+        task = _vision_task()
+        texts = [task.name, task.description, *task.config_description.values()]
+        for spec in task.config_type.values():
+            if isinstance(spec, dict):
+                texts.extend(spec.get('options', []))
+        for source in set(texts):
+            with self.subTest(source=source):
+                self.assertFalse(re.search(r'[\u4e00-\u9fff]', tr(source)))
+
     def test_flow_page_renders_with_tables(self):
         """「流程」页签整页可渲染（说明 + 档位表 + 流程图），带表比不带表高。"""
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -676,6 +704,7 @@ class BarMaxHpTest(unittest.TestCase):
         self.assertEqual(bar_max_hp(['53558917767200000', '米'], 'elite'), 67200000)
         self.assertEqual(bar_max_hp(['389685917134400000'], 'boss'), 134400000)
         self.assertEqual(bar_max_hp(['53558917780640000'], 'elite'), 80640000)    # 极·倍率 1.2
+        self.assertEqual(bar_max_hp(['1234567890/1344000000'], 'boss', known_only=True), 1344000000)
 
     def test_non_battle_and_unknown_reads_rejected(self):
         from src.tasks.abyss_vision import bar_max_hp
@@ -1522,6 +1551,8 @@ class FightFlowTest(unittest.TestCase):
         self.assertEqual(task._read_hp(), 11.5)
         task.texts = [(*HP, '811.50%'), (*HP, '11.50%')]
         self.assertEqual(task._read_hp(), 11.5)
+        task.texts = [(*HP, '1002.64%'), (*HP, '-2.64%'), (*HP, ' 42.61％ ')]
+        self.assertEqual(task._read_hp(), 42.61)
         task.texts = [(0.5026, 0.6995, '血量减少50%')]
         self.assertIsNone(task._read_hp())
         task.texts = []
@@ -1960,6 +1991,20 @@ class LoopAndResumeTest(unittest.TestCase):
             task._check_finish()
             self.assertTrue(task._finish)
 
+    def test_only_estimated_deadline_has_extra_entry_grace(self):
+        from unittest.mock import patch
+
+        with patch('src.tasks.AbyssShadowsTask.time.time', return_value=1000):
+            task = _fake_task()
+            task._deadline = 1100
+            self.assertEqual(task._entry_timeout(), 'finish')
+            task.texts = [(0.51, 0.105, '进攻中 01:40')]
+            self.assertEqual(task._entry_timeout(), 'failed')
+            task.texts = []
+            self.assertEqual(task._entry_timeout(), 'failed')
+        with patch('src.tasks.AbyssShadowsTask.time.time', return_value=1060):
+            self.assertEqual(task._entry_timeout(), 'finish')
+
     def test_resume_battle_collects_then_continues(self):
         """恢复战斗先等接管场结算，再按配置的区域顺序续打。"""
         for mode, expected in (("奖励挡位", None), ("摸一下", 1)):
@@ -2025,15 +2070,34 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertIsNone(task._resume_state())
         task.texts = [(0.5, 0.044, '神龙暗域')]
         self.assertEqual(task._resume_state(), ('scene', '神龙暗域'))
-        # 战斗 HUD 共享血池锚（首段伤害打出前、「当前成绩」标签未出现的崩溃窗口）；
-        # 裁剪 OCR 会把斜杠读成 7（真实帧 275 形态），两种写法都要认
+        # 首击前已有成绩标题。单条血量既可能在普通战斗里，也可能是别的玩法。
         task.texts = [(0.5, 0.044, '59532328/67200000')]
+        self.assertIsNone(task._resume_state())
+        task.texts.append(SCORE_LABEL)
         self.assertEqual(task._resume_state(), ('battle', None))
-        task.texts = [(0.5, 0.044, '53558917767200000')]
+        task.texts = [SCORE_LABEL, (0.5, 0.044, '53558917767200000')]
         self.assertEqual(task._resume_state(), ('battle', None))
         task.texts = [(0.5, 0.044, '206678/336570')]
         self.assertIsNone(task._resume_state())
         task.texts = [(0.5, 0.044, '集结中 02:12')]
+        self.assertIsNone(task._resume_state())
+
+    def test_unfamiliar_battle_hp_needs_a_current_checkpoint(self):
+        import time
+
+        task = _fake_task()
+        task._ledger_load = lambda: None
+        task.texts = [(0.5, 0.044, '22222222/123456789')]
+        self.assertIsNone(task._resume_state())
+        task.texts.append(SCORE_LABEL)
+        self.assertIsNone(task._resume_state())
+        key = '神龙暗域#1'
+        task._ledger.rec(key, 'elite')
+        now = int(time.time())
+        pending = {'key': key, 'started': now - 1, 'expires': now + 60}
+        task._ledger.data['pending'] = pending
+        self.assertEqual(task._resume_state(), ('battle', None))
+        pending['expires'] = now - 1
         self.assertIsNone(task._resume_state())
 
     def test_stop_during_first_round_does_not_persist_completion(self):
@@ -2472,6 +2536,102 @@ class AbyssOcrFrameTest(unittest.TestCase):
     def setUpClass(cls):
         cls.task = _ocr_replay_task()
 
+    def test_open_activity_checks_difficulty_and_progress(self):
+        from unittest.mock import patch
+
+        task = self.task
+        for width in (1280, 1600, 1920, 2560):
+            size = (width, width * 9 // 16)
+            for diff in ('难', '极'):
+                with self.subTest(width=width, difficulty=diff):
+                    _set_vision_frame(task, '261', size)
+                    self.assertEqual(task.select_page_state(), 'closed')
+                    clicks = []
+
+                    def click_point(x, y, **_):
+                        clicks.append((x, y))
+                        frame = '262' if (x, y) == task.DIFF_ARROW_POINT else '261'
+                        _set_vision_frame(task, frame, size)
+
+                    def click_button(button, **_):
+                        if isinstance(button, list):
+                            button, = button
+                        clicks.append(button.name)
+                        frame = {'开启': '266', '确定': '267'}[button.name]
+                        _set_vision_frame(task, frame, size)
+
+                    with (patch.object(task, 'config', {'Difficulty': diff}),
+                          patch.object(task, 'wait_until', side_effect=lambda condition, **_: condition()),
+                          patch.object(task, 'click_relative', side_effect=click_point),
+                          patch.object(task, 'click_box', side_effect=click_button),
+                          patch.object(task, 'log_warning')):
+                        matches = diff == '极'
+                        self.assertEqual(task.open_activity(), matches)
+                        expected = [task.DIFF_ARROW_POINT, task.DIFF_POINTS[diff], '开启']
+                        self.assertEqual(clicks, expected + (['确定'] if matches else []))
+
+    def test_select_page_requires_book_progress_or_open_button(self):
+        for number, expected in (('260', None), ('261', 'closed'), ('265', 'closed'), ('267', 'open'), ('268', None)):
+            with self.subTest(frame=number):
+                _set_vision_frame(self.task, number)
+                self.assertEqual(self.task.select_page_state(), expected)
+
+    def test_return_home_cancels_opening_and_accepts_exit(self):
+        from unittest.mock import patch
+
+        for number, expected in (('60', '确认'), ('61', '确定'), ('276', '确定'), ('266', '取消'),
+                                 ('129a', '取消'), ('05', '取消'), ('288', '取消')):
+            with self.subTest(frame=number):
+                _set_vision_frame(self.task, number)
+                with (patch.object(self.task, 'wait_until', side_effect=lambda condition, **_: condition()),
+                      patch.object(self.task, 'click_box') as click):
+                    self.assertTrue(self.task._dismiss_exit_confirm())
+                    self.assertEqual(click.call_args.args[0].name, expected)
+
+    def test_resume_closes_scene_overlays_without_claiming_rewards(self):
+        from unittest.mock import patch
+
+        from ok.feature.FeatureSet import FeatureSet
+
+        assets = Path(REPO_ROOT) / 'assets'
+        features = FeatureSet(False, str(assets / 'coco_annotations.json'), 0.002, 0.002,
+                              default_threshold=0.8, template_folder=str(assets / 'templates'))
+        task = self.task
+        for width in (1280, 1600, 1920, 2560):
+            size = (width, width * 9 // 16)
+            for frame, expected in (('280', ['空白']), ('281', ['红叉']), ('282', ['卷轴', '红叉']),
+                                    ('283', ['红叉']), ('284', []), ('292', ['空白']), ('268', [])):
+                with self.subTest(width=width, frame=frame):
+                    _set_vision_frame(task, frame, size)
+                    self.assertEqual(task._resume_state()[0], 'scene')
+                    clicks = []
+
+                    def close_scroll(rect, **_):
+                        self.assertEqual(rect, task.GAIN_TAP_RECT)
+                        clicks.append('卷轴')
+                        _set_vision_frame(task, '283', size)
+
+                    def close_table(name, box, threshold, **_):
+                        hit = task.find_one(name, box=box, threshold=threshold)
+                        self.assertIsNotNone(hit)
+                        self.assertAlmostEqual((hit.x + hit.width / 2) / width, 0.886, delta=0.005)
+                        clicks.append('红叉')
+                        _set_vision_frame(task, '268', size)
+                        return hit
+
+                    def close_by_tap(x, y, **_):
+                        self.assertEqual((x, y), (0.50, 0.94))
+                        clicks.append('空白')
+                        _set_vision_frame(task, '268', size)
+
+                    with (patch.object(task.executor, 'feature_set', features, create=True),
+                          patch.object(task, 'wait_until', side_effect=lambda condition, **_: condition()),
+                          patch.object(task, 'wait_click_feature', side_effect=close_table),
+                          patch.object(task, 'click_rect_random', side_effect=close_scroll),
+                          patch.object(task, 'click_relative', side_effect=close_by_tap)):
+                        self.assertTrue(task._close_scene_overlay())
+                        self.assertEqual(clicks, expected)
+
     def test_challenge_notice_ignores_monster_battle_and_popup_text(self):
         for number in ('270', '271', '274', '275', '276', '277', '278', '279', '286', '288', '289', '293'):
             with self.subTest(frame=number):
@@ -2493,13 +2653,14 @@ class AbyssOcrFrameTest(unittest.TestCase):
                                   self.task._read_reward_left()), expected)
 
     def test_resume_state_uses_abyss_battle_signatures(self):
-        for num, expected in (
-            ('76', None), ('211', None), ('274', ('battle', None)), ('275', ('battle', None)),
-            ('276', ('battle', None)), ('277', ('settlement', None)),
-        ):
-            with self.subTest(frame=num):
-                _set_vision_frame(self.task, num)
-                self.assertEqual(self.task._resume_state(), expected)
+        for width in (1280, 1600, 1920, 2560):
+            for num, expected in (
+                ('76', None), ('211', None), ('274', ('battle', None)), ('275', ('battle', None)),
+                ('276', ('battle', None)), ('277', ('settlement', None)), ('294', None), ('295', None),
+            ):
+                with self.subTest(width=width, frame=num):
+                    _set_vision_frame(self.task, num, (width, width * 9 // 16))
+                    self.assertEqual(self.task._resume_state(), expected)
 
     def test_switch_region_from_report_preview(self):
         from unittest.mock import patch

@@ -110,6 +110,7 @@ class ConfigProfiles:
             logger.warning(f'配置档案读取失败：{self.task_key} / {name}')
         elif self.task_key == abyss_order.TASK_NAME:
             abyss_order.migrate_orders(data)
+            abyss_order.repair_order_types(data, logger.warning)
         return {k: v for k, v in data.items() if not k.startswith('_')} if data is not None else None
 
     def delete(self, name):

@@ -153,13 +153,7 @@ def _migrate_task_config(data, filename, *, is_profile=False):
     changed = False
     if filename == "AbyssShadowsTask.json" and not is_profile:
         changed = abyss_order.migrate_orders(data)
-        # 框架加载前会静默重置类型不符的值，在此记录原因。
-        for key, default in (("Region Order", abyss_order.DEFAULT_REGION_ORDER),
-                             ("Challenge Order", abyss_order.DEFAULT_TYPE_ORDER)):
-            if key in data and not isinstance(data[key], str):
-                logger.warning(f"狭间暗域 {key} 需要逗号分隔的编号，已使用默认顺序 {default}")
-                data[key] = default
-                changed = True
+        changed |= abyss_order.repair_order_types(data, logger.warning)
     humanize = data.get("Humanize")
     if isinstance(humanize, str):
         m = _HUMANIZE_RE.match(humanize)

@@ -11,6 +11,8 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 _TITLE_RE = re.compile('暗域')
 _SELECT_TITLE_RE = re.compile('^狭间暗域$')
 _SELECT_RE = re.compile('狭间暗域')
+_BOOK_PROGRESS_RE = re.compile(r'^(?:100|[0-9]{1,2})\s*[%％]$')
+_OPEN_PROMPT_RE = re.compile(r'是否消耗[0-9]+寮勋章开启狭间暗域[·・•.。]?([易普难极])')
 _REPORT_BTN_RE = re.compile('^战报$')
 _OK_RE = re.compile('^确定$')
 _ASSEMBLY_RE = re.compile('集结中')
@@ -27,8 +29,13 @@ _CHALLENGE_NOTICE_RE = re.compile(r'频繁点击|挑战阶段已.{0,2}束')
 _GOTO_RE = re.compile('是否前往(.+?)挑战该怪物')
 _SCORE_NUM_RE = re.compile(r'\d{1,12}|\d{1,3}(?:[,，]\d{3}){1,3}')
 # 血量保留小数，避开「同名怪物血量减少50%」。
-_HP_PCT_RE = re.compile(r'(\d{1,3}\.\d{1,2})\s*%')
+_HP_PCT_RE = re.compile(r'([0-9]{1,3}\.[0-9]{1,2})\s*[%％]')
 _REGION_DONE_ZH = {'egg': '红蛋，奖励未领', 'sealed': '已封印，奖励已领'}
+
+
+def _pending_active(pending):
+    return bool(pending and 'started' in pending and 'expires' in pending
+                and pending['started'] <= int(time.time()) <= pending['expires'])
 
 
 def _tier_estimates(bounds, multiplier):
@@ -75,6 +82,8 @@ class AbyssShadowsTask(BaseBattleTask):
     BOARD_CARD_BOX = (0.0, 0.42, 1.0, 0.95)        # 神社排期板「狭间暗域」卡标题 @(0.598,0.688)
     SELECT_TITLE_BOX = (0.03, 0.01, 0.30, 0.10)    # 选择页标题「狭间暗域」@(0.168,0.05)
     OPEN_BTN_BOX = (0.85, 0.82, 0.97, 0.93)        # 未开启态右下菱形「开启」@(0.911,0.874)
+    BOOK_PROGRESS_BOX = (0.10, 0.445, 0.94, 0.624)  # 开启后四本书上各有进度百分比
+    DIFF_MENU_BOX = (0.48, 0.50, 0.56, 0.903)      # 展开时纵向排列的四档难度
     # 点击难度徽章中心打开选择面板。
     DIFF_ARROW_POINT = (0.565, 0.933)
     DIFF_POINTS = {'易': (0.517, 0.570), '普': (0.517, 0.659),
@@ -127,6 +136,7 @@ class AbyssShadowsTask(BaseBattleTask):
     # 红叉才会关闭覆盖在场景上的弹窗。
     MONSTER_CLOSE_BOX = (0.74, 0.10, 0.85, 0.22)  # 怪物页红叉 @(0.796,0.158)（五帧 0.988-0.991）
     REPORT_CLOSE_BOX = (0.86, 0.10, 0.97, 0.22)   # 战报页红叉 @(0.914,0.158)（四帧 0.890-0.896）
+    REWARD_CLOSE_BOX = (0.85, 0.13, 0.925, 0.245)
 
     # ---- 战斗内/结算（实测）----
     SCORE_BOX = (0.04, 0.10, 0.31, 0.225)          # 当前成绩及其下方的数字
@@ -195,6 +205,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False           # 名额被按游戏侧重建：回头补一轮
         self._finish = False           # 顶栏「挑战结束」
         self._deadline = None
+        self._timer_seen = False
         self._regions = list(self.BOOK_POINTS)
         self._order_cache = {}
         self._fought_run = set()       # 本次运行已打过的怪（账本身份作废时仍可防止同一只重复占名额）
@@ -280,10 +291,10 @@ class AbyssShadowsTask(BaseBattleTask):
                 for card_type, key in self.SCORE_KEYS.items()
             },
             "Refight Cap": "活动中同一只怪最多挑战几场。回打和帮打共用该上限，0 表示不限。",
-            "Tier Difficulty": "难模式使用奖励表原值。极模式参考双倍血量场次，本寮血量升高后可使用自定义成绩。",
+            "Tier Difficulty": "默认采用代开设置中的挑战难度（初始为极）。参加他人开启的活动时，可在此指定实际难度。难模式使用奖励表原值，极模式按双倍血量场次估算。",
             "Low HP Tactic": "各区还能拿新奖励的怪都低于阈值时生效。「摸一下」先给每只打出 1 点，再按全区剩余血量从高到低补成绩。「补打」先补已有奖励怪，再按原目标打剩余新怪。只有开启回打才补已有奖励怪。",
             "Low HP Skip": "先打血量达到阈值的新奖励怪。低于阈值的留到所有区域扫完，读不到血量时按正常目标打。填 0 关闭。",
-            "Challenge Order": "1 精英、2 副将、3 首领。用英文逗号排列全部编号，每个填一次。默认 3,2,1，首领先打。补打和帮打也使用此顺序。",
+            "Challenge Order": "1 精英、2 副将、3 首领。用英文逗号排列全部编号，每个填一次。默认 3,2,1，首轮和帮打优先首领。补成绩时优先看成绩差额或剩余血量，同等条件按此顺序。",
             "Region Order": "1 神龙、2 孔雀、3 白藏主、4 黑豹。用英文逗号排列全部编号，每个填一次。默认 1,2,3,4。",
             "Target Selection": "同一类型中，按卡位或按战报血量选怪。跨区时按区域顺序查找，均未达到开打血量时选血量最高的怪。",
             "Cross Region HP": "血量达到此百分比就开打。填 100 总是选同类中血量最高的怪，填 0 选首个能读到血量的暗域。",
@@ -374,37 +385,51 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # ---- 选择页状态 ----
     def select_page_state(self):
-        """选择页状态：'closed'（右下「开启」钮在场）/ 'open'。"""
-        if self.ocr(match=re.compile('^开启$'), box=self.box_of_screen(*self.OPEN_BTN_BOX)):
+        """根据选择页的开启按钮或书册进度区分活动状态。"""
+        if not self.ocr(match=_SELECT_TITLE_RE, box=self.box_of_screen(*self.SELECT_TITLE_BOX)):
+            return None
+        if self.ocr(match='开启', box=self.box_of_screen(*self.OPEN_BTN_BOX)):
             return 'closed'
-        return 'open'
+        if self.ocr(match=_BOOK_PROGRESS_RE, box=self.box_of_screen(*self.BOOK_PROGRESS_BOX)):
+            return 'open'
+        return None
 
     def open_activity(self):
-        """设置难度并确认开启，以「开启」按钮消失为准。"""
+        """选择配置的难度，核对勋章消费确认后等待书册显示进度。"""
         diff = str(self.config.get("Difficulty") or '极')
-        self.log_info(f"开启狭间暗域（难度 {diff}）：点难度钮选档")
-        self.click_relative(*self.DIFF_ARROW_POINT, after_sleep=1)
         point = self.DIFF_POINTS.get(diff)
-        if point:
-            self.click_relative(*point, after_sleep=1)
-        else:
-            self.log_warning(f"未知难度 {diff}，跳过切难度")
-        if not self.wait_ocr(match=re.compile('^开启$'), box=self.box_of_screen(*self.OPEN_BTN_BOX),
-                             raise_if_not_found=False, time_out=5):
-            self.log_warning("开启按钮没等到（可能已在弹层下）", screenshot=True)
-        self.click_relative(0.911, 0.874, after_sleep=1)
-        # 开启确认弹窗（「是否消耗900寮勋章开启 狭间暗域·极?」）点确定
-        if not self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1):
-            self.log_warning("开启确认弹窗没出现（可能无开启权限）", screenshot=True)
+        if not point:
+            self.log_warning(f"无法按配置的难度「{diff}」开启狭间暗域")
             return False
-        # 开启成功判据：「开启」钮消失（书册出现 0% 进度章）
-        if self.wait_until(lambda: not self.ocr(match=re.compile('^开启$'),
-                                                box=self.box_of_screen(*self.OPEN_BTN_BOX)),
-                           time_out=10, settle_time=0, raise_if_not_found=False):
+        menu_box = self.box_of_screen(*self.DIFF_MENU_BOX)
+        menu = re.compile('易普难')
+        if not self.ocr(match=menu, box=menu_box):
+            self.click_relative(*self.DIFF_ARROW_POINT, after_sleep=0.3)
+            if not self.wait_ocr(match=menu, box=menu_box, time_out=3, raise_if_not_found=False):
+                self.log_warning("未能打开狭间暗域难度菜单", screenshot=True)
+                return False
+        self.click_relative(*point, after_sleep=0.3)
+        if not self.wait_click_ocr(match='开启', box=self.box_of_screen(*self.OPEN_BTN_BOX),
+                                   time_out=5, raise_if_not_found=False, after_sleep=0.3):
+            self.log_warning("未找到狭间暗域开启按钮", screenshot=True)
+            return False
+
+        def confirm_button():
+            text = ''.join(''.join(hit.name.split()) for hit in self.ocr(box=self.box_of_screen(*self.POPUP_TEXT_BOX)))
+            prompt = _OPEN_PROMPT_RE.search(text)
+            if prompt and prompt.group(1) == diff:
+                return self.ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX))
+
+        buttons = self.wait_until(confirm_button, time_out=4, settle_time=0, raise_if_not_found=False)
+        if not buttons:
+            self.log_warning(f"无法确认本次消费将开启「{diff}」难度的狭间暗域", screenshot=True)
+            return False
+        self.click_box(buttons[0], after_sleep=0.5)
+        if self.wait_until(lambda: self.select_page_state() == 'open', time_out=10, settle_time=0,
+                           raise_if_not_found=False):
             self.log_info(f"狭间暗域已开启（{diff}）")
             return True
-        self.log_warning("点了开启但按钮未消失（开启未生效）", screenshot=True)
+        self.log_warning("确认开启后未能识别暗域书册进度", screenshot=True)
         return False
 
     # ---- 场景 ----
@@ -455,6 +480,32 @@ class AbyssShadowsTask(BaseBattleTask):
             self.log_info("「获得奖励」弹窗（暗域奖励），点掉")
         return shown
 
+    def _close_scene_overlay(self):
+        """接续场内任务前收起区域总览、玩法说明或个人奖励页。"""
+        if self._dismiss_gain_popup() is False:
+            return False
+        for label, area in (('点击空白处关闭', (0.39, 0.82, 0.62, 0.91)),
+                            ('暗域战斗', (0.083, 0.46, 0.21, 0.54)),
+                            ('领取', (0.74, 0.23, 0.86, 0.295))):
+            box = self.box_of_screen(*area)
+            if not self.ocr(match=label, box=box):
+                continue
+            if label == '领取':
+                # 表头下方是可领取的奖励，关闭只能点右上角红叉。
+                closed = self.wait_click_feature('Daily_New_Cancel', threshold=0.76,
+                                                 box=self.box_of_screen(*self.REWARD_CLOSE_BOX),
+                                                 time_out=2, raise_if_not_found=False, after_sleep=0.3)
+                if not closed:
+                    return False
+            else:
+                self.click_relative(0.50, 0.94, after_sleep=0.3)
+            if not self.wait_until(lambda: not self.ocr(match=label, box=box), time_out=3,
+                                   settle_time=0, raise_if_not_found=False):
+                self.log_warning(f"未能关闭显示「{label}」的暗域页面", screenshot=True)
+                return False
+            break
+        return True
+
     def _read_event_status(self):
         """读取顶栏，并按「进攻中」的剩余时间校正本次活动的截止时刻。"""
         hits = self.ocr(box=self.box_of_screen(*self.STATUS_BOX))
@@ -465,8 +516,9 @@ class AbyssShadowsTask(BaseBattleTask):
             remaining = minutes * 60 + seconds
             if remaining <= self.CHALLENGE_SECS:
                 deadline = time.time() + remaining
-                if self._deadline is None or deadline < self._deadline:
+                if not self._timer_seen or self._deadline is None or deadline < self._deadline:
                     self._deadline = deadline
+                self._timer_seen = True
         return text
 
     def wait_assembly(self):
@@ -576,7 +628,7 @@ class AbyssShadowsTask(BaseBattleTask):
                     return left, total
         return None
 
-    def fight_card(self, card, key, defer_hp=False, early_exit=True, require_reward=False):
+    def fight_card(self, card, key, defer_hp=False, early_exit=True, require_reward=False, can_claim=True):
         """从战报进入怪物页并挑战。返回状态和本场伤害，延后时返回血量。"""
         region = key.rsplit('#', 1)[0]
         for attempt in range(2):
@@ -632,12 +684,13 @@ class AbyssShadowsTask(BaseBattleTask):
                and self._is_low_hp(hp) and not self._ledger.rec(key, card['type'])['rw'])
         if tap:
             self.log_info(f"{key} 血量 {hp:g}%，本场先打出 1 点占奖励名额")
-        return self._fight_from_page(card, key, early_exit=early_exit, tap=tap, require_reward=require_reward)
+        return self._fight_from_page(card, key, early_exit=early_exit, tap=tap,
+                                     require_reward=require_reward, can_claim=can_claim)
 
     def _read_hp(self):
         """优先读取怪物页的血量文字，读不到时计算血条填充比例。"""
         for b in self.ocr(box=self.box_of_screen(*self.HP_BOX)):
-            m = _HP_PCT_RE.search(b.name)
+            m = _HP_PCT_RE.fullmatch(b.name.strip())
             if m and (hp := float(m.group(1))) <= 100:
                 return hp
         try:
@@ -670,6 +723,10 @@ class AbyssShadowsTask(BaseBattleTask):
         else:
             self._ghost_miss.pop(card_type, None)
         self._ghost_g[card_type] = game_used
+        if game_used == 0:
+            # 该类型名额全部可用，旧身份占用过的卡位也可以重新领取。
+            self._fought_run.difference_update(self._key(region, card) for region in self.BOOK_POINTS
+                                               for card in self.CARDS if card['type'] == card_type)
         self._ledger.identity_lost(card_type, game_used)
         self._reopen = True
         self._ledger.data['p1_done'] = False
@@ -685,7 +742,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._ledger.close_type(card_type, self.QUOTA[card_type])
         self.log_info(f"{self.TYPE_ZH[card_type]}名额已用完（{why}），本轮不再为奖励打{self.TYPE_ZH[card_type]}")
 
-    def _fight_from_page(self, card, region_key, early_exit=True, tap=False, require_reward=False):
+    def _fight_from_page(self, card, region_key, early_exit=True, tap=False, require_reward=False, can_claim=True):
         """在怪物页开始挑战并返回结算状态和伤害。"""
         # 判死是低频路径：先短等一拍再下结论，防菱形钮文字 OCR 单帧抖动把活卡误拉黑
         go = self.wait_ocr(match=_GO_RE, box=self.box_of_screen(*self.GO_BOX),
@@ -702,11 +759,28 @@ class AbyssShadowsTask(BaseBattleTask):
             self.click_box(button, after_sleep=0)
             entry, button = self._await_challenge(card, region_key, require_reward)
         if entry == 'ready':
+            target = self._fight_target(card['type'], region_key, early_exit=early_exit, tap=tap)
+            self._ledger.rec(region_key, card['type'])
+            started = int(time.time())
+            # 单场看护和补等结算的时限。已知活动截止时，不能把下一场活动的画面认作本场。
+            expires = started + max(60, self._int_config("BattleTime")) + 45
+            if self._deadline is not None:
+                expires = min(expires, int(self._deadline))
+            self._ledger.data['pending'] = {'key': region_key, 'target': target,
+                                            'started': started, 'expires': expires,
+                                            'claim': can_claim and region_key not in self._fought_run}
+            if self._ledger_save() is False:
+                return 'failed', None
             entry = self._start_challenge(button, card['type'], require_reward)
-        if entry in ('failed', 'finish', 'no_reward'):
+        if entry in ('failed', 'refused', 'finish', 'no_reward'):
+            if entry == 'failed' and 'pending' in self._ledger.data and not self._monster_page_open():
+                # 转场尚未辨明，保留页面和本场身份供短时恢复。
+                return 'failed', None
+            if self._ledger.data.pop('pending', None) is not None:
+                self._ledger_save()
             if not self._close_monster_page() and entry == 'no_reward':
                 return 'failed', None
-            return entry, None
+            return ('failed' if entry == 'refused' else entry), None
         if entry == 'settlement':
             settled, damage = self._settle_click_through()
             return ('ok', damage) if settled else ('failed', None)
@@ -716,7 +790,6 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("准备页点准备未进战斗", screenshot=True)
                 return 'failed', None
         self.change_auto()
-        target = self._fight_target(card['type'], region_key, early_exit=early_exit, tap=tap)
         settled, damage = self._battle_watch(card, region_key, target=target)
         return ('ok', damage) if settled else ('failed', None)
 
@@ -762,7 +835,7 @@ class AbyssShadowsTask(BaseBattleTask):
             if reply == 'no_reward':
                 result = self._answer_no_reward(card_type, require_reward)
                 if result != 'confirmed':
-                    return result
+                    return 'refused' if require_reward and result == 'failed' else result
                 reply = self._wait_challenge_reply(3, after_confirm=True)
             if reply == 'finish':
                 self.log_info("挑战阶段已结束，停止开新场")
@@ -785,11 +858,13 @@ class AbyssShadowsTask(BaseBattleTask):
                 reply = self._wait_challenge_reply(3)
                 if reply in ('finish', 'battle', 'prepare', 'settlement'):
                     return reply
+                if reply == 'busy':
+                    break
                 self.log_warning("限频后未能确认挑战结果")
                 return 'failed'
             button = hits[0]
         self.log_warning("挑战仍受限频，结束本次任务")
-        return 'failed'
+        return 'refused'
 
     def _answer_no_reward(self, card_type, require_reward):
         self._close_type(card_type, "零奖励确认弹窗")
@@ -885,15 +960,18 @@ class AbyssShadowsTask(BaseBattleTask):
                 score = self._read_score()
                 if score is not None:
                     observed = max(observed, score)
+                pending = self._ledger.data.get('pending')
+                if observed and pending and 'observed' not in pending and (target is None or observed >= target):
+                    pending['observed'] = observed
+                    self._ledger_save()
                 if target is not None and score is not None and score >= target:
                     self.log_info(f"{region_key} 当前成绩 {_damage_text(score)}，"
                                   f"已达到本场目标 {_damage_text(target)}，提前结算")
-                    if not self._exit_via_topleft_confirm():
-                        self.log_warning("提前退出确认未生效，补点一次")
-                        self._exit_via_topleft_confirm()
-                    self._bump('retreat')
-                    exited = True
-                    continue
+                    if self._exit_via_topleft_confirm():
+                        self._bump('retreat')
+                        exited = True
+                        continue
+                    self.log_warning("未确认退出，下一帧重新检查结算和成绩")
             self.sleep(1)
         else:
             if not self.enabled:
@@ -905,11 +983,7 @@ class AbyssShadowsTask(BaseBattleTask):
                                  raise_if_not_found=False, time_out=15):
                 self.log_warning("补等后仍未见结算页", screenshot=True)
                 return False, None
-        settled, damage = self._settle_click_through()
-        if settled and damage is None and observed:
-            self.log_info(f"结算伤害未读到，按战斗中已确认的 {_damage_text(observed)} 记账")
-            damage = observed
-        return settled, damage
+        return self._settle_click_through(observed)
 
     def _read_damage_points(self, box, labels):
         """同帧确认标签与完整数字，保留个位，忽略战斗特效等无关文字。"""
@@ -923,9 +997,21 @@ class AbyssShadowsTask(BaseBattleTask):
     def _read_score(self):
         return self._read_damage_points(self.SCORE_BOX, ('当前成绩',))
 
-    def _settle_click_through(self):
+    def _settle_click_through(self, observed=0):
         """读取本场伤害点数，返回是否已离开结算页及伤害读数。"""
+        pending = self._ledger.data.get('pending')
         damage = self._read_settle_damage()
+        if pending:
+            observed = max(observed, pending.get('observed', 0))
+        if damage is None and observed:
+            self.log_info(f"结算伤害未读到，按战斗中已确认的 {_damage_text(observed)} 记账")
+            damage = observed
+        if pending is not None:
+            if pending.get('damage') is not None:
+                damage = pending['damage']
+            pending['damage'] = damage
+            if self._ledger_save() is False:
+                return False, damage
         self.log_info(f"结算本次伤害 {_damage_text(damage) if damage is not None else '未读到'}，点屏幕继续")
         closed = self._dismiss_continue_screens(max_rounds=3, probe_time_out=4, what="狭间结算")
         if closed:
@@ -954,14 +1040,19 @@ class AbyssShadowsTask(BaseBattleTask):
                     self.log_warning("没有进入狭间暗域选择页")
                     self._back_home_after_task()
                     return False
-                if self.select_page_state() == 'closed':
+                state = self.wait_until(self.select_page_state, time_out=5, settle_time=0, raise_if_not_found=False)
+                if not state:
+                    self.log_warning("无法识别狭间暗域的开启状态", screenshot=True)
+                    self._back_home_after_task()
+                    return False
+                if state == 'closed':
                     if not self.config.get("Open Enable"):
                         self.log_info("狭间暗域未开启且配置不代开，按完成收工")
                         self._back_home_after_task()
                         return True
                     if not self.open_activity():
                         # 终局失败（无权限/勋章不足）直接推通知，省去用户翻日志
-                        self.log_warning("开启狭间暗域失败（权限/勋章不足？）",
+                        self.log_warning("未确认狭间暗域已按配置难度开启",
                                          screenshot=True, notify=True)
                         self._back_home_after_task()
                         return False
@@ -977,17 +1068,28 @@ class AbyssShadowsTask(BaseBattleTask):
         if region:
             self.log_info(f"已在狭间暗域场景 {region}，直接续打（崩溃恢复）")
             return ('scene', region)
-        if self._battle_hp_visible():
-            self.log_info("检出狭间暗域战斗血条（崩溃恢复），接管本场")
+        if self._battle_hp_visible(resuming=True):
+            self.log_info("已识别狭间暗域战斗成绩栏和主怪血量，继续本场")
             return ('battle', None)
         if (self.ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX))
                 and self.ocr(match=self.CONTINUE_TIP_RE, box=self.box_of_screen(*self.CONTINUE_TIP_BOX))):
             return ('settlement', None)
         return None
 
-    def _battle_hp_visible(self):
+    def _battle_hp_visible(self, *, resuming=False):
         texts = [hit.name for hit in self.ocr(box=self.box_of_screen(*self.BOSS_HP_BOX))]
-        return any(bar_max_hp(texts, card_type) is not None for card_type in self.TYPE_ZH)
+        candidates = [kind for kind in self.TYPE_ZH if bar_max_hp(texts, kind) is not None]
+        if not candidates or not resuming:
+            return bool(candidates)
+        if not self.ocr(match='当前成绩', box=self.box_of_screen(*self.SCORE_BOX)):
+            return False
+        if any(bar_max_hp(texts, kind, known_only=True) is not None for kind in candidates):
+            return True
+        # 极难度的动态血量也会出现在其他玩法。只有本次进场记录能核对怪物类型时才接管。
+        self._ledger_load()
+        pending = self._ledger.data.get('pending')
+        return (_pending_active(pending) and 'damage' not in pending
+                and self._ledger.monsters[pending['key']]['type'] in candidates)
 
     def _current_region_name(self):
         """场景标题读当前区名；不在狭间场景返回 None。"""
@@ -1025,14 +1127,27 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False
         self._finish = False
         self._deadline = None
+        self._timer_seen = False
         self._order_cache.clear()
         self._regions = self._region_order()
         self._type_order()
         start = self._regions[0]
         try:
+            pending = self._ledger.data.get('pending')
+            fresh = _pending_active(pending)
+            if pending and 'damage' in pending and not (fresh and resume and resume[0] == 'settlement'):
+                # 结算页已读过，关页前或关页后退出都只补记一次。
+                self._record_settlement(pending['key'], self._ledger.monsters[pending['key']]['type'],
+                                        pending['damage'], pending['claim'])
+                pending = None
+            elif pending and not fresh:
+                self.log_warning("上次挑战已超过恢复时限，当前画面的伤害不计入旧怪物")
+                self._ledger.data.pop('pending')
+                self._ledger_save()
+                pending = None
             if resume and resume[0] in ('battle', 'settlement'):
                 if resume[0] == 'settlement':
-                    settled, _ = self._settle_click_through()
+                    settled, damage = self._settle_click_through()
                 else:
                     # 接续已打开的退出确认。卡位未知时，只有独立摸一下有统一的成绩目标。
                     if self.ocr(match=re.compile('确认退出战斗'), box=self.box_of_screen(*self.POPUP_TEXT_BOX)):
@@ -1040,16 +1155,26 @@ class AbyssShadowsTask(BaseBattleTask):
                                                    time_out=3, raise_if_not_found=False, after_sleep=1):
                             return False
                     target = 1 if self.config.get("Score Mode") == "摸一下" else None
-                    settled, _ = self._battle_watch({}, '恢复场', target=target)
+                    settled, damage = self._battle_watch({}, pending['key'] if pending else '恢复场',
+                                                         target=pending['target'] if pending else target)
                 if not settled:
                     self.log_warning("恢复战斗时未能离开结算画面", screenshot=True, notify=True)
                     return False
+                if pending:
+                    key = pending['key']
+                    self._record_settlement(key, self._ledger.monsters[key]['type'], damage, pending['claim'])
                 self._check_finish()
             else:
+                if pending:
+                    # 怪物页或场景没有可核对的结算，随后仍以游戏显示的剩余名额为准。
+                    self._ledger.data.pop('pending')
+                    self._ledger_save()
                 if resume is None:
                     # 正常入口：选择页点书册进场
                     if not self.enter_region(start):
                         return False
+                elif not self._close_scene_overlay():
+                    return False
                 elif self._monster_page_open():
                     notice = self._challenge_notice()
                     if not self._close_monster_page():
@@ -1093,7 +1218,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_info("狭间暗域本次目标已打完，收工")
             return True
         finally:
-            if self.enabled:
+            # 转场或结算仍待确认时保留当前画面，以便下次继续核对。
+            if self.enabled and 'pending' not in self._ledger.data:
                 self._close_report_if_open()
                 self._back_home_after_task()
 
@@ -1121,12 +1247,21 @@ class AbyssShadowsTask(BaseBattleTask):
                       f"{'直接进入回打/帮打' if self._ledger.data['p1_done'] else '继续打一轮'}")
 
     def _ledger_save(self):
-        """保存本次进度。写入失败时继续使用内存中的账本。"""
+        """写入当日账本，失败时保留内存中的记录。"""
         try:
             self.save_day_state(self.day_state_path('abyss_ledger.json'), self._ledger.data,
                                 self._ledger_day)
+            return True
         except Exception as e:
-            self.log_warning(f"写入狭间账本失败，本次运行继续按内存账本执行: {e}")
+            self.log_warning(f"写入狭间账本失败：{e}")
+            return False
+
+    def _record_settlement(self, key, card_type, damage, can_claim):
+        reward = can_claim and self._ledger.open_slots(card_type, self.QUOTA[card_type]) > 0
+        if self._ledger.fought(key, card_type, damage, reward):
+            self._fought_run.add(key)
+        self._ledger.data.pop('pending', None)
+        self._ledger_save()
 
     # ---- 两阶段主循环 ----
     def _first_round(self):
@@ -1166,11 +1301,12 @@ class AbyssShadowsTask(BaseBattleTask):
         return True
 
     def _round_pass(self, defer_hp, deferred):
+        live_types = {}  # 同一轮内，已清空的区域或类型不会再刷新怪物。
         for _ in range(self.STALL_GIVEUP):
             unscored = set()
             if self.config.get("Target Selection") == "跨区优先高血量":
                 for card_type in self._type_order():
-                    if self._round_visit(self._regions, defer_hp, deferred, card_type, unscored) is False:
+                    if self._round_visit(self._regions, defer_hp, deferred, card_type, unscored, live_types) is False:
                         return False
             elif not self._pass_regions(lambda r: self._round_visit((r,), defer_hp, deferred, unscored=unscored)):
                 return False
@@ -1179,22 +1315,29 @@ class AbyssShadowsTask(BaseBattleTask):
             self.log_info("本轮其他目标已检查，重试尚未打出成绩的怪物")
         return True
 
-    def _round_visit(self, regions, defer_hp, deferred, card_type=None, unscored=None):
+    def _round_visit(self, regions, defer_hp, deferred, card_type=None, unscored=None, live_types=None):
         """逐场重看战报。跨区模式先打完当前类型，再查找下一类。"""
         threshold = self._cross_region_hp() if card_type else None
         if unscored is None:
             unscored = set()
+        if live_types is None:
+            live_types = {}
         while self.enabled and not self._finish:
             if card_type and not self._type_open(card_type):
                 return
             if not card_type and not any(self._type_open(t) for t in self.QUOTA):
                 return
             best = None
-            for region in self._active_regions(regions) if card_type else regions:
+            search = regions
+            if card_type:
+                search = [r for r in regions if r not in live_types or card_type in live_types[r]]
+                search = self._active_regions(search)
+            for region in search:
                 alive = self._alive_cards(region)
                 if alive is None:
                     return False
                 if card_type:
+                    live_types[region] = {card['type'] for card in alive}
                     alive = [card for card in alive if card['type'] == card_type]
                 candidates = [card for card in self._pick_first_round(alive, region, defer_hp, deferred)
                               if self._key(region, card) not in unscored]
@@ -1260,6 +1403,9 @@ class AbyssShadowsTask(BaseBattleTask):
             return self._refight_stage()
         return self._help_stage()
 
+    def _stage_active(self):
+        return self.enabled and not self._finish and not self._reopen
+
     def _refight_stage(self):
         """按补奖励方式决定回打顺序。"""
         if self._ledger.data.get('low_hp_round') and self._tap_low_hp() and self._low_hp_threshold() > 0:
@@ -1268,12 +1414,11 @@ class AbyssShadowsTask(BaseBattleTask):
         state = {'fought': 0}
 
         def visit(region):
-            while self.enabled and not self._finish and not self._reopen:
-                alive = self._alive_cards(region)
-                if alive is None:
+            while self._stage_active():
+                cands = self._live_refights(region)
+                if cands is None:
                     return False
-                cands = self._pick_refight(alive, region)
-                if not cands:
+                if not cands or not self._stage_active():
                     return
                 card = cands[0]
                 res = self._fight_once(region, card, can_claim=False)
@@ -1290,15 +1435,15 @@ class AbyssShadowsTask(BaseBattleTask):
     def _refight_by_hp(self):
         """每场从各区战报重新选出血量最高的未达标奖励怪。"""
         self.log_info("开始回打：优先补打各暗域中血量最高的奖励怪")
-        while self.enabled and not self._finish and not self._reopen:
+        while self._stage_active():
             best = None
             best_hp = -1
             for region in self._active_regions(self._regions):
-                alive = self._alive_cards(region)
-                if alive is None:
+                cands = self._live_refights(region, by_gap=False)
+                if cands is None:
                     return False
                 # 相同血量保留配置区序、类型顺序和卡位。未知血量排在所有已知值之后。
-                for card in self._pick_refight(alive, region, by_gap=False):
+                for card in cands:
                     hp = self._report_card_hp(card)
                     if best is None or (hp is not None and hp > best_hp):
                         best = region, card
@@ -1306,26 +1451,35 @@ class AbyssShadowsTask(BaseBattleTask):
             if best is None:
                 break
             self._check_finish()
-            if self._finish or not self.enabled:
+            if not self._stage_active():
                 break
             if self._fight_once(*best, can_claim=False) is False:
                 return False
         return True
 
+    def _live_refights(self, region, by_gap=True):
+        candidates = self._pick_refight(self.CARDS, region, by_gap=by_gap)
+        if not candidates:
+            return []
+        alive = self._alive_cards(region)
+        if alive is None:
+            return None
+        return [card for card in candidates if card in alive]
+
     def _help_stage(self):
         """按配置的区域和类型顺序轮流挑战。"""
         self.log_info("开始帮打：还活着的怪轮流打到活动结束")
-        while self.enabled and not self._finish and not self._reopen:
+        while self._stage_active():
             state = {'fought': 0}
 
             def visit(region):
                 attempted = set()
-                while self.enabled and not self._finish and not self._reopen:
+                while self._stage_active():
                     alive = self._alive_cards(region)
                     if alive is None:
                         return False
                     candidates = self._pick_help([c for c in alive if c['idx'] not in attempted], region)
-                    if not candidates:
+                    if not candidates or not self._stage_active():
                         return
                     card = candidates[0]
                     attempted.add(card['idx'])
@@ -1349,20 +1503,22 @@ class AbyssShadowsTask(BaseBattleTask):
     def _focus(self, region, card):
         """打死为止：同怪连打到已击败或「同怪连打上限」（0=不限）。"""
         key = self._key(region, card)
-        while self.enabled and not self._finish:
+        while self._stage_active():
+            if self._capped(key):
+                self.log_info(f"{key} 已达同怪连打上限，换下一只")
+                return
             alive = self._alive_cards(region)
             if alive is None:
                 return False
+            if not self._stage_active():
+                return
             if card not in alive:
                 self.log_info(f"{key} 已击败，换下一只")
-                return
-            if self._capped(key):
-                self.log_info(f"{key} 已达同怪连打上限，换下一只")
                 return
             res = self._fight_once(region, card, early_exit=False, can_claim=False)
             if res is False:
                 return False
-            if res in ('dead', 'unscored') or self._reopen:
+            if res == 'dead' or (res == 'unscored' and not self._retry_allowed(key)):
                 return
 
     def _active_regions(self, regions):
@@ -1382,7 +1538,7 @@ class AbyssShadowsTask(BaseBattleTask):
         key = self._key(region, card)
         t = card['type']
         status, damage = self.fight_card(card, key, defer_hp=defer_hp, early_exit=early_exit,
-                                         require_reward=require_reward)
+                                         require_reward=require_reward, can_claim=can_claim)
         if status == 'finish':
             self._finish = True
             return 'finish'
@@ -1398,12 +1554,9 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.snapshot(f"拉黑-{key}")
                 self._skip_keys.add(key)
             return 'dead'
-        reward = can_claim and key not in self._fought_run and self._type_open(t)
-        if self._ledger.fought(key, t, damage, reward=reward):
-            self._fought_run.add(key)
+        self._record_settlement(key, t, damage, can_claim and key not in self._fought_run)
         self._bump('win')
         self._progress(region)
-        self._ledger_save()
         self._check_finish()
         if not damage:
             if self._ledger.monsters[key]['stall'] >= self.STALL_GIVEUP:
@@ -1424,8 +1577,8 @@ class AbyssShadowsTask(BaseBattleTask):
             self.log_info(f"挑战期剩余不足 {self.FIGHT_RESERVE} 秒，不再开新场，收工")
 
     def _ending(self):
-        """临近截止时的进场失败按活动结束处理。"""
-        return bool(self._deadline and
+        """进场时没有读到游戏倒计时，估算的截止上界允许提前一分钟收尾。"""
+        return bool(not self._timer_seen and self._deadline and
                     time.time() > self._deadline - self.FIGHT_RESERVE - self.ENDING_SLACK)
 
     def _progress(self, region):
