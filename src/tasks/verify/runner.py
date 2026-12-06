@@ -10,24 +10,7 @@ SHARED_KEYS = ("Buff Enable", "Preset Enable", "Team Name", "Group Name",
 
 
 class VerifyRunner(VerifyTask):
-    """进程内按顺序执行一组验证项并输出汇总（收藏夹与全量自检共用）。
-
-    直接调用子项 run()（不走 run_safe），单项失败不累计 fail_count，由运行器统一汇总；
-    手动停止触发的 TaskDisabledException 原样向上抛出以中止后续项。
-
-    依赖的框架内部约定（升级 ok 框架时需重点核对）：
-    - `self._app` / `cls(self.executor, self._app)` 与 `t.after_init(executor=..., scene=...)`：
-      动态构造子任务并绑定当前执行器与场景。
-    - `dict.__setitem__(t.config, k, ...)`：仅在内存中同步 SHARED_KEYS，绕过 Config.__setitem__
-      以避免覆写子项持久化配置文件。
-    - `t._quiet = True`：由 VerifyMixin.run() 读取，抑制子项单独弹出桌面通知。
-    - `t._enabled = True`：不经框架 enable() 生命周期直接标记子项可运行。
-    - `self.executor.current_task` 与 `communicate.task.emit(...)`：子项运行期间临时切换执行器
-      当前任务并通知 UI，使子项日志与状态路由到各自任务卡片，finally 中恢复原任务。
-    - `self._active_task` 与 `disable()` 转发（`t.disable()` / `t.unpause()`）：框架 check_enabled
-      检查 `executor.current_task._enabled`，停止运行器时必须把停止信号转发给运行中的子项。
-    - `t._results`：读取 VerifyMixin.check() 记录的检查明细用于生成汇总表。
-    """
+    """依次运行子验证项并汇总结果。执行器切到子项期间，停止指令也须转发给子项。"""
     SECTION = "汇总"
 
     def disable(self):
@@ -45,7 +28,7 @@ class VerifyRunner(VerifyTask):
         for cls in classes:
             if not self.enabled:
                 self.log_info("任务已停止，不再开始后续验证")
-                break
+                raise TaskDisabledException()
             self.log_info(f"━━━━━ 开始：{cls.TITLE} ━━━━━")
             self.info_set("步骤", f"验证 {cls.TITLE}")
             t = cls(self.executor, self._app)
@@ -56,25 +39,26 @@ class VerifyRunner(VerifyTask):
             t._quiet = True      # 子项不单独弹桌面通知
             t._enabled = True
             ok = False
-            prev_task = None
+            prev_task = self.executor.current_task
             try:
                 # 子项运行期间把执行器当前任务指向子项并通知 UI，使子项日志与状态归属其自身任务卡片；
                 # 设置阶段纳入 try，任一步抛异常时 finally 仍恢复执行器状态
-                prev_task = self.executor.current_task
                 self.executor.current_task = t
                 self._active_task = t   # 供 disable() 转发停止信号
                 communicate.task.emit(t)
                 if not self.enabled:    # 竞态复查：enabled 检查点与赋值之间触发停止时补转发
                     t.disable()
+                    raise TaskDisabledException()
                 ok = bool(t.run())
+                if not self.enabled:
+                    raise TaskDisabledException()
             except TaskDisabledException:
                 self.log_info("收到停止指令，中止后续验证")
                 raise
             except Exception as e:
                 self.log_error(f"{cls.TITLE} 异常: {type(e).__name__}: {e}")
             finally:
-                if prev_task is not None:
-                    self.executor.current_task = prev_task
+                self.executor.current_task = prev_task
                 self._active_task = None
                 communicate.task.emit(self)
             results.append((cls.TITLE, ok, [item for item, passed in getattr(t, "_results", []) if not passed]))

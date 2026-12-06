@@ -132,12 +132,16 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, DailyStateMixin, Huma
     def run_safe(self):
         """包装 run()：统计当日活跃时长，并维护 fail_count、onetime_failed 与 failed_task。"""
         # 供自带活跃计时的任务识别当前处于 run_safe 内，避免重复累计
+        previous_in_run_safe = getattr(self, "_in_run_safe", False)
         self._in_run_safe = True
         t0 = time.time()
         try:
             return self._run_safe_body()
         finally:
-            self._record_active(time.time() - t0)
+            try:
+                self._record_active(time.time() - t0)
+            finally:
+                self._in_run_safe = previous_in_run_safe
 
     def _run_safe_body(self):
         # 调度器路径每轮启动前重置人类行为与统计时钟（界面直接启动的任务在各自 run() 入口重置）
@@ -196,12 +200,9 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, DailyStateMixin, Huma
     # ---------- 通用定位与点击工具 ----------
     def ocr_and_click(self, match, sleep: float = 0.5, time_out: float = 6, box=None,
                       random_click: bool = True, raise_if_not_found=False,
-                      post_action=None) -> bool:
-        """在指定区域 OCR 模糊匹配文字并点击，命中返回 True，否则返回 False。
-        match 可为 str / list[str]（合并为单个正则一次扫描）或 re.Pattern（直通——
-        石距「45 创建」合并读法曾直传 Pattern，旧实现只特判 str/list
-        会 TypeError 崩任务）；random_click=True 时在识别框内随机点击。
-        raise_if_not_found=True 时未命中会透传框架异常；post_action 透传给内部 wait_ocr 做轮询节流。"""
+                      post_action=None, *, after_sleep: float | None = None) -> bool:
+        """读取匹配文字并点击。after_sleep 指定点击后的等待时间，旧调用可用第二个位置参数。"""
+        delay = sleep if after_sleep is None else after_sleep
         if isinstance(match, re.Pattern):
             pattern = match
         else:
@@ -216,9 +217,9 @@ class BaseOmjTask(HomeNavMixin, StatsMixin, DailyCapMixin, DailyStateMixin, Huma
             if random_click:
                 rx = random.uniform(0.15, 0.85)
                 ry = random.uniform(0.15, 0.85)
-                self.click_box(r, relative_x=rx, relative_y=ry, after_sleep=sleep)
+                self.click_box(r, relative_x=rx, relative_y=ry, after_sleep=delay)
             else:
-                self.click_box(r, after_sleep=sleep)
+                self.click_box(r, after_sleep=delay)
             self.log_info(f"OCR 命中 '{r.name}' 并点击")
             return True
         return False

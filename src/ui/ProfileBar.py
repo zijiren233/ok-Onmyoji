@@ -1,17 +1,4 @@
-"""任务配置档案 GUI 组件：任务详情「设置」页签顶部的档案操作条。
-
-- 左侧标签 + 档案下拉框（最近保存的排最前）+ 「保存」「应用」「删除」按钮；
-- 「保存」把当前配置写入选中档案或新建档案，同名覆盖前弹确认；
-- 「应用」把选中档案逐键写回当前配置（走框架 __setitem__ 校验与落盘），
-  任务运行中禁用，避免运行中读到半截配置；
-- 「删除」需确认弹窗；未选档案时对应按钮自动禁用；
-- 「导入/导出」菜单：导出该任务的配置与全部档案到 JSON 文件，或从文件导入
-  （同名档案覆盖，任务运行中禁用导入）。
-
-档案集合经 task_profiles.profile_store 工厂获取：普通任务为文件档案
-（ConfigProfiles），「一键多任务」为批次档案（BatchProfiles，档案名=批次名，
-保存=复制当前批次），标签与提示文案随之切换。
-"""
+"""任务设置页的档案管理和备份操作。"""
 
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QInputDialog, QMenu, QVBoxLayout
@@ -23,7 +10,7 @@ from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 
 from src import config_backup as cb
-from src.task_profiles import BatchProfiles, profile_store, valid_profile_name
+from src.task_profiles import BatchProfiles, profile_store
 
 NEW_PROFILE = '➕ 另存为新档案…'
 
@@ -208,20 +195,16 @@ class ProfileBar(QFrame):
             if not ok:
                 return
             name = name.strip()
-            if not valid_profile_name(name):
-                self._flash('名称不合法', 'danger')
-                return
-            # 新名字与已有档案同名 = 覆盖，同样要确认（与 combo 覆盖路径一致）
-            if name in self._names():
+            existing = self._profiles.existing_name(name)
+            if existing is not None:
+                name = existing
                 box = Dialog(self, title,
                              f'{kind}「{name}」已存在，把当前配置覆盖它？',
                              ok_text='覆盖保存')
                 if not box.exec():
                     return
         try:
-            user_keys = [k for k in (getattr(self._task, 'default_config', {}) or {})
-                         if not str(k).startswith('_')]
-            self._profiles.save(name, self._task.config, user_keys=user_keys or None)
+            self._profiles.save(name, self._task.config, user_keys=getattr(self._task, 'default_config', None))
             self._reload()
             self._select(name)
             self._flash('已保存')

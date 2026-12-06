@@ -16,20 +16,23 @@
 
 import os
 import sys
+from pathlib import Path
 
 import cv2
+import numpy as np
 
 BASE_WIDTH = 0
 BASE_HEIGHT = 0
 
 clicked_points = []
+rectangles = []
 current_rect = None  # 拖拽中的起点 (x1, y1)
 temp_point = None    # 鼠标当前位置
 
 
 def to_relative(x, y):
     """像素坐标转相对坐标（基于图片实际分辨率）。"""
-    return round(x / BASE_WIDTH, 2), round(y / BASE_HEIGHT, 2)
+    return round(x / BASE_WIDTH, 4), round(y / BASE_HEIGHT, 4)
 
 
 def draw_overlay(img, scale):
@@ -42,10 +45,7 @@ def draw_overlay(img, scale):
         cv2.putText(overlay, f"P{i + 1}({pt[0]},{pt[1]})", (sx + 8, sy - 8),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
 
-    # 成对的点画矩形
-    for i in range(0, len(clicked_points) - 1, 2):
-        p1 = clicked_points[i]
-        p2 = clicked_points[i + 1]
+    for p1, p2 in rectangles:
         sx1, sy1 = int(p1[0] * scale), int(p1[1] * scale)
         sx2, sy2 = int(p2[0] * scale), int(p2[1] * scale)
         cv2.rectangle(overlay, (sx1, sy1), (sx2, sy2), (255, 0, 0), 2)
@@ -95,6 +95,7 @@ def mouse_callback(event, x, y, flags, param):
             clicked_points.append((ox2, oy2))
             x1, x2 = (ox1, ox2) if ox1 <= ox2 else (ox2, ox1)
             y1, y2 = (oy1, oy2) if oy1 <= oy2 else (oy2, oy1)
+            rectangles.append(((x1, y1), (x2, y2)))
             rx1, ry1 = to_relative(x1, y1)
             rx2, ry2 = to_relative(x2, y2)
             print(f"矩形: ({x1:>4}, {y1:>4}, {x2:>4}, {y2:>4})  |  相对: ({rx1}, {ry1}, {rx2}, {ry2})")
@@ -115,7 +116,8 @@ def main():
 
     global BASE_WIDTH, BASE_HEIGHT, current_rect, temp_point
 
-    img = cv2.imread(img_path)
+    data = np.frombuffer(Path(img_path).read_bytes(), dtype=np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
     if img is None:
         print(f"无法读取图片: {img_path}")
         sys.exit(1)
@@ -150,12 +152,15 @@ def main():
             break
         elif key == ord('c'):
             clicked_points.clear()
+            rectangles.clear()
             current_rect = None
             temp_point = None
             print("--- 已清除所有标记 ---")
         elif key == ord('s'):
             save_path = os.path.splitext(img_path)[0] + "_marked.png"
-            if cv2.imwrite(save_path, draw_overlay(img_resized, scale)):
+            ok, png = cv2.imencode('.png', draw_overlay(img, 1))
+            if ok:
+                Path(save_path).write_bytes(png.tobytes())
                 print(f"已保存截图: {save_path}")
             else:
                 print(f"保存失败: {save_path}")
@@ -169,21 +174,12 @@ def main():
         for i, (x, y) in enumerate(clicked_points, 1):
             rx, ry = to_relative(x, y)
             print(f"  P{i}: ({x:>4}, {y:>4})  ->  ({rx}, {ry})")
-        rects = []
-        for i in range(0, len(clicked_points) - 1, 2):
-            x1, y1 = clicked_points[i]
-            x2, y2 = clicked_points[i + 1]
-            if x1 > x2:
-                x1, x2 = x2, x1
-            if y1 > y2:
-                y1, y2 = y2, y1
-            rx1, ry1 = to_relative(x1, y1)
-            rx2, ry2 = to_relative(x2, y2)
-            rects.append((x1, y1, x2, y2, rx1, ry1, rx2, ry2))
-        if rects:
-            print(f"\n矩形汇总 ({len(rects)} 个):")
-            for i, r in enumerate(rects, 1):
-                print(f"  R{i}: ({r[0]}, {r[1]}, {r[2]}, {r[3]})  ->  ({r[4]}, {r[5]}, {r[6]}, {r[7]})")
+        if rectangles:
+            print(f"\n矩形汇总 ({len(rectangles)} 个):")
+            for i, ((x1, y1), (x2, y2)) in enumerate(rectangles, 1):
+                rx1, ry1 = to_relative(x1, y1)
+                rx2, ry2 = to_relative(x2, y2)
+                print(f"  R{i}: ({x1}, {y1}, {x2}, {y2})  ->  ({rx1}, {ry1}, {rx2}, {ry2})")
 
 
 if __name__ == "__main__":

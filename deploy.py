@@ -164,6 +164,12 @@ def get_remote_commit(repo, ref, proxy=None, mirror=None):
         return ""
 
 
+def resolve_ref(repo, ref_type, ref, proxy=None, mirror=None):
+    """按分支、标签或提交查询 SHA。分支和标签可以同名。"""
+    prefixes = {"branch": "refs/heads/", "tag": "refs/tags/", "commit": ""}
+    return get_remote_commit(repo, prefixes[ref_type] + ref, proxy=proxy, mirror=mirror)
+
+
 def _overlay_directory(src_dir, dst_dir):
     """将解压后的代码目录覆盖到目标目录，跳过 PRESERVE_TOP_LEVEL。"""
     copied = 0
@@ -243,10 +249,10 @@ def _stamp_version(root, ref_type, ref):
 
 
 def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
+    """返回 True 表示已部署，False 表示提交一致，None 表示未能查询远端版本。"""
     repo = _normalize_repo(repo)
     state = _load_state(root)
-    prefixes = {"branch": "refs/heads/", "tag": "refs/tags/", "commit": ""}
-    remote_sha = get_remote_commit(repo, prefixes[ref_type] + ref, proxy=proxy, mirror=mirror)
+    remote_sha = resolve_ref(repo, ref_type, ref, proxy=proxy, mirror=mirror)
     if (not force and remote_sha
             and state.get("repo") == repo
             and state.get("ref_type") == ref_type
@@ -258,7 +264,7 @@ def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
         # 无法判断远端版本（墙内直连失败/匿名限流）时视为「无法判断」而非需要更新：
         # --auto 直接跳过本次下载，避免每次启动都强制全量重下
         print(f"[WARN] 无法获取远端 commit（网络受限或接口限流），跳过本次检查：{repo} @ {ref_type}:{ref}")
-        return False
+        return None
 
     # 分支可能在查询版本与下载之间更新。按 SHA 下载可保证部署记录和文件一致。
     url = (_archive_url(repo, "commit", remote_sha, mirror=mirror) if remote_sha
@@ -460,7 +466,7 @@ def main():
             raise
 
     if args.install_deps:
-        install_deps(root, china=args.china)
+        install_deps(root, china=args.china, proxy=args.proxy)
 
     if args.launch:
         main_py = os.path.join(root, "main.py")

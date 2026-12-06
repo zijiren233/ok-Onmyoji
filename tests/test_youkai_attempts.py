@@ -149,12 +149,15 @@ class RunImplNoDetourTest(unittest.TestCase):
         self.assertTrue(t._run_impl())
         self.assertEqual(t.calls, ['home', 'alone'])
 
-    def test_member_path_untouched(self):
-        """队员跟随邀请：探索页等被拉，流程保持原样。"""
-        t = self._youkai(ExperienceYoukaiTask, '队员')
-        t.Member_battle = lambda: t.calls.append('member') or True
-        self.assertTrue(t._run_impl())
-        self.assertEqual(t.calls, ['home', 'member'])
+    def test_member_enters_exploration_with_or_without_buffs(self):
+        for buffs in ([], ['金币增加50']):
+            with self.subTest(buffs=buffs):
+                t = self._youkai(ExperienceYoukaiTask, '队员', **{'Buff Enable': buffs})
+                t._open_buff_logged = lambda: t.calls.append('buff')
+                t.click_explore_entrance = lambda **kw: t.calls.append('explore') or True
+                t.Member_battle = lambda: t.calls.append('member') or True
+                self.assertTrue(t._run_impl())
+                self.assertEqual(t.calls, ['home', *(['buff'] if buffs else []), 'explore', 'member'])
 
 
 @_requires_ok

@@ -4,104 +4,34 @@ import time
 from src.tasks.BaseBattleTask import BaseBattleTask
 
 class BondlingTask(BaseBattleTask):
-    """战斗-契灵之境单人全自动任务（详见 README 与 FLOW_CHART）。
+    """契灵探查、式盘选择与结契挑战。"""
 
-    所有 OCR 探测均使用 wait_ocr（框架 self.ocr 为单帧即时扫描，不接受 raise_if_not_found/time_out 参数）。
-    """
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-契灵之境单人全自动：入口导航 → 选地域 → 探查攒球 → 球槽进结契 → 挑战捕捉，失败自动
-放弃重刷同一只 Boss；每日次数上限/盘子耗尽/资源不足都按「干净收尾」处理（不算失败不刷屏）。
-## 要点
-- 入口两路导航：先宽扫探索大地图竖幅「契灵之境」，未命中点底栏收起箭头 » 展开后扫。
-- 地域选择：点左下地域图标，再点**招牌旁的岛屿地面**（点招牌无效）；4 个固定槽位
-  （0=针女 / 1=薙魂 / 2=月魔兔 / 3=狐火）。
-- 空槽时按「鸣契石召唤」开关自动召唤 1 只，或转探查攒球。
-- 首进结契自动配置游戏自带「结契设置」：选默认式盘点**盘子右上角的圆圈**并复核蓝勾选中态，
-  数量为 0 会弹「式盘不足」拒选（原选中不变）→ 先买 1 个再配，买不到/选不中失败收尾；
-  「连续使用式盘」按开关选是/否（高级盘子游戏无此选项，自动跳过）；式盘较少(<10)弹窗自动勾「今日不再提示」+继续挑战。
-- 结算分成功三段（展示页→「结契成功」横幅→奖励碗）与失败（「放弃结契」→奖励碗）；
-  失败点「放弃」立即重刷同一只拿挑战奖励；「再次结契」仅在连续使用式盘开启时点击（最多 10 次）。
-- 两层无盘子防护：挑战前检查购买开关与加号按钮；战斗中检测到无盘子卡在选盘界面会自动退出。
-- 开启预设换队：进结契页后在底栏「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），
-    换队失败直接结束结契，不按当前阵容硬打（未填队伍名=不换队直接打）；只刷探查模式
-    默认不换队，开启「探索预设换队」后探查阶段在契灵之境面板按「探索队伍名」选队出战，
-    换队失败同样结束任务（与结契换队失败同口径）。
-- 最后一只结契成功后游戏自动返回场景地图，由界面检查自然接管。"""
+    README = """## 选择模式
+「只刷探查」在目标地域战斗，积攒契灵球。选择低级、中级或高级盘子会进入结契，分别使用百物、千咒或万象式盘。
+## 队伍与消耗
+- 探查和结契可以各用一套预设。队伍名留空时沿用当前阵容，指定的队伍无法应用时停止。
+- 目标槽位空时，按设置使用鸣契石召唤一只，或通过探查补球。
+- 式盘用完时，只有开启该档式盘的购买选项且游戏允许购买，才会购买一个。
+- 百物和千咒式盘可以开启「连续使用式盘」。关闭时，捕捉失败会放弃本次结契并重新挑战。"""
+
     FLOW_CHART = [
-        ("start", "启动：战斗-契灵之境"),
-        ("step", "入口导航（两路）", "先宽扫探索大地图竖幅「契灵之境」；未命中点底栏 » 展开后再扫；都未命中 → 留证 return False"),
-        ("step", "地域选择：点左下地域图标 → 点招牌旁岛屿地面（点招牌无效）"),
-        ("dec", "地域槽位有契灵?", [
-            ("有", [
-                ("step", "直接进结契（跳到下方结契阶段）"),
+        ("start", "从探索进入契灵之境，选择目标地域"),
+        ("dec", "运行模式", [
+            ("只刷探查", [
+                ("step", "点「探查」进入战斗", "启用探查预设时，首次从预设面板出战。战败可重试一次。"),
+                ("end", "球槽已满、达到每日上限或用完设定次数、时间时结束"),
             ]),
-            ("空槽", [
-                ("dec", "鸣契石召唤（自动召唤）?", [
-                    ("开", [
-                        ("step", "用鸣契石召唤 1 只", "石数读不到一律保守处理，购买未校准前不代点"),
-                    ]),
-                    ("关", [
-                        ("step", "转探查攒球"),
-                    ]),
+            ("使用式盘", [
+                ("step", "打开目标契灵的球槽", "槽位空时按设置召唤或探查补球。"),
+                ("step", "确认式盘余量和结契设置", "缺盘时按购买开关处理。指定的式盘选不中时停止。"),
+                ("step", "应用术印和结契队伍设置，开始挑战"),
+                ("dec", "捕捉结果", [
+                    ("成功", [("step", "领取奖励，回到探查页选择下一只")]),
+                    ("失败", [("step", "按设置继续用盘或放弃本次结契，重新挑战")]),
                 ]),
+                ("end", "达到次数、时限或每日上限，或式盘用尽时结束"),
             ]),
         ]),
-        ("title", "探查阶段 _run_search（攒球）"),
-        ("loop", "探查循环（次数/时限）", [
-            ("step", "点「探查」打普通战斗攒球", "首战上锁直进；「探查」按钮不在 → 记一次空位"),
-            ("dec", "探查按钮连续 3 次不在?", [
-                ("是", [
-                    ("note", "5 球满 → 探查完成，回结契"),
-                ]),
-                ("否", [
-                    ("step", "战斗 → Find_finish；失败重试一次", "命中「本日上限」toast → 置标记干净收尾 return True"),
-                ]),
-            ]),
-        ]),
-        ("title", "结契阶段 _run_catch（捕捉）"),
-        ("step", "球槽进结契界面 → 自动配置「结契设置」",
-         "式盘点右上角圆圈+复核选中（不足先买，买不到/选不中失败收尾）/ 强制开自动结契 / 连续使用式盘按开关选择（高级盘子无此选项）；式盘较少弹窗勾「今日不再提示」+继续"),
-        ("dec", "开启预设换队?", [
-            ("是", [
-                ("step", "底栏「队伍预设」面板按队伍名选队出战", "同时替换御魂和队伍；换队失败 → return False（未填队伍名=按当前阵容直接挑战）"),
-            ]),
-            ("否", [
-                ("note", "按当前锁定阵容直接挑战"),
-            ]),
-        ]),
-        ("dec", "盘子余量 > 0?", [
-            ("是", [
-                ("step", "点「挑战」捕捉（首场上锁+自动检测）"),
-            ]),
-            ("否", [
-                ("dec", "可购买（独立开关 + 顶部「+」模板双校验）?", [
-                    ("可买", [
-                        ("step", "延迟到挑战前买 1 个并复核余量"),
-                    ]),
-                    ("不可买", [
-                        ("end", "盘子用完 → 提前干净结束"),
-                    ]),
-                ]),
-            ]),
-        ]),
-        ("loop", "结契循环（次数/时限）", [
-            ("step", "战斗并等结算 _catch_battle_wait", "战内兜底：Bondling_ManualPlate 模板（无盘子卡选盘界面）→ 左上退出，记账结束"),
-            ("dec", "结算结果?", [
-                ("捕获成功", [
-                    ("step", "成功三段收尾：展示页点掉 → 「结契成功」横幅点掉 → 奖励碗「点击屏幕继续」",
-                     "最后一只成功后游戏自动返回场景地图，由界面检查自然接管，不多做 OCR"),
-                ]),
-                ("捕获失败", [
-                    ("step", "连续使用式盘开 → 点「再次结契」连抓；关 → 点「放弃结契」", "拿挑战奖励 → 重刷同一只 boss；再次结契最多 10 次"),
-                ]),
-                ("超时", [
-                    ("step", "左上退出（不记账「式盘不足」）", "超时≠盘子耗尽，不当作正常结束"),
-                ]),
-            ]),
-            ("step", "_grind_rest 短休（时间制）"),
-        ]),
-        ("end", "收尾：回主页"),
     ]
 
     COUNT_DRIVEN = True
@@ -371,8 +301,7 @@ class BondlingTask(BaseBattleTask):
         return False
 
     def _goto_area(self):
-        """主界面 → 地域按钮（点图标中心 (0.065,0.905)，点底部文字会丢点击，最多试 2 次）
-        → 确认地域图打开 → 点目标地域旁边的岛屿地面 → 探查界面（以「探查」按钮可见为准）。"""
+        """打开地域图，点击目标招牌旁的岛屿地面，确认回到探查页。"""
         area = self.CLASS_AREA.get(self.config["Bondling Class"], "平安京")
         for attempt in range(2):
             if attempt and self.wait_ocr(match=re.compile(area),
@@ -396,15 +325,12 @@ class BondlingTask(BaseBattleTask):
         # 点文字招牌本身无效，点招牌旁边的岛屿地面才能进入该地域
         self.click_rect_random(self.AREA_CLICK_RECTS[area], after_sleep=1.5)
         self.log_info(f"进入{area}地域（{self.config['Bondling Class']}）")
-        # 落地确认不允许恢复（recover=False）：5 球满时「探查」按钮本就不在，若允许回主页重进会互相递归
         return self._ensure_search_ui(recover=False)
 
     def _ensure_search_ui(self, recover=True):
-        """确认在探查界面（右下「探查」按钮可读）；不在且 recover=True 时回主页重新导航一轮。
-        注意：5 球满时「探查」按钮本就会消失——本函数返回 False 不代表页面丢失，调用方按自身语义处理
-        （探查循环按满球计数退出；结契直接试点球槽，槽点击的返回值自带页面判定）。"""
-        if self.wait_ocr(match=re.compile('探查'),
-                         box=self.box_of_screen(*self.SEARCH_BTN_BOX),
+        """探查页左下有「地域」入口。球槽满时右下的「探查」按钮会消失。"""
+        if self.wait_ocr(match=re.compile('^地域$'),
+                         box=self.box_of_screen(*self.AREA_BTN_BOX),
                          raise_if_not_found=False, time_out=4):
             return True
         if not recover:
@@ -442,31 +368,23 @@ class BondlingTask(BaseBattleTask):
     # ---------- 探查（普通战斗攒球） ----------
 
     def _run_search(self):
-        """点「探查」打普通战斗攒球；「探查」按钮消失=5 球满（同参考实现判据），命中每日上限干净收尾。
-        入口重置 _search_retried（跨次运行不得残留败标记）；循环顶按满球计数退出，
-        不做页面恢复递归（5 球满必触发死循环）。返回 True=探查完成或干净收尾。"""
+        """在探查页积攒契灵球。球槽满或达到每日上限时结束，战败可重试一次。"""
         self.log_info("契灵探查开始")
         self._search_retried = False
         self._explore_team_ready = None   # 跨次运行不得残留换队标记
         empty = 0
-        if not self._ensure_search_ui():
-            # 首轮带一次主页恢复；仍读不到「探查」多为 5 球满（按钮消失的正常形态），
-            # 不直接失败，交给下方计数逻辑按满球退出
-            self.log_info("探查按钮不在（导航恢复后仍无）——按 5 球满/界面过渡处理")
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if not self._ensure_search_ui(recover=empty == 0):
-                # 只在第一次消失时做主页恢复；恢复后按钮仍不在即 5 球满正常态，后续按计数退出
+                self.log_warning("未能返回契灵探查页，结束任务")
+                return False
+            button = self.wait_ocr(match=re.compile("探查"), box=self.box_of_screen(*self.SEARCH_BTN_BOX),
+                                   time_out=4, raise_if_not_found=False)
+            if not button:
                 empty += 1
-                self.log_info(f"探查按钮不在（第 {empty} 次）——5 球满或界面过渡")
                 if empty >= 3:
-                    self.log_info("探查完成（5 球满），回结契或收尾")
+                    self.log_info("探查页没有可用的探查按钮，结束探查")
                     return True
                 continue
-            # 探索换队（完整周期）：探查页「队伍预设」面板按
-            # 「探索队伍名/分组名」选队并点「出战」——出战=直接以该队开战（替代本轮
-            # 点「探查」）；未填探索队伍名=不换队按当前阵容点「探查」。换队失败按
-            # 失败收尾，与结契换队失败同口径）
-            started = False
             team = str(self.config.get("Explore Team Name") or "").strip()
             group = str(self.config.get("Explore Group Name") or "").strip()
             if (self.config.get("Explore Preset Enable") and team
@@ -479,29 +397,18 @@ class BondlingTask(BaseBattleTask):
                         name_box=self._EXPLORE_PRESET_NAME_BOX,
                         go_box=self._EXPLORE_PRESET_GO_BOX):
                     self._explore_team_ready = (group, team)
-                    started = True
                     self.log_info(f"探索页「队伍预设」已换队「{team}」并出战")
                 else:
                     self.log_warning(f"探索页「队伍预设」换队失败（找不到「{team}」或面板未响应），结束任务")
                     return False
-            if not started:
-                if not self.wait_click_ocr(match=re.compile('探查'),
-                                           box=self.box_of_screen(*self.SEARCH_BTN_BOX),
-                                           raise_if_not_found=False, time_out=4, after_sleep=1):
-                    empty += 1
-                    self.log_info(f"探查按钮不在（第 {empty} 次）——5 球满或界面过渡")
-                    if empty >= 3:
-                        self.log_info("探查完成（5 球满），回结契或收尾")
-                        return True
-                    continue
-            # 真的点进一场探查才清零：清在 ensure 之后会因「页面在、按钮不在」的 5 球满正常态在 0/1 间打转
+            else:
+                self.click_box(button[0], after_sleep=1)
             empty = 0
             # 上限 toast 探测：探查被拒时战斗不会开启，需立即识别避免死等 BattleTime
             if self._cap_hit('契灵', '探查阶段'):
                 return True
             if self.trigger_count == 1:
                 self.Lock_team(self.LOCK_BOX)   # 上锁直进最稳
-            if self.trigger_count == 1:
                 self.log_info("首战自动检测")
                 self.change_auto()
             else:
@@ -539,9 +446,8 @@ class BondlingTask(BaseBattleTask):
                 self.log_info("已达挑战次数上限，结契收尾")
                 return True
             if not self._ensure_search_ui(recover=first):
-                # 首轮带主页恢复；恢复后仍读不到「探查」=5 球满（正常态）或页面异常——
-                # 直接试点球槽：'catch'=有球，'empty'=无球，'error'=页面异常（自带留证）
-                self.log_info("探查按钮不在——按 5 球满/界面过渡处理，直接试点球槽")
+                self.log_warning("未能确认探查页，结束结契")
+                return False
             first = False
             slot_res = self._click_ball_slot()
             if slot_res == 'empty':
@@ -590,9 +496,7 @@ class BondlingTask(BaseBattleTask):
                 return True
             if res != 'next':
                 return False
-            # 当前球已捕获消耗，等待回到探查首页继续下一球
-            if not self._ensure_search_ui():
-                return False
+            first = True  # 捕获后回到探查页，允许重新导航一次。
 
     def _is_toggle_on(self, track_rect):
         """检测结契设置滑槽开关是否开启（开启时左半滑槽为暖橙 RGB≈[223,150,56]）。"""

@@ -7,7 +7,9 @@
 模块划分：
   mixin.py  —— VerifyMixin、VerifyTask 基类及公共常量与断言/截图辅助方法
   tables.py —— 页面/步骤/单场/主页入口声明表及动态验证类工厂
-  items.py  —— 手写专项验证任务（导航、识别、加成、摸鱼、输入对照、循环片段、战斗与诊断/采集）
+  navigation.py、courtyard.py、battle.py —— 游戏导航、庭院和战斗验证
+  diagnostics.py、config_checks.py —— 运行环境和配置检查
+  items.py —— 专项验证任务的兼容入口
   runner.py —— 汇总运行器（VerifyRunner、VerifyFavorites、VerifyAll）
 """
 from src.tasks.verify.items import (

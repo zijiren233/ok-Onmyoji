@@ -1,0 +1,115 @@
+from unittest.mock import Mock
+
+from tests._vision_frames import VisionFrameTest
+
+
+class BattlePageFrameTest(VisionFrameTest):
+    def test_bondling_areas_and_selected_plate(self):
+        from src.tasks.BondlingTask import BondlingTask
+
+        task = self.task(BondlingTask)
+        self.replay_wait_ocr(task)
+        for number, search, catch in (("102", True, False), ("44", False, True), ("103", False, False),
+                                     ("49", False, False), ("175", False, False)):
+            self.set_frame(number)
+            self.assertEqual(task._ensure_search_ui(recover=False), search, number)
+            self.assertEqual(task._ensure_catch_ui(), catch, number)
+        for area, box in task.AREA_BOXES.items():
+            self.assert_ocr(task, "103", area, box)
+        for number, selected in (("144a", "低级盘子"), ("144b", "高级盘子"),
+                                 ("144c", "中级盘子"), ("145", "中级盘子")):
+            self.set_frame(number)
+            self.assertEqual([mode for mode, pos in task.SETTINGS_PLATE_POS.items()
+                              if task._is_circle_checked(pos)], [selected], number)
+        task.click_relative = Mock()
+        self.assertFalse(task._select_default_plate("低级盘子"))
+        task.click_relative.assert_called_once()
+
+    def test_bondling_navigation_checks_resource_at_its_own_page(self):
+        from src.tasks.verify.battle import VerifyBondlingPage
+
+        task = self.task(VerifyBondlingPage)
+        self.replay_wait_ocr(task)
+        self.set_frame("102")
+        task.in_home_and_back = task.Back_Home = task.back_home_checked = task.snapshot = Mock()
+        task.Bondling_page = Mock(return_value=True)
+        task.click_relative = lambda *_, **__: self.set_frame("103")
+        task.click_rect_random = lambda *_, **__: self.set_frame("102")
+        self.assertTrue(task.verify())
+        self.assertEqual(task._stone_count(), 12)
+
+    def test_hero_entry_leads_to_its_own_challenge_page(self):
+        from src.tasks.HeroTask import HeroTask
+
+        task = self.task(HeroTask)
+        self.replay_wait_ocr(task)
+        task.into_explore = Mock()
+        task.wait_click_feature = Mock(return_value=True)
+        task.battle = Mock(return_value=True)
+        for hero, entry, detail in (("藤原道长", "10", "11"), ("源赖光", "62", "63")):
+            with self.subTest(hero=hero):
+                task.config["Hero"] = hero
+                self.set_frame(entry)
+                self.assertTrue(task.hero_page())
+                self.assertEqual(task.israikou, hero == "源赖光")
+
+                def enter_detail(match, box, **_):
+                    hit = task.ocr(match=match, box=box)
+                    if hit:
+                        self.set_frame(detail)
+                    return hit
+
+                task.wait_click_ocr = enter_detail
+                self.assertTrue(task.battle_page())
+
+    def test_already_completed_hunt_and_area_boss_limit(self):
+        from src.tasks.HuntTask import HuntTask
+        from src.tasks.AreaBossTask import AreaBossTask
+
+        hunt = self.task(HuntTask)
+        self.replay_wait_ocr(hunt)
+        hunt.sleep = Mock()
+        hunt.click_rect_random = Mock(side_effect=AssertionError("次数用尽时不应开战"))
+        self.set_frame("78")
+        self.assertTrue(hunt.battle())
+        boss = self.task(AreaBossTask)
+        self.replay_wait_ocr(boss)
+        for frame, expected in (("71", True), ("01", False)):
+            self.set_frame(frame)
+            self.assertEqual(boss._boss_daily_cap_toast(), expected)
+
+    def test_duel_equipment_prompt_and_two_result_screens(self):
+        from src.tasks.DuelTask import DuelTask
+
+        task = self.task(DuelTask)
+        self.replay_wait_ocr(task)
+        self.set_frame("115")
+        selected = []
+
+        def read_button(match, box, **_):
+            selected.extend(hit.name for hit in task.ocr(match=match, box=box))
+            return selected
+
+        task.wait_click_ocr = read_button
+        task._dismiss_passive_popup()
+        self.assertEqual(selected, ["忽略"])
+        task.sleep = task._bump = Mock()
+        task.click_rect_random = Mock()
+
+        def replay_results(condition, **_):
+            for frame in ("119a", "119b", "33"):
+                self.set_frame(frame)
+                if condition():
+                    return True
+            return False
+
+        task.wait_until = replay_results
+        self.assertEqual(task._duel_find_finish(60), 1)
+        self.assertEqual(task.click_rect_random.call_count, 2)
+
+    def test_login_button_and_announcement(self):
+        from src.tasks.AutoLoginTask import AutoLoginTask
+
+        task = self.task(AutoLoginTask)
+        self.assert_ocr(task, "92", "进入游戏", (0.41, 0.78, 0.58, 0.88))
+        self.assert_ocr(task, "93", "游戏公告", (0, 0, 0.24, 0.81))

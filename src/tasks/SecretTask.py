@@ -2,43 +2,36 @@ import re
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
+
+
 class SecretTask(BaseBattleTask):
-    COUNT_DRIVEN = False   # 非次数驱动：逐个「未通关」章节打完为止，移除无效的「挑战时限」选项
-    # 34e 实测竞速阵容锁 Secret_Lock (0.878,0.954,0.893,0.992)，x2 留余量兼顾 Soul_Lock
+    COUNT_DRIVEN = False
     _LOCK_BOX = (0.86, 0.93, 0.91, 1.0)
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
+    _LAYER_STATUS_BOX = (0.32, 0.16, 0.44, 0.89)
+    _LAYER_STATUS_RE = re.compile(r'未通关|^\d{1,2}[:：]\d{2}$')
     README = """## 任务说明
-周常秘闻副本竞速：进秘闻页 → 滑回列表顶部 → 点第一个副本 → 「进入」竞速 → 循环扫「未通关」
-逐个打完（最多 10 层），全部通关后退出回主页。定位是给小号/不打竞速的玩家稳定通关，
-组一套稳定阵容即可。
-## 要点
-- 预设换队两段式：御魂在任务开始由式神录按队伍名（可配「分组名」定位分组）套用；配了队伍时首场先解锁——锁定
-  等于自动准备直进、准备页不出现就没机会换式神——首场在准备页「预设」面板选同名队伍
-  换出战式神（点出战无提示直接关闭，只换式神不换御魂）再点准备开战，第二场起重新上锁
-  走自动准备直进。
-- 第二场起重新上锁（否则会停在准备界面等人工开战）。
-- 结算是秘闻专用链路（Battle_Finish/Battle_Success 合并识别）。"""
+进入本周竞速副本，挑战层表中标记「未通关」的楼层，最多打十场。当前页只显示通关用时，或体力不足时，返回庭院。
+## 阵容
+- 使用当前阵容时，从首场起自动准备。
+- 开启预设换队并填写队伍名后，先在式神录应用御魂，再在首场准备页换上该队式神。第二场起锁定阵容。找不到指定队伍时结束任务。"""
 
     FLOW_CHART = [
-        ("start", "启动：周常-秘闻竞速"),
-        ("step", "回主页 →（开启预设御魂：式神录按队伍名应用御魂后回主页；失败 → 结束任务）"),
-        ("step", "进探索 → 底栏「秘闻」→ 确认「秘闻|副本」页"),
-        ("step", "点顶部 → 下滑回到列表顶部 → 点第一个副本 → 「进入」竞速"),
-        ("loop", "逐层挑战（count ≤ 10）", [
-            ("dec", "扫到「未通关」?", [
+        ("start", "返回庭院"),
+        ("step", "使用预设时，在式神录应用指定队伍的御魂"),
+        ("step", "进入探索，打开「秘闻」，选择列表首个副本进入竞速"),
+        ("loop", "逐层挑战，最多十场", [
+            ("dec", "当前页有未通关楼层？", [
                 ("否", [
-                    ("step", "挑战完成，退出循环"),
+                    ("step", "看到通关用时后结束", "无法识别层表时停止任务"),
                 ]),
                 ("是", [
-                    ("step", "首场配了队伍：先解锁 → 点进入战斗 → 准备页预设面板换式神 → 点准备", "面板失败 → 结束任务"),
-                    ("step", "第二场起重新上锁（自动准备直进）"),
-                    ("step", "首场检测自动，后续 click_green"),
-                    ("step", "秘闻专用结算识别", "失败/超时 → return False"),
+                    ("step", "选择该层挑战，首场按预设设置准备阵容"),
+                    ("step", "第二场起锁定阵容并自动准备"),
+                    ("step", "胜利后继续查找下一层", "战败、超时或体力不足时结束"),
                 ]),
             ]),
         ]),
-        ("step", "点左上退出 → Back_Home"),
-        ("end", "结束"),
+        ("end", "返回庭院"),
     ]
 
     def __init__(self, *args, **kwargs):
@@ -119,12 +112,12 @@ class SecretTask(BaseBattleTask):
             self.log_info('找不到秘闻')
             return False
     def secret_battle(self):
-        # 34e 实测章节名「捌·烛灭/玖·游荡/拾·永夜」左缘至 x=0.1615，x1 放宽至 0.12 避免裁切首字
-        if self.wait_ocr(match=re.compile("未通关|未解锁|壹|贰|叁|肆|伍|陆|柒|捌|玖|拾"),
-                               box=self.box_of_screen(0.12, 0.16, 0.45, 0.90),
-                               time_out=3,
-                               raise_if_not_found=False):
-            self.log_info("进入秘闻战斗")
+        # 副本列表和普通详情也显示章节名，竞速层表的状态栏显示未通关或完成用时。
+        if not self.wait_ocr(match=self._LAYER_STATUS_RE, box=self.box_of_screen(*self._LAYER_STATUS_BOX),
+                             time_out=6, raise_if_not_found=False):
+            self.log_warning("未识别到秘闻竞速层表")
+            self.Back_Home()
+            return False
         team_name = self._preset_swap_team()
         self.count = 1
         if team_name:
@@ -140,14 +133,17 @@ class SecretTask(BaseBattleTask):
                 # 借这里统一收口），按完成计（已通关层数保留）
                 self._stamina_quit("秘闻竞速")
                 break
-            # 34e 实测右列状态栏 x=0.333~0.431，顶部卡片耗时起始 y=0.196，y1 放宽至 0.16
             if self.wait_click_ocr(match=re.compile("未通关"),
-                                                     box=self.box_of_screen(0.32, 0.16, 0.44, 0.89),
-                                                     time_out=6,
-                                                     raise_if_not_found=False):
-                self.log_info("有未通关")
+                                   box=self.box_of_screen(*self._LAYER_STATUS_BOX),
+                                   time_out=6, raise_if_not_found=False):
+                self.log_info("已选择未通关楼层")
             else:
-                self.log_info("挑战完成")
+                statuses = self.ocr(match=self._LAYER_STATUS_RE, box=self.box_of_screen(*self._LAYER_STATUS_BOX))
+                if not statuses or any('未通关' in status.name for status in statuses):
+                    self.log_warning("无法确认当前页的竞速楼层已通关")
+                    self.Back_Home()
+                    return False
+                self.log_info("当前页的竞速楼层已通关")
                 break
             if self.count == 2:
                 # 仅第二场补锁一次：首场已在准备页换好式神，锁=自动准备直进
@@ -175,7 +171,7 @@ class SecretTask(BaseBattleTask):
                         self.click_rect_random(self.PREP_BACK_RECT, after_sleep=1)
                         return self._layer_table_fail_exit()
                     if self.ocr(match=re.compile('未通关'),
-                                box=self.box_of_screen(0.32, 0.16, 0.44, 0.89)):
+                                box=self.box_of_screen(*self._LAYER_STATUS_BOX)):
                         self.log_warning("准备页点「准备」未进战斗，结束秘闻竞速")
                         return self._layer_table_fail_exit()
                     # 层表页也不在：多半是已开战的加载转场，按已进战交结算识别接管

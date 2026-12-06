@@ -291,7 +291,7 @@ class ExploreRaidLoopTask(ExplorationTask, RealmRaidTask):
         tickets = self._tickets_ocr_now()
         if tickets is None:
             return False
-        threshold = int(self.config["Tickets"] or 27)
+        threshold = int(self._num_config("Tickets", 27))
         self.log_info(f"圈边界读票：突破券 {tickets}/30，门槛 {threshold}")
         if tickets >= threshold:
             self._explore_stop_reason = 'full'

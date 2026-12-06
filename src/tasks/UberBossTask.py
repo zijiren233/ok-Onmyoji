@@ -7,23 +7,17 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 class UberBossTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 按活动票数驱动，隐藏基类中的「挑战时限」配置项
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
     README = """## 任务说明
-超鬼王活动爬塔：按配置的一~六星票数与等级上限自动选星挑战——消耗模式优先
-三星→二星→一星；体力 ≥90 切恢复模式专打四星回体力（≤50 或四星票尽退出）。
-目前只支持一只四星鬼王的普通战斗、一套阵容打所有 Boss。
-## 要点
-- 「鬼王票数」填 6 个数字（一星到六星各自的持有票数），缺失位按 0 处理。
-- 体力消耗模型：3星≈5 / 2星≈7 / 1星≈9；体力上限 90 的取舍由 select_boss 决定。
-- 鬼王召唤：点「全部|队列」→ 选对应星级鬼王 → 立即召唤 → 挑战；战斗成功后重新识别体力。
-## NEEDS LIVE（超鬼王页面无任何实测素材）
-页验「祸主|降临」、体力数字读数、召唤横幅与二次确认、「召唤|鬼王」「全部|队列」「挑战」
-各框均为同族推断；"""
+按一星到六星的顺序填写持有票数，并设置挑战星级上限。任务使用当前阵容，只挑战一至四星。
+
+优先挑战三星、二星、一星。体力读数达到 90 或低星无可选目标时，有四星票且星级上限允许就转打四星。读数降至 50 或四星票用完时重新选择。
+
+超鬼王活动页面仍待实机验证。找不到活动入口或读不到体力时，任务会停止。"""
     FLOW_CHART = [
         ("start", "启动：活动-战斗-超鬼王"),
         ("step", "回主页 → 解析配置", "等级上限；鬼王票数 6 项（缺失按 0）"),
-        ("step", "进超鬼王页面 → 读当前体力 ap"),
-        ("loop", "选怪挑战循环（select_boss 没有可打对象即停）", [
+        ("step", "进入超鬼王页面，读取当前体力"),
+        ("loop", "按票数与体力选择鬼王", [
             ("dec", "体力 ≥ 90?", [
                 ("是", [
                     ("note", "进入恢复模式：专打四星回体力；体力 ≤50 / 四星票尽 / 等级 <4 → 退出恢复"),
@@ -49,7 +43,7 @@ class UberBossTask(BaseBattleTask):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "活动-战斗-超鬼王"
-        self.description = "超鬼王活动爬塔，当前支持单只四星鬼王普通战斗与单套阵容挑战所有 Boss"
+        self.description = "按持有票数和体力选择一至四星鬼王，使用当前阵容挑战。"
         self.default_config.update({
             "Ap Tickets": [0, 0, 0, 0, 0, 0],
             "Level": 4,
@@ -87,9 +81,7 @@ class UberBossTask(BaseBattleTask):
             tickets += [0] * (6 - len(tickets))
             # 五/六星暂不支持自动挑战（见 Level 描述），票数只取前四档
             self.one, self.two, self.three, self.four = tickets[:4]
-            # 读数连败熔断计数跨 run 重置（实例被调度器复用，残留会让后续每轮
-            # 首迭代就瞬间失败且永无清零机会）
-            self._ap_read_fails = 0
+            self.battle_mode = "consume"
             self._warn_preset_panel_pending("超鬼王")
 
             if not self.page():
@@ -110,13 +102,14 @@ class UberBossTask(BaseBattleTask):
         else:
             return False
 
-        if text := self.wait_ocr(threshold=0.8,box=self.box_of_screen(0.84, 0.01, 0.97, 0.1),
-                                 time_out=6):
-            self.ap = self._first_int(text[0].name, 0)
-            self.log_info(f"当前体力值为：{self.ap}")
-            return True
-        else:
+        text = self.wait_ocr(threshold=0.8, box=self.box_of_screen(0.84, 0.01, 0.97, 0.1),
+                             time_out=6, raise_if_not_found=False)
+        ap = self._first_int(text[0].name) if text else None
+        if ap is None:
             return False
+        self.ap = ap
+        self.log_info(f"当前体力值为：{ap}")
+        return True
 
     def page(self):
         self.click_rect_random((0.35, 0.35, 0.38, 0.4))
@@ -126,15 +119,7 @@ class UberBossTask(BaseBattleTask):
                          raise_if_not_found=False):
             self.sleep(2)
             self.click_rect_random((0.69, 0.06, 0.8, 0.38))
-        if self.wait_ocr(match=re.compile("祸主|降临"),
-                         time_out=3,
-                         box=self.box_of_screen(0.08, 0.01, 0.25, 0.12),
-                         raise_if_not_found=False):
-            self.log_info("进入超鬼王页面")
-        else:
-            return False
-        self.get_ap()
-        return True
+        return self.get_ap()
 
     def select_boss(self):
         # 进入恢复模式
@@ -288,16 +273,12 @@ class UberBossTask(BaseBattleTask):
 
         # 7. 重新识别体力
         self.sleep(random.uniform(3.5, 5.5))
-        if self.get_ap():
-            self._ap_read_fails = 0
-            self.log_info("体力识别成功")
-        else:
-            # 沿用旧值决策会误选星级；连续失败 3 次由 battle 循环熔断收工
-            self._ap_read_fails = getattr(self, '_ap_read_fails', 0) + 1
-            self.log_warning(f"体力识别失败（连续 {self._ap_read_fails}/3）："
-                             f"沿用上一轮读数决策下一轮")
-            self.snapshot('超鬼王-体力识别失败')
-        return True
+        for _ in range(3):
+            if self.get_ap():
+                return True
+        self.log_warning("战斗已完成，连续三次未读到体力，结束挑战", notify=True)
+        self.snapshot('超鬼王-体力识别失败')
+        return False
 
     def battle(self):
         # 退出条件：select_boss 返回 None（票数耗尽或无满足条件的星级）或单场战斗失败
@@ -306,10 +287,6 @@ class UberBossTask(BaseBattleTask):
                 # 召唤后体力不足弹窗已被门禁关闭；一~三星需体力、体力耗尽即收工
                 # （恢复模式打四星不耗体力不会置标记，不受影响）
                 return self._stamina_quit("超鬼王")
-            if getattr(self, '_ap_read_fails', 0) >= 3:
-                # 体力读不出来还在选星=盲打，收工交调度重试
-                self.log_warning("体力连续 3 次识别失败，结束超鬼王", notify=True, screenshot=True)
-                return False
             star = self.select_boss()
 
             if star is None:

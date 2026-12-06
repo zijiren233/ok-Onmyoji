@@ -589,7 +589,7 @@ class AttemptsToastVetoTest(unittest.TestCase):
 
 @_requires_ok
 class AttemptsWordingLockTest(unittest.TestCase):
-    """挑战次数口径（实测定版）：超出上限=游戏不允许进入+脚本自动检测停止。"""
+    """设置说明应区分任务目标和游戏剩余挑战次数。"""
 
     def test_daily_cap_wording(self):
         for cls in (GoldYoukaiTask, ExperienceYoukaiTask, SekijiTask, NianBeastTask):
@@ -598,9 +598,8 @@ class AttemptsWordingLockTest(unittest.TestCase):
                 stub = type('StubExecutor', (), {'scene': None})()
                 t = cls(stub, None)
             desc = t.config_description['AttackNumber']
-            self.assertIn('超出上限游戏不允许进入', desc, cls.__name__)
-            self.assertIn('脚本会自动检测并停止', desc, cls.__name__)
-            self.assertNotIn('超出无收益', desc, cls.__name__)
+            for term in ('不限场数', '恢复', '次数用完时停止'):
+                self.assertIn(term, desc, cls.__name__)
 
 
 if __name__ == '__main__':

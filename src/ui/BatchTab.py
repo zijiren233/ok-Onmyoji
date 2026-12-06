@@ -20,7 +20,7 @@ from ok import Config
 from ok.gui.widget.CustomTab import CustomTab
 from src import batch_model as bm
 from src.globals import ALL_TASK_NAMES
-from src.ui.common import (parse_profile_combo as _parse_profile, parse_task_combo,
+from src.ui.common import (parse_task_combo,
                            populate_profile_combo, preserve_missing_task,
                            prompt_name as _prompt_name)
 
@@ -73,7 +73,7 @@ class _ItemEditor(MessageBoxBase):
     def result_item(self):
         # 占位还原：「（已删除）」档案保留原引用（运行前校验会拦截）、
         # 「（已移除）」任务还原原名（依赖校验按缺失任务拦截）
-        profile = _parse_profile(self._profile_combo.currentText())
+        profile = self._profile_combo.currentData() or ""
         return {"task": parse_task_combo(self._task_combo.currentText()),
                 "profile": profile,
                 "interval": self._interval_spin.value()}

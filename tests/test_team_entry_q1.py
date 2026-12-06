@@ -262,6 +262,47 @@ class SoulZonesIdentityTest(unittest.TestCase):
         self.assertFalse(t._wait_matched_room_start())
         self.assertTrue(any('等房主开打超时' in s for s in t.snapshots))
 
+    def test_disbanded_room_rematches_without_counting_a_battle(self):
+        for landing in ('庭院', '组队'):
+            with self.subTest(landing=landing):
+                t = _make_task(SoulZonesTask, UserStatus='自动匹配', AttackNumber=1)
+                t.add_text(0.12, 0.057, '协战队伍')
+
+                def leave_room():
+                    t.remove_text('协战队伍')
+                    if landing == '庭院':
+                        t.features.append((0.5, 0.4, 'Home_Town'))
+                    else:
+                        t.add_text(0.12, 0.057, '组队')
+                        t.add_text(0.84, 0.87, '创建队伍')
+                    return True
+
+                from unittest.mock import Mock
+                t._wait_matched_room_start = leave_room
+                t._wait_battle_result = Mock()
+                t.auto_match = Mock(return_value=False)
+                self.assertFalse(t._matched_member_loop())
+                t.auto_match.assert_called_once()
+                t._wait_battle_result.assert_not_called()
+                self.assertEqual(t.change_auto_calls, 0)
+                self.assertEqual(t.count, 1)
+                self.assertEqual(t.back_home_calls, int(landing == '组队'))
+
+    def test_treasure_probe_order_and_frequency(self):
+        for count, both, order, result in [
+                (1, False, ['finish', 'treasure'], None),
+                (2, False, ['treasure', 'finish'], None),
+                (1, True, ['finish'], 'finish'),
+                (2, True, ['treasure'], 'treasure')]:
+            with self.subTest(count=count, both=both):
+                t = _make_task(SoulZonesTask)
+                t.count = count
+                calls = []
+                t.find_one = lambda *a, **kw: calls.append('finish') or both
+                t.ocr = lambda **kw: calls.append('treasure') or both
+                self.assertEqual(t.Treasure(), result)
+                self.assertEqual(calls, order)
+
 
 @_requires_ok
 class AwakeIdentityTest(unittest.TestCase):
@@ -389,9 +430,10 @@ class YoukaiIdentityTest(unittest.TestCase):
         seq = []
         t.open_hub = lambda: seq.append('open_hub') or True
         t.select_target = lambda item, sub=None: seq.append(('select', item)) or True
+        t._open_create_dialog = lambda: seq.append('create') or True
         t._hub_create_dialog = lambda: seq.append('dialog') or True
         self.assertTrue(t._hub_room())
-        self.assertEqual(seq, ['open_hub', ('select', '经验妖怪'), 'dialog'])
+        self.assertEqual(seq, ['open_hub', ('select', '经验妖怪'), 'create', 'dialog'])
         self.assertEqual(t.back_home_calls, 0)   # 首轮已在主页，不回主页
 
     def test_hub_room_second_round_backs_home_first(self):
@@ -408,6 +450,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         t.Back_Home = back
         t.open_hub = lambda: seq.append('open_hub') or True
         t.select_target = lambda item, sub=None: True
+        t._open_create_dialog = lambda: True
         t._hub_create_dialog = lambda: seq.append('dialog') or True
         self.assertTrue(t._hub_room())
         self.assertEqual(seq[0], 'back_home')    # 回主页在建队之前
@@ -476,7 +519,7 @@ class YoukaiIdentityTest(unittest.TestCase):
         self.assertTrue(t._matched_battle_loop())
         self.assertEqual(seq, ['room', 'settle'])
         self.assertGreaterEqual(t.change_auto_calls, 1)
-        self.assertIn((0.93, 0.85, 0.98, 0.94), t.rect_clicks)  # 准备鼓点击
+        self.assertIn(t.READY_RECT, t.rect_clicks)
         self.assertEqual(t.back_home_calls, 1)
 
     def test_matched_battle_loop_fail_paths(self):

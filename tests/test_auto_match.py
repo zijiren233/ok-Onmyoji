@@ -43,7 +43,7 @@ def _hub_state_with(item):
         texts += [(0.392, 0.87, '刷新'), (0.541, 0.869, '自动匹配'),
                   (0.685, 0.869, '创建队伍'), (0.869, 0.868, '自动轮换')]
         title = (0.351, 0.216, '石距')
-    elif item == '年兽':     # 187 三钮位（创建队伍置灰，仍可见）
+    elif item == '年兽':     # 年兽页底部显示三个按钮
         texts += [(0.395, 0.869, '刷新'), (0.617, 0.869, '自动匹配'),
                   (0.837, 0.869, '创建队伍')]
         title = (0.352, 0.215, '年兽')
@@ -178,7 +178,7 @@ class AutoMatchTest(unittest.TestCase):
         self.assertEqual([c for c in task.clicks if c == ('ocr', '自动匹配')], [])
 
     def test_year_beast_uses_same_chain(self):
-        """187 年兽三钮位：同一链路可匹配（创建队伍置灰不影响匹配钮）。"""
+        """从年兽页点击自动匹配，等待系统送入协战房间。"""
 
         def hook(task, kind, key):
             if kind == 'ocr' and key == '自动匹配':

@@ -5,60 +5,38 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 _TITLE_RE = re.compile('阴界之门')
 _READY_RE = re.compile('准备')
-# 模式结算页（实机 19:27 定版）：手动退出与 70 层自然结束落同一页——
-# 「胜利 / 共击退了58轮妖怪 / 奖励将通过邮件发送 / 点击屏幕继续」
+# 提前退出和打满轮数共用结算页。
 _SETTLE_RE = re.compile('共击退了|奖励将通过邮件')
 
 
 class GateTask(BaseBattleTask):
-    """寮内阴界之门：周五~周日 17:00-23:00 开放（神社排期卡），每日一次。
-
-    流程：庭院 → 阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态落位兼容）→ 寮活动地图
-    点右下「阴界之门 攻打中」横幅 → 主界面（可选队伍预设出战）→ 挑战 → 轮数确认弹窗
-    （确定=从寮进度轮开打 / 取消=从第 1 轮，配置「从寮进度开始」默认确定）→
-    协战队伍房间 → 点右下挑战 → 标准准备页 → 准备连战。配目标轮数：打满该轮即点
-    左上退出图标+确认弹窗结算收工；未配目标打满 70 层自然结束——两路共同落
-    「胜利 共击退了N轮妖怪」模式结算页，点屏幕继续回主界面收工。
-    """
+    """从阴阳寮进入阴界之门，按设置选择起始轮和结束轮。"""
 
     TEAM_SESSION = True  # 协战房间多人玩法，休息/摸鱼/抖动一律不做
 
     README = """## 任务说明
-寮内阴界之门：周五~周日 17:00-23:00 开放，每日一次。进阴阳寮 → 寮首页入口横幅或
-神社排期卡 → 寮活动地图 → 阴界之门主界面 → 挑战 → 协战队伍房间 → 准备连战。
-## 要点
-- **预设换队**：开启后在主界面「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍），
-  换队失败即结束任务；该场景没有阵容锁定功能，预设出战后进挑战手动点准备。
-- **轮数确认弹窗**：点挑战后游戏会问「是否要从 N 轮战斗开始进行挑战？」——
-  「从寮进度开始」开=点确定（从寮进度轮开打），关=点取消（从第 1 轮开始打）。
-- **目标轮数**：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），
-  打完该轮（含）即点左上角退出图标，确认弹窗（「退出后根据当前消灭数立即结算奖励」）
-  点确定；0=不限制。开打前开始轮数读不到时，从弹窗文案兜底解析，
-  再读不到则放弃本次限制照常打满。
-- 连战轮数由寮进度决定（消灭轮数上限 70）：打满 70 层游戏自动结束，提前退出与打满
-  落同一「胜利 共击退了N轮妖怪」结算页，点屏幕继续回主界面即收工；准备鼓出现即点。"""
+阴界之门每周五至周日 17:00–23:00 开放，每天可挑战一次。
+## 挑战设置
+- 开启「预设换队」并填写队伍名后，在主界面应用该队伍和御魂。找不到指定队伍时停止。
+- 开启「从寮进度开始」会从页面显示的开始轮数挑战，关闭后从第 1 轮开始。
+- 「目标轮数」指最后要打完的轮次。例如从第 36 轮开始，目标填 36，只需打完一轮。设为 0 会持续挑战至游戏结算，上限为 70 轮。
+- 若主界面和确认弹窗都读不到开始轮数，任务会继续挑战至游戏结算。"""
 
     FLOW_CHART = [
-        ("start", "启动：日常-寮内-阴界之门"),
-        ("step", "回主页 → 进阴阳寮 → 寮首页入口横幅 / 神社排期卡（两态兼容）"),
-        ("step", "寮活动地图点右下「阴界之门 攻打中」横幅"),
-        ("dec", "按钮位已变为「今日已挑战」?", [
-            ("是", [("step", "今日已完成，直接收尾")]),
+        ("start", "阴界之门"),
+        ("step", "进入阴阳寮，在寮首页或神社排期中选择「阴界之门」"),
+        ("step", "在活动地图点「阴界之门 攻打中」"),
+        ("dec", "今天已挑战？", [
+            ("是", [("step", "结束本次任务")]),
             ("否", [
-                ("dec", "开启「预设换队」?", [
-                    ("是", [("step", "主界面「队伍预设」面板按「队伍名」选队出战", "失败直接结束任务")]),
-                    ("否", []),
+                ("step", "已指定预设队伍时，先切换队伍和御魂"),
+                ("step", "点「挑战」，按设置选择从寮进度或第 1 轮开始"),
+                ("step", "在协战房间点「挑战」"),
+                ("loop", "连战", [
+                    ("step", "点准备鼓开战，等待本轮结算"),
+                    ("step", "打完目标轮数后退出并确认结算"),
                 ]),
-                ("step", "点「挑战」→ 轮数确认弹窗按配置选 确定/取消"),
-                ("step", "协战队伍房间 → 点右下挑战 → 标准准备页"),
-                ("loop", "准备连战循环（时限 60 分钟，可配目标轮数提前收工）", [
-                    ("step", "准备鼓出现即点 → Find_finish 等每轮结算"),
-                    ("dec", "达到目标轮数（打完该轮（含））?", [
-                        ("是", [("step", "等下一轮准备页落定 → 点左上退出图标 → 确认弹窗点确定 → 结算页点屏幕继续 → 回主界面收工")]),
-                        ("否", [("step", "继续下一轮；打满 70 层自动结束 → 结算页点屏幕继续收工")]),
-                    ]),
-                    ("step", "主界面标题回归 → 收工"),
-                ]),
+                ("step", "在结算页点屏幕继续"),
             ]),
         ]),
         ("step", "回主页"),
@@ -113,8 +91,7 @@ class GateTask(BaseBattleTask):
             "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
             "Start From Progress": "轮数确认弹窗的选择：开=点「确定」（从寮进度轮开打，如 36 轮）；"
                                    "关=点「取消」（从第 1 轮开始打）",
-            "Target Round": "目标轮数：按绝对轮数计（主界面「开始轮数」+本次打完轮数；取消开打则从 1 起算），"
-                            "打完该轮（含）后收工；0=不限制，打满整场为止",
+            "Target Round": "打完指定轮次后结束挑战。设为 0 会持续挑战至游戏结算。",
         })
         # 阴界之门单轮连战耗时较长，战斗超时默认提到 900 秒（基类默认 180 秒不够用）
         self.default_config["BattleTime"] = 900
@@ -189,9 +166,7 @@ class GateTask(BaseBattleTask):
                 self.log_info("今日阴界之门已挑战，无需再打")
                 return True
             self.info_set("步骤", "主界面准备")
-            # 目标轮数按绝对轮数计：开始轮数（主界面药丸，弹窗文案兜底）+ 本次打完的轮数。
-            # 「从寮进度开始」关=点取消，必从第 1 轮起算（无弹窗时寮进度本身就是第 1 轮），
-            # 不读药丸也不按药丸预检——否则寮进度读数 ≥ 目标会误判「无需开打」整天空过
+            # 确认弹窗的「取消」会改为从第 1 轮开始，此时忽略寮进度。
             target = int(self.config.get("Target Round") or 0)
             start_from_progress = bool(self.config.get("Start From Progress"))
             if not target:
@@ -200,8 +175,8 @@ class GateTask(BaseBattleTask):
                 start_round = self._read_start_round()
                 if start_round is None:
                     self.log_warning("开了目标轮数但没读到「开始轮数」，稍后从轮数弹窗兜底解析", screenshot=True)
-                elif start_round >= target:
-                    self.log_info(f"开始轮数 {start_round} 已到目标轮数 {target}，无需开打")
+                elif start_round > target:
+                    self.log_info(f"开始轮数 {start_round} 已超过目标轮数 {target}，无需开打")
                     return True
             else:
                 start_round = 1
@@ -275,9 +250,8 @@ class GateTask(BaseBattleTask):
                     self.log_warning("连战轮战斗超时")
                 else:
                     cleared += 1
-                    if target and start_round is not None and start_round + cleared >= target:
-                        self.log_info(f"已打完 {start_round + cleared} 轮，到达目标轮数 {target}，"
-                                      "点左上退出结算收工")
+                    if target and start_round is not None and start_round + cleared - 1 >= target:
+                        self.log_info(f"已打完目标轮次 {target}，退出并结算奖励")
                         return self._leave_and_settle()
                 continue
             if self.wait_ocr(match=_TITLE_RE, box=self.box_of_screen(*self.MAIN_TITLE_BOX),
@@ -290,8 +264,8 @@ class GateTask(BaseBattleTask):
                              raise_if_not_found=False, time_out=4):
                 self.log_info(f"模式结算页出现（打满自动结束，共打完 {cleared} 轮），收工")
                 return self._settle_click_through()
-            self.log_warning("准备鼓与主界面都没等到，结束本次连战", screenshot=True)
-            return rounds > 0
+            self.log_warning("未识别到准备页、结算页或阴界之门主界面，连战中断", screenshot=True)
+            return False
         self.log_warning("连战超时未结束", screenshot=True)
         return False
 
@@ -323,11 +297,8 @@ class GateTask(BaseBattleTask):
 
     def _read_start_round(self):
         """读主界面「开始轮数 N」药丸上的数字；读不到返回 None（弹窗文案兜底）。"""
-        hits = self.ocr(match=re.compile(r'^\d+$'), box=self.box_of_screen(*self.ROUND_PILL_BOX))
-        if hits:
-            return int(hits[0].name)
         for b in self.ocr(box=self.box_of_screen(*self.ROUND_PILL_BOX)):
-            m = re.search(r'\d+', b.name)
+            m = re.fullmatch(r'(?:开始轮数\s*)?(\d+)', b.name.strip())
             if m:
-                return int(m.group())
+                return int(m.group(1))
         return None

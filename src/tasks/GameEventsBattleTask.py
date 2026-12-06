@@ -34,7 +34,7 @@ class GameEventsBattleTask(BaseBattleTask):
         ("end", "返回庭院"),
     ]
 
-    # 圆形蒙版避开蓝鸟入口的动画边缘。已测正样本最低 0.611，负样本最高 0.36。
+    # 蒙版排除蓝鸟周围的动画背景。阈值需同时覆盖不同帧的蓝鸟，并排除活动首页。
     ENTRY_ICON_BOX = (0.30, 0.20, 0.80, 0.55)
     ENTRY_ICON_THRESHOLD = 0.55
     EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)

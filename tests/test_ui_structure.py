@@ -4,12 +4,84 @@ import sys
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from tests._support import requires_ok as _requires_ok
+
+
+@_requires_ok
+class DiagnosisOcrTest(unittest.TestCase):
+    def test_diagnosis_recognizes_its_own_frame_without_game_actions(self):
+        from concurrent.futures import Future
+        from ok import BaseTask
+        from src.ui.diagnosis_patch import _run_ocr_direct
+
+        game_task = Mock()
+        frame = object()
+        capture = Mock()
+        executor = Mock(paused=False, exclusive_owner=None)
+        executor.get_all_tasks.return_value = [game_task]
+        app = SimpleNamespace(executor=executor, device_manager=SimpleNamespace(capture_method=capture))
+        for image in (frame, None):
+            with self.subTest(available=image is not None):
+                capture.get_frame.return_value = image
+                done = Future()
+                page = Mock()
+                page.ocr_done.emit.side_effect = lambda job, _: done.set_result(job.future.result())
+                with patch('ok.og', app), patch.object(BaseTask, 'ocr', return_value=['标题']) as ocr:
+                    _run_ocr_direct(page)
+                    result = done.result(timeout=5)
+                if image is None:
+                    self.assertIn("无法获取当前窗口截图", result.error)
+                    ocr.assert_not_called()
+                else:
+                    self.assertEqual(result.raw, ['标题'])
+                    ocr.assert_called_once_with(game_task, frame=frame, log=True, screenshot=True)
+                game_task.ocr.assert_not_called()
+
+
+@_requires_ok
+class ScheduleWidgetTest(unittest.TestCase):
+    def test_profile_names_survive_placeholder_labels(self):
+        from qfluentwidgets import ComboBox
+        from src.ui.common import populate_profile_combo
+
+        _flow_layout()
+        combo = ComboBox()
+        self.addCleanup(combo.close)
+        names = ["不使用档案（当前配置）", "日常（已删除）", "日常（上午）"]
+        with patch('src.ui.common.list_profile_names', return_value=names):
+            for carry in [*names, '旧档案', '']:
+                with self.subTest(carry=carry):
+                    populate_profile_combo(combo, '任务', carry)
+                    self.assertEqual(combo.currentData(), carry)
+                    if carry in names:
+                        self.assertGreater(combo.currentIndex(), 0)
+                        self.assertEqual(combo.currentText(), carry)
+
+    def test_weekday_headers_and_minutely_counts(self):
+        from qfluentwidgets import CaptionLabel
+        from src.ui.schedule_timeline import TimelineViewMixin
+
+        _flow_layout()
+        monday = datetime(2026, 12, 7).date()
+        rows = [dict(id='work', task='检查', enabled=True, cron='* * * * 1')]
+        view = TimelineViewMixin()
+        week = view._build_week_columns(rows, monday)
+        self.addCleanup(week.close)
+        labels = [label.text() for label in week.findChildren(CaptionLabel)]
+        for i, day in enumerate("一二三四五六日"):
+            self.assertIn(f"周{day} 12.{7 + i}", labels)
+        self.assertTrue(any('×1440' in text for text in labels))
+        self.assertNotIn("本周没有排中的计划", labels)
+
+        canvas = view._build_day_axis(rows, monday)
+        self.addCleanup(canvas.close)
+        self.assertTrue(any("当天 1440 次" in label.text() for label in canvas.findChildren(CaptionLabel)))
+
 
 @_requires_ok
 class UiImportSmokeTest(unittest.TestCase):

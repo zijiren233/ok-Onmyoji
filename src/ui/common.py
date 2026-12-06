@@ -1,20 +1,4 @@
-"""ScheduleTab / BatchTab 共享的小工具：配置档案下拉、名称弹窗、默认名清洗。
-
-两面板曾各自粘贴同一套「配置档案下拉 + 已删除占位项」逻辑，并复制了同一个
-切任务错带旧档案的缺陷（旧档案被占位成「{旧档案}（已删除）」且默认选中，
-保存即把 A 任务的档案绑到 B 任务上）——此处收口为单一实现。
-
-- populate_profile_combo(combo, task_name, carry="")：填充「不使用档案+档案列表」；
-  carry 仅在语义成立时传入（编辑原任务=回填原档案；切换任务=置空），引用已删除时
-  保留「{名}（已删除）」占位并保持选中，绝不静默洗白成「当前配置」；
-- parse_profile_combo(text)：下拉文本还原为档案引用（占位→原引用，运行前校验拦截）；
-- preserve_missing_task(combo, task) / parse_task_combo(text)：编辑行引用了已移除任务时
-  以「{任务}（已移除）」占位保留，绝不静默落到第一项（改其他字段保存会静默篡改任务）；
-- sanitize_profile_default(name)：默认档案名清洗（任务名可含「、」等非法字符）；
-- prompt_name(parent, title, default, validator)：名称输入弹窗，取消/空白返回 None；
-  validator(文本) 返回 None 表示合法、否则返回原因——点「确定」时不合法不关框，原因
-  直接显示在输入框下面。
-"""
+"""计划任务和批次编辑器共用的任务选择、档案选择和命名控件。"""
 import re
 
 from PySide6.QtGui import QColor
@@ -90,30 +74,19 @@ def sanitize_profile_default(name, fallback="我的档案"):
 
 
 def populate_profile_combo(combo, task_name, carry=""):
-    """填充「不使用档案 + 档案列表」下拉；carry=需回填的档案引用（可为空）。
-
-    引用已删除时保留「{名}（已删除）」占位并保持选中——绝不静默洗白成「当前配置」，
-    parse_profile_combo 会还原原引用，由运行前校验/依赖校验拦截。"""
+    """把实际档案名保存在 userData 中。已删除档案保留引用，并在显示名上注明。"""
     combo.blockSignals(True)
     combo.clear()
-    combo.addItem("不使用档案（当前配置）")
+    combo.addItem("不使用档案（当前配置）", userData="")
     names = list_profile_names(task_name)
-    combo.addItems(names)
+    for name in names:
+        combo.addItem(name, userData=name)
     if carry and carry not in names:
-        combo.addItem(f"{carry}{DELETED_SUFFIX}")
+        combo.addItem(f"{carry}{DELETED_SUFFIX}", userData=carry)
         combo.setCurrentIndex(combo.count() - 1)
     elif carry in names:
-        combo.setCurrentText(carry)
+        combo.setCurrentIndex(names.index(carry) + 1)
     combo.blockSignals(False)
-
-
-def parse_profile_combo(text):
-    """下拉当前文本 → 档案引用：「不使用档案」开头 → ""；已删除占位 → 原引用。"""
-    if text.startswith("不使用档案"):
-        return ""
-    if text.endswith(DELETED_SUFFIX):
-        return text[: -len(DELETED_SUFFIX)]
-    return text
 
 
 def preserve_missing_task(combo, task):

@@ -11,15 +11,14 @@ class AutoLoginTask(TriggerTask, BaseOmjTask):
 已在场景中时只置位登录态。每次应用启动强制关闭（不记住上次勾选），需手动开启。
 ## 要点
 - 登录成功后重试计数归零，避免实例跨轮复用残留；
-- 已登录分支会清除手动任务失败标志（onetime_failed）：与「自动恢复」同时启用时
-  可能吞掉待恢复的失败状态（已知现状，留意开启组合）。"""
+- 手动任务失败标志由「自动恢复」消费，登录检测只更新登录状态。"""
     FLOW_CHART = [
         ("start", "触发：自动登录（每 5 秒）"),
         ("dec", "已登录?", [
             ("是", [("step", "跳过登录检查")]),
             ("否", [
                 ("dec", "已在游戏场景?", [
-                    ("是", [("step", "置位登录态，清除手动任务失败标志")]),
+                    ("是", [("step", "置位登录态")]),
                     ("否", [
                         ("loop", "至多 10 轮尝试进入", [
                             ("step", "走登录页链路（log_page）", "成功 → 计数归零并结束本轮"),
@@ -55,8 +54,6 @@ class AutoLoginTask(TriggerTask, BaseOmjTask):
             self.log_debug("当前已登录，跳过登录检查")
         elif self.base_scene():
             self.logged_in = True
-            # 现状：会清除全局手动任务失败标志，若同时启用 AutoRecover 可能吞掉待恢复的失败状态
-            self.onetime_failed = False
         else:
             while self.count < 10 and self.logged_in is False:
                 self.count += 1

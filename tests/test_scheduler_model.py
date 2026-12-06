@@ -120,6 +120,24 @@ class ExpandTest(unittest.TestCase):
         week = [monday + timedelta(days=i) for i in range(7)]
         self.assertEqual([r["id"] for r in sm.daily_rows(rows, week)], ["a", "d"])
 
+    def test_daily_rows_matches_expansion_across_month_boundary(self):
+        from src import scheduler_model as sm
+        rows = self._rows() + [
+            {"task": "高频", "enabled": True, "cron": "* * * * *"},
+            {"task": "日与星期并集", "enabled": True, "cron": "0 1 1,2 * 1-5"},
+            {"task": "十二月", "enabled": True, "cron": "0 1 * 12 *"},
+            {"task": "无效计划", "enabled": True, "cron": "999 1 * * *"},
+            {"task": "", "enabled": True, "cron": "0 1 * * *"},
+            None,
+        ]
+        start = datetime(2026, 12, 28).date()
+        week = [start + timedelta(days=i) for i in range(7)]
+        for days in (week, week[:5], week[4:6], week[5:]):
+            with self.subTest(days=days):
+                expected = [row for row in rows if all(sm.expand_day([row], day) for day in days)]
+                self.assertEqual(sm.daily_rows(rows, days), expected)
+        self.assertEqual(sm.daily_rows(rows, []), [])
+
 
 @_requires_ok
 class StoreTest(unittest.TestCase):
@@ -251,6 +269,14 @@ class StoreTest(unittest.TestCase):
                 nxt = sm.parse_time(row.get("next_run", ""))
                 self.assertIsNotNone(nxt)
                 self.assertGreater(nxt, datetime.now() - timedelta(seconds=5))
+
+    def test_plan_switch_leaves_impossible_cron_unscheduled(self):
+        from src import scheduler_model as sm
+        plan = sm.add_plan("测试方案", [{"task": "日常-签到", "enabled": True,
+                                       "cron": "0 8 31 2 *", "next_run": "2020.1.1 08:00"}])
+        sm.set_active_plan(plan["id"])
+        self.assertEqual(sm.active_plan()["id"], plan["id"])
+        self.assertEqual(sm.plan_rows()[0]["next_run"], "")
 
     def test_normalize_repairs_duplicate_and_missing_row_ids(self):
         """重复/缺失的行 id 会被归一修复（否则面板 _rebuild↔_refresh 互调死循环）。"""

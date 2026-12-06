@@ -1,4 +1,5 @@
 from src.tasks.BaseYoukaiTask import BaseYoukaiTask
+from src.tasks.youkai_guide import attempts_description, guide
 
 
 class ExperienceYoukaiTask(BaseYoukaiTask):
@@ -12,86 +13,19 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
     # 选中标题 y 0.214 与御魂/觉醒同位）；身份分流/两列弹窗/匹配路骨架见 BaseYoukaiTask
     HUB_ITEM = "经验妖怪"
 
-    # GUI「流程」页签展示的任务说明与流程图
-    README = """## 任务说明
-经验妖怪（妖气探索组队副本）：支持队长建队邀请好友、自动匹配路人、队员跟随、单人四种模式；
-使用独立结算画面 Youkai_Success，结算超时会及时退出。
-## 要点
-- 队长/单人/自动匹配建队一律走组队大厅：庭院底栏「组队」→
-  左列选「经验妖怪」→ 创建队伍（163 两列弹窗，不公开默认已勾，蓝勾像素复核）。
-- 队长循环内先完成「创建队伍→邀请→确认好友到位」再开战；邀请失败/部分好友
-  未到位**记缺席照常开战**，下一轮重新建队再邀；第二轮起战斗后
-  回到妖气探索页，先回主页再进大厅重建。
-- 身份=自动匹配：大厅选「经验妖怪」→ 点「自动匹配」，加入别人的队伍——成功后你是
-  **队员**，等房主开打（房间约 5 分钟自动开始）或跟随战斗，**不再邀请好友、不等好友
-  到位**，好友配置在匹配身份下被忽略；匹配房间通常一场即散，第二轮起自动回主页
-  重新匹配，房主不开打也会退房重配，直到次数/时限兜底。
-- 单人=大厅建队后直接开战，不邀请。
-- 入场幂等：建队/匹配选中目标后复核大厅
-  左列倒计时角标（次数用完后项格左上角「N时M分」小签），角标可见=
-  今日已打完，按完成收工不空建队/匹配（次数储存上限 2 次，每日 0:00 和 12:00
-  各恢复 1 次）；队员跟随邀请不做此检查。
-- 加成在任务开头于**庭院**开启（加成面板主页化）；队员模式沿用基类流程
-  （庭院开加成 → 进探索 → 等队长邀请）。"""
-    FLOW_CHART = [
-        ("start", "启动：日常-战斗-经验妖怪"),
-        ("dec", "身份（队长/自动匹配/队员/单人）?", [
-            ("队长", [
-                ("title", "队长流程"),
-                ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-                    ("step", "庭院开加成 → 底栏「组队」→ 大厅左列选「经验妖怪」→ 复核倒计时角标（可见=已打完收工）→ 创建队伍（163 两列弹窗）",
-                     "第二轮起战斗后回妖气探索页：先回主页再进大厅重建"),
-                    ("step", "邀请好友（第一/第二个队友名字）→ 逐个确认到位（OCR 30s）"),
-                    ("step", "点开战 → 切自动", "未到位记缺席照常开战；预设御魂已在任务开始时于式神录应用（如开启）"),
-                    ("step", "等 Youkai_Success（独立结算画面）", "点击上方确认区，未生效则补点一次"),
-                    ("dec", "结算超时?", [
-                        ("是", [
-                            ("step", "结算等待超时 → return False"),
-                        ]),
-                        ("否", [
-                            ("step", "count+1 下一场"),
-                        ]),
-                    ]),
-                ]),
-            ]),
-            ("自动匹配", [
-                ("title", "自动匹配流程"),
-                ("step", "庭院开加成 → 底栏「组队」→ 大厅选「经验妖怪」→ 点「自动匹配」→ 等匹配进房",
-                 "以队员身份等房主开打，跳过邀请；打完散房 → 回主页重新匹配（次数/时限兜底）"),
-                ("step", "等 Youkai_Success → 结算点击（上方确认区，未生效则补点一次）"),
-                ("step", "收队 Back_Home 退出别人房间"),
-            ]),
-            ("单人", [
-                ("title", "单人流程"),
-                ("step", "庭院开加成 → 底栏「组队」→ 大厅选「经验妖怪」→ 创建队伍（不邀请）"),
-                ("step", "点开战 → 切自动", "预设御魂已在任务开始时于式神录应用（如开启）"),
-                ("step", "等 Youkai_Success → 结算点击（上方确认区，未生效则补点一次）"),
-                ("step", "循环到次数/时限；失败/超时 → return False"),
-            ]),
-            ("队员", [
-                ("title", "队员流程"),
-                ("step", "庭院开加成 → 进探索 → 等队长邀请"),
-                ("step", "Member_battle：跟随进战，等 Youkai_Success×N", "失败/超时 → return False"),
-            ]),
-        ]),
-        ("end", "收尾：关加成（try/finally 保证任一路径都关）"),
-    ]
+    README, FLOW_CHART = guide(HUB_ITEM)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-战斗-经验妖怪"
-        # 官方介绍口径：挑战次数储存上限 2 次，每日 0:00 和 12:00 各恢复 1 次；
-        # 战斗限时 150 秒（含准备时间）、失败不扣次数——默认打满 2 次
         self.default_config["AttackNumber"] = 2
-        self.config_description["AttackNumber"] = ("挑战次数：经验妖怪副本次数储存上限 2 次，每日 0:00 和 "
-                                                   "12:00 各恢复 1 次（官方介绍口径），默认打满 2 次；"
-                                                   "0 或留空表示不限（超出上限游戏不允许进入，脚本会自动检测并停止）")
+        self.config_description["AttackNumber"] = attempts_description()
 
     def _wait_and_click_settle(
         self,
         settle_rect: tuple[float, float, float, float] | None = None,
     ) -> bool:
-        """等待独立结算画面 Youkai_Success，点击指定确认区域，未生效则补点一次。"""
+        """点击胜利画面的空白处。如果随后出现经验奖励，再点一次。"""
         target_rect = settle_rect or self.LEADER_SETTLE_RECT
         success_box = self.box_of_screen(*self.SUCCESS_BOX)
         if not self.wait_feature(
@@ -113,6 +47,6 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
             time_out=2,
             post_action=lambda: self.sleep(0.3),
         ):
-            self.log_info("首次结算点击未生效，补点一次")
+            self.log_info("继续关闭结算画面")
             self.click_rect_random(target_rect)
         return True

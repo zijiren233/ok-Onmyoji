@@ -42,6 +42,11 @@ def item_interval(value):
         return 0
 
 
+def valid_batch_name(name):
+    """批次名保存在 JSON 字段里，可使用标点。"""
+    return isinstance(name, str) and 1 <= len(name.strip()) <= 40
+
+
 def default_batch(name="默认批次"):
     return {"id": f"b{uuid.uuid4().hex[:10]}", "name": name, "items": []}
 

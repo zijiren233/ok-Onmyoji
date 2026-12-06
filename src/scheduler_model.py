@@ -13,8 +13,8 @@ cron 口径（标准 5 段：分 时 日 月 周）：
 "rows": [...]}, ...], "active_id"}``。方案=一整套计划行；同一时刻只有一套
 「生效方案」（active_id），引擎只执行生效方案的行，切换方案时启用行的
 next_run 一律从当前时间重算（不补跑陈旧排期）。
-引擎与面板跨进程共写：所有改动都「重新读盘 → 修改 → 写回」，读侧按
-(mtime_ns, size) 缓存，写侧写后立即失效缓存。
+引擎与面板在同一进程中使用同一把锁，修改时重读文件并原子替换。
+读取缓存按文件 ID、修改时间和大小判断是否有效。
 """
 
 import os
@@ -180,8 +180,8 @@ def cron_describe(expr):
 # ==================== 时间显示 ====================
 
 def fmt_time(dt):
-    """格式化为 "YYYY.M.D H:MM"（与既有日志/界面口径一致）。"""
-    return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}"
+    """格式化为 YYYY.M.D H:MM，未排期时返回空字符串。"""
+    return f"{dt.year}.{dt.month}.{dt.day} {dt.hour}:{dt.minute:02d}" if dt is not None else ""
 
 
 def parse_time(s):
@@ -376,22 +376,25 @@ def mutate_rows(mutator, config_folder=None):
     return mutate_schedule(_apply, config_folder)
 
 
-def update_row_in_plan(plan_id, row_id, patch):
-    """按 (方案 id, 行 id) 精确更新一行——引擎执行期间用户切方案也不写错/写丢。"""
+def update_row_in_plan(plan_id, row_id, patch, *, expected=None):
+    """按方案和行 ID 更新。提供快照时，要求该方案仍生效且行内容一致。"""
+    updated = False
 
     def _apply(data):
+        nonlocal updated
+        if expected is not None and data["active_id"] != plan_id:
+            return
         plan = next((p for p in data["plans"] if p.get("id") == plan_id), None)
         if plan is None:
-            return False
+            return
         for row in plan["rows"]:
-            if isinstance(row, dict) and row.get("id") == row_id:
-                for k, v in patch.items():
-                    if k in default_row():
-                        row[k] = v
-                return True
-        return False
+            if row.get("id") == row_id and (expected is None or row == expected):
+                row.update({key: patch[key] for key in default_row() if key in patch})
+                updated = True
+                return
 
     mutate_schedule(_apply)
+    return updated
 
 
 # ==================== 方案操作 ====================
@@ -575,13 +578,15 @@ def expand_day(rows, day, max_per_row=200):
 
 
 def daily_rows(rows, week_dates):
-    """「每天固定」行：在给出的全部日期里每天都有触发的启用行（按行声明序返回）。"""
-    if not week_dates:
+    """按声明顺序返回在所给日期每天都有触发的启用行。"""
+    days = tuple(week_dates or ())
+    if not days:
         return []
-    per_day = [expand_day(rows, day) for day in week_dates]
-    if not per_day or any(not day_fires for day_fires in per_day):
-        return []
-    common_ids = {r.get("id") for _dt, r in per_day[0]}
-    for day_fires in per_day[1:]:
-        common_ids &= {r.get("id") for _dt, r in day_fires}
-    return [r for r in rows if isinstance(r, dict) and r.get("id") in common_ids]
+    daily = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("enabled") or not row.get("task"):
+            continue
+        fields = parse_cron(row.get("cron", ""))
+        if fields and all(_day_matches(fields, day) for day in days):
+            daily.append(row)
+    return daily

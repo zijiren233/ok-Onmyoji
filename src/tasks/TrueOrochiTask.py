@@ -4,131 +4,73 @@ from src.tasks.BaseTeamDungeonTask import BaseTeamDungeonTask
 
 
 class TrueOrochiTask(BaseTeamDungeonTask):
-    """真·八岐大蛇（俗称真蛇，周常）：队长/队员/单人骨架复用 BaseTeamDungeonTask。
+    """真八岐大蛇的副本入口、协战房间和首场准备流程。"""
 
-    与御魂/觉醒流程的差异通过类属性与钩子覆写表达：
-    - 入口在探索大地图左上「真八岐大蛇」图标，详情页点「挑战」经确认弹窗、创建队伍
-      弹窗（不公开→创建）进协战房间，房间/邀请 UI 与魂土同版式（复用公共链）；
-    - 真蛇不锁阵容（上游口径：锁阵容会跳过「准备」页导致流程错位）；
-    - 开战链：房间「挑战」→ 准备页「准备」→「自动准备」→ 检测自动（十层连战一次结算）；
-    - 换御魂统一走式神录预设（A 类）：真蛇详情页没有页面级「队伍预设」面板，
-      队长/队员/单人三种身份同口径，失败即结束任务；
-    - 每周一场，默认挑战次数 1；十层连战耗时长，单场超时默认放宽到 30 分钟。
-    """
-
-    # 非次数驱动：不出现「挑战时限」选项；「挑战次数」保留（默认 1，失败后可在
-    # 同一房间内重试，重试场依赖首场点过的「自动准备」续场——NEEDS LIVE）
-    COUNT_DRIVEN = False
-
-    # 运行小结标题
+    COUNT_DRIVEN = False  # 只按挑战场数结束，不提供任务总时限。
     SUMMARY_TITLE = "真蛇小结"
 
-    # ── 真蛇页面几何（上游移植模板 + 现有组队实测素材锚定；NEEDS LIVE 项见 README） ──
-    ENTRY_ICON_BOX = (0.01, 0.13, 0.11, 0.34)     # 探索大地图左上「真八岐大蛇」入口图标搜索框（上游同框）
-    ENTRY_OCR_BOX = (0.00, 0.13, 0.14, 0.36)      # 入口 OCR 兜底窄框（真八岐|八岐|大蛇，命中才点）
-    DETAIL_ATTACK_BOX = (0.74, 0.64, 0.85, 0.86)  # 真蛇详情页右下「挑战」模板搜索框（兼详情页落点确认）
-    # 进入确认弹窗「确定」按钮行窄框（全游戏确认弹窗同版式，按钮行 y 0.55-0.66 承重窄框勿扩）
+    ENTRY_ICON_BOX = (0.01, 0.13, 0.11, 0.34)
+    ENTRY_OCR_BOX = (0.00, 0.13, 0.14, 0.36)
+    DETAIL_ATTACK_BOX = (0.74, 0.64, 0.85, 0.86)
     ENTER_CONFIRM_BOX = (0.53, 0.55, 0.66, 0.66)
-    CREATE_DIALOG_BOX = (0.61, 0.67, 0.78, 0.74)  # 创建队伍弹窗「不公开（仅邀请）」选项
-    CREATE_CLICK = (0.68, 0.80)                   # 创建队伍弹窗「创建」按钮
-    # 房间「挑战」/准备页/技能条四框已单源到 BaseTeamDungeonTask（本类原为移植起点）
+    CREATE_DIALOG_BOX = (0.61, 0.67, 0.78, 0.74)
+    CREATE_CLICK = (0.68, 0.80)
 
-    TEAM_WAIT_TIMEOUT = 60   # 等队友到位 60s（README 口径；SoulZones 同值可证覆写是有意为之）
-    MEMBER_READY_WAIT = 300   # 队员等队长点「挑战」后准备页/战斗界面出现的等待上限（与邀请等待同量级）
-    LEADER_READY_WAIT = 10    # 队长/单人点完房间「挑战」后准备页出现的等待
+    TEAM_WAIT_TIMEOUT = 60    # 每个好友位置的等待秒数
+    MEMBER_READY_WAIT = 300   # 队员等队长开战
+    LEADER_READY_WAIT = 10    # 队长或单人点击房间挑战后等准备页
 
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-真·八岐大蛇（俗称真蛇，周常）：队长组队带好友、队员跟随、单人三种模式；十层连战一次结算，
-默认打一场即收工。失败可手动重跑，或调高挑战次数在同一房间内重试（重试场依赖首场点过的
-「自动准备」续场，NEEDS LIVE）。
-## 要点
-- 入口：探索大地图左上「真八岐大蛇」图标（上游移植模板），模板未命中用入口旁窄框 OCR
-  兜底（真八岐|八岐|大蛇，命中才点，宁可报失败不误点）；NEEDS LIVE：入口图标随版本改版。
-- 详情页「挑战」→ 确认弹窗「确定」（弹窗不一定出现）→ 创建队伍弹窗「不公开（仅邀请）」
-  →「创建」进协战房间（弹窗几何复用魂土实测）；NEEDS LIVE：真蛇确认弹窗版式。
- - 队长模式等全员到位 60 秒，等不齐记缺席照常开战（十层连战空位开局游戏侧容忍）；邀请确认框沿用组队公共链，
-  NEEDS LIVE：真蛇房间队友头像/邀请确认框是否与魂土完全一致。
-- 真蛇不锁阵容（锁阵容会跳过「准备」页）：开战链 = 房间「挑战」→ 准备页「准备」→
-  「自动准备」→ 检测自动；若游戏侧阵容已锁直接开战则按战斗界面识别接管。
-  NEEDS LIVE：「准备/自动准备」按钮实测位置与「自动准备」续场语义。
-- 绿标 7 个单位位（6 式神 + 阴阳师）：「绿标」从左到右填写 1-7，7 为阴阳师，0 为不绿标；
-  号位坐标为上游移植起点，NEEDS LIVE 实机校准。
-- 结算等待用公共 Find_finish（胜利横幅/结算画面/通关时间 OCR/失败横幅四分支）；
-  NEEDS LIVE：真蛇结算版式（御魂结算页/出蛇确认框等）若公共识别不覆盖会按超时收场，
-  实测后需扩展公共结算识别（已交主会话）。
-- 预设换御魂：三种身份统一在任务开始时于式神录按「队伍名」应用御魂配置
-  （真蛇没有页面级「队伍预设」面板），应用失败即结束任务（未填队伍名=不套御魂直接打）。
-- 十层连战耗时长：单场超时默认 1800 秒，可按队伍强度在「单场超时」里调整。"""
+    README = """## 真八岐大蛇
+一场包含十层挑战。默认完成 1 场，单场最多等待 30 分钟。战斗失败或结算超时会结束任务。
+## 组队方式
+- 队长从探索地图进入副本，创建仅限邀请的房间并邀请好友。队友未到时最多等 60 秒，再尝试开战。
+- 队员在探索地图等待邀请，最多等 5 分钟。入房后由队长开战。
+- 单人从副本详情页创建房间，直接挑战。三种身份都可在式神录应用预设御魂，队伍名留空时沿用当前御魂。
+## 使用提示
+真蛇专属入口、建房确认、准备与最终结算仍缺少完整实战验证。首次使用时请留意这些页面，以及绿标是否落在所选单位。"""
     FLOW_CHART = [
-        ("start", "启动：周常-战斗-真八岐大蛇"),
-        ("step", "回主页"),
-        ("dec", "身份（队长/队员/单人）?", [
+        ("start", "返回庭院"),
+        ("dec", "组队身份", [
             ("队长", [
-                ("title", "队长流程"),
-                ("step", "开启预设时：式神录按「队伍名」套御魂（三种身份同口径）",
-                 "应用失败 → return False（未填队伍名=不套御魂直接打）"),
-                ("step", "进探索 → 开加成 → 左上「真八岐大蛇」入口（模板+窄框OCR兜底）→ 详情页「挑战」"),
-                ("step", "确认弹窗「确定」→ 创建队伍弹窗「不公开（仅邀请）」→「创建」"),
-                ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）", "任一位失败 → return False"),
-                ("loop", "战斗循环（挑战次数）", [
-                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → 照常开战"),
-                    ("step", "房间「挑战」→ 等准备页点「准备」→「自动准备」",
-                     "游戏侧已锁阵容直进时按战斗界面识别接管；战斗未开启 → 本轮按失败处理"),
-                    ("step", "首场检测自动（含绿标 1-7），后续场靠「自动准备」续场+补绿标"),
-                    ("step", "Find_finish 等结算", "失败/超时 → return False；真蛇结算版式 NEEDS LIVE"),
-                    ("step", "首场后：默认队伍确认弹窗"),
-                ]),
-                ("step", "Back → 确认 → Home_Button → in_home_and_back"),
-            ]),
-            ("单人", [
-                ("title", "单人流程"),
-                ("step", "进探索 → 真蛇入口 → 详情页「挑战」→ 确认 → 创建队伍弹窗（同队长建房）"),
-                ("loop", "战斗循环（挑战次数）", [
-                    ("step", "房间「挑战」→ 首场「准备/自动准备/检测自动」，后续场自动续场"),
-                    ("step", "Find_finish 等结算", "失败/超时 → return False"),
-                ]),
-                ("step", "Back → 确认 → Home_Button → in_home_and_back"),
+                ("step", "按设置应用御魂和加成，从探索地图进入真蛇"),
+                ("step", "点「挑战」建房，选择「不公开」，邀请好友"),
+                ("step", "等待队友入房，点击房间「挑战」"),
             ]),
             ("队员", [
-                ("title", "队员流程"),
-                ("step", "进探索 → 开加成 → 等队长邀请（Invitation_Confirm，300s）", "超时 → return False"),
-                ("step", "等队长开战：准备页出现后点「准备/自动准备」→ 检测自动",
-                 "等不到（300s）→ 本轮按失败处理；游戏侧直进开战按战斗界面识别接管"),
-                ("step", "Find_finish 等结算", "失败 → Back_Home → return False"),
-                ("step", "循环结束 → Back_Home"),
+                ("step", "按设置应用御魂和加成，进入探索地图"),
+                ("step", "接受邀请，等待队长开战"),
+            ]),
+            ("单人", [
+                ("step", "按设置开启加成，从探索地图进入真蛇"),
+                ("step", "指定预设时返回庭院应用御魂，再进入副本"),
+                ("step", "创建仅限邀请的房间，点击房间「挑战」"),
             ]),
         ]),
-        ("end", "结束"),
+        ("step", "首场处理「准备」和「自动准备」，确认自动战斗"),
+        ("loop", "按设置的场数挑战", [
+            ("step", "等待最终结算，成功后记录场次"),
+        ]),
+        ("end", "完成目标场次后返回庭院"),
     ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "周常-战斗-真八岐大蛇"
-        self.description = ("真·八岐大蛇（真蛇）周常挑战：队长组队带好友、队员跟随、单人三种模式；"
-                            "十层连战一次结算，打完一场即收工")
-        # 真蛇为十层连战长战斗，基类默认 180 秒必超时，任务默认改 30 分钟；
-        # 默认值不可顶死继承上限：上限放宽到 3600（超长战斗可调大）
+        self.description = "以队长、队员或单人身份挑战真八岐大蛇，默认完成一场。"
         self.default_config["BattleTime"] = 1800
         self.config_type["BattleTime"] = {"min": 60, "max": 3600}
-        # 真蛇换御魂走式神录预设：「分组名」保留与各 A 类任务一致——_apply_preset_souls
-        # 统一消费该键与队伍名配套定位分组（留空=不切分组当前组直接找），
-        # 「无分组过滤」旧说有误
         self.config_description.update({
-            "BattleTime": "单场（十层连战）的超时时间：真蛇整场耗时较长，默认 1800 秒；"
-                          "队伍强度高可调低，超时会按战斗超时结束任务",
-            "Green Enable": "是否绿标（战斗内标记集火/支援目标的绿色序号）：真蛇从左到右填写 1-7，"
-                            "7 为阴阳师，0 为不绿标；号位坐标以上游移植为起点，以实机校准为准",
-            "Preset Enable": "预设换御魂：任务开始时按「队伍名」在式神录应用对应御魂配置"
-                             "（只套御魂不换出战式神）；真蛇没有页面级「队伍预设」面板，"
-                             "队长/队员/单人三种身份同口径，应用失败即结束任务",
-            "Team Name": "要应用的队伍预设名称（游戏内式神录「预设」列表里的名字）；留空不套御魂，按当前配置战斗",
+            "UserStatus": "队长建房邀请好友，队员等待邀请，单人建房后直接挑战。",
+            "AttackNumber": "要完成的场数，默认 1 场。填 0 或留空表示不限场数。战斗失败或超时会结束任务。",
+            "BattleTime": "等待一场十层挑战结算的最长时间，默认 1800 秒。",
+            "Green Enable": "填 1 至 6 标记对应式神，填 7 标记阴阳师，填 0 关闭绿标。",
+            "Preset Enable": "开战前在式神录应用预设御魂。应用失败时结束任务。",
+            "Team Name": "式神录中的预设队伍名称。留空时沿用当前御魂。",
         })
         self.config_type.update({
             "Green Enable": {"min": 0, "max": 7},
         })
-        # 战斗内 7 个单位位（6 式神 + 阴阳师）：上游坐标仅作起点，NEEDS LIVE 校准；
-        # green 固定点表仅作量测记录/矩形中心参考保留，点击一律走下方 green_rects
+        # 真蛇有六个式神位置，第七个位置对应阴阳师。
         self.green = {
             1: (0.19, 0.62),
             2: (0.26, 0.77),
@@ -138,8 +80,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             6: (0.75, 0.54),
             7: (0.48, 0.84),   # 7 = 阴阳师
         }
-        # 绿标矩形随机口径（x 半宽 ±0.02、y 半高 ±0.04，DuelTask 先例 x ±0.01 放宽一倍；
-        # 上游坐标 NEEDS LIVE 校准）
+        # 点击区域沿用上游位置，尚缺真蛇战斗全屏截图校准。
         self.green_rects = {
             1: (0.17, 0.58, 0.21, 0.66),
             2: (0.24, 0.73, 0.28, 0.81),
@@ -149,17 +90,13 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             6: (0.73, 0.50, 0.77, 0.58),
             7: (0.46, 0.80, 0.50, 0.88),   # 7 = 阴阳师
         }
-        # 本轮战斗链路是否已开启（点中房间「挑战」或准备页「准备」或识别到战斗界面）：
-        # 未开启时按失败快速收场，不空等单场超时
+        # 房间挑战、准备操作或可见战斗界面均可触发结算等待。
         self._round_entered = False
 
     # ---------- 副本导航 ----------
 
     def dungeon_page(self):
-        """进入真蛇页面：探索大地图 → 左上「真八岐大蛇」入口 → 详情页落点确认
-        （右下「挑战」模板可见才算到位）。入口模板未命中时用入口旁窄框 OCR 兜底
-        （真八岐|八岐|大蛇，命中才点），宁可报失败不误点。"""
-        # buff 主页化：进探索前此刻仍在主页（庭院），加成在此开启，探索路径不碰加成
+        """从庭院开启加成，在探索地图进入真蛇，以详情页的「挑战」确认到达。"""
         self._open_buff_logged()
         self.into_explore()
         self.info_set("步骤", "进入探索页面")
@@ -177,7 +114,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         else:
             self.log_info("已点击真蛇入口")
 
-        # 详情页确认：右下「挑战」按钮模板可见才算到位，未确认前不盲点弹窗按钮
+        # 确认进入详情页后才能继续建房。
         if not self.wait_feature('Trueorochi_Attack_Ocr', threshold=0.7,
                                  box=self.box_of_screen(*self.DETAIL_ATTACK_BOX),
                                  raise_if_not_found=False, time_out=6):
@@ -188,9 +125,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         return True
 
     def leader_page(self):
-        """从真蛇详情页创建不公开协战队伍：点「挑战」→ 确认弹窗「确定」（不一定出现，
-        全游戏确认弹窗同版式按钮行窄框）→ 创建队伍弹窗「不公开（仅邀请）」→「创建」
-        （弹窗几何复用魂土实测）。任一必需步失败返回 False。"""
+        """在详情页点「挑战」，处理可能出现的确认弹窗后创建仅限邀请的房间。"""
         if not self.wait_click_feature('Trueorochi_Attack_Ocr', threshold=0.7,
                                        box=self.box_of_screen(*self.DETAIL_ATTACK_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -212,20 +147,14 @@ class TrueOrochiTask(BaseTeamDungeonTask):
     # ---------- 开战链（挑战 → 准备 → 自动准备） ----------
 
     def _lock_team(self, lock: bool = True):
-        """真蛇不锁阵容：沿用上游口径，锁阵容会跳过「准备」页导致挑战/准备流程错位。
-        基类队长/队员/单人各循环里的锁定调用在此统一置空（若游戏侧自带锁定则由
-        _true_orochi_ready_up 的战斗界面识别接管）。"""
-        # 有意置空：真蛇开战链 = 房间「挑战」→ 准备页「准备」→「自动准备」（NEEDS LIVE 复核）
+        """保留游戏内的阵容锁设置，首场同时识别准备页和直接开战。"""
 
     def _true_orochi_ready_up(self, wait):
-        """等待准备页出现并点「准备」→「自动准备」，返回是否进入战斗链路。
-        实现委托基类共享准备链（与 matched_room 同源）：两路信号任一成立即可
-        （准备页「准备」可点 / 战斗界面已亮）；「自动准备」可选——十层连战自动
-        续场靠它，识别失败只记日志不失败（NEEDS LIVE）。"""
+        """处理首场准备页，或确认游戏已直接进入战斗。"""
         return self._battle_ready_up(wait, self.READY_BOX, self.AUTO_READY_BOX)
 
     def _click_room_challenge(self):
-        """协战房间点右下「挑战」；点中即视为本轮战斗链路开启。"""
+        """点击房间内的「挑战」，允许本轮等待结算。"""
         if self.wait_click_feature('Challenge_Featrue', threshold=0.7,
                                    box=self.box_of_screen(*self.ROOM_CHALLENGE_BOX),
                                    raise_if_not_found=False, time_out=6, after_sleep=1):
@@ -236,18 +165,14 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         return False
 
     def _prepare_and_start_battle(self):
-        """队长模式：协战房间全员到位后点右下「挑战」进入准备阶段。
-        真蛇不扫准备页 OCR、不重新上锁，「准备/自动准备」在首场检测钩子里统一处理；
-        每轮入口重置战斗链路标记（挑战点不中时本轮快速失败，不空等单场超时）。"""
+        """队长每场从房间发起挑战。"""
         self._round_entered = False
         if not self._click_room_challenge():
             return
         self.log_info("进入battle")
 
     def _first_round_switch(self):
-        """首场战斗准备：准备页点「准备」→「自动准备」→ 检测自动战斗（含绿标）。
-        队员身份的准备页要等队长点「挑战」后才出现，等待窗口放宽到 MEMBER_READY_WAIT；
-        点「准备」只补置战斗链路标记，不清除（挑战已点中但被锁阵容直进的场次不能误杀）。"""
+        """队员首场等待队长开战。准备完成后确认自动战斗。"""
         self.log_info("进入检测1")
         wait = self.MEMBER_READY_WAIT if self.config["UserStatus"] == "队员" else self.LEADER_READY_WAIT
         if self._true_orochi_ready_up(wait):
@@ -258,7 +183,7 @@ class TrueOrochiTask(BaseTeamDungeonTask):
             self.change_auto()
 
     def _wait_battle_result(self):
-        """等待单场战斗结算；战斗链路未开启（挑战/准备都没点到）时不空等单场超时。"""
+        """本轮已点击挑战、已准备或已进战时才等待结算。"""
         if not self._round_entered:
             self.log_warning("真蛇战斗未开启（未点到挑战/准备），本轮按失败处理")
             return False
@@ -267,13 +192,11 @@ class TrueOrochiTask(BaseTeamDungeonTask):
     # ---------- 单人模式 ----------
 
     def _apply_alone_page_preset(self):
-        """真蛇详情页没有页面级「队伍预设」面板：单人模式与队长/队员同口径（A 类），
-        回主页在式神录按「队伍名」应用御魂，失败即结束任务；应用后重新导航回真蛇页面。
-        未开启预设直接放行，完全走原流程。"""
+        """单人从详情页返回式神录应用指定御魂，再进副本建房。"""
         if not self.config.get("Preset Enable"):
             return True
         if not self._preset_team_name():
-            # 空名=明确不换队：原地放行，不做式神录往返导航（导航失败不该打死空名用户）
+            # 无预设名时可以直接在当前详情页建房。
             self.log_info("开启了预设换队但未填队伍名，跳过御魂应用，按当前配置战斗")
             return True
         self.in_home_and_back()
@@ -282,13 +205,11 @@ class TrueOrochiTask(BaseTeamDungeonTask):
         return self.dungeon_page()
 
     def _enter_solo_battle(self):
-        """真蛇单人进场钩子：首场先进真蛇房间（详情页「挑战」→ 确认 → 创建队伍弹窗），
-        随后点房间「挑战」；每轮重置战斗链路标记供快速失败。其余链路（首场检测自动/
-        后续绿标/结算/首场弹窗）复用基类单人骨架，后续场靠「自动准备」续场。"""
+        """单人首场建房，每场在房间点击「挑战」。"""
         if self.count == 1 and not self.leader_page():
             return False
         self._round_entered = False
         return self._click_room_challenge()
 
     def _alone_first_settle(self):
-        """真蛇单人没有队友，首场结算后没有队长邀请弹窗，无需处理。"""
+        """单人结算跳过队友邀请。"""

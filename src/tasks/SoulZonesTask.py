@@ -5,93 +5,33 @@ from src.tasks.mixins.team_hub import TeamHubNavigator
 
 
 class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
-    """御魂八岐大蛇（俗称魂土）：组队/单人/队员骨架复用 BaseTeamDungeonTask。
-
-    与觉醒流程的差异通过类属性与钩子覆写表达：锁区域、队友等待 60s、
-    建房走「创建队伍」、开战直接点击、首场结算多一步「发现宝藏」弹窗、
-    队长结束走 Back_Home、单人结算走 Treasure 双识别。
-    队长组队一律走组队大厅（组队入口配置删除，能走大厅的全部走大厅）：
-    庭院底栏「组队」进大厅左列选御魂+层建队（实证交互机制）。
-    「自动匹配」身份=大厅选御魂+层后点「智能匹配」（按钮文案），加入别人的队伍、
-    以队员身份等房主开打（匹配成功后不再是队长，邀请/等好友 AND 语义整体不适用）。
-    庭院加成能力来自 BuffBattleTask 混入的 HomeBuffMixin（不再逐任务显式声明，
-    显式声明会与其 MRO 冲突），buff 在任务开头于庭院开（单人场景路进探索后不再碰加成）。
-    """
-    # 运行小结标题
+    """八岐大蛇的选层、组队和宝藏结算。"""
     SUMMARY_TITLE = "御魂小结"
-
-    # 智能匹配路：匹配进房确认等待（防 auto_match 提前返回时的防御复核）
     MATCH_ROOM_ENTER_TIMEOUT = 30
-    # 匹配房间约 5 分钟自动开始（04分52秒后自动开始），留 1 分钟余量
-    MATCH_ROOM_AUTO_START_TIMEOUT = 336
-    # auto_match 等匹配进房上限（190：点匹配回主页等匹配成功自动进房；
-    # 与组件默认 AUTO_MATCH_TIMEOUT、石距/年兽「匹配等待上限」默认 120 同口径）
+    MATCH_ROOM_AUTO_START_TIMEOUT = 336  # 房间约五分钟自动开战，另留加载时间
     MATCH_WAIT_SECONDS = 120
 
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-御魂八岐大蛇（俗称魂土）：队长组队带好友、自动匹配路人、队员跟随、单人四种模式；战斗中「发现宝藏」弹窗自动点掉，
-首场后处理默认队伍确认弹窗；第二场起自动重新上锁（否则会停在准备界面等人工开战）。
-## 要点
-- 队长模式等全员到位 60 秒，等不齐/邀请失败**记缺席照常开战**（
-  空位开局游戏侧容忍，缺席者下一轮重新等/重邀）。
-- 「挑战层」可选八岐大蛇 13 层中的最高四档：拾层=第10层、悲鸣=第11层、神罚=第12层、
-  虚无=第13层；悲鸣/神罚/虚无可配专用队伍名，拾层用通用队伍名。
-- 队长组队一律走组队大厅：庭院底栏点「组队」进大厅左列选御魂+层数建队（
-  定版，组队入口不再可选）。任一步失败即结束不回落。
-- 身份「自动匹配」=大厅选御魂+层后点「智能匹配」，加入别人的队伍——成功后你是
-  **队员**，等房主开打（房间约 5 分钟自动开始）或跟随战斗，**不再邀请好友、不等
-  好友到位**，好友配置在匹配身份下被忽略；任一步失败即结束不回落。
-- 加成开关：各模式统一在任务开头于**庭院**开（加成面板主页化），进探索后不碰加成。
-- 御魂选层页有「队伍预设」选队出战（同时替换御魂和队伍）：单人模式选层后自动按
-  队伍名换队（悲鸣/神罚/虚无优先取各自的专用队伍名），失败即结束任务；
-  队长/队员/匹配模式暂未接入自动换队（预设开启时任务开始会先在式神录套御魂，
-  失败即结束；面板换队未接入时按当前锁定阵容继续）。
-- 战斗结束识别两条线：Battle_Finish（模板）与「发现宝藏」（OCR），谁先出现处理谁。
-- 配置了第一/第二个队友名字才等待队友。"""
+    README = """## 八岐大蛇
+可选拾层（第 10 层）、悲鸣（第 11 层）、神罚（第 12 层）和虚无（第 13 层）。
+## 组队
+- 队长在大厅建队，邀请已填写的好友。每位好友最多等 60 秒，缺席时照常开战。
+- 自动匹配使用大厅的「智能匹配」。房主长时间未开战或房间解散时，重新匹配同一层。
+- 队员在探索等待好友邀请。单人直接从探索进入御魂选层页。
+## 预设
+- 单人模式在选层页同时更换队伍和御魂。悲鸣、神罚、虚无可填写专用队伍名，留空时使用通用队伍名。
+- 组队模式在式神录应用通用队伍名对应的御魂，使用当前出战阵容。关闭预设或队伍名留空时沿用当前配置。"""
     FLOW_CHART = [
-        ("start", "启动：战斗-八岐大蛇"),
-        ("dec", "身份（队长/自动匹配/队员/单人）?", [
-            ("队长", [
-                ("title", "队长流程"),
-                ("step", "庭院开加成 → 底栏「组队」进大厅 → 左列选御魂+所选层 → 创建队伍"
-                 "（不公开默认已勾，复核一遍）"),
-                ("step", "邀请好友（第一/第二个队友名字，按寻找队友模式查找）"),
-                ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-                    ("step", "等全部队友到位（AND 语义，各等 60s）", "等不齐 → 记缺席 → 照常开战"),
-                    ("step", "锁定阵容（第二场起重新上锁）", "否则停在准备界面等人工点开战"),
-                    ("step", "点开战 → 首场检测自动，后续 click_green"),
-                    ("step", "Find_finish 等结算", "失败/超时 → return False"),
-                    ("step", "首场后：处理「发现宝藏」与默认队伍确认弹窗"),
-                ]),
-                ("step", "Back → 确认 → Home_Button → Back_Home"),
-            ]),
-            ("自动匹配", [
-                ("title", "自动匹配流程"),
-                ("step", "庭院开加成 → 底栏「组队」进大厅 → 左列选御魂+所选层 → 点「智能匹配」→ 等匹配进房"),
-                ("step", "以队员身份等房主开打（约 5 分钟自动开始），跳过邀请",
-                 "房主不开打/打完散房 → 退房重新匹配（次数/时限兜底）；匹配本身失败才 return False"),
-                ("step", "Member_battle：跟随进战 → Find_finish 等结算", "失败/超时 → Back_Home → return False"),
-            ]),
-            ("单人", [
-                ("title", "单人流程"),
-                ("step", "庭院开加成 → 进探索 → 御魂 → 点所选层（场景路仅单人使用）"),
-                ("step", "开启预设时：选层页「队伍预设」面板按队伍名选队出战",
-                 "悲鸣/神罚/虚无优先专用队伍名；换队失败 → return False；未开启预设直接走原流程"),
-                ("loop", "战斗循环（挑战次数 / 挑战时限）", [
-                    ("step", "点「挑战」→ Treasure() 等战斗结束", "识别「发现宝藏」（OCR）或 Battle_Finish（模板），先到先处理"),
-                    ("step", "宝藏弹窗点左上关闭；Battle_Finish 补点一次"),
-                ]),
-                ("step", "Home_Button → in_home_and_back"),
-            ]),
-            ("队员", [
-                ("title", "队员流程"),
-                ("step", "锁定阵容，Member_battle：跟随队长进战", "首场检测自动；等 Member_Confirm 与队长邀请弹窗"),
-                ("step", "Find_finish 失败/超时 → Back_Home → return False"),
-                ("step", "循环结束 → Back_Home"),
-            ]),
+        ("start", "从庭院开启已选加成"),
+        ("dec", "以哪种身份挑战？", [
+            ("队长", [("step", "在组队大厅选层、建队，邀请好友")]),
+            ("自动匹配", [("step", "在组队大厅选层，智能匹配并等房主开战")]),
+            ("队员", [("step", "进入探索并接受队长邀请")]),
+            ("单人", [("step", "进入御魂选层页，按设置选队并挑战")]),
         ]),
-        ("end", "结束"),
+        ("loop", "按挑战次数和时限连战", [
+            ("step", "开启自动战斗，完成结算，关闭出现的宝藏弹窗"),
+        ]),
+        ("end", "返回庭院，关闭加成"),
     ]
 
     # 八岐大蛇与基类（觉醒流程）默认参数的差异项
@@ -274,44 +214,30 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         return False
 
     def Treasure(self):
-        """等待战斗结束：先到先处理「发现宝藏」（OCR）与 Battle_Finish（模板）。"""
+        """首场优先识别结算，后续场次优先识别宝藏。"""
+        first_round = self.count == 1
+        finish_box = self.B('Battle_Finish')
+        treasure_box = self.box_of_screen(0.36, 0.18, 0.65, 0.33)
+
+        def finished():
+            return self.find_one('Battle_Finish', threshold=0.7, box=finish_box)
+
         def check_battle_end():
-            if self.count == 1:
-                if self.find_one('Battle_Finish', threshold=0.7,
-                                    box=self.B('Battle_Finish')):
-                    return 'finish'
-            if self.ocr(match=re.compile('发现宝藏'),
-                        box=self.box_of_screen(0.36, 0.18, 0.65, 0.33)):
+            if first_round and finished():
+                return 'finish'
+            if self.ocr(match=re.compile('发现宝藏'), box=treasure_box):
                 return 'treasure'
-            else:
-                if self.find_one('Battle_Finish', threshold=0.7,
-                                    box=self.B('Battle_Finish')):
-                    return 'finish'
+            if not first_round and finished():
+                return 'finish'
             return None
-        # 战斗常态宝藏弹窗/结算均不存在，post_action 节流轮询（仅未命中轮生效，命中即返）：
-        # 框架 wait_condition 无内建间隔，不加则每轮 OCR+双模板满速空转至 BattleTime+15s
-        result = self.wait_until(
-                lambda: check_battle_end(),
-                time_out=self.BattleTime + 15,
-                raise_if_not_found=False,
-                post_action=lambda: self.sleep(0.3),
-            )
-        return result
+
+        return self.wait_until(check_battle_end, time_out=self.BattleTime + 15,
+                               raise_if_not_found=False, post_action=lambda: self.sleep(0.3))
 
     # ---------- 队长大厅建队 / 自动匹配身份分流 ----------
 
     def dungeon_page(self):
-        """基类 _run_impl 的副本导航钩子：队长=组队大厅建队链（庭院开加成 → 底栏
-        「组队」→ 左列选御魂+所选层 → 创建队伍）；自动匹配=大厅选御魂+层后点
-        「智能匹配」等进房（以队员身份等房主开打）；单人保持原御魂选层页导航
-        （队员实际不走本钩子）。大厅/匹配任一步失败即 False，不回落（失败即败
-        口径；此时仍在庭院/大厅/主页，由基类统一收尾）。大厅路建队成功后置
-        _hub_room_ready、匹配路置 _hub_matched，由 leader_page/invitation/
-        leader_battle 依次消费。
-        匹配按钮实测文案=「智能匹配」，与其他玩法「自动匹配」不同；
-        匹配链（选目标→点匹配→等进房）由 TeamHubNavigator.auto_match 全程完成
-        （其内部自做 open_hub/select_target，此处不得重复导航）。
-        庭院加成走 HomeBuffMixin 场景自适应入口（随 BuffBattleTask 混入）。"""
+        """队长在大厅建队，自动匹配加入其他队伍，单人进入御魂选层页。"""
         status = self.config["UserStatus"]
         if status in ("队长", "自动匹配"):
             self._open_buff_logged()
@@ -333,11 +259,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         return self.SoulZones_page()
 
     def leader_page(self):
-        """大厅/匹配路已不在场景页：大厅路在协战房间（dungeon_page 内建队完成），
-        跳过场景「组队→创建队伍」链；匹配路以队员身份在房（或正回主页等进房，
-        由 leader_battle 的进房确认兜住），同样跳过。场景路原样走基类逻辑。
-        匹配标志此处不清空：invitation/leader_battle 还要按队员身份分路，最后
-        在 leader_battle 消费复位。"""
+        """大厅建队或匹配已经进房，直接进入下一步。"""
         if getattr(self, "_hub_matched", False):
             self.log_info("匹配路为队员身份，跳过场景建队链")
             return True
@@ -348,47 +270,35 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         return super().leader_page()
 
     def invitation(self):
-        """匹配路是别人队伍的队员：绝无邀请环节（把好友拉进别人的房间是破坏性行为），
-        直接跳过；大厅/场景建队路原样走基类邀请。"""
+        """仅自己建的队伍邀请好友。"""
         if getattr(self, "_hub_matched", False):
             self.log_info("匹配路不邀请好友（队员身份）")
             return True
         return super().invitation()
 
     def leader_battle(self):
-        """匹配路=专属连战循环（散房/房主不开打退房重配，见
-        _matched_member_loop）；大厅/场景建队路保持基类队长循环（等全部好友到位
-        才开战的 AND 语义不适用于匹配队）。"""
+        """自动匹配跟随房主开战，自己建队时交给队长流程。"""
         if getattr(self, "_hub_matched", False):
             self._hub_matched = False
             return self._matched_member_loop()
         return super().leader_battle()
 
     def _wait_matched_room_start(self):
-        """匹配路等开打两段确认：先确认已进匹配房间（「协战队伍」标题出现——
-        auto_match 返回成功时房间应已在，这里只做防御复核），再等标题消失=
-        房主已开打（匹配房间约 5 分钟自动开始， 04分52秒后自动开始；
-        战斗/准备流程中房间标题不在）。超时（含房主解散房间）留证失败收队。"""
-        title_box = self.box_of_screen(*self.ROOM_TITLE_BOX)
-        rx = re.compile(self.ROOM_TITLE_PATTERN)
-        if not self.wait_until(lambda: self.ocr(match=rx, box=title_box),
+        """等待协战房间出现并离开。离开后可能开战，也可能已解散。"""
+        if not self.wait_until(self._still_in_room,
                                time_out=self.MATCH_ROOM_ENTER_TIMEOUT, settle_time=0,
                                raise_if_not_found=False, post_action=lambda: self.sleep(0.5)):
             self.snapshot('智能匹配后未进入房间')
             return False
-        if not self.wait_until(lambda: not self.ocr(match=rx, box=title_box),
-                               time_out=self.MATCH_ROOM_AUTO_START_TIMEOUT, settle_time=0,
+        if not self.wait_until(lambda: not self._still_in_room(),
+                               time_out=self.MATCH_ROOM_AUTO_START_TIMEOUT, settle_time=0.6,
                                raise_if_not_found=False, post_action=lambda: self.sleep(0.5)):
             self.snapshot('匹配房间等房主开打超时')
             return False
-        self.log_info("房主已开打，以队员身份跟随战斗")
         return True
 
     def _matched_member_loop(self):
-        """匹配身份连战（人体工学定版）：匹配房间打完一场散房 → 回主页
-        重新匹配；房主约 5 分钟不开打 → 退房重新匹配——均不再按失败收场，由
-        次数/时限/体力兜底；匹配本身失败（横幅超时/进房复核失败）才 False。
-        房间存续（连续多场不散）时直接跟随下一场不重配。收工恒 True。"""
+        """跟随匹配队伍连战。开战前散房或房主超时时重新匹配，成功结算后累计场次。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent():
@@ -396,7 +306,10 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                 break
             if not self._still_in_room() and not self._rejoin_matched_room():
                 return False
-            if not self._wait_matched_room_start():
+            left_room = self._wait_matched_room_start()
+            if self._recover_disbanded_room():
+                continue
+            if not left_room:
                 if self._still_in_room():
                     # 房主未开打（标题仍在=未开战，含约 5 分钟自动开始超时）：
                     # 退房重新匹配，不按失败收场
@@ -406,8 +319,7 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
                     continue
                 return False
             if self.count == 1:
-                self.log_info("进入检测1")
-                self.log_info("检测是否为自动")
+                self.log_info("跟随房主开战，检查自动战斗")
                 self.change_auto()
             else:
                 self.click_green()
@@ -420,9 +332,8 @@ class SoulZonesTask(TeamHubNavigator, BaseTeamDungeonTask):
         return True
 
     def _rejoin_matched_room(self):
-        """（重新）进匹配房：非首轮先回主页再走 auto_match 全链（内部自做
-        进大厅/选御魂+层/点匹配/等横幅）。"""
-        if self.count > 1:
+        """结算落在其他页面时先回庭院，再匹配所选御魂层。"""
+        if self.count > 1 and not self._find_home_features():
             self.log_info("战斗结束后已不在房间，回主页重新匹配")
             self.Back_Home()
         return bool(self.auto_match("御魂", self.config["Soul Zones"], wait=self.MATCH_WAIT_SECONDS))

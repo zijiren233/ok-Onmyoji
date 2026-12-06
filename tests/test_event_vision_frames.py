@@ -1,0 +1,113 @@
+"""用真实截图验证日常、突破和悬赏任务的识别条件。"""
+
+from unittest.mock import Mock
+
+from tests._support import OK_AVAILABLE
+from tests._vision_frames import VisionFrameTest
+
+if OK_AVAILABLE:
+    from src.feature_boxes import BOX
+    from src.tasks.CourtyardAffairTask import CourtyardAffairTask
+    from src.tasks.DailyTask import DailyTask
+    from src.tasks.DelegationTask import DelegationTask
+    from src.tasks.MailTask import MailTask
+    from src.tasks.OrchidsTask import OrchidsTask
+    from src.tasks.RealmRaidTask import RealmRaidTask
+    from src.tasks.SecretTask import SecretTask
+    from src.tasks.UtilizeTask import UtilizeTask
+    from src.tasks.WantedQuestsTask import WantedQuestsTask
+
+
+class EventVisionFrameTest(VisionFrameTest):
+
+    def test_raid_tickets_levels_attempts_and_settlement(self):
+        task = self.task(RealmRaidTask)
+        self.assert_template(task, '48', 'Exploration_RealmRaid', BOX['bottom'])
+        for number, tickets in [('41', 4), ('41b', 4), ('126', 0), ('128', 0),
+                                ('129a', 0), ('129b', 0), ('129c', 0)]:
+            self.assert_ocr(task, number, rf'^{tickets}/30$', (0.89, 0.02, 0.95, 0.10), threshold=0.8)
+            self.assertEqual(task._board_level_majority(), 58)
+            self.assertIsNone(task._ryou_attempts())
+        for number in ('127', '42'):
+            self.set_frame(number)
+            self.assertEqual(task._ryou_attempts(), 6)
+        for number in ('194', '195'):
+            self.assert_ocr(task, number, task.CONTINUE_TIP_RE.pattern, task.CONTINUE_TIP_BOX)
+
+    def test_secret_entry_lock_and_failure_settlement(self):
+        task = self.task(SecretTask)
+        self.assert_template(task, '48', 'Exploration_Secret', BOX['bottom'])
+        self.assert_ocr(task, '34', '秘闻|副本', (0, 0, 0.25, 0.12))
+        self.assert_ocr(task, '34', '进入', (0.87, 0.82, 0.98, 0.95))
+        self.assert_template(task, '34e', 'Secret_Lock', task._LOCK_BOX, threshold=0.8)
+        for number in ('34', '34b', '34c', '34d', '34e', '49', '216', '217'):
+            self.assert_ocr(task, number, task._LAYER_STATUS_RE.pattern, task._LAYER_STATUS_BOX,
+                            expected=number == '34e')
+        self.assert_ocr(task, '34e', '未通关', task._LAYER_STATUS_BOX, expected=False)
+        self.set_frame('65')
+        task.wait_until = lambda condition, **_: bool(condition())
+        task.click_rect_random = Mock()
+        self.assertEqual(task.secret_battle_find_finish(), 2)
+        task.click_rect_random.assert_called_once()
+
+    def test_wanted_rows_pagination_and_challenge_count(self):
+        task = self.task(WantedQuestsTask)
+        self.assert_template(task, '79', ['Wanted', 'Wanted2'], (0.15, 0.17, 0.27, 0.6))
+        self.assert_ocr(task, '80', '悬赏|悬賞', (0.43, 0.05, 0.57, 0.14))
+        for number in ('147', '148'):
+            self.assert_template(task, number, 'Wanted_Page_Next', (0.88, 0.44, 0.99, 0.62),
+                                 expected=number == '147')
+            slot = task.CARD_ROWS[4]
+            match = task.find_one('Wanted_Sealed', threshold=0.62,
+                                  box=task.box_of_screen(slot[0], 0.28, slot[2], 0.73),
+                                  mask_function=task._sealed_stamp_mask)
+            self.assertEqual(bool(match), number == '147')
+        for number, values in [('81', [('式神碎片', 14), ('探索', 9), ('妖气', 8)]),
+                               ('214', [('秘闻', 2), ('秘闻', 1)]), ('215', [('秘闻', 4)])]:
+            self.set_frame(number)
+            rows, conclusive, locked = task._parse_clue_rows()
+            self.assertTrue(conclusive)
+            self.assertFalse(locked)
+            self.assertEqual([(row['type'], row['qty']) for row in rows if row['recommended']], values)
+        for number in ('216', '217'):
+            self.assert_ocr(task, number, '^挑战$', task._SECRET_CHALLENGE_BOX)
+            self.assertEqual(task._secret_challenge_left(), 3)
+
+    def test_daily_gift_affairs_and_mail(self):
+        daily = self.task(DailyTask)
+        self.assert_template(daily, '171', 'Courtyard_Sign_Slip_Fox', daily.SIGN_SLIP_BOX)
+        self.assert_template(daily, '173', 'Courtyard_Sign_Slip', daily.SIGN_SLIP_BOX)
+        self.assert_ocr(daily, '168', '^领取$', (0.135, 0.40, 0.245, 0.47))
+        self.assert_ocr(daily, '169', '已?[领領]取', (0.18, 0.40, 0.35, 0.58))
+        affairs = self.task(CourtyardAffairTask)
+        self.assert_template(affairs, '172', 'Sign_Button', affairs.ONE_KEY_BOX)
+        self.assertFalse(affairs._is_all_complete())
+        self.set_frame('185')
+        self.assertTrue(affairs._is_all_complete())
+        self.assert_ocr(affairs, '178', '确定|确认', affairs.CONFIRM_OK_BOX)
+        mail = self.task(MailTask)
+        self.assert_ocr(mail, '181', '邮箱', mail.TITLE_BOX)
+        self.assertTrue(mail._claim_sign_visible())
+        self.set_frame('184')
+        self.assertFalse(mail._claim_sign_visible())
+        self.assert_ocr(mail, '182', '确定', mail.DIALOG_OK_BOX)
+        self.assert_ocr(mail, '183', '获得奖励', mail.REWARD_SCROLL_BOX)
+
+    def test_delegation_and_orchids_entry(self):
+        delegation = self.task(DelegationTask)
+        self.assert_template(delegation, '48', 'Exploration_Delegation', BOX['bottom'])
+        self.assert_ocr(delegation, '138', '式神委派', (0, 0, 0.24, 0.1))
+        self.assert_ocr(delegation, '138', '^完成$', BOX['Delegation'], expected=False)
+        orchids = self.task(OrchidsTask)
+        self.assert_template(orchids, '154', 'Home_Friend', (0.66, 0.82, 0.76, 0.97))
+        self.assert_ocr(orchids, '142', '最近', (0.20, 0.13, 0.27, 0.19))
+
+    def test_card_panel_and_fostering_entry(self):
+        task = self.task(UtilizeTask)
+        for number in ('140', '141', '149', '150', '151'):
+            panel = number in ('149', '150', '151')
+            self.assert_template(task, number, 'Kekkai_Utilize', (0.43, 0.36, 0.53, 0.60), expected=number == '140')
+            self.assert_template(task, number, 'Cancel_Old', (0.88, 0.08, 1.0, 0.24), expected=panel)
+            self.assert_ocr(task, number, '[结結]界卡', (0.45, 0.05, 0.56, 0.13), expected=panel)
+            self.assert_ocr(task, number, r'\d{2}:\d{2}:\d{2}', (0.52, 0.33, 0.82, 0.50), expected=panel)
+            self.assert_ocr(task, number, '卸下', (0.66, 0.83, 0.79, 0.94), expected=panel)

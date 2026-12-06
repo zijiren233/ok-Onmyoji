@@ -169,6 +169,36 @@ class MatchedRoomBattleTest(unittest.TestCase):
         self.assertFalse(t._attempts_exhausted)
         self.assertEqual(t.in_home_calls, 1)      # 收尾统一回主页一次
 
+    def test_disband_before_ready_rematches_even_after_challenge_click(self):
+        from unittest.mock import Mock
+
+        t = self._room_task()
+        t.features.append((0.93, 0.83, "Challenge_Featrue"))
+
+        def disband(wait):
+            t.remove_text('协战队伍')
+            t.features.append((0.5, 0.4, 'Home_Town'))
+            return False
+
+        t._matched_ready_up = disband
+        match = Mock(return_value=False)
+        self.assertFalse(t._matched_room_battle(match))
+        match.assert_called_once()
+        self.assertEqual(t.count, 1)
+        self.assertFalse(t._round_entered)
+        self.assertEqual(t.change_auto_calls, 0)
+
+    def test_battle_result_timeout_does_not_rematch(self):
+        from unittest.mock import Mock
+
+        t = self._room_task()
+        t._matched_ready_up = lambda wait: True
+        t._wait_battle_result = lambda: False
+        match = Mock()
+        self.assertFalse(t._matched_room_battle(match))
+        match.assert_not_called()
+        self.assertEqual(t.count, 1)
+
     def test_owner_not_starting_exits_and_rematches(self):
         """房主不开打（单场失败且房间仍在）：退房确认+回主页后重新匹配。"""
         t = self._room_task(in_room=True)

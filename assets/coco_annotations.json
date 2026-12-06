@@ -1599,19 +1599,6 @@
    "iscrowd": 0
   },
   {
-   "id": 75,
-   "image_id": 3,
-   "category_id": 78,
-   "bbox": [
-    868,
-    1237,
-    90,
-    88
-   ],
-   "area": 7920,
-   "iscrowd": 0
-  },
-  {
    "id": 76,
    "image_id": 54,
    "category_id": 76,

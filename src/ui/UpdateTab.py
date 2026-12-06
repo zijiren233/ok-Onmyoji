@@ -322,8 +322,8 @@ class UpdateTab(CustomTab):
         mirror = self.mirror_edit.text().strip() or None
         # 与手动入口同一机制：先占住 worker 名额，成功后才禁用控件，
         # 防止启动检查期间用户并发触发其他操作
-        if self._start_worker(self._deploy.get_remote_commit, self._after_startup_check,
-                              repo, ref, proxy=proxy, mirror=mirror):
+        if self._start_worker(self._deploy.resolve_ref, self._after_startup_check,
+                              repo, state.get("ref_type", "branch"), ref, proxy=proxy, mirror=mirror):
             self._set_busy(True, "正在检查更新...")
 
     def _after_startup_check(self, ok, _msg, remote_sha):
@@ -417,6 +417,11 @@ class UpdateTab(CustomTab):
         if not ok:
             self._append_log(f"更新失败：{msg}")
             InfoBar.error("更新失败", msg, position=InfoBarPosition.TOP_RIGHT, duration=5000, parent=self)
+            return
+        if updated is None:
+            message = "无法确认远端版本，请检查网络、代理和目标版本后重试。"
+            self._append_log(message)
+            InfoBar.warning("版本检查失败", message, position=InfoBarPosition.TOP_RIGHT, duration=5000, parent=self)
             return
         state = self._deploy.load_state(self._root)
         self._refresh_status_label(state)

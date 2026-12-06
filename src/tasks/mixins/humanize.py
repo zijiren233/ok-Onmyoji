@@ -244,7 +244,7 @@ class HumanizeMixin:
 
     def _num_config(self, key, default):
         try:
-            return float(self.config.get(key) or default)
+            return float(self.config.get(key, default))
         except (TypeError, ValueError):
             return default
 
@@ -277,9 +277,10 @@ class HumanizeMixin:
             wake, why = rest_until, state.get('rest_why') or '当日活跃已满，长休息'
         limit = self._num_config("Daily Active Hours", 0)
         if limit > 0 and self._SCHEDULE_STATE['active'] >= limit * 3600:
-            until = now + timedelta(minutes=max(1.0, self._num_config("Long Rest Minutes", 120)))
-            self._SCHEDULE_STATE['active'] = 0.0
-            if wake is None or until > wake:
+            minutes = max(0.0, self._num_config("Long Rest Minutes", 120))
+            until = now + timedelta(minutes=minutes)
+            state['active'] = 0.0
+            if minutes and (wake is None or until > wake):
                 wake, why = until, f'当日活跃已满 {limit:g} 小时，长休息'
                 state['rest_until'] = until
                 state['rest_why'] = why

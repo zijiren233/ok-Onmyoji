@@ -1,14 +1,11 @@
-# -*- coding: utf-8 -*-
-"""Template-match repo templates against assets; report best match location/score.
+"""在原始截图上计算 OpenCV 模板匹配分数（不应用运行时掩膜）。
 
-Usage: python tools/tpl_match.py <template-stem> <asset-substr> [x0 y0 x1 y1] [threshold]
-
-用 --assets 或 OK_ASSET_LIB 指定素材目录。此工具报告原始模板匹配分数。
+用法：python tools/tpl_match.py [--assets 目录] 模板名 素材编号或名称 [x0 y0 x1 y1] [阈值]
 """
+import argparse
 import os
 import pathlib
 import re
-import sys
 
 import cv2
 import numpy as np
@@ -19,40 +16,65 @@ TPL = REPO / "assets" / "templates"
 _DEFAULT_LIB = pathlib.Path.home() / ".zcode" / "assets" / "ok-Onmyoji"
 
 
+def unique_image(paths, query):
+    if len(paths) == 1:
+        return paths[0]
+    if not paths:
+        raise SystemExit(f"没有找到图片：{query}")
+    raise SystemExit(f"名称匹配到多张图片，请指定编号或完整名称：{', '.join(p.name for p in paths)}")
+
+
 def find_asset(assets, name):
-    hits = [p for p in assets.glob("*_orig.png") if name in p.name]
-    if not hits:
-        raise SystemExit(f"asset not found in {assets}: {name}")
-    return hits[0]
+    # 有 _orig 的素材以该版本为准；新素材直接提供未标注的 PNG。
+    originals = {}
+    for path in sorted(assets.glob("*.png")):
+        if path.stem.endswith(("_boxed", "_marked", "_标注框态")):
+            continue
+        key = path.stem.removesuffix("_orig")
+        if key not in originals or path.stem.endswith("_orig"):
+            originals[key] = path
+    query = name.removesuffix(".png").removesuffix("_orig")
+    if query in originals:
+        return originals[query]
+    number = re.fullmatch(r"(补?)(\d+)([a-z]?)_?", query, re.I)
+    if number:
+        prefix, digits, suffix = number.groups()
+        exact = f"{prefix}{digits}{suffix}_".casefold()
+        hits = [path for key, path in originals.items() if key.casefold().startswith(exact)]
+        if hits:
+            return unique_image(hits, name)
+        token = re.compile(rf"{prefix}0*{int(digits)}{suffix}_", re.I)
+        hits = [path for key, path in originals.items() if token.match(key)]
+    else:
+        hits = [path for key, path in originals.items() if query in key]
+    return unique_image(hits, name)
 
 
 def main():
-    args = sys.argv[1:]
-    assets = pathlib.Path(os.environ.get('OK_ASSET_LIB') or _DEFAULT_LIB)
-    while args and args[0].startswith('--'):
-        if args[0] == '--assets':
-            assets = pathlib.Path(args[1])
-            args = args[2:]
-        else:
-            raise SystemExit(f"unknown option {args[0]}")
-    if len(args) < 2:
-        raise SystemExit(__doc__)
-    tpl_stem, asset_name = args[0], args[1]
-    rest = args[2:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assets", type=pathlib.Path, default=os.environ.get("OK_ASSET_LIB") or _DEFAULT_LIB)
+    parser.add_argument("template")
+    parser.add_argument("asset")
+    parser.add_argument("numbers", type=float, nargs="*")
+    args = parser.parse_args()
+    rest = args.numbers
     search = None
     thr = 0.7
+    if len(rest) not in (0, 1, 4, 5):
+        parser.error("请输入阈值、四个裁框坐标或裁框坐标和阈值")
     if len(rest) >= 4:
-        search = tuple(map(float, rest[:4]))
-        thr = float(rest[4]) if len(rest) > 4 else 0.7
+        search = tuple(rest[:4])
+        if not (0 <= search[0] < search[2] <= 1 and 0 <= search[1] < search[3] <= 1):
+            parser.error("裁框坐标必须在 0 到 1 之间，右下角须在左上角之后")
+        thr = rest[4] if len(rest) > 4 else 0.7
     elif rest:
-        thr = float(rest[0])
+        thr = rest[0]
 
-    tpl_paths = list(TPL.glob(tpl_stem + "*.png"))
-    if not tpl_paths:
-        print("template not found:", tpl_stem)
-        return
-    tplp = tpl_paths[0]
-    src = find_asset(assets, asset_name)
+    name = args.template.removesuffix(".png")
+    candidates = sorted(p for p in TPL.glob("*.png") if p.stem.startswith(name))
+    exact = [p for p in candidates if name in (p.stem, re.split(r"_\d+x\d+_", p.stem)[0])]
+    tplp = unique_image(exact or candidates, name)
+    src = find_asset(args.assets, args.asset)
     im = cv2.cvtColor(np.array(Image.open(src).convert("RGB")), cv2.COLOR_RGB2BGR)
     # parse source resolution from template name, e.g. _2560x1440_
     m = re.search(r"_(\d+)x(\d+)_", tplp.name)
@@ -62,21 +84,20 @@ def main():
         im = cv2.resize(im, (int(im.shape[1] * scale), int(im.shape[0] * scale)), interpolation=cv2.INTER_CUBIC)
     Hf, Wf = im.shape[:2]
     crop_tag = ""
+    left = top = 0
     if search:
         x0, y0, x1, y1 = search
-        im = im[int(y0 * Hf):int(y1 * Hf), int(x0 * Wf):int(x1 * Wf)]
+        left, top = int(x0 * Wf), int(y0 * Hf)
+        im = im[top:int(y1 * Hf), left:int(x1 * Wf)]
         crop_tag = f" in box ({x0},{y0},{x1},{y1})"
-    tpl = cv2.imread(str(tplp))
+    tpl = cv2.cvtColor(np.array(Image.open(tplp).convert("RGB")), cv2.COLOR_RGB2BGR)
     th, tw = tpl.shape[:2]
     if im.shape[0] < th or im.shape[1] < tw:
         print(f"{tplp.name} vs {src.name}{crop_tag}: search box smaller than template -> MISS")
         return
     res = cv2.matchTemplate(im, tpl, cv2.TM_CCOEFF_NORMED)
     _, maxv, _, maxloc = cv2.minMaxLoc(res)
-    fx0 = search[0] if search else 0.0
-    fy0 = search[1] if search else 0.0
-    # 归一化一律相对全图（缩放后 Wf/Hf）：search 框偏移加命中像素偏移，模板尺寸同基准
-    x0, y0 = fx0 + maxloc[0] / Wf, fy0 + maxloc[1] / Hf
+    x0, y0 = (left + maxloc[0]) / Wf, (top + maxloc[1]) / Hf
     x1, y1 = x0 + tw / Wf, y0 + th / Hf
     print(f"{tplp.name} ({tw}x{th}px) vs {src.name} [frame scaled x{scale:.3f}]{crop_tag}")
     print(f"  best match score={maxv:.3f} at box=({x0:.4f},{y0:.4f},{x1:.4f},{y1:.4f})  thr={thr} -> {'HIT' if maxv >= thr else 'MISS'}")

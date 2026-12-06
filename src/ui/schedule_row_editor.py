@@ -13,9 +13,8 @@ from qfluentwidgets import (
 from src import config_backup
 from src import scheduler_model as sm
 from src.globals import ALL_TASK_NAMES, TASK_MAP
-from src.task_profiles import profile_store, valid_profile_name
-from src.ui.common import (DELETED_SUFFIX, parse_profile_combo as _parse_profile,
-                           parse_task_combo, populate_profile_combo,
+from src.task_profiles import profile_store
+from src.ui.common import (parse_task_combo, populate_profile_combo,
                            preserve_missing_task, prompt_name as _prompt_name,
                            sanitize_profile_default)
 from src.ui.schedule_format import (_MODE_CUSTOM, _MODE_DAILY, _MODE_EVERY_HOUR,
@@ -221,24 +220,22 @@ class _RowEditor(MessageBoxBase):
                              Config.config_folder or "configs")
 
     def _confirm_profile_name(self, name):
-        """校验档案名；重名时确认覆盖。返回是否可以继续保存。"""
-        if not valid_profile_name(name):
-            InfoBar.warning("名称不合法", "允许中文/字母/数字/空格/_-()，长度 ≤40",
-                            duration=2500, position=InfoBarPosition.TOP, parent=self)
-            return False
-        if name in self._profiles().list():
-            box = MessageBox("覆盖档案？", f"档案「{name}」已存在，用新内容覆盖它？", parent=self)
+        """重名时确认覆盖，并使用原档案的拼写。取消时返回 None。"""
+        existing = self._profiles().existing_name(name)
+        if existing is not None:
+            box = MessageBox("覆盖档案？", f"档案「{existing}」已存在，用新内容覆盖它？", parent=self)
             box.yesButton.setText("覆盖保存")
             box.cancelButton.setText("取消")
             if box.exec() != QDialog.Accepted:
-                return False
-        return True
+                return None
+            return existing
+        return name
 
     def _save_current_profile(self):
         """把该任务「当前配置」快照为新档案（与任务页「配置档案」保存同语义）。"""
         task_name = self._widgets["task"].currentText()
         config = self._live_task_config(task_name)
-        if not config:
+        if config is None:
             InfoBar.warning("读不到任务当前配置", "请先到任务页配置并保存一次该任务，再来存档案",
                             duration=3000, position=InfoBarPosition.TOP, parent=self)
             return
@@ -246,11 +243,11 @@ class _RowEditor(MessageBoxBase):
                             sanitize_profile_default(f"{task_name} 档案 1"))
         if not name:
             return
-        if not self._confirm_profile_name(name):
+        name = self._confirm_profile_name(name)
+        if name is None:
             return
-        user_keys = [k for k in config if not str(k).startswith("_")]
         try:
-            self._profiles().save(name, config, user_keys=user_keys or None)
+            self._profiles().save(name, config)
         except (ValueError, OSError, RuntimeError) as e:
             # 批次后端在未选批次/数据损坏时抛错（任务页档案条同口径），对话框内提示不外抛
             InfoBar.warning("保存失败", str(e), duration=4000,
@@ -260,22 +257,24 @@ class _RowEditor(MessageBoxBase):
 
     def _duplicate_profile(self):
         """以所选档案为底复制一份新档案（先复制，再回任务页应用后改参数）。"""
-        source = self._widgets["profile"].currentText()
-        if source.startswith("不使用档案"):
+        combo = self._widgets["profile"]
+        source = combo.currentData()
+        if not source:
             InfoBar.warning("请先选择一个档案", "复制前需在下拉框里选中要复制的档案",
                             duration=2500, position=InfoBarPosition.TOP, parent=self)
             return
-        if source.endswith(DELETED_SUFFIX):
+        if source != combo.currentText():
             InfoBar.warning("所选档案已被删除", "占位项不能作为复制底稿，请重新选择有效档案",
                             duration=2500, position=InfoBarPosition.TOP, parent=self)
             return
         name = _prompt_name(self, f"复制档案「{source}」为", f"{source} 副本")
         if not name:
             return
-        if not self._confirm_profile_name(name):
+        name = self._confirm_profile_name(name)
+        if name is None:
             return
         data = self._profiles().load(source)
-        if not data:
+        if data is None:
             InfoBar.warning("复制失败", f"档案「{source}」读取失败", duration=2500,
                             position=InfoBarPosition.TOP, parent=self)
             return
@@ -295,7 +294,7 @@ class _RowEditor(MessageBoxBase):
         parent = self._parent_tab
         executor = getattr(parent, "executor", None) if parent else None
         task = executor.get_task_by_class(cls) if executor else None
-        if task is not None and getattr(task, "config", None):
+        if task is not None and getattr(task, "config", None) is not None:
             return dict(task.config)
         # 实例不存在 → 读盘快照（复用配置备份数据层的同一套读取口径）
         return config_backup.read_task_user_config(cls.__name__)
@@ -395,7 +394,7 @@ class _RowEditor(MessageBoxBase):
         cron = " ".join(self._widgets["cron"].text().split())
         # 占位还原：「（已删除）」档案保留原引用（行卡片/引擎会继续标缺失）、
         # 「（已移除）」任务还原原名（依赖校验/引擎按缺失任务跳过）
-        profile = _parse_profile(self._widgets["profile"].currentText())
+        profile = self._widgets["profile"].currentData() or ""
         enabled = self._widgets["enabled"].isChecked()
         nxt = sm.compute_next_run({"cron": cron})
         row = {

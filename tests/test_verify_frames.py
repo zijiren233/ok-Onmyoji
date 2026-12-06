@@ -1,0 +1,74 @@
+from unittest.mock import Mock, patch
+
+from tests._support import OK_AVAILABLE
+from tests._vision_frames import VisionFrameTest
+
+if OK_AVAILABLE:
+    from src.tasks.verify.tables import GENERATED, PAGE_ITEMS
+
+
+class VerifyPageFrameTest(VisionFrameTest):
+    def test_page_markers(self):
+        samples = {
+            'VerifyPageAwake': ('25', '25b', '25c', '72'),
+            'VerifyPageGoryou': ('06', '124', '125'),
+            'VerifyPageHero': ('10', '62'),
+            'VerifyPageSoulZones': ('29', '29b', '29c', '157', '补4', '补5'),
+            'VerifyPageAreaBoss': ('01', '121', '122', '123', '补1', '补2', '补3'),
+            'VerifyPageDelegation': ('138',),
+            'VerifyPageKekkai': ('140',),
+            'VerifyPageSecret': ('34e',),
+            'VerifyPageDuel': ('33',),
+            'VerifyPageWanted': ('147', '148'),
+            'VerifyPageHunt': ('73', '78'),
+            'VerifyPageYoukai': ('112', '238'),
+        }
+        page_classes = {cls.__name__: cls for cls in GENERATED}
+        for name, _, _, _, features, pattern, region, _ in PAGE_ITEMS:
+            task = self.task(page_classes[name])
+            # 固定帧只识别一次；线上轮询会在下一帧重复同一个 OCR 调用。
+            self.replay_wait_ocr(task)
+            task.find_one = Mock(side_effect=AssertionError('OCR 判据不需要匹配入口模板'))
+            negatives = ('49', '175', '141', '127', '34')
+            if name == 'VerifyPageSecret':
+                negatives += ('34b', '34c', '34d', '216', '217')
+            for number in samples[name] + negatives:
+                with self.subTest(target=name, frame=number):
+                    self.set_frame(number)
+                    self.assertEqual(task.arrived(features, pattern, region), number in samples[name])
+
+    def test_template_only_criterion(self):
+        from src.tasks.verify.tables import VerifyPageHero
+        task = self.task(VerifyPageHero)
+        task.wait_ocr = Mock(side_effect=AssertionError('模板判据不需要 OCR'))
+        for number, expected in [('49', True), ('48', False)]:
+            with self.subTest(frame=number):
+                self.set_frame(number)
+                self.assertEqual(task.arrived(['Exploration_Hero']), expected)
+
+    def test_courtyard_probe_does_not_move_camera_or_close_popups(self):
+        from src.tasks.verify.navigation import VerifyHomeProbe
+
+        task = self.task(VerifyHomeProbe)
+        del task._coop_gate  # 使用线上门禁，验证此探测确实不触发操作。
+        task.In_Home = task.click_relative = task.click = Mock(side_effect=AssertionError("只读探测触发了操作"))
+        for frame, expected in (("79", True), ("88", True), ("89", True), ("138", False)):
+            with self.subTest(frame=frame):
+                self.set_frame(frame)
+                task._results = []
+                self.assertEqual(task.verify(), expected)
+
+    def test_capture_reads_the_saved_frame(self):
+        from src.tasks.verify.diagnostics import VerifyCapture
+
+        self.set_frame("138")
+        task = self.task(VerifyCapture)
+        task.shot_folder = Mock(return_value="shots")
+        task.save_frame = Mock(return_value="shots/1.png")
+        task.ocr = Mock(side_effect=AssertionError("采集不应执行游戏任务门禁"))
+        task.sleep = Mock()
+        with patch("src.tasks.verify.diagnostics.time") as clock:
+            clock.monotonic.side_effect = [0, 1, 61]
+            self.assertTrue(task.verify())
+        self.assertIs(task.save_frame.call_args.args[0], self.executor.frame)
+        self.assertTrue(any("式神委派" in str(call) for call in task.log_info.call_args_list))

@@ -64,7 +64,9 @@ def instances_root(configs_dir=None):
 
 def _dir_name(instance_id):
     """实例在 configs/ 下的目录名：1 号是根本身（空串），N≥2 是 instance_N。"""
-    return f'instance_{instance_id}' if instance_id > 1 else ''
+    if type(instance_id) is not int or instance_id < 1:
+        raise ValueError('窗口编号必须是正整数')
+    return '' if instance_id == 1 else f'instance_{instance_id}'
 
 
 def config_folder(instance_id):

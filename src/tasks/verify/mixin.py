@@ -14,15 +14,7 @@ SHOT_FOLDER = "verify_shots"
 
 
 class VerifyMixin:
-    """验证任务混入：通过 MRO 叠在正式任务类之上（VerifyX(VerifyMixin, OwnerTask)）。
-
-    设计说明：
-    - 直接混入正式任务类以复用完整方法链与配置项，保证验证执行与生产任务一致的代码路径。
-    - 已知取舍：继承完整生产类（尤其是 VerifyTask 继承 ExploreRaidLoopTask）会把生产任务
-      的全部配置项带到验证项配置页，造成配置页噪音；为避免重复维护一套任务逻辑，保留该继承结构。
-    - __init__ 在 super().__init__() 完成正式任务初始化后覆写 name/group_name/description，
-      run() 包装 verify() 负责结果统计与汇总通知，并提供截图、OCR 与到达判定辅助方法。
-    """
+    """复用正式任务的配置与操作，记录每项验证的结果。"""
     ICON, SECTION, TITLE, DESC = "🧪", "其它", "验证", ""
     SAFE = True      # 不消耗体力/突破券/勾玉/卡片。False → 必须有 ALERT（首次运行确认提示）
     IN_ALL = True    # 是否进「全量自检」。SAFE 之外的独立维度：纯等待类（采集器/停止响应）不进；
@@ -81,12 +73,16 @@ class VerifyMixin:
         raise NotImplementedError
 
     def _run_owner(self):
-        """原样跑一遍正式任务的 run()（本次运行 AttackNumber=1、单人），不写回配置文件。
-        这里的 super() 是 MRO 中排在混入类后面的那个正式任务。"""
-        for k, v in (("AttackNumber", 1), ("UserStatus", "单人")):
-            if k in self.config:
-                dict.__setitem__(self.config, k, v)
-        ret = super().run()
+        """使用单人、单次配置运行正式任务，结束后还原内存中的设置。"""
+        overrides = {"AttackNumber": 1, "UserStatus": "单人"}
+        original = {k: self.config[k] for k in overrides if k in self.config}
+        try:
+            for key in original:
+                dict.__setitem__(self.config, key, overrides[key])
+            ret = super().run()
+        finally:
+            for key, value in original.items():
+                dict.__setitem__(self.config, key, value)
         self.check("正式任务 run() 正常返回", ret is not False, f"返回 {ret!r}")
         return ret
 
@@ -125,19 +121,15 @@ class VerifyMixin:
         return boxes
 
     def arrived(self, features=(), ocr=None, box=(0, 0, 1, 0.35)):
-        """判断目标页是否到达，并将命中情况写入日志。
-
-        提供 ocr 正则时仅以文字命中为准（探索大地图底部的入口页签特征在未进入子页时也可见，
-        不作为到达证据）；未提供 ocr 时退回特征模板匹配。返回是否到达（bool）。
-        """
-        hits = [f for f in features if self.find_one(f, threshold=0.7)]
-        text = None
+        """入口图标也可能出现在上一页。有文字判据时只读取目标页的文字。"""
         if ocr:
             text = self.wait_ocr(match=re.compile(ocr), box=self.box_of_screen(*box), time_out=3,
                                  raise_if_not_found=False)
-        self.log_info(f"  到达判据: 特征命中 {hits or '无'}；文字「{ocr or '-'}」→ "
-                     f"{[b.name for b in text] if text else '无'}")
-        return bool(text) if ocr else bool(hits)
+            self.log_info(f"页面文字「{ocr}」匹配结果：{[b.name for b in text] if text else '无'}")
+            return bool(text)
+        hit = next((f for f in features if self.find_one(f, threshold=0.7)), None)
+        self.log_info(f"页面模板匹配结果：{hit or '无'}")
+        return hit is not None
 
     def back_home_checked(self, why="收尾"):
         if not self._home_visible():

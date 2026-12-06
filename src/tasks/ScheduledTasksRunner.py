@@ -129,10 +129,9 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         # cron 非法的停摆行 compute 返回 None，保持空排期不误触发
         for row in rows:
             if not sm.parse_time(row.get("next_run", "")):
-                nxt = sm.compute_next_run(row)
-                if nxt:
-                    sm.update_row_in_plan(plan_id, row.get("id"), {"next_run": sm.fmt_time(nxt)})
-                    row["next_run"] = sm.fmt_time(nxt)
+                next_run = sm.fmt_time(sm.compute_next_run(row))
+                if next_run:
+                    sm.update_row_in_plan(plan_id, row["id"], {"next_run": next_run}, expected=row)
         due = [(i, r) for i, r in enumerate(rows) if self._is_due(r)]
         if not due:
             return False
@@ -156,11 +155,13 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         for _, row in sorted(due, key=lambda p: (self._as_int(p[1].get("priority")), p[0])):
             if not self.enabled:
                 break
-            # 执行中用户切换了生效方案：本轮剩余行作罢（下轮轮询按新方案来）
-            if sm.load_schedule().get("active_id") != plan_id:
+            plan = sm.active_plan()
+            if plan["id"] != plan_id:
                 self.log_info("生效方案已切换，本轮剩余到期行不再执行")
                 break
-            self._run_due_row(row, plan_id)
+            current = next((item for item in plan["rows"] if item["id"] == row["id"]), None)
+            if current and current.get("enabled") and current.get("task") and self._is_due(current):
+                self._run_due_row(current, plan_id)
         return True
 
     @staticmethod
@@ -179,9 +180,9 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         name = row["task"]
         if name not in TASK_MAP:
             now = datetime.now()
-            # 推进 next_run：否则该行每轮轮询都到期，刷盘刷日志停不下来
-            self._advance_row(plan_id, row, now, sm.compute_next_run(row, now))
-            self._write_result(plan_id, row, "failed", "任务不存在")
+            if not self._advance_row(plan_id, row, now, sm.compute_next_run(row, now),
+                                     failure="任务不存在"):
+                return
             streak = self._sched_streak(f"{row.get('id')}:unknown", ok=False)
             self.log_warning(f"[{name}] 不是可调度的任务，跳过该行（请在面板里改选任务）",
                              notify=streak == 1 or streak % 10 == 0)
@@ -205,8 +206,9 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         profile = str(row.get("profile") or "").strip()
         if profile and profile not in profile_store(name, self._config_folder()).list():
             now = datetime.now()
-            self._advance_row(plan_id, row, now, sm.compute_next_run(row, now))
-            self._write_result(plan_id, row, "failed", f"配置档案「{profile}」不存在，已跳过本次触发")
+            if not self._advance_row(plan_id, row, now, sm.compute_next_run(row, now),
+                                     failure=f"配置档案「{profile}」不存在，已跳过本次触发"):
+                return
             streak = self._sched_streak(f"{row.get('id')}:profile", ok=False)
             self.log_warning(f"[{name}] 配置档案「{profile}」不存在，跳过本次计划触发——"
                              "请重建档案或在面板修改该行的档案选择",
@@ -216,13 +218,14 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
         now = datetime.now()
         nxt = sm.compute_next_run(row, now)
         if nxt is None:
-            # cron 非法或永不触发（如 2 月 31 日）：行停摆（空排期），绝不退化成每分钟执行
-            self._write_result(plan_id, row, "failed", "cron 计划永不触发，该行已停摆")
+            if not self._advance_row(plan_id, row, now, None, failure="cron 计划无有效触发时间"):
+                return
             streak = self._sched_streak(f"{row.get('id')}:cron", ok=False)
             self.log_warning(f"[{name}] cron 计划永不触发，该行已停摆——请在面板修改计划",
                              notify=streak == 1 or streak % 10 == 0)
             return
-        self._advance_row(plan_id, row, now, nxt)
+        if not self._advance_row(plan_id, row, now, nxt):
+            return
 
         try:
             task = self._start_task(name, row)
@@ -243,11 +246,13 @@ class ScheduledTasksRunner(TriggerTask, BaseOmjTask):
     # ==================== 行状态写回 ====================
 
     @staticmethod
-    def _advance_row(plan_id, row, now, nxt):
-        """按 (方案 id, 行 id) 精确推进——执行中用户切方案也不会写丢/写错方案。"""
-        patch = {"last_run": sm.fmt_time(now), "last_status": "running",
-                 "next_run": sm.fmt_time(nxt) if nxt else ""}
-        sm.update_row_in_plan(plan_id, row.get("id"), patch)
+    def _advance_row(plan_id, row, now, nxt, *, failure=""):
+        return sm.update_row_in_plan(plan_id, row["id"], {
+            "last_run": sm.fmt_time(now),
+            "last_status": "failed" if failure else "running",
+            "last_message": failure[:200],
+            "next_run": sm.fmt_time(nxt),
+        }, expected=row)
 
     @staticmethod
     def _write_result(plan_id, row, status, message):

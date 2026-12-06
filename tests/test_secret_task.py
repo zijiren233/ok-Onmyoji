@@ -27,7 +27,8 @@ if OK_AVAILABLE:
 class SecretBattleSwapTest(unittest.TestCase):
     """竞速战斗循环：首场解锁换式神、第二场上锁直进；未配队伍保持原流程。"""
 
-    def _task(self, preset=True, team="竞速队", battles=2, after_panel='ready'):
+    def _task(self, preset=True, team="竞速队", battles=2, after_panel='ready',
+              last_screen_text='00:23'):
         """状态机：层表页（未通关+阵容锁）→点进入战斗→[解锁态:准备页→面板→准备]/
         [锁定态:直进战斗]→结算→回层表页（打满 battles 场后不再出现未通关）。
         after_panel：面板关闭后的落页（ready=准备页 / layer=异常回落层表页）。"""
@@ -59,6 +60,8 @@ class SecretBattleSwapTest(unittest.TestCase):
             if task.battles < battles:
                 if '未通关' not in names:
                     task.texts.append((0.38, 0.30, '未通关'))
+            else:
+                task.texts.append((0.38, 0.30, last_screen_text))
             return 1
 
         task.secret_battle_find_finish = fake_find_finish
@@ -184,6 +187,19 @@ class SecretBattleSwapTest(unittest.TestCase):
         self.assertEqual(task.order, ['auto', 'fight', 'green', 'fight'])
         ocr_clicks = [c for c in task.clicks if c[0] == 'ocr']
         self.assertEqual(ocr_clicks.count(('ocr', '出战')), 0)
+
+    def test_chapter_name_in_dungeon_list_is_not_a_race_result(self):
+        task = self._task()
+        task.texts = [(0.26, 0.45, '拾·别雪')]
+        task.features = []
+        self.assertFalse(task.secret_battle())
+        self.assertEqual(task.battles, 0)
+        self.assertEqual(task.clicks, [])
+
+    def test_lost_race_page_after_battle_fails(self):
+        task = self._task(preset=False, battles=1, last_screen_text='拾·别雪')
+        self.assertFalse(task.secret_battle())
+        self.assertEqual(task.battles, 1)
 
 
 if __name__ == '__main__':

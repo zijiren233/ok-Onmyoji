@@ -43,3 +43,12 @@ class DeployRefTest(unittest.TestCase):
     def test_unresolved_branch_does_not_record_previous_sha(self):
         url = self._deploy_branch("")
         self.assertEqual(url, "https://github.com/owner/project/archive/refs/heads/full-fixed.zip")
+
+    def test_auto_update_distinguishes_unreachable_remote_from_same_commit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = {"repo": "owner/project", "ref_type": "tag", "ref": "stable", "commit": "abc"}
+            deploy._save_state(folder, state)
+            with patch.object(deploy, "get_remote_commit", side_effect=["", "abc"]) as remote:
+                self.assertIsNone(deploy.deploy_ref(folder, "owner/project", "tag", "stable", force=False))
+                self.assertIs(deploy.deploy_ref(folder, "owner/project", "tag", "stable", force=False), False)
+                self.assertEqual(remote.call_args.args[1], "refs/tags/stable")

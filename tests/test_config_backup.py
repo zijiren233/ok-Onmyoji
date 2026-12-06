@@ -65,6 +65,31 @@ class BackupTest(unittest.TestCase):
         self.assertIsNone(summary)
         self.assertTrue(problems)
 
+    def test_file_restore_keeps_local_task_state(self):
+        from src import config_backup as cb
+
+        path = os.path.join(self._tmp.name, 'DailyTask.json')
+        write_json_file(path, {'次数': 5})
+        bundle = cb.build_task_bundle('日常-签到', self._tmp.name)
+        bundle['tasks']['DailyTask']['_enabled'] = False
+        for restore in (lambda: cb.import_bundle(bundle, self._tmp.name),
+                        lambda: cb.import_task_bundle(bundle, '日常-签到', config_folder=self._tmp.name)):
+            write_json_file(path, {'次数': 2, '_enabled': True, '新增设置': 4})
+            restore()
+            self.assertEqual(read_json_file(path), {'次数': 5, '_enabled': True, '新增设置': 4})
+
+    def test_file_profiles_only_apply_user_settings(self):
+        from src.task_profiles import ConfigProfiles
+
+        profiles = ConfigProfiles('日常-签到', self._tmp.name)
+        profiles.save('默认', {'_enabled': False})
+        self.assertEqual(read_json_file(os.path.join(profiles.dir, '默认.json')), {})
+        # 旧版档案可能含任务启停标志。读取、导出和应用时都应忽略该标志。
+        write_json_file(os.path.join(profiles.dir, '旧档案.json'), {'_enabled': False, '自动领取': True})
+        config = {'_enabled': True, '自动领取': False}
+        self.assertEqual(profiles.apply('旧档案', config), (['自动领取'], []))
+        self.assertEqual(config, {'_enabled': True, '自动领取': True})
+
     def test_global_import_reports_missing_profile(self):
         """全局导入后扫描调度行/批次项：引用的档案缺失要逐条报告。"""
         from src import batch_model as bm

@@ -1,16 +1,7 @@
-"""任务配置档案：一个任务可保存多份命名配置，随时切换。
+"""任务页、计划任务与备份共用的配置档案。
 
-存储布局：``configs/task_profiles/<任务名>/<档案名>.json``
-- 档案名即文件名（去掉 .json），由用户在 GUI 里起名；
-- 每份档案只存任务的用户配置键，应用时逐键写回 ``task.config[key] = value``，
-  走框架 ``Config.__setitem__`` 的校验与自动落盘路径，与 GUI 手动编辑一致；
-- 框架 ``Config`` 不支持整体从磁盘重载，且 UI 与任务共享同一配置对象，
-  因此应用档案必须原地逐键写回，不能整体替换 ``task.config``。
-
-例外：「一键多任务」的配置本体是批次（有序任务清单，独立存 batch.json），
-不是键值快照——它声明 ``PROFILES_FROM_BATCHES``，:func:`profile_store` 会把
-批次适配成同一套档案接口（:class:`BatchProfiles`），档案名=批次名、应用=选中
-该批次。所有档案消费方一律经工厂取档案集合，禁止绕过批次适配直连 ConfigProfiles。
+普通档案保存在 task_profiles/<任务名>/<档案名>.json，应用时逐项写回任务配置。
+「一键多任务」直接使用 batch.json 中的批次，应用档案即选择对应批次。
 """
 
 import os
@@ -74,11 +65,17 @@ class ConfigProfiles:
     def _path(self, name):
         return os.path.join(self.dir, f'{name}.json')
 
+    def existing_name(self, name):
+        """返回已有档案的实际拼写，按当前平台的文件名规则比较。"""
+        key = os.path.normcase(name)
+        return next((n for n in self.list() if os.path.normcase(n) == key), None)
+
     def save(self, name, config, user_keys=None):
-        """把当前配置存为一份档案。user_keys=None 时存全部键（含默认值）。"""
+        """保存指定用户配置键。默认保存当前配置中的全部用户键。"""
         if not valid_profile_name(name):
             raise ValueError(f'档案名不合法：{name!r}（允许中文/字母/数字/空格/_-()，≤40 字符）')
-        data = {k: config.get(k) for k in (user_keys if user_keys is not None else config.keys())}
+        keys = user_keys if user_keys is not None else config
+        data = {k: config.get(k) for k in keys if not str(k).startswith('_')}
         os.makedirs(self.dir, exist_ok=True)
         write_json_file(self._path(name.strip()), data)
         logger.info(f'配置档案已保存：{self.task_key} / {name.strip()}（{len(data)} 项）')
@@ -92,7 +89,7 @@ class ConfigProfiles:
             data = None
         if data is None:
             logger.warning(f'配置档案读取失败：{self.task_key} / {name}')
-        return data
+        return {k: v for k, v in data.items() if not k.startswith('_')} if data is not None else None
 
     def delete(self, name):
         name = name.strip()
@@ -140,7 +137,7 @@ class ConfigProfiles:
                 skipped.append(key)
                 continue
             # bool 是 int 的子类：开关字段（True/False）不能被旧档案里的 0/1/字符串绕过类型
-            if isinstance(dv, bool) != isinstance(value, bool):
+            if default_config is not None and isinstance(dv, bool) != isinstance(value, bool):
                 skipped.append(key)
                 continue
             try:
@@ -184,6 +181,9 @@ class BatchProfiles:
         """全部批次名（batch.json 里的存储顺序，与「一键多任务」页一致）。"""
         return [b['name'] for b in self._data()['batches']]
 
+    def existing_name(self, name):
+        return name if name in self.list() else None
+
     def load(self, name):
         """读取批次内容 → ``{'items': [...]}``；名为空或批次不存在返回 None。"""
         name = str(name or '').strip()
@@ -217,12 +217,12 @@ class BatchProfiles:
         """把当前批次复制为档案名对应的批次（同名覆盖内容）。user_keys 与键值
         档案共用签名，此处忽略——批次内容不接受键级筛选。"""
         name = str(name or '').strip()
-        if not name or len(name) > 40:
+        bm = self._bm()
+        if not bm.valid_batch_name(name):
             raise ValueError(f'批次名不合法：{name!r}（非空且 ≤40 字符）')
         source = self._source_items(config)
         if source is None:
             raise ValueError('当前未选中批次：先在档案条点「应用」选中一套，或在「一键多任务」页运行一次，再保存')
-        bm = self._bm()
         data = self._data()
         # 同名批次可能不止一个（历史数据）：带 _batch_id 时优先精确覆写当前选中的那个
         target = bm.get_batch_by_name(name, data)
@@ -248,7 +248,7 @@ class BatchProfiles:
 
     def rename(self, old, new):
         old, new = str(old or '').strip(), str(new or '').strip()
-        if not old or not new or len(new) > 40:
+        if not old or not self._bm().valid_batch_name(new):
             return False
         data = self._data()
         batch = self._bm().get_batch_by_name(old, data)

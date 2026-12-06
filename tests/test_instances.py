@@ -287,8 +287,9 @@ class InstanceMutationTest(_TempConfigs):
         with mock.patch.object(self.instances, 'is_instance_running', return_value=False), \
                 mock.patch.object(self.instances, '_to_recycle_bin',
                                   side_effect=lambda p: shutil.rmtree(p)) as recycle:
-            with self.assertRaises(ValueError):
-                self.instances.remove_instance(1)                          # 主窗口不许删
+            for protected in (1, 0, -1):
+                with self.subTest(instance_id=protected), self.assertRaises(ValueError):
+                    self.instances.remove_instance(protected)
             recycle.assert_not_called()
             self.assertTrue(self.instances.remove_instance(3))
             recycle.assert_called_once_with(path)

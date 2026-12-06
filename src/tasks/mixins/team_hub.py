@@ -1,49 +1,8 @@
-"""组队大厅导航 Mixin（TeamHubNavigator）：庭院底栏「组队」→ 大厅左列选目标 → 创建队伍/智能匹配。
+"""庭院组队大厅的选目标、建队和匹配流程。
 
-交互机制（实测定论）：
-- 大厅左列项分有/无二级菜单，标识=项右侧箭头；
-- 某项二级展开时，点其他左列项=先收起当前二级、需再点一次才选中（实证）——
-  本组件用「点击→复核标题→再点一次」吸收该机制，不依赖展开态显式检测；
-- 二级不收起则左列无法滚动 → 滚动前尽力收起（标题前缀定位当前选中项）；
-  若仍收不起，滑动无变化按到底保守处理，宁可失败不误点；
-- 先在左列选中目标再开「创建队伍」弹窗=三列继承预选（157→158→159 御魂实证）；
-  大厅直开弹窗落默认值 探索（困难）/第一章/1→ create_team 必校验预选继承，
-  不继承即取消弹窗并失败（失败即败，绝不拿默认值建队）；
-- 权限三选默认已勾「不公开(仅邀请)」（实证：OCR 读出 ✅ 前缀 conf 0.982、
-  蓝勾像素占比 0.6354、「所有人」圆点 0.0）→ 只在未勾时补点一次并复核；
-- 智能匹配：选中目标后底行出现「自动匹配/智能匹配」钮
-  （186 石距/187 年兽/188 金币/189 经验=自动匹配，166 御魂=智能匹配），点击后游戏
-  **自动回到主页**并弹顶部匹配横幅（190：项名标题+「前方约有N排队……」+ X 取消钮），
-  匹配成功自动进协战房间；点 X 取消匹配（有无确认弹窗 NEEDS LIVE，按全游戏确认弹窗
-  同版式容错处理）。年兽无「创建队伍」（187 底行创建队伍置灰），只能走匹配。
-
-页面几何（1920x1080 归一化，真实引擎实测）：
-- 庭院底栏「组队」：文字中心 (0.356,0.931) conf 0.998；模板 Home_Team
-  （154 裁片三件套登记，79/88 跨皮同位 0.999/0.919，48 探索图负样本 0.491）；
-- 大厅：左列项 x 0.113-0.284（155 七项 y 0.217-0.827 节距 0.102；158 滚动态实证
-  最低可见 经验妖怪 0.815/金币妖怪 0.908；186 左列实测 年兽 0.536/石距 0.639
-  conf 1.0）；二级列 x 0.305-0.474（158/166 御魂六层 y 0.273-0.741）；当前选中
-  标题 y 0.214（158「御魂悲鸣」/167 收起态标题仍在；186「石距」/187「年兽」同位
-  conf 1.0）；
-- 底行按钮带（y 0.87 一线）：「创建队伍」随底行按钮数
-  变位——全部选中 (0.837,0.868)；石距四钮位 (0.685,0.869)
-  （186：刷新 0.392/自动匹配 0.541/创建队伍 0.685/自动轮换 0.869）；年兽三钮位
-  (0.837,0.869)（187：自动匹配 0.617，创建队伍置灰不可用）；匹配按钮框
-  (0.44,0.80,0.76,0.94) 对可用态/入口态全命中、其它态不误触；
-- 创建弹窗：标题 (0.499,0.156) conf 1.0；三列选中行 y≈0.414-0.418
-  （156=探索（困难）/第一章/1 默认值；159=御魂/悲鸣/1 已继承）；「✅不公开（仅邀请）」
-  (0.678,0.705)；创建 (0.684,0.821)；取消 (0.313,0.821)；
-- 匹配横幅：横幅带 (0.28,0.01,0.71,0.17)，标题=目标项名
-  （190「经验妖怪」(0.36,0.047) conf 1.0），副行「前方约有0排队......」(0.401,0.099)
-  conf 0.889；X 取消钮亮 X 中心 (0.662,0.075)（190 像素实测）；点匹配后主页还有
-  「开始自动匹配」toast (0.5,0.333) conf 1.0（190，一闪而过只作日志旁证）。
-
-NEEDS LIVE（如实标注）：
-- 「点选中项收起二级」的收起/再展开切换行为（用户口述可行，无收起前庭院御魂帧）；
-- 权限未勾选态（现有素材全部默认已勾）→ 补点后的复核分支未实证；
-- 左列更多项（日轮之陨以下）与二级列可滚动项（探索章节 >6 章）的滚动表现；
-- 石距/年兽的匹配横幅版式（已实证经验妖怪横幅，项名标题复用同框判据）；
-- 点 X 取消匹配是否弹确认弹窗（按全游戏确认弹窗同版式容错，未实测）。
+大厅左列展开二级菜单时，可能需要先收起菜单才能选中其他目标或滚动。
+创建御魂、觉醒队伍时在弹窗复核目标和权限，避免使用弹窗的默认副本。
+自动匹配点击后会回庭院排队，以协战房间标题确认入场。
 """
 import re
 import time
@@ -156,9 +115,10 @@ class TeamHubNavigator:
             self.click_box(hit, after_sleep=0.8)
             if not self._target_confirmed(item, None):
                 continue  # 首击可能只收起了其他二级，复核失败就再点
-            if sub_item is None or self._click_sub_item(sub_item):
-                if self._target_confirmed(item, sub_item):
-                    return True
+            if sub_item is None:
+                return True
+            if self._click_sub_item(sub_item) and self._target_confirmed(item, sub_item):
+                return True
         self.snapshot(f'组队大厅-选不中目标{item}{sub_item or ""}')
         return False
 
@@ -181,9 +141,7 @@ class TeamHubNavigator:
         """点「创建队伍」→ 校验弹窗继承预选（156 默认值 vs 159 继承实证）→ 复核
         「不公开(仅邀请)」→ 点创建 → 等「协战队伍」房间。任一步失败留证
         返回 False（失败即败；预选未继承时点取消收起弹窗再返回，大厅页保持干净）。"""
-        if not self.wait_click_ocr(match=re.compile('创建队伍'),
-                                   box=self.box_of_screen(*self.CREATE_TEAM_BOX),
-                                   raise_if_not_found=False, time_out=4, after_sleep=1):
+        if not self._open_create_dialog():
             self.snapshot('组队大厅-找不到创建队伍按钮')
             return False
         if not self.wait_ocr(match=re.compile('创建队伍'), box=self.box_of_screen(*self.DLG_TITLE_BOX),
@@ -336,13 +294,27 @@ class TeamHubNavigator:
 
     # ---------- 内部步骤 ----------
 
+    def _open_create_dialog(self):
+        return self.wait_click_ocr(match=re.compile('创建队伍'), box=self.box_of_screen(*self.CREATE_TEAM_BOX),
+                                   raise_if_not_found=False, time_out=4, after_sleep=1)
+
     def _wait_hub_page(self, time_out=6):
-        """页验：页顶「组队」标题 + 右下「创建队伍」双信号（conf 均 1.0）。"""
-        return bool(self.wait_until(
-            lambda: (self.ocr(match=re.compile('组队'), box=self.box_of_screen(*self.HUB_TITLE_BOX))
-                     and self.ocr(match=re.compile('创建队伍'),
-                                  box=self.box_of_screen(*self.CREATE_TEAM_BOX))),
-            time_out=time_out, settle_time=0, raise_if_not_found=False))
+        return bool(self.wait_until(self._hub_page_visible, time_out=time_out, settle_time=0,
+                                    raise_if_not_found=False))
+
+    def _hub_page_visible(self):
+        """同时看到「组队」标题和「创建队伍」按钮时才认定在大厅。"""
+        return bool(self.ocr(match=re.compile('组队'), box=self.box_of_screen(*self.HUB_TITLE_BOX))
+                    and self.ocr(match=re.compile('创建队伍'), box=self.box_of_screen(*self.CREATE_TEAM_BOX)))
+
+    def _recover_disbanded_room(self):
+        """开战前已回到大厅或庭院时，从庭院开始下一次匹配。"""
+        if self._hub_page_visible():
+            self.Back_Home()
+        elif not self._find_home_features():
+            return False
+        self.log_info('房间已解散，重新匹配')
+        return True
 
     def _find_column_item(self, item, box):
         """在指定列 OCR 找目标项，返回首个命中框（框架按 y 排序）；无命中返回 None。"""

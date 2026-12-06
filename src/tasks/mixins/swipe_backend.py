@@ -114,22 +114,24 @@ class SwipeBackendMixin:
             controller.position = (ax1, ay1)
             time.sleep(0.08)
             controller.press(mouse.Button.left)
-            time.sleep(random.uniform(0.03, 0.06))
-            steps = max(8, int(duration / 0.016))
-            # 二次贝塞尔弧线 + 收尾减速缓动，控制点垂直偏移拖动长度的 2%~8%
-            ease = random.choices(self._EASES, weights=self._EASE_WEIGHTS, k=1)[0]
-            length = math.hypot(ax2 - ax1, ay2 - ay1)
-            bow = length * random.uniform(0.02, 0.08) * random.choice((-1, 1))
-            nx, ny = (-(ay2 - ay1) / length, (ax2 - ax1) / length) if length > 1 else (0.0, 0.0)
-            cx, cy = (ax1 + ax2) / 2 + nx * bow, (ay1 + ay2) / 2 + ny * bow
-            for i in range(1, steps + 1):
-                u = ease(i / steps)
-                px = (1 - u) ** 2 * ax1 + 2 * (1 - u) * u * cx + u * u * ax2
-                py = (1 - u) ** 2 * ay1 + 2 * (1 - u) * u * cy + u * u * ay2
-                controller.position = (int(px), int(py))
-                time.sleep(0.016)
-            time.sleep(random.uniform(0.03, 0.06))
-            controller.release(mouse.Button.left)
+            try:
+                time.sleep(random.uniform(0.03, 0.06))
+                steps = max(8, int(duration / 0.016))
+                # 二次贝塞尔弧线 + 收尾减速缓动，控制点垂直偏移拖动长度的 2%~8%
+                ease = random.choices(self._EASES, weights=self._EASE_WEIGHTS, k=1)[0]
+                length = math.hypot(ax2 - ax1, ay2 - ay1)
+                bow = length * random.uniform(0.02, 0.08) * random.choice((-1, 1))
+                nx, ny = (-(ay2 - ay1) / length, (ax2 - ax1) / length) if length > 1 else (0.0, 0.0)
+                cx, cy = (ax1 + ax2) / 2 + nx * bow, (ay1 + ay2) / 2 + ny * bow
+                for i in range(1, steps + 1):
+                    u = ease(i / steps)
+                    px = (1 - u) ** 2 * ax1 + 2 * (1 - u) * u * cx + u * u * ax2
+                    py = (1 - u) ** 2 * ay1 + 2 * (1 - u) * u * cy + u * u * ay2
+                    controller.position = (int(px), int(py))
+                    time.sleep(0.016)
+                time.sleep(random.uniform(0.03, 0.06))
+            finally:
+                controller.release(mouse.Button.left)
             if settle_time > 0:
                 time.sleep(settle_time)
         except Exception as e:

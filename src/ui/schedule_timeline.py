@@ -23,6 +23,23 @@ class TimelineViewMixin:
     _TL_CHIP_H = 34          # 任务片高度
     _TL_BAND_MIN = 6         # 高频色带最小触发次数
 
+    def _day_entries(self, rows, day):
+        """低频计划逐次展示，高频计划只保留首末时刻和完整次数。"""
+        fires = sm.expand_day(rows, day, max_per_row=self._TL_BAND_MIN)
+        groups = {}
+        for dt, row in fires:
+            groups.setdefault(row["id"], []).append((dt, row))
+        entries = []
+        for group in groups.values():
+            if len(group) < self._TL_BAND_MIN:
+                entries.extend((dt, row, dt, 1) for dt, row in group)
+            else:
+                first, row = group[0]
+                minutes, hours = sm.parse_cron(row["cron"])[:2]
+                last = first.replace(hour=hours[-1], minute=minutes[-1])
+                entries.append((first, row, last, len(minutes) * len(hours)))
+        return sorted(entries, key=lambda entry: entry[0])
+
     def _render_timeline(self):
         if self._view_combo.currentIndex() == 0 or not self._timeline_host.isVisible():
             return
@@ -62,22 +79,11 @@ class TimelineViewMixin:
             return 10 + (dt.hour * 60 + dt.minute) / 1440 * 672
 
         _grid()
-        fires = sm.expand_day(rows, day)
-        # 高频行 → 细色带；普通行 → 任务片
-        counts = {}
-        for _dt, row in fires:
-            counts[row.get("id")] = counts.get(row.get("id"), 0) + 1
-        bands, chips = {}, []
-        for dt, row in fires:
-            rid = row.get("id")
-            if counts.get(rid, 0) >= self._TL_BAND_MIN:
-                first, last = bands.get(rid, (dt, dt))
-                bands[rid] = (min(first, dt), max(last, dt))
-                continue
-            chips.append((dt, row))
+        entries = self._day_entries(rows, day)
         accent = themeColor()
-        for rid, (first, last) in bands.items():
-            row = next(r for _dt, r in fires if r.get("id") == rid)
+        for first, row, last, count in entries:
+            if count == 1:
+                continue
             y1, y2 = int(_y(first)), int(_y(last))
             rail = QWidget(canvas)
             rail.setGeometry(self._TL_GUTTER + 2, y1, 5, max(8, y2 - y1))
@@ -87,11 +93,13 @@ class TimelineViewMixin:
             cap = self._chip(canvas, first, row, height=30)
             cap.move(self._TL_GUTTER + 14, max(4, y1 - 15))
             cap.resize(300, 30)
-            note = CaptionLabel(f"{sm.cron_describe(row.get('cron', ''))} · 当天 {counts[rid]} 次", canvas)
+            note = CaptionLabel(f"{sm.cron_describe(row.get('cron', ''))} · 当天 {count} 次", canvas)
             note.setGeometry(self._TL_GUTTER + 320, max(10, y1 - 9), 430, 20)
         # 普通任务片：时间贴近时横向错位成两车道
         last_y = {-1: -999}
-        for dt, row in chips:
+        for dt, row, _, count in entries:
+            if count > 1:
+                continue
             y = int(_y(dt))
             lane = 0
             if abs(y - last_y.get(0, -999)) < self._TL_CHIP_H + 2:
@@ -102,7 +110,7 @@ class TimelineViewMixin:
             chip = self._chip(canvas, dt, row, height=self._TL_CHIP_H)
             chip.setGeometry(self._TL_GUTTER + 14 + lane * 390,
                              max(6, y - self._TL_CHIP_H // 2), 380, self._TL_CHIP_H)
-        if not fires:
+        if not entries:
             empty = CaptionLabel("这一天没有排中的计划（◀ ▶ 换一天看看）", canvas)
             empty.setGeometry(self._TL_GUTTER + 6, 300, 420, 24)
         return canvas
@@ -171,36 +179,29 @@ class TimelineViewMixin:
             layout.addStretch()
             y = 48
         column_w = 118
+        other_rows = [r for r in rows if r.get("id") not in daily_ids]
+        has_fires = bool(daily)
         for i, day in enumerate(days):
             column = CardWidget(container)
             column.setGeometry(i * (column_w + 6), y, column_w, 460 - y)
             layout = QVBoxLayout(column)
             layout.setContentsMargins(8, 6, 8, 6)
             layout.setSpacing(3)
-            header = CaptionLabel(f"{sm.WEEKDAY_NAMES[day.isoweekday()][0]} {day.month}.{day.day}")
+            header = CaptionLabel(f"{sm.WEEKDAY_NAMES[day.isoweekday()]} {day.month}.{day.day}")
             if day == today:
                 header.setStyleSheet("color:" + themeColor().name() + ";font-weight:600;")
             layout.addWidget(header)
             # 列内触发统计：排除每天固定行；高频行折叠为摘要
-            day_fires = sm.expand_day([r for r in rows if r.get("id") not in daily_ids], day)
-            counts = {}
-            for _dt, row in day_fires:
-                counts[row.get("id")] = counts.get(row.get("id"), 0) + 1
-            summarized = set()
-            items = 0
-            for dt, row in day_fires:
-                rid = row.get("id")
-                if counts[rid] >= self._TL_BAND_MIN:
-                    if rid in summarized:
-                        continue
-                    summarized.add(rid)
+            entries = self._day_entries(other_rows, day)
+            has_fires = has_fires or bool(entries)
+            for dt, row, _, count in entries[:14]:
+                if count > 1:
                     name = str(row.get("remark") or "").strip() or row.get("task", "")
                     if len(name) > 8:
                         name = name[:7] + "…"
-                    item = CaptionLabel(f"{name} {sm.cron_describe(row.get('cron', ''))} ×{counts[rid]}")
+                    item = CaptionLabel(f"{name} {sm.cron_describe(row.get('cron', ''))} ×{count}")
                     item.setWordWrap(False)
                     layout.addWidget(item)
-                    items += 1
                     continue
                 remark = str(row.get("remark") or "").strip()
                 name = remark or row.get("task", "")
@@ -209,12 +210,10 @@ class TimelineViewMixin:
                 item = CaptionLabel(f"{dt.hour:02d}:{dt.minute:02d} {name}")
                 item.setWordWrap(False)
                 layout.addWidget(item)
-                items += 1
-                if items >= 14:
-                    layout.addWidget(CaptionLabel(f"…共 {len(day_fires)} 项"))
-                    break
+            if len(entries) > 14:
+                layout.addWidget(CaptionLabel(f"…共 {len(entries)} 项"))
             layout.addStretch()
-        if not any(sm.expand_day(rows, day) for day in days):
+        if not has_fires:
             empty = CaptionLabel("本周没有排中的计划", container)
             empty.setGeometry(self._TL_GUTTER + 6, y + 20, 400, 24)
         return container

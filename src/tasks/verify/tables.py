@@ -36,31 +36,32 @@ HOME_BOTTOM = ['Home_Shikigami_Chronicles', 'Home_Team', 'Home_Friend', 'Home_St
 
 # ═══════════════════ 声明表：页面导航 ═══════════════════
 # (类名, 正式任务类, 页面方法, 标题, 到达特征列表, 到达 OCR 正则, OCR 框, 说明)
+TOP_LEFT_TITLE = (0.025, 0, 0.25, 0.17)
 PAGE_ITEMS = [
-    ("VerifyPageAwake", "AwakeTask", "awake_page", "觉醒材料页", ["Exploration_Awake"], "觉醒|之塔",
-     (0, 0, 1, 0.35), "主页→探索→觉醒材料：核对觉醒入口与页标题。"),
-    ("VerifyPageGoryou", "GoryouRealmTask", "GoryouRealm_page", "御灵页", ["Exploration_GoryouRealm"], "御灵|之境",
-     (0, 0, 1, 0.35), "主页→探索→御灵（按配置的御灵）：核对入口与页标题。"),
-    ("VerifyPageHero", "HeroTask", "hero_page", "英杰试炼页", ["Exploration_Hero"], "英杰|试炼",
-     (0, 0, 1, 0.35), "主页→探索→英杰试炼：核对入口与页标题。"),
-    ("VerifyPageSecret", "SecretTask", "secret_page", "秘闻副本页", ["Exploration_Secret"], "秘闻|副本",
-     (0, 0, 1, 0.35), "主页→探索→秘闻副本：核对入口与页标题。"),
-    ("VerifyPageSoulZones", "SoulZonesTask", "SoulZones_page", "御魂副本页", ["Exploration_Soul"], "御魂",
-     (0, 0, 1, 0.35), "主页→探索→御魂（按配置挑战层选层）：核对入口与页标题。"),
+    ("VerifyPageAwake", "AwakeTask", "awake_page", "觉醒材料页", [], "觉醒材料|觉醒之塔",
+     TOP_LEFT_TITLE, "进入觉醒副本，核对左上角标题。"),
+    ("VerifyPageGoryou", "GoryouRealmTask", "GoryouRealm_page", "御灵页", [], "御灵",
+     TOP_LEFT_TITLE, "进入所选御灵副本，核对左上角标题。"),
+    ("VerifyPageHero", "HeroTask", "hero_page", "英杰试炼页", [], "英杰试炼",
+     TOP_LEFT_TITLE, "进入英杰试炼，核对左上角标题。"),
+    ("VerifyPageSecret", "SecretTask", "secret_page", "秘闻副本页", [], SecretTask._LAYER_STATUS_RE.pattern,
+     SecretTask._LAYER_STATUS_BOX, "进入秘闻竞速层表，确认楼层的通关状态或完成用时。"),
+    ("VerifyPageSoulZones", "SoulZonesTask", "SoulZones_page", "御魂副本页", [], "御魂",
+     TOP_LEFT_TITLE, "进入御魂副本并选层，核对左上角标题。"),
     ("VerifyPageYoukai", "GoldYoukaiTask", "youkai_page", "妖气探索页", [], "妖气|探索",
      (0.05, 0, 0.25, 0.12), "主页→探索→妖气探索（金币/经验妖怪共用入口）：核对左上角页标题。"),
-    ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", ["Exploration_AreaBoss"], "地域|鬼王",
-     (0, 0, 1, 0.35), "主页→探索→地域鬼王：核对入口与页标题。"),
+    ("VerifyPageAreaBoss", "AreaBossTask", "AreaBoss_page", "地域鬼王页", [], "地域最强",
+     (0.018, 0.742, 0.106, 0.841), "进入地域鬼王，确认左侧出现「地域最强」。"),
     ("VerifyPageWanted", "WantedQuestsTask", "wanted_page", "悬赏封印页", [], "悬赏|悬賞",
      (0.43, 0.05, 0.57, 0.14), "主页→悬赏封印：核对列表页标题（改版后标题为「悬賞封印」）。"),
     ("VerifyPageDuel", "DuelTask", "duel_page", "斗技页", ["Duel"], "斗技",
      (0, 0, 0.25, 0.25), "主页→町中→斗技：核对左上角「斗技」。"),
     ("VerifyPageHunt", "HuntTask", "hunt_page", "狩猎战页", [], "狩猎",
      (0.04, 0, 0.3, 0.14), "主页→阴阳寮→狩猎战：核对左上角「狩猎」。"),
-    ("VerifyPageDelegation", "DelegationTask", "Delegation_page", "式神委派页", ["Exploration_Delegation"], "委派",
-     (0, 0, 1, 0.35), "主页→探索→式神委派：核对入口与页标题。"),
-    ("VerifyPageKekkai", "UtilizeTask", "Utilize_page", "结界卡（寄养）页", ["Utilize_Kekkai"], "结界",
-     (0.4, 0, 0.7, 0.2), "主页→阴阳寮→结界卡：核对入口与「结界」标题。"),
+    ("VerifyPageDelegation", "DelegationTask", "Delegation_page", "式神委派页", [], "式神委派",
+     TOP_LEFT_TITLE, "进入式神委派，核对左上角标题。"),
+    ("VerifyPageKekkai", "UtilizeTask", "Utilize_page", "结界卡（寄养）页", [], "[結结]界卡",
+     (0.67, 0.36, 0.75, 0.59), "进入阴阳寮结界，确认右侧出现「结界卡」。"),
 ]
 
 # ═══════════════════ 声明表：步骤 ═══════════════════
@@ -122,7 +123,7 @@ def _page_verify(item):
         try:
             ret = getattr(self, method)()
             self.check(f"{method}() 执行", ret is not False, f"返回 {ret!r}")
-            self.check("到达页面（页标题文字可见）", self.arrived(features, ocr, box))
+            self.check(f"已到达{title}", self.arrived(features, ocr, box))
             self.report_ocr()
             self.snapshot()
         finally:

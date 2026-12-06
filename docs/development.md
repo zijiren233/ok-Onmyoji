@@ -34,9 +34,9 @@ python tools/export_flowcharts.py --check
 
 可用 `python tools/export_flowcharts.py --task AbyssShadowsTask` 导出单个任务的流程页，用于检查文本和布局。启动验证应使用同一套框架版本，确认应用和任务能加载。真机验证前确认目标窗口与游戏状态。
 
-识别改动要用运行时引擎验证。记录实际检查的页面、状态和分辨率，覆盖同页及跨页反例。用 `tools/ocr_audit.py` 检查 OCR 裁框和匹配，用 `tools/tpl_match.py` 对照模板表现。真实截图索引和原图位于素材库仓库，设置 `OK_ASSET_LIB` 后运行依赖真实帧的测试。素材库只保存可复验截图，临时探针、个人路径和任务原文留在本地。
+用应用的 OCR 和模板引擎回放真实截图，覆盖目标页面、同页干扰项与其他页面。记录截图状态和分辨率。`tools/ocr_audit.py` 可检查 OCR 裁框与置信度，`tools/tpl_match.py` 可按素材编号查看 OpenCV 的原始匹配分数；运行时模板还可能使用掩膜。
 
-提交前检查全量测试的跳过项。未设置 `OK_ASSET_LIB` 时，依赖素材库的测试会明确显示为 skipped，不能把跳过当作通过。单测、真实帧回放和实际游戏操作验证覆盖的风险不同，报告时分别列明。
+测试优先读取 `OK_ASSET_LIB` 指定的素材库。未指定时会查找默认素材目录。提交前检查测试报告中的跳过项，并分别记录真实帧回放和实际游戏操作的结果。
 
 ## 部署
 
@@ -46,7 +46,7 @@ GitHub Actions 的 `Build` 工作流通过 `v*` 标签或手动触发生成安�
 
 ## 素材库复验
 
-界面素材与历史结论维护在独立的 [ok-Onmyoji-assest 素材库](https://github.com/zijiren233/ok-Onmyoji-assest)。素材库根目录的 `README.md` 用于按功能查找截图，`archive/README.md` 记录已确认的页面状态、坐标和仍需实机验证的项目，`*_orig.png` 是 OCR 和模板测试的原始帧。
+从素材库的 `README.md` 按功能查找截图。`archive/README.md` 记录已确认的页面状态和坐标。成对截图使用 `*_orig.png` 回放，只有一张原图的素材使用未标注的 PNG。[ok-Onmyoji-assest 素材库](https://github.com/zijiren233/ok-Onmyoji-assest)
 
 修改识别逻辑时先确认素材对应的页面状态，再用原始帧覆盖正例和反例。素材库中的编号、截图日期和个人路径只用于检索，代码和产品文案应写识别条件与操作结果。涉及转场、点击结果、活动时间或账号状态的结论需要实机复核，离线帧只能验证识别和坐标。
 

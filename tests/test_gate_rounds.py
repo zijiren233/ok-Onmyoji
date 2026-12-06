@@ -62,7 +62,7 @@ class GateReadyLoopTest(unittest.TestCase):
         task.on_click = on_click
         res = task._ready_loop(target=2, start_round=1)
         self.assertTrue(res)
-        self.assertEqual(len(finds), 1)   # 达到目标即收工，不开下一轮
+        self.assertEqual(len(finds), 2)   # 从第 1 轮开始，打完第 2 轮后退出
         names = task.clicks
         self.assertIn(('ocr', '确定'), names)                       # 退出确认弹窗点确定
         self.assertEqual(names.count(('rel', EXIT_CENTER)), 1)      # 左上退出按钮一次

@@ -1,13 +1,4 @@
-"""诊断页「复制路径」按钮补丁（由 src/bootstrap 安装）。
-
-框架诊断页（ok.ui.qt.debug.diagnosis_page.DiagnosisPage）的截图查看器只有
-「打开」「在文件夹中显示」两个操作；反馈问题时经常需要把截图的完整路径
-粘贴给别人，这里在查看器工具栏「在文件夹中显示」旁补一个「复制路径」按钮：
-- 点击把当前查看的截图文件完整路径写入系统剪贴板，toast 确认；
-- 没有选中截图时置灰，启用状态跟随框架自身的按钮刷新逻辑。
-
-以猴子补丁接入（ok/ 目录会被应用更新整体覆盖），重复安装幂等。
-"""
+"""在诊断页复制截图路径，或从当前窗口截一帧做 OCR。"""
 
 import logging
 
@@ -26,15 +17,12 @@ class _DirectOcrJob:
 
 
 def _run_ocr_direct(self):
-    """诊断 OCR 后台直跑（与连接弹层 ocr_log 同款线程路径），不排 executor 队列。
-
-    旧实现经 submit_call 提交到 executor：任务运行中 job 排到整场任务结束才轮到，
-    按钮禁用表现为「卡住」；「截图」按钮因走
-    diagnostics.capture_screenshot 的后台线程而不受影响——本补丁让 OCR 同权。"""
+    """单独取帧并调用框架 OCR，避免诊断触发游戏任务的弹窗点击。"""
     import threading
 
-    from ok import og
+    from ok import BaseTask, og
     from ok.core.code_runner import RunResult
+    from ok.device.capture import CAPTURE_BUSY_WAIT
     from ok.ui.qt.kit.feedback import show_toast
 
     tasks = og.executor.get_all_tasks()
@@ -54,7 +42,11 @@ def _run_ocr_direct(self):
     def run():
         result = RunResult()
         try:
-            result.raw = task.ocr(log=True, screenshot=True)
+            capture = og.device_manager.capture_method
+            frame = capture.get_frame(busy_wait=CAPTURE_BUSY_WAIT) if capture is not None else None
+            if frame is None:
+                raise RuntimeError("无法获取当前窗口截图")
+            result.raw = BaseTask.ocr(task, frame=frame, log=True, screenshot=True)
             if result.raw is not None:
                 result.value = repr(result.raw)
         except Exception:

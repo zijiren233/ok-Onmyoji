@@ -12,7 +12,9 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from datetime import date
+from importlib.util import find_spec
 from pathlib import Path
+from types import SimpleNamespace
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -27,9 +29,33 @@ def _asset_frame(num):
     """读素材库里序号 num 的干净原图（`<num>_..._orig.png`，BGR）。"""
     import cv2
     import numpy as np
-    path = next(p for p in os.listdir(_ASSET_LIB)
-                if p.startswith(f'{num}_') and p.endswith('_orig.png'))
-    return cv2.imdecode(np.fromfile(os.path.join(_ASSET_LIB, path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    paths = list(_ASSET_LIB.glob(f'{num}_*_orig.png'))
+    if len(paths) != 1:
+        raise AssertionError(f'素材 {num} 应有一张原图，找到 {len(paths)} 张')
+    image = cv2.imdecode(np.fromfile(paths[0], dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise AssertionError(f'无法解码素材 {num}，请检查 Git LFS 图片是否已下载')
+    return image
+
+
+def _vision_task(**executor_options):
+    executor = SimpleNamespace(scene=None, device_manager=SimpleNamespace(supported_ratio=None),
+                               **executor_options)
+    task = AbyssShadowsTask(executor, None)
+    task._coop_gate = lambda: None
+    return task
+
+
+def _set_vision_frame(task, frame_id, size=None):
+    import cv2
+
+    image = _asset_frame(frame_id)
+    native_size = image.shape[1::-1]
+    if size and size != native_size:
+        image = cv2.resize(image, size, interpolation=cv2.INTER_CUBIC)
+    width, height = image.shape[1::-1]
+    task.executor.method = SimpleNamespace(width=width, height=height)
+    task.executor.frame = image
 
 
 if OK_AVAILABLE:
@@ -2027,36 +2053,113 @@ class HpFillRatioTest(unittest.TestCase):
 @_requires_ok
 @unittest.skipUnless(os.path.isdir(_ASSET_LIB), "需要本地素材库（战报左列红蛋/封真实帧）")
 class RegionStateFrameTest(unittest.TestCase):
-    """战报左列「区域已打完」识别走真实引擎：框架 FeatureSet（仓库 coco+裁片、任务同参）
-    + 任务自己的 region_state。五帧战报页 × 四区——只有全击败帧的白藏主读出红蛋、领奖帧
-    的白藏主读出「封」（该帧被奖励弹窗整帧压暗），其余 18 格与重采样分辨率一致都是 None。"""
+    """用运行时模板验证战报左列的红蛋与封印，以及怪物卡片上的已击败印章。"""
 
     CLEARED = {'290': ('白藏主暗域', 'egg'), '291': ('白藏主暗域', 'sealed')}   # 帧 → (区, 状态)
 
-    def test_states_on_real_frames(self):
-        import cv2
+    def setUp(self):
         from ok.feature.FeatureSet import FeatureSet
         assets = os.path.join(REPO_ROOT, 'assets')
         # 与运行时同参（src/config.py template_matching：方差 0.002、默认阈值 0.8）
         fs = FeatureSet(False, os.path.join(assets, 'coco_annotations.json'), 0.002, 0.002,
                         default_threshold=0.8, template_folder=os.path.join(assets, 'templates'))
-        stub = type('StubExecutor', (), {'scene': None})()
-        stub.feature_set = fs
-        stub.device_manager = type('StubDevice', (), {'supported_ratio': None})()
-        task = AbyssShadowsTask(stub, None)
-        task._coop_gate = lambda: None          # 弹窗门禁（多人协作弹窗检测）与模板匹配无关
-        for height, width in ((1080, 1920), (1440, 2560), (720, 1280)):
-            stub.method = type('StubMethod', (), {'width': width, 'height': height})()
+        self.task = _vision_task(feature_set=fs)
+
+    def test_states_on_real_frames(self):
+        for size in ((1920, 1080), (2560, 1440), (1280, 720)):
             for num in ('284', '285', '287', '290', '291'):
-                img = _asset_frame(num)
-                if img.shape[:2] != (height, width):
-                    img = cv2.resize(img, (width, height), interpolation=cv2.INTER_CUBIC)
-                stub.frame = img
+                _set_vision_frame(self.task, num, size)
                 for region in AbyssShadowsTask.BOOK_POINTS:
                     want = self.CLEARED.get(num)
                     want = want[1] if want and want[0] == region else None
-                    with self.subTest(frame=num, region=region, res=height):
-                        self.assertEqual(task.region_state(region), want)
+                    with self.subTest(frame=num, region=region, size=size):
+                        self.assertEqual(self.task.region_state(region), want)
+
+    def test_card_stamps_on_real_reports(self):
+        # 卡位按 CARDS 排列，自下而上、同排从左到右。奖励弹窗盖住底层红章。
+        defeated = {'284': {2}, '285': {0, 1, 2}, '287': {1, 2, 3, 4},
+                    '290': {0, 1, 2, 3, 4, 5}, '291': set(), '281': set()}
+        for size in ((1920, 1080), (2560, 1440), (1280, 720)):
+            for num, expected in defeated.items():
+                with self.subTest(frame=num, size=size):
+                    _set_vision_frame(self.task, num, size)
+                    hits = {card['idx'] for card in self.task.CARDS if self.task._card_sealed(card)}
+                    self.assertEqual(hits, expected)
+
+
+@_requires_ok
+@unittest.skipUnless(os.path.isdir(_ASSET_LIB) and find_spec('onnxocr'), "需要本地截图和应用 OCR")
+class AbyssOcrFrameTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tools.ocr_audit import _create_engine
+
+        engine = _create_engine(None)
+        cls.task = _vision_task(
+            config={'ocr': {'default': {'lib': 'onnxocr'}}},
+            ocr_po_translation=None,
+            text_fix={},
+            debug=False,
+            blocked_by_pause=lambda: False,
+            ocr_lib=lambda lib: engine,
+        )
+
+    def test_monster_page(self):
+        for num, expected in (
+            ('270', (True, 100.0, (6, 6))),
+            ('278', (True, 81.35, (4, 4))),
+            ('279', (True, 100.0, (2, 2))),
+            ('289', (True, 11.5, (1, 6))),
+            ('269', (False, None, None)),
+            ('281', (False, None, None)),
+        ):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                self.assertEqual((self.task._monster_page_open(), self.task._read_hp(),
+                                  self.task._read_reward_left()), expected)
+
+    def test_battle_score_and_settlement_damage(self):
+        for num, expected in (
+            ('274', (0, None)), ('275', (308, None)), ('277', (0, 6436)), ('281', (0, None)),
+        ):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                self.assertEqual((self.task._read_score(), self.task._read_settle_damage()), expected)
+
+    def test_boss_hp_bar(self):
+        from src.tasks.abyss_vision import bar_max_hp
+
+        for num, expected in (
+            ('274', 67_200_000), ('275', 67_200_000), ('276', 67_200_000),
+            ('268', None), ('269', None), ('277', None),
+        ):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                box = self.task.box_of_screen(*self.task.BOSS_HP_BOX)
+                texts = [hit.name for hit in self.task.ocr(box=box)]
+                self.assertEqual(bar_max_hp(texts, 'elite'), expected)
+
+    def test_finish_banner(self):
+        for num, expected in (('268', False), ('284', False), ('293', True), ('277', False)):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                self.task._finish = False
+                self.task._deadline = None
+                self.task._check_finish()
+                self.assertEqual(self.task._finish, expected)
+
+    def test_popup_text_distinguishes_entry_prompts(self):
+        from src.tasks.AbyssShadowsTask import _GOTO_RE, _NO_REWARD_RE
+
+        for num, expected in (
+            ('286', (False, True)), ('288', (True, False)), ('266', (False, False)),
+            ('273', (False, False)), ('276', (False, False)), ('289', (False, False)),
+        ):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                box = self.task.box_of_screen(*self.task.POPUP_TEXT_BOX)
+                self.assertEqual(tuple(bool(self.task.ocr(box=box, match=pattern))
+                                       for pattern in (_GOTO_RE, _NO_REWARD_RE)), expected)
 
 
 if __name__ == '__main__':

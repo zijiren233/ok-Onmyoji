@@ -1,26 +1,8 @@
-"""配置备份：任务级 / 全局级导出导入（configs 内容打包为单文件 JSON bundle）。
+"""当前窗口的单任务和全局 JSON 备份。
 
-bundle 结构：
-``{"version": 1, "app": "ok-Onmyoji", "kind": "task"|"global", "created": ...,
-   "task": "任务名",                  # 仅 kind=task：包所属任务
-   "task_names": {ClassName: 任务名},  # 类名 ↔ 显示名对照（可读性）
-   "tasks": {ClassName: 用户配置dict},  # "_" 开头的运行时键不导出
-   "profiles": {任务名: {档案名: dict}},
-   "schedule": {...} | None,           # 仅 kind=global：调度方案（文件存在才带上）
-   "batches": {...} | None}``
-
-导入语义：
-- 任务配置：文件级写回 ``configs/<ClassName>.json``；任务级导入若给了运行中实例，
-  就地逐键应用（走框架 ``Config.__setitem__`` 校验+自动落盘，任务页立即生效）；
-  全局导入只写盘，运行中的任务页需重启后显示新值（引擎每次触发都重新实例化，
-  下次运行即用新配置）；
-- 配置档案：合并导入——同名覆盖、其余保留；批次任务（一键多任务）的"档案"= 批次
-  （档案名=批次名、内容={'items': [...]}），导入按批次落地（同名覆盖 items、其余新建）；
-- schedule/batches：整体替换（备份恢复语义）；源机器没有对应文件时 bundle 不带该键，
-  导入不动本地数据。导入的调度数据会把残留的「运行中」标记清掉，并把生效方案
-  启用行的 next_run 从当前时间重算（与切方案同语义，防陈旧排期补跑风暴）；
-- 导入完成后用 :func:`validate_schedule_dependencies` 扫描调度行/批次项的任务与档案
-  引用，问题列表返回给调用方告知用户（不阻断恢复——引用缺失的行触发时会跳过并记失败）。
+tasks 按任务类名存用户配置，profiles 按任务显示名存命名档案。恢复配置时只合并用户键，
+同名档案覆盖。单任务导入可以直接更新任务页持有的配置，全局导入在重启后生效。
+全局备份还可包含完整的 schedule 和 batches。恢复计划后重新排期，并检查任务和档案引用。
 """
 
 import datetime
@@ -47,17 +29,25 @@ def _task_config_path(cls_name, folder):
 
 
 def _read_user_config(path):
-    """读任务配置文件并剥掉 "_" 开头的运行时键；缺失/损坏返回 {}。"""
+    """读取任务的用户设置。文件缺失或损坏时返回 None。"""
     data = read_json_file(path)
     if not isinstance(data, dict):
-        return {}
+        return None
     return {k: v for k, v in data.items() if not str(k).startswith("_")}
+
+
+def _restore_task_config(cls_name, folder, cfg):
+    """只覆盖备份中的用户设置，保留本机启用状态和新版新增的设置。"""
+    path = _task_config_path(cls_name, folder)
+    current = read_json_file(path)
+    data = current if isinstance(current, dict) else {}
+    data.update({k: v for k, v in cfg.items() if not k.startswith("_")})
+    write_json_file(path, data)
 
 
 def read_task_user_config(cls_name, config_folder=None):
     """读某任务配置文件的用户键快照（剥离 "_" 运行时键）；缺失/损坏返回 None。"""
-    data = _read_user_config(_task_config_path(str(cls_name), _folder(config_folder)))
-    return data or None
+    return _read_user_config(_task_config_path(str(cls_name), _folder(config_folder)))
 
 
 def _read_task_profiles(task_name, folder):
@@ -107,7 +97,7 @@ def build_task_bundle(task_name, config_folder=None, task_cls=None):
         "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "task": task_name,
         "task_names": {cls.__name__: task_name},
-        "tasks": {cls.__name__: _read_user_config(_task_config_path(cls.__name__, folder))},
+        "tasks": {cls.__name__: _read_user_config(_task_config_path(cls.__name__, folder)) or {}},
         "profiles": {task_name: profiles},
         "schedule": None,
         "batches": None,
@@ -253,7 +243,7 @@ def import_bundle(bundle, config_folder=None, live_tasks=None):
     for cls_name, cfg in bundle_tasks.items():
         if isinstance(cfg, dict) and cfg and str(cls_name).strip():
             try:
-                write_json_file(_task_config_path(str(cls_name), folder), cfg)
+                _restore_task_config(str(cls_name), folder, cfg)
                 restored_tasks += 1
             except ValueError as e:      # 类名不合法（防穿越白名单拦截）
                 logger.warning(f"跳过备份中的非法任务配置项：{e}")
@@ -294,7 +284,7 @@ def import_task_bundle(bundle, task_name, task=None, config_folder=None):
             applied = _apply_live(task, cfg)          # Config.__setitem__ 自动落盘
             summary.append(f"已应用 {applied} 项配置")
         else:
-            write_json_file(_task_config_path(cls_name, folder), cfg)
+            _restore_task_config(cls_name, folder, cfg)
             summary.append("已写入任务配置文件")
     restored = _write_profiles({task_name: (bundle.get("profiles") or {}).get(task_name, {})}, folder)
     if restored:

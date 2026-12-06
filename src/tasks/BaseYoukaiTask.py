@@ -7,40 +7,17 @@ from src.tasks.mixins.youkai_card import YoukaiCardMixin
 
 
 class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, BuffBattleTask):
-    """妖气探索组队副本基类（金币妖怪与经验妖怪共用）。
+    """经验妖怪和金币妖怪共用组队、邀请、预设和战斗流程。"""
 
-    open_buff 庭院「加成」灯笼入口（buff 主页化：加成只在主页开/关，探索大地图加成入口已下岗）
-    经 BuffBattleTask 混入的 HomeBuffMixin 提供；基类内既有开加成调用点保持原位不动。
-
-    身份四分（组队入口配置删除，建队一律走组队大厅），
-    子类只声明 HUB_ITEM（组队大厅左列目标项名）：
-    - 队长=大厅选 HUB_ITEM 建队（163 两列弹窗实测：无副本/难度列、无「取消」钮，
-      与御魂三列 156/159 不同版式）→ 邀请好友，每轮打完回大厅重建；
-    - 自动匹配=大厅选 HUB_ITEM 后点「自动匹配」，加入别人的队伍以队员身份等房主
-      开打（约 5 分钟自动开始），绝不邀请好友（原匹配入口配置并入身份）；
-    - 队员=进探索等待队长邀请（唯一保留的场景等待，被邀请即被拉进房间）；
-    - 单人=大厅建队后直接开战，不邀请。
-    建队/匹配任一步失败即结束不回落。
-    """
-
-    # 子类必须覆盖的抽象类属性
     DUNGEON_LABEL: str = ""
-    # 组队大厅左列目标项名（金币/经验妖怪无御魂式层选二级列——选中态右上是详情卡
-    # 「经验妖怪+等级+加入」，实测；选中标题 y 0.214 与御魂/觉醒同位）
     HUB_ITEM: str = ""
-    # 运行小结标题：子类可覆盖
     SUMMARY_TITLE = "妖气小结"
-
-    # 独立结算画面识别区域与子类可覆盖的差异参数
-    SUCCESS_BOX: tuple[float, float, float, float] = (0.2, 0, 0.5, 0.43)
+    SUCCESS_BOX = (0.2, 0, 0.5, 0.43)
+    READY_RECT = (0.89, 0.79, 0.95, 0.85)  # 准备页右下鼓面
     LEADER_SETTLE_RECT: tuple[float, float, float, float] | None = None
     ALONE_SETTLE_RECT: tuple[float, float, float, float] | None = None
 
-    # ── 组队大厅路（163 两列创建弹窗实测，与御魂三列 156/159 不同版式）──
-    # 标题下移 (0.499,0.254) conf 0.993；「✅不公开（仅邀请）」(0.424,0.593) conf 0.992
-    # （勾图标本体 OCR 读不出 ✅ 前缀 → 蓝勾像素主判据：色块选中占比 0.363 / 未选圆点 0.0）；
-    # 「创建」(0.533,0.714) conf 1.0（框内同框的消耗 x12 图标不扰正则）；无「取消」钮
-    # （163 负样本实测），参数不对时没有可取消的退路，直接失败。
+    # 妖气建队弹窗有两列。蓝色勾选标记位于权限文字左侧，需要单独检查。
     HUB_DLG_TITLE_BOX = (0.38, 0.21, 0.62, 0.31)
     HUB_PRIVATE_BOX = (0.28, 0.55, 0.56, 0.65)
     HUB_PRIVATE_CHECK_PATCH = (0.322, 0.570, 0.350, 0.612)
@@ -90,11 +67,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         })
 
     def _prep_page_preset_swap(self) -> bool:
-        """妖气战斗准备页左下「预设」面板按队伍名换出战式神（与单人准备页同版式，
-        复用 prep_panel_swap 的 PREP_PANEL_* 几何；点出战无提示直接关闭，只换式神
-        不换御魂——御魂已由式神录应用）。仅开关开且填了队伍名时执行
-        （_preset_swap_team 统一门控）；换队失败返回 False，调用方按失败收尾
-        （换队失败也失败的统一口径）。"""
+        """按已配置的队伍名在准备页换出战式神，御魂已在式神录应用。"""
         team_name = self._preset_swap_team()
         if not team_name:
             return True
@@ -109,9 +82,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         self,
         settle_rect: tuple[float, float, float, float] | None = None,
     ) -> bool:
-        """等待独立的 Youkai_Success 结算画面并点击关闭，未生效时补点一次。
-        settle_rect=结算点击区域，仅子类覆写实现使用（如经验妖怪区分队长/单人结算区）；
-        基类实现由 wait_click_feature 直接点击命中框，不读取该参数。"""
+        """点击胜利画面，第二屏仍显示同一标志时再点一次。"""
         success_box = self.box_of_screen(*self.SUCCESS_BOX)
         if not self.wait_click_feature(
             'Youkai_Success',
@@ -133,7 +104,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             time_out=2,
             after_sleep=0.5,
         ):
-            self.log_info("首次结算点击未生效，补点一次")
+            self.log_info("继续关闭结算画面")
         return True
 
     def _run_impl(self):
@@ -146,32 +117,20 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             self.log_warning("预设御魂应用失败，结束妖气组队")
             return False
 
-        # 入场幂等——「已打完/冷却」统一在
-        # 建队/匹配选中目标后复核大厅左列倒计时角标（_hub_room / _hub_match_room
-        # 的 _hub_badge_veto），可见=今日已打完，循环消费后按完成收工
+        buffs = self.config["Buff Enable"]
+        if buffs:
+            self._open_buff_logged()
+
         if status == "队员":
-            if self.config["Buff Enable"]:
-                # buff 主页化：此刻仍在主页（庭院），加成在此开启；面板没开成也回主页
-                # 保持已知状态，再走跨皮肤探索入口进妖气探索页等待队长邀请
-                self._open_buff_logged()
+            if buffs:
                 self.Back_Home()
-                if not self.click_explore_entrance(time_out=6):
-                    self.log_warning("未找到探索入口")
-                    self.snapshot('妖气队员-找不到探索入口')
+            if self.click_explore_entrance(time_out=6):
                 self.info_set("步骤", "进入探索页面")
             else:
-                self.log_info("未开启加成")
+                self.log_warning("未找到探索入口，在当前位置等待邀请")
+                self.snapshot('妖气队员-找不到探索入口')
+            return self.Member_battle()
 
-            if not self.Member_battle():
-                self.log_warning("队员模式战斗失败")
-                return False
-            return True
-
-        # 队长/自动匹配/单人：此刻仍在主页（庭院），加成先开再进大厅建队/匹配
-        if self.config["Buff Enable"]:
-            self._open_buff_logged()
-        else:
-            self.log_info("未开启加成")
         if status == "自动匹配":
             return bool(self._matched_battle_loop())
         if status == "队长":
@@ -208,10 +167,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         return True
 
     def _hub_room(self) -> bool:
-        """大厅建队（唯一入口）：次轮起战斗后落在妖气探索页，先
-        Back_Home 回庭院再进大厅；首轮已在主页直接进。任一步失败即 False 不回落。
-        选中后查左列倒计时角标（零态实测）：今日已打完则置位收工标记
-        （循环消费后按完成收场，不空建队开战）。"""
+        """从大厅创建队伍。目标显示冷却倒计时则结束本次挑战。"""
         if self.count > 1:
             self.Back_Home()
         if not self.open_hub():
@@ -220,10 +176,13 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             return False
         if self._hub_badge_veto(self.HUB_ITEM):
             return False
+        if not self._open_create_dialog():
+            self.snapshot(f'{self.HUB_ITEM}-找不到创建队伍按钮')
+            return False
         return self._hub_create_dialog()
 
     def _leader_battle_invite_loop(self):
-        """队长循环：大厅建队、邀请并确认好友全部到位后开战（AND 语义）。"""
+        """每场建队并邀请好友。等候超时后按已到场的阵容开战。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent():
@@ -272,7 +231,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 self.sleep(2)
                 if not self._prep_page_preset_swap():
                     return False
-                self.click_relative(0.91, 0.79)
+                self.click_rect_random(self.READY_RECT)
             self.log_info("检测是否为自动")
             self.change_auto()
 
@@ -313,7 +272,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 self.log_info("检测到预设")
                 if not self._prep_page_preset_swap():
                     return False
-                self.click_rect_random((0.89, 0.79, 0.95, 0.85))
+                self.click_rect_random(self.READY_RECT)
                 self.log_info("检测是否为自动")
                 self.change_auto()
 
@@ -369,21 +328,11 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 return False
 
             self.sleep(1)
-            self.click_rect_random((0.93, 0.85, 0.98, 0.94))
+            self.click_rect_random(self.READY_RECT)
             self.log_info("检测是否为自动")
             self.change_auto()
 
-            # 妖气副本结算画面独立，超时后返回 False 结束任务
-            if self.wait_click_feature(
-                'Youkai_Success',
-                threshold=0.7,
-                box=self.box_of_screen(*self.SUCCESS_BOX),
-                raise_if_not_found=False,
-                time_out=self.BattleTime,
-                after_sleep=0.5,
-                # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
-                post_action=lambda: self.sleep(0.3),
-            ):
+            if self._wait_and_click_settle(self.LEADER_SETTLE_RECT):
                 self.log_info(f"第 {self.count} 次战斗结束，总计 {self._attack_total_text} 次战斗")
                 self.count += 1
             else:
@@ -394,21 +343,13 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
     # ---------- 大厅建队/匹配路 ----------
 
     def _hub_match_room(self) -> bool:
-        """自动匹配身份：点「自动匹配」（按钮 (0.617,0.869)）→ 回主页等匹配
-        成功自动进房（190 匹配横幅），进房即别人队伍的队员。
-        匹配链由 TeamHubNavigator.auto_match 全程完成（内部自做 open_hub/select_target，
-        此处不得重复导航），返回 True=已进房间；on_selected 挂大厅角标否决
-        （选中后、点匹配前复核，幂等定版与建队路同判据）。"""
+        """选择大厅目标，确认仍有挑战次数后匹配队伍。"""
         return bool(self.auto_match(self.HUB_ITEM, None, wait=self.MATCH_WAIT_SECONDS,
                                     on_selected=lambda: self._hub_badge_veto(self.HUB_ITEM)))
     # 房间存活判据 _still_in_room 单源于 TeamHubNavigator（混入方均有）
 
     def _hub_create_dialog(self) -> bool:
-        """两列创建弹窗（无副本/难度列、标题 y0.254、创建钮 (0.533,0.714)、
-        无取消钮），TeamHubNavigator.create_team 的三列继承校验覆盖不了 → 本基类
-        自实现：权限「不公开(仅邀请)」默认已勾（勾图标本体读不出 ✅ 前缀，蓝勾像素
-        主判据），未勾补点一次并复核；点创建后等「协战队伍」房间落位（191 房间同位）。
-        任一步失败留证返回 False（无取消钮，参数不可复核，失败即败）。"""
+        """确认两列弹窗选中了「不公开」，提交创建并等待协战房间。"""
         if not self.wait_ocr(match=re.compile('创建队伍'),
                              box=self.box_of_screen(*self.HUB_DLG_TITLE_BOX),
                              raise_if_not_found=False, time_out=4):
@@ -434,10 +375,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         return True
 
     def _matched_battle_loop(self) -> bool:
-        """匹配路（队员语义）循环（人体工学定版）：匹配房间通常一场即散——
-        每轮不在房间（首轮/散房）就回主页重新匹配进房；房主约 5 分钟不开打的超时
-        同样退房重配，均不再按任务失败收场（游戏机制背书：未开战退出无 CD 无惩罚）。
-        匹配本身失败（横幅超时/页面异常）才 False；体力收工恒 True。"""
+        """加入匹配队伍，等待准备页并结算。房主超时未开战时退房重配。"""
         self.count = 1
         while (self.AttackNumber <= 0 or self.count <= self.AttackNumber) and not self._time_up():
             if self._stamina_recent():
@@ -471,7 +409,7 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
             self.sleep(1)
             if not self._prep_page_preset_swap():
                 return False
-            self.click_rect_random((0.93, 0.85, 0.98, 0.94))
+            self.click_rect_random(self.READY_RECT)
             self.log_info("检测是否为自动")
             self.change_auto()
             # 妖气副本结算画面独立，超时后返回 False 结束任务
