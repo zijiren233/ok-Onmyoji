@@ -109,7 +109,7 @@ def _paint_stack(p, nodes, ox, oy, L, pal=PAL):
 
 
 def _paint_dec_head(p, n, x, y, head_h, L, pal):
-    """判断头：左侧菱形「?」徽标 + 加粗问题（文字塞进菱形会逼出巨型菱形，徽标表达语义更干净）"""
+    """绘制判断节点的标题和菱形标记。"""
     p.setPen(QPen(pal['dec_b'], 1.4))
     p.setBrush(QBrush(pal['dec_f']))
     p.drawPath(_rr(x, y, n['_w'], head_h, 8))
@@ -123,9 +123,6 @@ def _paint_dec_head(p, n, x, y, head_h, L, pal):
     dia.lineTo(dcx - d / 2, dcy)
     dia.closeSubpath()
     p.drawPath(dia)
-    p.setPen(QPen(QColor('white')))
-    p.setFont(L.fb)
-    p.drawText(QPointF(dcx - 3.1, dcy + 3.9), '?')
     _text_at(p, n['_lines'], x + MARGIN_X + 30, y + L.pad, pal['dec_t'], L.fb, L.line_hs, L)
 
 

@@ -9,22 +9,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 # 与 test_smoke 同口径：框架缺失时整模块优雅跳过（路径探测命中 working/ok 后再导入）
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    _fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                             "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(_fallback, "ok")):
-        sys.path.append(_fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
 

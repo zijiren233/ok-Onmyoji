@@ -62,16 +62,12 @@ class MyTab(CustomTab):
             self._refresh()
 
     def _setup_ui(self):
-        # 标题、说明、新建行打包成一个 header 块：框架 Tab 在每个顶层 widget 之间统一加
-        # 24px 间距，逐行平铺会散架；块内自控间距（与计划任务页同一做法）
         header = QWidget()
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(8)
         header_layout.addWidget(TitleLabel("多开助手"))
-        intro = BodyLabel(
-            "有多个账号就开多个窗口，一个账号固定用一个窗口。窗口的名字会显示在标题栏和任务栏上"
-            "（如「ok-Onmyoji · 大号」），各窗口的设置、计划任务、日志互不影响。")
+        intro = BodyLabel("每个账号使用独立窗口。设置、计划任务和日志按窗口保存。")
         intro.setWordWrap(True)
         header_layout.addWidget(intro)
 
@@ -80,7 +76,7 @@ class MyTab(CustomTab):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.name_edit = LineEdit()
-        self.name_edit.setPlaceholderText("给新窗口起个名字，比如：大号")
+        self.name_edit.setPlaceholderText("新窗口名称")
         self.name_edit.setMaxLength(instances.MAX_NAME_LEN)
         self.name_edit.returnPressed.connect(self._create)
         row.addWidget(self.name_edit, 1)
@@ -90,28 +86,11 @@ class MyTab(CustomTab):
         header_layout.addWidget(controls)
         self.add_widget(header)
 
-        # 实例列表直接铺在页面上：Tab 基类本身就是滚动区，再套一层内嵌滚动只会出双滚动条
         self._rows_host = QWidget()
         self._rows_layout = QVBoxLayout(self._rows_host)
         self._rows_layout.setContentsMargins(0, 4, 0, 4)
         self._rows_layout.setSpacing(6)
         self.add_widget(self._rows_host)
-
-        tips = CardWidget()
-        # CardWidget 纵向默认可拉伸，会被页面布局撑高；锁定为跟随内容
-        tips.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        tips_layout = QVBoxLayout(tips)
-        tips_layout.setContentsMargins(16, 12, 16, 12)
-        tips_layout.setSpacing(4)
-        tips_layout.addWidget(CaptionLabel("使用说明"))
-        tips_text = BodyLabel(
-            "- 「打开」：没在运行就启动它，已经在运行就直接切到那个窗口；同一个窗口不会起两个进程。\n"
-            "- 改名只改显示的名字，设置照旧。别的窗口要先关掉才能改名；本窗口的名字改了立刻生效。\n"
-            "- 删除会把该窗口的全部设置（任务配置、计划任务、一键多任务批次、收藏）放进回收站，"
-            "需要时能从回收站找回。")
-        tips_text.setWordWrap(True)
-        tips_layout.addWidget(tips_text)
-        self.add_widget(tips)
 
     # ---------- 列表渲染 ----------
 

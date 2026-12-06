@@ -3,9 +3,7 @@
 
 Usage: python tools/tpl_match.py <template-stem> <asset-substr> [x0 y0 x1 y1] [threshold]
 
-素材库默认取环境变量 OK_ASSET_LIB，未设时用 AGENTS.md 约定的本地素材库路径；
-也可用 --assets 显式指定。帧按裁片文件名内嵌参考分辨率 INTER_CUBIC 缩放后
-做 TM_CCOEFF_NORMED（与运行时 FeatureSet 同口径）。
+用 --assets 或 OK_ASSET_LIB 指定素材目录。此工具报告原始模板匹配分数。
 """
 import os
 import pathlib
@@ -18,7 +16,7 @@ from PIL import Image
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 TPL = REPO / "assets" / "templates"
-_DEFAULT_LIB = r"C:\Users\ZiJiR\.zcode\assets\ok-Onmyoji"
+_DEFAULT_LIB = pathlib.Path.home() / ".zcode" / "assets" / "ok-Onmyoji"
 
 
 def find_asset(assets, name):

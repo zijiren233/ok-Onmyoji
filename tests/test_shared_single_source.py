@@ -16,22 +16,7 @@ from unittest import mock
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
     from src.tasks.BaseOmjTask import BaseOmjTask
@@ -43,7 +28,7 @@ if OK_AVAILABLE:
     from src.tasks.WantedQuestsTask import WantedQuestsTask
     from src.tasks.mixins.daily_state import DailyStateMixin
     from src.tasks.mixins.navigation import HomeNavMixin
-    from tests.test_team_hub import FakePrimitives, _make_fake
+    from tests.test_team_hub import FakeFrame, FakePrimitives, _make_fake
 
     REWARD_SCROLL_TAP = (0.2, 0.23)      # 基类缺省动作区 REWARD_SCROLL_TAP_RECT 中心
     SCROLL_TITLE = (0.499, 0.217, '获得奖励')     # 高卷轴型（邮件/狭间）：标题靠上
@@ -270,14 +255,17 @@ class CallSiteRegressionTest(unittest.TestCase):
         self.assertEqual(_taps(task), [('rel', REWARD_SCROLL_TAP)])
 
     def test_event_entry_claim_taps_inside_popup(self):
-        """活动首进领票：卷轴在场时点弹窗内下方空白条；平日两处锚点都不在，零点击。"""
         task = _fake_of(GameEventsBattleTask)
-        task.texts = [SCROLL_TITLE]
-        task.on_click = lambda kind, key: setattr(task, 'texts', [])
-        task._dismiss_daily_entry_claim()
+        task.frame = FakeFrame()
+        home = (0.18, 0.65, '罪狱试炼')
+        task.texts = [SCROLL_TITLE, home]
+        task.on_click = lambda kind, key: task.remove_text('获得奖励')
+        self.assertTrue(task._wait_for_event_home())
         self.assertEqual(task.clicks, [('rel', (0.5, 0.6))])
         task = _fake_of(GameEventsBattleTask)
-        task._dismiss_daily_entry_claim()
+        task.frame = FakeFrame()
+        task.texts = [home]
+        self.assertTrue(task._wait_for_event_home())
         self.assertEqual(task.clicks, [])
 
     def test_sweep_popup_ladder_continues_on_scroll(self):

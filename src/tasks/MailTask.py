@@ -5,47 +5,23 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class MailTask(BaseOmjTask):
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-邮箱一键领取全部邮件奖励：主页右上邮件入口 → 邮箱页点左下「一键领取」木牌 →
-确认弹窗「确定」→ 关「获得奖励」卷轴 → 循环直到木牌消失（已领态）→ 关闭邮箱。
-## 要点
-- 无未领邮件时「一键领取」木牌不显示（有未领邮件态才显示；已领态 0.466 不命中），
-  进入即未见木牌按已领态直接关闭，不算失败。
-- 领取后弹「全部领取」确认弹窗（「确定」conf 1.0），按「确定」后出现
-  「获得奖励」卷轴（183 conf 1.0），点左上空白关闭（与礼包屋同口径）。
-- 「一键领取 → 弹窗」的出现条件与邮件数量相关（NEEDS LIVE：是否恒弹未实证）。
-- 邮件列表层点击单封邮件条目直接领取的交互未经素材证实，未实现（NEEDS LIVE）；
-  「特别邮件」页签素材未覆盖，只处理默认「系统邮件」页签。"""
+    README = """领取「系统邮件」中的奖励，每次运行最多领取三批。邮箱没有未领取的奖励时会直接关闭。"""
     FLOW_CHART = [
-        ("start", "启动：日常-邮件领取"),
-        ("step", "回主页 → 点右上邮件信封入口（Home_Email 三皮实测 0.87-0.93）"),
-        ("step", "进邮箱页（OCR「邮箱」标题复核，181/184 conf 1.0）"),
-        ("dec", "「一键领取」木牌在?（Email_Finish 181=0.996 / 184 负样本 0.466）", [
-            ("是", [
-                ("loop", "循环领取（最多 3 批）", [
-                    ("step", "点「一键领取」木牌 → 弹「全部领取」弹窗按「确定」"),
-                    ("step", "关「获得奖励」卷轴（点左上空白，183）"),
-                    ("step", "复核木牌：还在 → 继续下一批；消失 → 已领态"),
-                ]),
-            ]),
-            ("否", [
-                ("step", "无未领邮件（184 已领态），直接关闭"),
-            ]),
+        ("start", "打开邮箱"),
+        ("loop", "仍可一键领取，且未到批次上限", [
+            ("step", "点「一键领取」并确认"),
+            ("step", "关闭奖励弹窗"),
         ]),
-        ("step", "点右上 X 关闭邮箱（Mail_Close conf 1.000）"),
-        ("step", "复核回主页"),
-        ("end", "结束"),
+        ("end", "关闭邮箱"),
     ]
 
-    # ── 界面定位框（box_of_screen 端点坐标约定，全部实测自 181-184） ──
-    ENTRY_BOX = (0.82, 0.0, 1.0, 0.14)         # 主页右上邮件信封（Home_Email 171/173/175=0.87-0.93）
-    TITLE_BOX = (0.40, 0.05, 0.60, 0.17)       # 「邮箱」标题（181/184 conf 1.0 center 0.5,0.109）
-    CLAIM_SIGN_BOX = (0.0, 0.70, 0.20, 1.0)    # 左下「一键领取」木牌（Email_Finish 181=0.996）
-    CLAIM_OCR_BOX = (0.03, 0.78, 0.14, 0.92)   # 木牌文字 OCR 兜底（一键 conf 0.995；184 负样本）
-    DIALOG_OK_BOX = (0.30, 0.70, 0.72, 0.90)   # 弹窗按钮带（182「确定」conf 1.0 center 0.595,0.796）
-    CLOSE_X_BOX = (0.85, 0.08, 0.98, 0.25)     # 右上 X（Mail_Close 181/184 = 1.000）
-    MAX_CLAIM_ROUNDS = 3                        # 一键领取循环上限（防异常页死循环）
+    ENTRY_BOX = (0.82, 0.0, 1.0, 0.14)
+    TITLE_BOX = (0.40, 0.05, 0.60, 0.17)
+    CLAIM_SIGN_BOX = (0.0, 0.70, 0.20, 1.0)
+    CLAIM_OCR_BOX = (0.03, 0.78, 0.14, 0.92)
+    DIALOG_OK_BOX = (0.30, 0.70, 0.72, 0.90)
+    CLOSE_X_BOX = (0.85, 0.08, 0.98, 0.25)
+    MAX_CLAIM_ROUNDS = 3
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -62,8 +38,8 @@ class MailTask(BaseOmjTask):
             if not self._open_mail_page():
                 return False
             claimed = self._claim_all()
-            # 领取失败也要尝试关闭邮箱页，但关闭失败同样按失败收尾
-            return claimed and self._close_mail_page()
+            closed = self._close_mail_page()
+            return claimed and closed
         finally:
             self.log_summary(t0, "邮件小结")
 
@@ -72,7 +48,7 @@ class MailTask(BaseOmjTask):
         if not self.wait_click_feature('Home_Email', threshold=0.7,
                                        box=self.box_of_screen(*self.ENTRY_BOX),
                                        raise_if_not_found=False, time_out=6, after_sleep=1.5):
-            self.log_warning("找不到主页邮件入口 Home_Email")
+            self.log_warning("找不到庭院的邮箱入口")
             return False
         if not self.wait_ocr(match=re.compile('邮箱'),
                              box=self.box_of_screen(*self.TITLE_BOX),
@@ -96,8 +72,7 @@ class MailTask(BaseOmjTask):
 
     # ---------- 领取 ----------
     def _claim_sign_visible(self):
-        """「一键领取」木牌在 = 有未领邮件（有未领邮件态 0.996；已领态 0.466 不命中）。
-        模板为主，OCR「一键」兜底（181 conf 0.995，184 负样本不命中）。"""
+        """有未领取的邮件时显示「一键领取」。"""
         if self.find_one('Email_Finish', threshold=0.7,
                          box=self.box_of_screen(*self.CLAIM_SIGN_BOX)):
             return True
@@ -115,7 +90,6 @@ class MailTask(BaseOmjTask):
                                            raise_if_not_found=False, time_out=4, after_sleep=1.5):
                 self.log_warning("点击一键领取木牌失败")
                 return False
-            # 「全部领取」确认弹窗（「确定」conf 1.0；出现条件 NEEDS LIVE）
             if self.wait_ocr(match=re.compile('确定'),
                              box=self.box_of_screen(*self.DIALOG_OK_BOX),
                              raise_if_not_found=False, time_out=4):

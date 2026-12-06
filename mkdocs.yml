@@ -39,7 +39,8 @@ theme:
         name: Switch to light mode
 
 nav:
-  - Home: index.md
+  - 使用指南: index.md
+  - 开发指南: development.md
 
 markdown_extensions:
   - admonition

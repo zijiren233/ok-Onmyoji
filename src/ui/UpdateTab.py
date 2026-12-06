@@ -71,10 +71,7 @@ class UpdateTab(CustomTab):
         }
 
         self.add_widget(TitleLabel("版本与更新"))
-        desc = BodyLabel(
-            "支持直接切换 GitHub 仓库、分支最新 commit、Tag 或指定提交；"
-            "更新时自动保留 configs / logs / screenshots 等用户数据。"
-        )
+        desc = BodyLabel("更新或切换版本时会保留配置、日志和截图。更新后重启应用即可生效。")
         desc.setWordWrap(True)
         self.add_widget(desc)
 

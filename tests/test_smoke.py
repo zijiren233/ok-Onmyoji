@@ -17,27 +17,12 @@ sys.path.insert(0, REPO_ROOT)
 
 # 探测 ok 框架是否可用：不可用时整模块跳过，而不是抛未捕获 ImportError
 # 导致 unittest 收集阶段直接失败
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
     from src.config import config
 else:
     config = None  # 框架缺失时 src.config（依赖 ok）也无法导入，占位避免收集期报错
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
 
 
 def _stub_executor():

@@ -311,7 +311,8 @@ class _RowEditor(MessageBoxBase):
             self._widgets["mode"].setCurrentText(_MODE_CUSTOM)
             return
         minutes, hours, doms, months, dows = fields
-        star = lambda i: sm._is_star(fields[i], i)  # noqa: E731
+        def star(i):
+            return sm._is_star(fields[i], i)
         step_min = _single_step(minutes)
         if star(1) and star(2) and star(3) and star(4) and step_min \
                 and minutes == list(range(0, 60, step_min)):

@@ -26,22 +26,7 @@ import numpy as np
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
     from src.tasks.BaseBattleTask import BaseBattleTask
@@ -261,6 +246,12 @@ class PresetScanLoopTest(unittest.TestCase):
         self.assertTrue(any('滑块到界且补滑后文本无变化，判定到底' in m for m in task.infos))
         self.assertEqual(order, ['flip', 'read', 'flip'])
 
+    def test_last_swipe_is_searched(self):
+        pages = [[(0.55, 0.30, str(number))] for number in range(6)]
+        task, _ = self._task([], pages)
+        task.config["翻页上限"] = 5
+        self.assertTrue(task._preset_tab_apply_souls("5"))
+
 
 @_requires_ok
 class SwipeListToTopTest(unittest.TestCase):
@@ -278,17 +269,22 @@ class SwipeListToTopTest(unittest.TestCase):
         t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
         gestures = []
 
-        def on_swipe(*a, **k):
-            gestures.append(a[-1] if a else k.get('duration'))
+        def drag(x, y, to_x, to_y, *, duration):
+            gestures.append((x, y, to_x, to_y, duration))
             try:
                 t.frame = _frame_with_thumb(geom[0], geom[1], *next(states))
             except StopIteration:
                 pass
 
-        t._swipe = on_swipe
+        t.swipe = drag
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
         self.assertEqual(len(gestures), 1)
-        self.assertEqual(gestures[0], 0.6)   # 一步是拖动滑块（非逐屏滑动）
+        x, y, to_x, to_y, duration = gestures[0]
+        self.assertAlmostEqual(x / 1920, (geom[0] + geom[1]) / 2, delta=0.002)
+        self.assertAlmostEqual(y / 1080, (0.497 + 0.531) / 2, delta=0.002)
+        self.assertEqual(x, to_x)
+        self.assertLess(to_y / 1080, geom[2])
+        self.assertEqual(duration, 0.6)
 
     def test_drag_fails_falls_back_to_swipes(self):
         """拖 2 次滑块仍不动（拖偏）：退回逐屏滑动，滑到顶后 True。"""
@@ -298,12 +294,13 @@ class SwipeListToTopTest(unittest.TestCase):
         gestures = []
 
         def on_swipe(*a, **k):
-            gestures.append(a[-1] if a else k.get('duration'))
+            gestures.append(k.get('duration', a[-1]))
             if len(gestures) > 2 and gestures[-1] == 0.8:
                 # 逐屏滑动第三次生效：滑块到顶
                 t.frame = _frame_with_thumb(geom[0], geom[1], 0.160, 0.194)
 
         t._swipe = on_swipe
+        t.swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom))
         self.assertEqual(gestures[:2], [0.6, 0.6])   # 先拖 2 次
         self.assertIn(0.8, gestures[2:])             # 之后退回逐屏滑动
@@ -433,7 +430,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
         gestures = []
 
         def on_swipe(*a, **k):
-            gestures.append(a[-1] if a else k.get('duration'))
+            gestures.append(k.get('duration', a[-1]))
             try:
                 thumb = next(states)
                 t.frame = _panel_frame(thumb[0], thumb[1], thumb[2])
@@ -441,6 +438,7 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
                 pass
 
         t._swipe = on_swipe
+        t.swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX))
         self.assertEqual(gestures, [0.8, 0.6])   # 探测滑 1 次 + 拖滑块 1 次即到顶
 
@@ -465,12 +463,13 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
         gestures = []
 
         def on_swipe(*a, **k):
-            gestures.append(a[-1] if a else k.get('duration'))
+            gestures.append(k.get('duration', a[-1]))
             if len(gestures) == 1:
                 # 探测滑生效：滑块滑到中低位（两帧差分有位移）；之后拖不动（帧不再变）
                 t.frame = _panel_frame(0.50, 0.53, rows_shift=0.04)
 
         t._swipe = on_swipe
+        t.swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.55, 0.30, 0.74, list_box=LIST_BOX,
                                              page_texts=t.page_texts, max_rounds=4))
         self.assertEqual(gestures, [0.8, 0.6, 0.6, 0.8, 0.8])   # 探测 + 2 拖 + 2 兜底
@@ -542,10 +541,11 @@ class SwipeListToTopAutoModeTest(unittest.TestCase):
         gestures = []
 
         def on_swipe(*a, **k):
-            gestures.append(a[-1] if a else k.get('duration'))
+            gestures.append(k.get('duration', a[-1]))
             t.frame = _frame_with_thumb(geom[0], geom[1], 0.160, 0.194)   # 拖后到顶
 
         t._swipe = on_swipe
+        t.swipe = on_swipe
         self.assertTrue(t._swipe_list_to_top(0.59, 0.30, 0.74, scrollbar=geom,
                                              list_box=(0.43, 0.16, 0.69, 0.90)))
         self.assertEqual(gestures, [0.6])   # 只拖标定滑块，无自适应探测滑

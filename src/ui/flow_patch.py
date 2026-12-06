@@ -1,20 +1,4 @@
-# -*- coding: utf-8 -*-
-"""任务流程图/说明的框架接入补丁（由 src/bootstrap 安装）。
-
-任务类在自己的类体中声明以下属性（只认本类定义，不继承，避免组合类或
-验证任务误显示父任务的文档）：
-    FLOW_CHART = [("start", "..."), ...]   # 流程 DSL，语法见 src/ui/flow_dsl.py
-    README = "## 任务说明\\n- ..."          # 轻量 Markdown（段落/列表/## 小节）
-    FLOW_TABLES = [{"title": ..., "columns": [...], "rows": [[...], ...],
-                    "note": ...}, ...]     # 可选：参考数据表（单格行=分组带）
-
-TaskDetail 默认有 settings/info 两页签；本补丁包裹 show_task / _show_tab，
-按需添加第三个页签「流程」：README 在上、参考数据表居中、流程图在下，工具条
-提供缩放、适应宽度、导出 PNG。
-
-渲染用 src/ui/flowchart.py 的 FlowCanvas（QPainter 矢量自绘，无外部依赖），
-画布是轻量控件，每次 show_task 直接重建，无跨任务状态。
-"""
+"""在任务详情中按需加载流程页。"""
 
 import logging
 
@@ -28,7 +12,7 @@ def install_flow_patch():
         from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel,
                                        QPushButton, QScrollArea, QVBoxLayout,
                                        QWidget)
-        from src.ui.flowchart import DOC_W, FlowCanvas
+        from src.ui.flowchart import FlowCanvas
     except Exception as e:  # 无 GUI 环境（如无头测试）无法接入，记录后跳过
         logger.warning(f'流程图补丁未安装：{e}')
         return
@@ -63,8 +47,7 @@ def install_flow_patch():
             lambda z: zoom_label.setText(f'{int(round(z * 100))}%'))
 
         def fit_width():
-            vw = self.pages.width() or DOC_W
-            canvas.set_zoom(max(0.5, min(2.2, (vw - 36) / float(DOC_W))))
+            canvas.set_zoom((scroll.viewport().width() - 4) / canvas.canvas_w)
 
         def mk_btn(text, tip, cb, width=30):
             b = QPushButton(text)
@@ -87,7 +70,7 @@ def install_flow_patch():
                              lambda: _export(task, canvas, page), width=76))
         lay.addLayout(bar)
         lay.addWidget(scroll, 1)
-        return page, fit_width
+        return page
 
     def _export(task, canvas, parent):
         name = str(getattr(task, 'name', 'task') or 'task')
@@ -103,46 +86,50 @@ def install_flow_patch():
 
     def show_task_with_flow(self, task, is_trigger):
         original_show_task(self, task, is_trigger)
-        items, readme, tables = _doc_of(task)
-        has = bool(items or readme)
-        # TabStrip.item(key) 对不存在的 key 直接抛 KeyError 而非返回 None，
-        # 用实例标记判断是否已添加过页签
-        if not getattr(self, '_flow_tab_added', False):
+        items, readme, _ = _doc_of(task)
+        has_doc = bool(items or readme)
+        tab_added = getattr(self, '_flow_tab_added', False)
+        if has_doc and not tab_added:
             self.tabs.add_tab('flow', '流程')
             self._flow_tab_added = True
-        self.tabs.item('flow').setVisible(has)
-        if not has:
-            if self.tabs.current_key() == 'flow':
+            tab_added = True
+        if tab_added:
+            self.tabs.item('flow').setVisible(has_doc)
+            if not has_doc and self.tabs.current_key() == 'flow':
                 self._open_tab('settings')
         old = getattr(self, 'flow_page', None)
-        was_current = old is not None and self.pages.currentWidget() is old
         if old is not None:
             self.pages.removeWidget(old)
             old.deleteLater()
             self.flow_page = None
-        if not has:
-            return
+
+    def _flow_page(self):
+        page = getattr(self, 'flow_page', None)
+        if page is not None:
+            return page
+        items, readme, tables = _doc_of(self.task)
+        if not (items or readme):
+            return None
         try:
-            page, _ = _build_page(self, task, items or [], readme or '', tables)
+            page = _build_page(self, self.task, items or [], readme or '', tables)
         except Exception as e:
-            # 坏 DSL 或渲染异常不能中断 show_task（主窗口启动路径直接调用它）
-            logger.warning(f'流程页构建失败：{e}')
-            page = QLabel(f'流程文档解析失败：{e}')
+            logger.warning('无法渲染任务流程', exc_info=e)
+            page = QLabel('无法显示任务流程，请查看日志。')
             page.setWordWrap(True)
             page.setContentsMargins(12, 12, 12, 12)
         self.flow_page = page
         self.pages.addWidget(page)
-        if was_current:
-            self.pages.setCurrentWidget(page)
-            self.reset_button.setVisible(False)
+        return page
 
     def show_tab_with_flow(self, key):
-        if key == 'flow' and getattr(self, 'flow_page', None) is not None:
-            self.pages.setCurrentWidget(self.flow_page)
-            self.reset_button.setVisible(False)
-            pb = getattr(self, 'profile_bar', None)
-            if pb is not None:  # 此分支短路了 profile_patch 的 _show_tab 钩子，需手动隐藏
-                pb.setVisible(False)
+        if key == 'flow':
+            page = _flow_page(self)
+            if page is not None:
+                self.pages.setCurrentWidget(page)
+                self.reset_button.hide()
+                bar = getattr(self, 'profile_bar', None)
+                if bar is not None:
+                    bar.hide()
             return
         original_show_tab(self, key)
 

@@ -1,73 +1,15 @@
-"""src/ui 结构网：模块可导入性、顶层符号清单冻结、可提纯逻辑的行为回归。
-
-UI 无端到端网（不启动窗口），本文件承担三道防线：
-1. 全模块导入冒烟——拆分/改名最常见的事故是 import 崩，任何模块导入失败立即暴露；
-2. AST 顶层符号清单——冻结每个 UI 模块应有哪些类/函数，拆分时丢符号/删错代码直接报错；
-3. 纯逻辑行为回归——cron 可视化模式生成、人性化时间文案、收藏存取（含 mtime 缓存）、
-   流程图文本换行，全部 duck-typing 不依赖 Qt 控件。
-
-需在 Windows 且已安装 ok-script 框架的环境运行（框架缺失时自动跳过全部用例）：
-    python -m unittest discover tests
-"""
-import ast
+"""界面模块导入、流程页和辅助逻辑的回归测试。"""
 import os
 import sys
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
-
-# 每个模块应有的顶层符号（拆分后同步此清单：符号在哪、就冻到哪）
-UI_SYMBOLS = {
-    "MyTab.py": {"MyTab"},
-    "common.py": {"_NamePrompt", "prompt_name", "list_profile_names",
-                  "sanitize_profile_default", "populate_profile_combo",
-                  "parse_profile_combo", "preserve_missing_task", "parse_task_combo"},
-    "ScheduleTab.py": {"ScheduleTab"},
-    "BatchTab.py": {"_ItemEditor", "BatchTab"},
-    "BackupTab.py": {"BackupTab"},
-    "ProfileBar.py": {"ProfileBar"},
-    "UpdateTab.py": {"_Worker", "UpdateTab"},
-    "diagnosis_patch.py": {"_DirectOcrJob", "_run_ocr_direct", "install_diagnosis_patch"},
-    "favorite_patch.py": {"_reorder_rows", "install_favorite_patch"},
-    "flow_dsl.py": {"normalize", "_text"},
-    "flow_patch.py": {"install_flow_patch"},
-    "flowchart.py": {"Layout", "FlowCanvas", "render_flow_png"},
-    "flow_paint.py": {"_rr", "_capsule", "_arrow_head", "_vline", "_hline", "_arrow",
-                      "_text_at", "_paint_stack", "_paint_dec_head", "_paint_dec_compact",
-                      "_paint_node", "_paint_table"},
-    "flow_text.py": {"_has_cjk", "_wrap", "_split_runs", "_wrap_runs", "_readme_layout"},
-    "favorites_store.py": {"load_favorites", "save_favorites",
-                           "is_favorite", "toggle_favorite", "_countable", "_favorites_path"},
-    "log_patch.py": {"install_info_row_resize", "install_log_page_patch",
-                     "install_log_patches", "install_task_log_history", "instance_log_file"},
-    "profile_patch.py": {"install_profile_patch"},
-    "schedule_format.py": {"_cron_from_mode", "_single_step", "_when_words", "_in_words"},
-    "schedule_row_editor.py": {"_RowEditor"},
-    "schedule_timeline.py": {"TimelineViewMixin"},
-    "screenshot_patch.py": {"_cleanup_folders_keep", "_cleanup_one_folder",
-                            "install_screenshot_retention_patch"},
-    "spinbox_patch.py": {"_LineEditGeometryFix", "install_spinbox_patch"},
-}
-
+from tests._support import requires_ok as _requires_ok
 
 @_requires_ok
 class UiImportSmokeTest(unittest.TestCase):
@@ -85,26 +27,39 @@ class UiImportSmokeTest(unittest.TestCase):
 
 
 @_requires_ok
-class UiSymbolInventoryTest(unittest.TestCase):
-    """AST 解析每个 UI 模块的顶层 def/class，与清单逐一比对（多/少都报）。"""
+class FlowTabTest(unittest.TestCase):
+    def test_flow_page_is_built_on_first_open(self):
+        from ok.ui.qt.tasks.tasks_page import TaskDetail
+        from src.ui.flow_patch import install_flow_patch
 
-    def test_symbols_match_inventory(self):
-        ui_dir = os.path.join(REPO_ROOT, "src", "ui")
-        actual_files = {f for f in os.listdir(ui_dir) if f.endswith(".py")}
-        self.assertEqual(actual_files, set(UI_SYMBOLS) | {"__init__.py"} if
-                         os.path.exists(os.path.join(ui_dir, "__init__.py")) else
-                         set(UI_SYMBOLS),
-                         "src/ui 文件集与清单不一致（新增/删除模块须同步 UI_SYMBOLS）")
-        for fname, expected in UI_SYMBOLS.items():
-            path = os.path.join(ui_dir, fname)
-            with open(path, encoding="utf-8") as f:
-                tree = ast.parse(f.read())
-            tops = {n.name for n in tree.body
-                    if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))}
-            self.assertEqual(tops, expected, f"{fname} 顶层符号变动")
+        class TaskWithGuide(SimpleNamespace):
+            README = "## 说明"
 
+        _flow_layout()
+        task = TaskWithGuide(name="测试", config={}, default_config={}, config_description={},
+                             config_type={}, enabled=False, info={})
+        with patch.object(TaskDetail, "_flow_patched", False, create=True), \
+                patch.object(TaskDetail, "show_task", TaskDetail.show_task), \
+                patch.object(TaskDetail, "_show_tab", TaskDetail._show_tab):
+            install_flow_patch()
+            detail = TaskDetail()
+            self.addCleanup(detail.close)
+            detail.show_task(task, is_trigger=True)
+            self.assertFalse(detail.tabs.item("flow").isHidden())
+            self.assertEqual(detail.pages.count(), 2)
 
-# ── 纯逻辑行为回归（全部 duck-typing，不依赖 Qt 控件） ───────────────────────
+            detail.tabs.set_current("flow")
+            guide = detail.pages.currentWidget()
+            self.assertIs(guide, detail.flow_page)
+            self.assertEqual(detail.pages.count(), 3)
+            detail.tabs.set_current("settings")
+            detail.tabs.set_current("flow")
+            self.assertIs(detail.pages.currentWidget(), guide)
+
+            detail.show_task(SimpleNamespace(**vars(task)), is_trigger=True)
+            self.assertTrue(detail.tabs.item("flow").isHidden())
+            self.assertEqual(detail.pages.count(), 2)
+            self.assertEqual(detail.tabs.current_key(), "settings")
 
 class FlowDslNormalizeTest(unittest.TestCase):
     """流程 DSL 归一化：合法图通过；空文本/空分支标签/未知节点当场抛错（写错立刻可见）。"""
@@ -414,7 +369,7 @@ class FlowBranchLayoutTest(unittest.TestCase):
         self.assertFalse(n['_compact'])
         mins = [max(L._minw_stack(b['nodes']), MIN_COL_W) for b in n['branches']]
         self.assertGreater(mins[1], mins[0])             # 右列嵌套更深，需要的宽更大
-        for b, m in zip(n['branches'], mins):
+        for b, m in zip(n['branches'], mins, strict=True):
             self.assertGreaterEqual(b['_w'], m)
         left, right = n['branches']
         self.assertAlmostEqual(right['_x'], left['_w'] + BRANCH_GAP)

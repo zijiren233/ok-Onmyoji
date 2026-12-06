@@ -8,33 +8,18 @@ import os
 import subprocess
 import sys
 import unittest
+from importlib.util import find_spec
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-try:
-    import PySide6  # noqa: F401
-    QT_AVAILABLE = True
-except ImportError:
-    QT_AVAILABLE = False
+QT_AVAILABLE = find_spec("PySide6") is not None
 
 # 命令行端到端需要任务注册表（src.config 依赖 ok-script 框架）：与其它用例同口径探测
-try:
-    import ok  # noqa: F401
-    OK_AVAILABLE = True
-except ImportError:
-    _fb = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                       "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(_fb, "ok")):
-        sys.path.append(_fb)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        OK_AVAILABLE = False
+from tests._support import OK_AVAILABLE
 
-from tools.export_flowcharts import _setup_qt_platform  # noqa: E402
+from tools.export_flowcharts import _setup_qt_platform
 
 
 class QtPlatformSetupTest(unittest.TestCase):

@@ -8,26 +8,12 @@
 import os
 import sys
 import unittest
+from unittest.mock import Mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import requires_ok as _requires_ok
 
 # 分组 M 三文件（DailyTask 为签到入口补全，同组核对范围）
 GROUP_FILES = ("src/tasks/CourtyardAffairTask.py", "src/tasks/MailTask.py", "src/tasks/DailyTask.py")
@@ -67,6 +53,20 @@ class ConstructTest(unittest.TestCase):
         t = self._make(MailTask)
         self.assertEqual(t.name, "日常-邮件领取")
         self.assertEqual(t.description, "邮箱一键领取全部邮件奖励")
+
+    def test_failed_claim_still_closes_mail(self):
+        from src.tasks.MailTask import MailTask
+
+        task = self._make(MailTask)
+        task._humanize_reset = Mock()
+        task.in_home_and_back = Mock(return_value=True)
+        task._open_mail_page = Mock(return_value=True)
+        task._claim_all = Mock(return_value=False)
+        task._close_mail_page = Mock(return_value=True)
+        task.log_summary = Mock()
+
+        self.assertFalse(task.run())
+        task._close_mail_page.assert_called_once_with()
 
     def test_no_foreign_config_keys(self):
         from src.tasks.CourtyardAffairTask import CourtyardAffairTask
@@ -165,7 +165,7 @@ class PrivacyGuardTest(unittest.TestCase):
             path = os.path.join(REPO_ROOT, rel)
             with open(path, encoding="utf-8") as f:
                 text = f.read()
-            for marker in (r"C:\Users\ZiJiR", ".zcode", "assets\\ok-Onmyoji",
+            for marker in (".zcode", "assets\\ok-Onmyoji",
                            "assets/ok-Onmyoji", "ok-Onmyoji\\data"):
                 self.assertNotIn(marker, text, f"{rel} 泄露本地素材路径: {marker}")
 

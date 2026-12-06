@@ -1,10 +1,4 @@
-"""「配置备份」面板：全局级配置导出导入。
-
-打包内容 = 全部任务配置 + 全部配置档案 + 调度方案 + 一键多任务批次（文件级快照，
-多开实例各自独立）；导入前弹确认，导入后扫描调度行/批次项的任务与档案引用，
-缺失项逐条告知（不阻断恢复）。任务级（单个任务）的导出导入在各任务页
-「配置档案」栏的「导入/导出」按钮。
-"""
+"""当前窗口的配置备份与恢复。"""
 import os
 
 from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QVBoxLayout
@@ -18,8 +12,6 @@ from src import config_backup as cb
 
 
 class BackupTab(CustomTab):
-    """全局配置备份页：导出/导入整站配置快照。"""
-
     def __init__(self):
         super().__init__()
         self.icon = FluentIcon.SAVE
@@ -31,25 +23,15 @@ class BackupTab(CustomTab):
         header_lay.setContentsMargins(16, 14, 16, 14)
         header_lay.setSpacing(8)
         header_lay.addWidget(TitleLabel("配置备份"))
-        intro = BodyLabel(
-            "全局备份把当前实例的全部任务配置、配置档案、调度方案与一键多任务批次打包成一个 "
-            "JSON 文件，可在另一台机器/实例导入恢复。单个任务的导出导入在各任务页「配置档案」"
-            "栏的「导入/导出」按钮。")
+        intro = BodyLabel("备份当前窗口的任务设置、配置档案、调度方案和批次。单个任务可在「配置档案」中备份。")
         intro.setWordWrap(True)
         header_lay.addWidget(intro)
         self.add_widget(header)
 
-        # ── 导出 ──
         export_card = CardWidget()
         export_lay = QVBoxLayout(export_card)
         export_lay.setContentsMargins(16, 14, 16, 14)
         export_lay.setSpacing(6)
-        export_lay.addWidget(CaptionLabel("导出"))
-        export_tip = CaptionLabel(
-            "生成包含全部任务配置、配置档案、调度方案与批次的备份文件；"
-            "本机没有的项（如从未保存过的任务配置）不会出现在包里。")
-        export_tip.setWordWrap(True)
-        export_lay.addWidget(export_tip)
         export_row = QHBoxLayout()
         export_row.setSpacing(10)
         self.export_btn = PrimaryPushButton(FluentIcon.SHARE, "导出全部配置…")
@@ -59,16 +41,12 @@ class BackupTab(CustomTab):
         export_lay.addLayout(export_row)
         self.add_widget(export_card)
 
-        # ── 导入 ──
         import_card = CardWidget()
         import_lay = QVBoxLayout(import_card)
         import_lay.setContentsMargins(16, 14, 16, 14)
         import_lay.setSpacing(6)
-        import_lay.addWidget(CaptionLabel("导入"))
         import_tip = CaptionLabel(
-            "选择备份文件恢复：任务配置整体覆盖、档案同名覆盖其余保留、调度方案与批次整体替换。"
-            "导入后自动校验调度行与批次引用的任务/档案是否存在，缺失项会逐条列出——"
-            "引用缺失的调度行触发时会跳过并记失败，请按提示修复。")
+            "导入会覆盖备份中的任务设置和同名档案。备份包含调度方案或批次时，会整体替换对应内容。")
         import_tip.setWordWrap(True)
         import_lay.addWidget(import_tip)
         import_row = QHBoxLayout()

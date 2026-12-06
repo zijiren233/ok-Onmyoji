@@ -20,22 +20,7 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
     from src.tasks.BaseBattleTask import BaseBattleTask
@@ -838,6 +823,23 @@ class ColumnLocateScrollTest(unittest.TestCase):
         hit = task._locate_in_column('分组3', (0.85, 0.10, 0.98, 0.90))
         self.assertIsNotNone(hit)
         self.assertEqual(hit.name, '分组3')
+
+    def test_stays_on_group_found_while_scrolling_up(self):
+        task = self._task()
+        pages = iter([[(0.91, 0.30, '分组3')], [(0.91, 0.30, '分组5')]])
+        reads = []
+        original_ocr = task.ocr
+
+        def read(**kwargs):
+            reads.append(task.swipes)
+            return original_ocr(**kwargs)
+
+        task.ocr = read
+        task.on_swipe = lambda: setattr(task, 'texts', next(pages, []))
+        hit = task._locate_in_column('分组3', (0.85, 0.10, 0.98, 0.90))
+        self.assertEqual(hit.name, '分组3')
+        self.assertEqual(task.swipes, 1)
+        self.assertEqual(reads, [0, 1])
 
     def test_bottom_without_hit_returns_none(self):
         """回顶+逐屏下翻到底仍无「分组9」：返回 None 不死循环。"""

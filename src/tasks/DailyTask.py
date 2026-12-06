@@ -5,37 +5,25 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 
 class DailyTask(BaseOmjTask):
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-每日签到 + 礼包屋签到两段：庭院签到入口（小纸人手持「签」木牌，三皮实测）进签到页
-点「一键完成」处理各弹窗；再进商店礼包屋领每日礼包。礼包屋签到完成后会推送通知。"""
+    README = """完成庭院签到，再到礼包屋领取每日礼包。礼包已领取时会跳过。"""
     FLOW_CHART = [
-        ("start", "启动：日常-签到"),
-        ("step", "回主页"),
-        ("title", "第一段：庭院签到 Sign"),
-        ("step", "点签到入口（小纸人「签」木牌，旧清单图标兜底）→ 签到页 → 点「一键完成」"),
-        ("step", "弹窗清理：结界经验满「确认」/ 五日签到 / Daily_New_Cancel / 万花关闭（点右上）"),
-        ("step", "签到成功弹窗（模板/OCR「成功」）"),
-        ("step", "Home_Button 返回主页"),
-        ("title", "第二段：礼包屋签到 Gift_Shop_Sign"),
-        ("step", "回主页 → 点「商店」→ 点中间 → 确认在商店（不在重进一次）"),
-        ("step", "点「礼包屋」→ 右侧「日常」→ 点「每日礼包」卡（未见时切顶栏「全部」）"),
-        ("step", "详情页判已领取红印（已领直接跳过）；未领点「免费」并关「获得奖励」卷轴"),
-        ("step", "点弹窗外左侧空白关每日礼包详情 → Home_Button 返回主页"),
-        ("end", "完成（礼包屋段完成时推送通知）"),
+        ("start", "打开庭院签到"),
+        ("step", "点「一键完成」并关闭签到弹窗"),
+        ("step", "打开「商店」中的「礼包屋」"),
+        ("dec", "每日礼包已领取？", [
+            ("是", [("step", "返回庭院")]),
+            ("否", [("step", "免费领取并返回庭院")]),
+        ]),
+        ("end", "签到完成"),
     ]
 
-    # 签到入口：小纸人手持「签」木牌（三皮庭院素材打分——初始 175 = Courtyard_Sign_Slip
-    # 自匹配 1.000、焕新 173 = 0.741（距阈值余量 0.041）；fox 171 = Courtyard_Sign_Slip_Fox
-    # 自匹配 1.000，两模板交叉最高 0.436）。木牌随小纸人游走，用宽框搜索；三皮观察位置
-    # x 0.19-0.36 / y 0.65-0.76，游走边界未见素材 → 框外漏检按 NEEDS LIVE 处理（宽框已放宽）。
-    # 竖排「签」字：ppocrv6 可读出单字「签」conf 0.933，仍走模板主链（模板分更高更稳）。
+    # 「签」木牌随小纸人移动，搜索范围比图标大。
     SIGN_SLIP_BOX = (0.15, 0.50, 0.48, 0.85)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-签到"
-        self.description = "签到，黑蛋"
+        self.description = "完成庭院签到并领取礼包屋的每日礼包。"
     def run(self):
         self._humanize_reset()
         t0 = time.time()
@@ -49,10 +37,7 @@ class DailyTask(BaseOmjTask):
         finally:
             self.log_summary(t0, "日常小结")
     def _open_sign_entry(self):
-        """点签到入口，返回命中的入口名（'Courtyard_Sign_Slip'/'Courtyard_Sign_Slip_Fox'/
-        'Home_Sign'），都没命中返回 'none'。
-        主判据为小纸人手持「签」木牌（三皮实测模板）；旧 Home_Sign 清单图标素材为庭院
-        事务入口旧切图，在当前三皮庭院 0.43-0.45 不命中，仅作旧 UI 兜底。"""
+        """优先查找「签」木牌，再尝试旧版入口。"""
         for name in ('Courtyard_Sign_Slip', 'Courtyard_Sign_Slip_Fox'):
             if self.wait_click_feature(name, threshold=0.7,
                                        box=self.box_of_screen(*self.SIGN_SLIP_BOX),

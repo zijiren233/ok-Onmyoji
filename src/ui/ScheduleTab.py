@@ -43,18 +43,14 @@ class ScheduleTab(TimelineViewMixin, CustomTab):
         self._timer.start(3000)
 
     def _setup_ui(self):
-        # 标题/说明/两行工具栏打包成一个 header 块：框架 Tab 在每个顶层 widget 之间
-        # 统一加 24px 间距（Tab.PAGE_SPACING），逐行平铺会把工具栏各行也隔开 24px，
-        # 视觉上稀疏散架；块内自控 8px 间距，块间走框架统一节奏，与其他页面一致
         header = QWidget()
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(8)
         header_layout.addWidget(TitleLabel("计划任务"))
         intro = BodyLabel(
-            "每行一个计划 = 任务 + cron + 优先级（数字小者先跑）+ 可选配置档案；"
-            "顶部下拉可切换多套方案，切换后启用行从当前时间重新排期，后台「计划任务引擎」到点自动执行。")
-        intro.setWordWrap(True)                 # 长说明必须换行，否则把整页撑出视口
+            "启用「计划任务引擎」后，当前方案会按时运行。同时到期时，优先级数字较小的任务先运行。")
+        intro.setWordWrap(True)
         header_layout.addWidget(intro)
 
         controls = QWidget()

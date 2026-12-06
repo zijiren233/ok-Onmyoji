@@ -1,15 +1,4 @@
-"""右上角红叉弹窗与活动入口入场收尾单测（归席补给透明弹窗实机复盘 15:05）。
-
-断言：
-- In_Home 右上红叉框放宽（x≥0.80、加 Cancel_Old）后能关归席补给 X——旧框 x≥0.85
-  把 X（左缘 0.829）裁掉漏检，透明弹窗盖住庭院特征，永远判不在主页；
-- Back_Home 起手先试红叉（透明弹窗页左上按钮点击被吞，只有红叉真正关页）；
-- event_page 入场后有界交错收尾：长动画里领票弹窗晚到也能收掉并确认主界面，
-  期限（ENTRY_SETTLE_SECONDS）到期按失败收不再空转。
-需 ok-script 框架环境运行（缺失时整模块跳过）：
-
-    python -m unittest discover tests
-"""
+"""活动入场、领票和关闭透明弹窗的回归测试。"""
 import os
 import sys
 import unittest
@@ -18,22 +7,7 @@ from unittest import mock
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 if OK_AVAILABLE:
     import src.tasks.GameEventsBattleTask as ge_module
@@ -178,101 +152,101 @@ class BackHomeCancelXTest(unittest.TestCase):
 
 @_requires_ok
 class EventPageSettleLoopTest(unittest.TestCase):
-    """event_page 入场有界交错收尾：长动画里领票弹窗晚到也收得住；期限到期快速失败。"""
+    def setUp(self):
+        class FakeEvent(FakePrimitives, GameEventsBattleTask):
+            frame = None
 
-    def _task(self):
-        # GameEventsBattleTask 的 frame 是只读 property——影子子类用类属性 None 遮蔽
-        task = type('FakeGE', (FakePrimitives, GameEventsBattleTask), {'frame': None})()
+        task = self.task = FakeEvent()
         task.frame = _Frame()
-        task.texts = []
-        task.features = [(0.708, 0.437, 'GameEvents_Entry')]   # 庭院蓝鸟入口（实测位）
+        task.features = [(0.708, 0.437, 'GameEvents_Entry')]
         task.infos = []
         task.warnings = []
         task.log_info = lambda msg, **kw: task.infos.append(msg)
         task.log_warning = lambda msg, **kw: task.warnings.append(msg)
-        return task
+        self.now = 0.0
+        task.sleep = self._advance
 
-    def test_late_claim_popup_still_settles(self):
-        """转场动画长、领票弹窗第 2 轮收尾才出现：交错收尾收掉后确认主界面。"""
-        task = self._task()
-        task.on_click = lambda kind, key: (
-            task.features.__setitem__(slice(None), [])   # 点击生效：入口图标消失=转场启动
-            if kind == 'feature' else None)
+        clock = mock.patch.object(ge_module.time, 'monotonic', lambda: self.now)
+        masks = mock.patch.object(ge_module, 'apply_feature_masks')
+        self.enterContext(clock)
+        self.enterContext(masks)
 
-        def noop_masks(*a, **k):
-            pass
-        dismiss_calls = {'n': 0}
+    def _advance(self, seconds):
+        self.now += seconds
 
-        def dismiss(names=None):
-            dismiss_calls['n'] += 1
-            if dismiss_calls['n'] >= 2:                  # 弹窗晚到：第 2 轮后才见主界面
-                task.add_text(0.20, 0.50, '罪狱试炼')     # EVENT_MAIN_BOX 左缘竖排卡名
-        with mock.patch.object(ge_module, 'apply_feature_masks', noop_masks):
-            task._dismiss_daily_entry_claim = dismiss
-            self.assertTrue(task.event_page())
-        self.assertGreaterEqual(dismiss_calls['n'], 2)
-        self.assertIn('进入活动主界面', task.infos)
+    def test_late_reward_and_supply_use_their_own_budget(self):
+        task = self.task
+        task.ENTRY_SETTLE_SECONDS = 2
+        task.POPUP_SETTLE_SECONDS = 4
+        visible = {"reward_shown": False}
+
+        def sleep(seconds):
+            self._advance(seconds)
+            if self.now == 1 and not visible["reward_shown"]:
+                visible["reward_shown"] = True
+                task.add_text(0.5, 0.34, '获得奖励')
+
+        def on_click(kind, point):
+            if kind == 'feature':
+                task.features.clear()
+            elif point[0] < 0.7:
+                task.remove_text('获得奖励')
+                task.add_text(0.24, 0.36, '归席补给')
+                task.add_text(0.18, 0.65, '罪狱试炼（战斗）')
+                self._advance(1)
+            else:
+                task.remove_text('归席补给')
+                self._advance(1)
+
+        task.sleep = sleep
+        task.on_click = on_click
+        self.assertTrue(task.event_page())
+        self.assertEqual(task.clicks, [
+            ('feature', 'GameEvents_Entry'),
+            ('rel', (0.5, 0.6)),
+            ('rel', (0.85, 0.195)),
+        ])
+        self.assertGreater(self.now, task.ENTRY_SETTLE_SECONDS)
 
     def test_settle_deadline_fails_fast(self):
-        """主界面一直不出现：期限（可注入）到期按失败收，不再无限空转。"""
-        task = self._task()
-        task.on_click = lambda kind, key: task.features.__setitem__(slice(None), [])
-        task.ENTRY_SETTLE_SECONDS = 0
+        task = self.task
+        task.on_click = lambda kind, key: task.features.clear()
+        task.ENTRY_SETTLE_SECONDS = 2
+        self.assertFalse(task.event_page())
+        self.assertLessEqual(self.now, task.ENTRY_SETTLE_SECONDS)
+        self.assertIn('点了活动入口但没等到活动主界面', task.warnings)
 
-        def noop_masks(*a, **k):
-            pass
-        with mock.patch.object(ge_module, 'apply_feature_masks', noop_masks):
-            task._dismiss_daily_entry_claim = lambda names=None: None
-            self.assertFalse(task.event_page())
-        self.assertTrue(any('点了活动入口但没等到活动主界面' in w for w in task.warnings))
+    def test_stuck_supply_exhausts_popup_budget(self):
+        task = self.task
+        task.POPUP_SETTLE_SECONDS = 2
+        task.add_text(0.24, 0.36, '归席补给')
+        task.on_click = lambda kind, point: self._advance(1)
+        self.assertFalse(task._wait_for_event_home())
+        self.assertEqual(len(task.clicks), 2)
+        self.assertIn('归席补给弹窗未能关闭', task.warnings)
 
-    def test_supply_close_one_click_within_own_budget(self):
-        """补给页 X 关闭走独立预算：命中即关（1 次点击），不动入场检测预算。"""
-        task = self._task()
-        task.add_text(0.25, 0.35, '归席补给')          # SUPPLY_TITLE_BOX (0.06,0.24,0.44,0.48) 内
-
-        def on_click(kind, key):
-            if kind == 'rel' and key[0] > 0.7 and key[1] < 0.4:   # SUPPLY_CLOSE_RECT 内
-                task.remove_text('归席补给')
-        task.on_click = on_click
-        task._dismiss_daily_entry_claim()
-        self.assertEqual(len([c for c in task.clicks if c[0] == 'rel']), 1)
-        self.assertFalse(any('仍未关闭' in w for w in task.warnings))
-
-    def test_supply_close_budget_exhaust_warns(self):
-        """关闭预算（可注入）耗尽：不再点击、按警告收（调用方主界面确认兜底留证）。"""
-        task = self._task()
-        task.POPUP_SETTLE_SECONDS = 0
-        task.add_text(0.25, 0.35, '归席补给')
-        task._dismiss_daily_entry_claim()
-        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [])
-        self.assertTrue(any('归席补给页关闭预算内仍未关闭' in w for w in task.warnings))
-
-    def test_anchor_scan_single_pass_all_three(self):
-        """联合框单次 OCR 三锚点同时探测（罪狱试炼/获得奖励/归席补给一帧全命中）。"""
-        task = self._task()
-        task.add_text(0.20, 0.50, '罪狱试炼')
+    def test_combined_scan_prefers_foreground_and_checks_position(self):
+        task = self.task
+        task.add_text(0.18, 0.65, '罪狱试炼（战斗）')
         task.add_text(0.499, 0.217, '获得奖励')
         task.add_text(0.25, 0.35, '归席补给')
-        self.assertEqual(task._entry_anchor_names(), {'罪狱试炼', '获得奖励', '归席补给'})
+        task.add_text(0.5, 0.6, '归席补给')
 
-    def test_single_pass_handles_both_popups_one_round(self):
-        """获得奖励+归席补给同轮命中：一轮内点确认+关 X 各一次（不逐锚点轮询）。"""
-        task = self._task()
-        task.add_text(0.499, 0.217, '获得奖励')
-        task.add_text(0.25, 0.35, '归席补给')
+        with mock.patch.object(task, "ocr", wraps=task.ocr) as ocr:
+            self.assertEqual(task._event_entry_state(), "reward")
+            ocr.assert_called_once()
+        task.remove_text('获得奖励')
+        self.assertEqual(task._event_entry_state(), "supply")
+        task.texts.remove((0.25, 0.35, '归席补给'))
+        self.assertEqual(task._event_entry_state(), "home")
 
-        def on_click(kind, key):
-            if kind == 'rel':
-                if key[0] < 0.7:                       # 弹窗内空白条确认
-                    task.remove_text('获得奖励')
-                else:                                  # 补给页右上 X
-                    task.remove_text('归席补给')
-        task.on_click = on_click
-        task._dismiss_daily_entry_claim()
-        rels = [c[1] for c in task.clicks if c[0] == 'rel']
-        self.assertEqual(len([r for r in rels if r[0] < 0.7]), 1)   # 确认一次
-        self.assertEqual(len([r for r in rels if r[0] > 0.7]), 1)   # 关 X 一次
+    def test_remaining_count_uses_preview_before_ticket_counter(self):
+        task = self.task
+        task.add_text(0.2, 0.86, '剩余 3 次')
+        task.add_text(0.6, 0.06, '4')
+        self.assertEqual(task._read_remaining(), 3)
+        task.remove_text('剩余 3 次')
+        self.assertEqual(task._read_remaining(), 4)
 
 
 if __name__ == '__main__':

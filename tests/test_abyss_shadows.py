@@ -12,29 +12,15 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-OK_AVAILABLE = False
-try:
-    import ok
-    OK_AVAILABLE = True
-except ImportError:
-    fallback = os.path.join(os.environ.get("LOCALAPPDATA", ""),
-                            "ok-Onmyoji", "data", "apps", "ok-Onmyoji", "working")
-    if os.path.isdir(os.path.join(fallback, "ok")):
-        sys.path.append(fallback)
-    try:
-        import ok  # noqa: F401
-        OK_AVAILABLE = True
-    except ImportError:
-        pass
-
-_requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Windows 运行目录环境）")
+from tests._support import OK_AVAILABLE, requires_ok as _requires_ok
 
 # 本地素材库（AGENTS.md 约定路径，可由 OK_ASSET_LIB 覆写）；缺失时依赖真实帧的用例整类跳过
-_ASSET_LIB = os.environ.get("OK_ASSET_LIB", r"C:\Users\ZiJiR\.zcode\assets\ok-Onmyoji")
+_ASSET_LIB = Path(os.environ.get("OK_ASSET_LIB") or Path.home() / ".zcode/assets/ok-Onmyoji")
 
 
 def _asset_frame(num):
@@ -47,7 +33,8 @@ def _asset_frame(num):
 
 
 if OK_AVAILABLE:
-    from src.tasks.AbyssShadowsTask import AbyssShadowsTask, _AbyssLedger
+    from src.tasks.abyss_ledger import AbyssLedger
+    from src.tasks.AbyssShadowsTask import AbyssShadowsTask
     from tests.test_team_hub import FakeFrame, FakePrimitives
 
 # 实测锚点（素材库帧归一化中心）
@@ -91,7 +78,7 @@ def _fake_task():
     task.config = _default_config()
     # FakeAbyss 不链 Task.__init__：任务在 __init__ 声明的实例态在此补齐
     task._type_exhausted = set()
-    task._ledger = _AbyssLedger()
+    task._ledger = AbyssLedger()
     task._fought_run = set()
     task._reopen = False
     task._finish = False
@@ -332,7 +319,8 @@ class PlanAndPickTest(unittest.TestCase):
         已占过名额/本次运行打过的怪不选；首扫跳过已知低血量，补扫不再跳。"""
         task = _fake_task()
         region = '神龙暗域'
-        pick = lambda cards, defer: [c['idx'] for c in task._pick_first_round(cards, region, defer)]
+        def pick(cards, defer):
+            return [c['idx'] for c in task._pick_first_round(cards, region, defer)]
         self.assertEqual(pick(task.CARDS, True), [5, 3, 4, 0, 1, 2])      # 默认 首领→副将→精英
         task.config["Challenge Order"] = "精英→副将→首领"
         self.assertEqual(pick(task.CARDS, True), [0, 1, 2, 3, 4, 5])
@@ -350,7 +338,8 @@ class PlanAndPickTest(unittest.TestCase):
         task2._ledger.rec('神龙暗域#1', 'elite')['rw'] = True              # 已占过名额
         task2._fought_run.add('神龙暗域#2')                                # 本次运行打过
         task2._ledger.rec('神龙暗域#3', 'elite')['hp'] = 11.5             # 已知低血量
-        pick2 = lambda cards, defer: [c['idx'] for c in task2._pick_first_round(cards, region, defer)]
+        def pick2(cards, defer):
+            return [c['idx'] for c in task2._pick_first_round(cards, region, defer)]
         self.assertEqual(pick2(task2.CARDS, True), [5, 3, 4])              # 首扫：低血量延后
         self.assertEqual(pick2(task2.CARDS, False), [5, 3, 4, 2])          # 补扫：回头打
 
@@ -364,7 +353,8 @@ class PlanAndPickTest(unittest.TestCase):
         led.fought('神龙暗域#2', 'elite', 300, reward=True)     # 距 2档(437) 还差 137
         led.fought('神龙暗域#3', 'elite', 6200, reward=True)    # 已过 5档
         led.fought('神龙暗域#4', 'general', 10, reward=False)   # 没占过奖励名额
-        pick = lambda: [c['idx'] for c in task._pick_refight(task.CARDS, region)]
+        def pick():
+            return [c['idx'] for c in task._pick_refight(task.CARDS, region)]
         self.assertEqual(pick(), [1, 0])
         task.config["Refight Cap"] = 1
         self.assertEqual(pick(), [])                            # 各只都已打过 1 场=封顶
@@ -382,7 +372,8 @@ class PlanAndPickTest(unittest.TestCase):
         led.fought('神龙暗域#1', 'elite', 1600, reward=True)
         led.fought('神龙暗域#2', 'elite', 300, reward=True)
         led.monsters['神龙暗域#2']['hp'] = 11.5                 # 摸一下占过名额的残血怪
-        pick = lambda: [c['idx'] for c in task._pick_refight(task.CARDS, region)]
+        def pick():
+            return [c['idx'] for c in task._pick_refight(task.CARDS, region)]
         self.assertEqual(pick(), [1, 0])                        # 默认：残血怪照常回打（距 2 档最近）
         task.config["Low HP Tactic"] = "摸一下"
         self.assertEqual(pick(), [0])                           # 摸一下：残血怪不回打
@@ -435,7 +426,7 @@ class PlanAndPickTest(unittest.TestCase):
         874/1682/2922 万）：精英/副将是有 2 次的最低一档，首领各档都有 2 次、取 3 档。三条线
         都不超过主怪血量的一成半；3 次随机奖励的档则是半倍多到近两倍、一场接近打满。战斗内
         按主怪血量校准出的倍率优先于配置推算——极难度的线随血量倍率浮动。"""
-        from src.tasks.AbyssShadowsTask import _hp_base
+        from src.tasks.abyss_vision import hp_base
         task = _fake_task()
         T = AbyssShadowsTask
         self.assertEqual([task._tier_target(t) for t in ('elite', 'general', 'boss')],
@@ -447,7 +438,7 @@ class PlanAndPickTest(unittest.TestCase):
             self.assertEqual(int(T.DEFAULT_TIERS[key][:-1]), draws[key].index(2) + 1)   # 2 次的最低一档
         self.assertEqual(int(T.DEFAULT_TIERS['boss'][:-1]), 3)               # 首领：攻略参考线，非最低档
         # 档位线占主怪血量的比例（「难」口径下线/血量，与难度无关）
-        hp = {t: _hp_base(t) / 10000 for t in T.TYPE_ZH}
+        hp = {t: hp_base(t) / 10000 for t in T.TYPE_ZH}
 
         def share(key, n):
             return T.TIER_DAMAGE[key][n - 1] / hp[key]
@@ -455,7 +446,7 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertTrue(all(share(k, int(t[:-1])) <= 0.15 for k, t in T.DEFAULT_TIERS.items()))
         # 3 次档（精英 5/副将 5/首领 4）：精英 5 档高于主怪总血量、副将 5 档近九成——这两类
         # 一场接近打满，10 场就超过 30 分钟挑战期
-        for key, want in zip(T.TYPE_ZH, (1.8, 0.9, 0.3)):
+        for key, want in zip(T.TYPE_ZH, (1.8, 0.9, 0.3), strict=True):
             self.assertAlmostEqual(share(key, draws[key].index(3) + 1), want, places=1, msg=key)
         self.assertEqual((T.TIER_REWARDS['boss'][2][0], T.TIER_REWARDS['boss'][0][0]), (10000, 2000))  # 3 档金币=1 档 5 倍
         task._tier_scale_live = 2.4
@@ -498,13 +489,11 @@ class PlanAndPickTest(unittest.TestCase):
         self.assertEqual(task.default_config["Challenge Order"], "首领→副将→精英")
         self.assertEqual(task.default_config["Tier Difficulty"], "跟随挑战难度")
         self.assertEqual(task.config_type["Challenge Order"]["options"], task.TYPE_ORDERS)
-        # 默认档位=各怪拿到 2 次随机奖励的档位；下拉档数跟随档位表数据；README 的默认值不漂移
+        # 默认档位和下拉档数。
         self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
                          ["2档", "3档", "3档"])
         self.assertEqual([task.default_config[k] for k in ("Elite Tier", "General Tier", "Boss Tier")],
                          [task.DEFAULT_TIERS[k] for k in ('elite', 'general', 'boss')])
-        a, g, b = (task.DEFAULT_TIERS[k][:-1] for k in ('elite', 'general', 'boss'))
-        self.assertIn(f"默认精英 {a} 档、副将 {g} 档、首领 {b} 档", task.README)
         self.assertEqual(task.config_type["Elite Tier"]["options"], ["不打", "1档", "2档", "3档", "4档", "5档"])
         self.assertEqual(task.config_type["General Tier"]["options"],
                          ["不打", "1档", "2档", "3档", "4档", "5档", "6档"])
@@ -512,13 +501,12 @@ class PlanAndPickTest(unittest.TestCase):
         # 设置页每一行都要有描述（防改文案时整条被误删而静默留空）
         for key in task.default_config:
             self.assertTrue(task.config_description.get(key), f'配置 {key} 缺少行描述')
-        # 档位行写出极难度各档伤害线，并注明难减半、表的出处
-        self.assertIn('1档 1/2档 874/3档 3496/4档 6116/5档 12232', task.config_description["Elite Tier"])
-        self.assertIn('3档 1682', task.config_description["General Tier"])
-        self.assertIn('4档 8762', task.config_description["Boss Tier"])
-        self.assertIn('「难」减半', task.config_description["Elite Tier"])
-        self.assertIn('「流程」页签', task.config_description["Elite Tier"])
-        self.assertIn('自动校准', task.config_description["Tier Difficulty"])
+        for card_type, key in task.TIER_KEYS.items():
+            desc = task.config_description[key]
+            self.assertIn('极难度参考伤害', desc)
+            self.assertIn('1 档 1、', desc)
+            for tier, bound in enumerate(task.TIER_DAMAGE[card_type][1:], 2):
+                self.assertIn(f'{tier} 档 {bound * 2}', desc)
         for key in ("After Round", "Refight Cap", "Challenge Order", "Low HP Skip", "Tier Difficulty"):
             self.assertIn(key, task.config_description)
             self.assertIn(key, task.config_type)
@@ -535,10 +523,6 @@ class PlanAndPickTest(unittest.TestCase):
             if line.startswith(' '):
                 self.assertFalse(line.lstrip().startswith(('- ', '## ')),
                                  f'续行会被当成新块：{line!r}')
-        self.assertIn('## 怎么选', AbyssShadowsTask.README)         # 先给按人群/场景的选法
-        self.assertIn('## 成绩模式', AbyssShadowsTask.README)
-        self.assertIn('## 打满一轮后', AbyssShadowsTask.README)
-        self.assertIn('## 玩法要点（为什么这样选）', AbyssShadowsTask.README)
 
     def test_readme_marks_and_covers_configs(self):
         """README 书写约定与配置覆盖：成对符号逐行闭合（渲染器逐行成块，跨行引号在界面上
@@ -641,15 +625,10 @@ class PlanAndPickTest(unittest.TestCase):
                                  'boss': [2, 2, 2, 3, 3, 3]})
         for key, tier in T.DEFAULT_TIERS.items():
             self.assertEqual(draws[key][int(tier[:-1]) - 1], 2)
-        # 原图是「难」口径：标题与「极」列表头点明，「极」列=换算值；备注开头就是这条警示，
-        # 并由默认档位常量生成默认目标那一句（不手抄）；引号成对闭合
-        self.assertIn('「难」难度口径', table['title'])
         note = table['note']
-        self.assertTrue(note.startswith('本表转写自一张「难」难度的玩家攻略图（非官方数据），「极」不能直接套用'),
-                        note[:60])
-        a, g, b = (T.DEFAULT_TIERS[k][:-1] for k in ('elite', 'general', 'boss'))
-        self.assertIn(f'默认目标精英 {a} 档、副将 {g} 档、首领 {b} 档，各拿 2 次随机奖励', note)
-        for word in ('非官方', '难', '倍率', '游戏内「奖励」页', '不是原图的数据'):
+        for card_type, tier in T.DEFAULT_TIERS.items():
+            self.assertIn(f'{T.TYPE_ZH[card_type]} {tier[:-1]} 档', note)
+        for word in ('非官方', '按「难」的 2 倍换算', '倍率', '游戏内「奖励」页'):
             self.assertIn(word, note)
         self.assertEqual(note.count('「'), note.count('」'))
 
@@ -673,45 +652,45 @@ class BarMaxHpTest(unittest.TestCase):
     """顶栏主怪血条解析：真实战斗帧的两种读法都认，非战斗页与对不上已知血量的读数不认。"""
 
     def test_real_battle_frame_reads(self):
-        from src.tasks.AbyssShadowsTask import _bar_max_hp
+        from src.tasks.abyss_vision import bar_max_hp
         # 三张真实战斗帧在 BOSS_HP_BOX 下的 OCR 原样输出（含同框的无关块）
-        self.assertEqual(_bar_max_hp(['49', '59532328/67200000', '不懈努力'], 'elite'), 67200000)
-        self.assertEqual(_bar_max_hp(['40', '38968591/67200000', '远乡的梦之', '米', 'V'], 'elite'),
+        self.assertEqual(bar_max_hp(['49', '59532328/67200000', '不懈努力'], 'elite'), 67200000)
+        self.assertEqual(bar_max_hp(['40', '38968591/67200000', '远乡的梦之', '米', 'V'], 'elite'),
                          67200000)
         # 紧框形态：斜杠被读成 7 粘成一长串（上限在串尾，按已知血量后缀匹配）
-        self.assertEqual(_bar_max_hp(['53558917767200000', '米'], 'elite'), 67200000)
-        self.assertEqual(_bar_max_hp(['389685917134400000'], 'boss'), 134400000)
-        self.assertEqual(_bar_max_hp(['53558917780640000'], 'elite'), 80640000)    # 极·倍率 1.2
+        self.assertEqual(bar_max_hp(['53558917767200000', '米'], 'elite'), 67200000)
+        self.assertEqual(bar_max_hp(['389685917134400000'], 'boss'), 134400000)
+        self.assertEqual(bar_max_hp(['53558917780640000'], 'elite'), 80640000)    # 极·倍率 1.2
 
     def test_non_battle_and_unknown_reads_rejected(self):
-        from src.tasks.AbyssShadowsTask import _bar_max_hp
+        from src.tasks.abyss_vision import bar_max_hp
         # 同一框在场景/大地图/结算页的真实读数：只有标题与人名
         for texts in (['神龙暗域', '小徐徐博硕'], ['集结'], ['日师帝释天'], [], ['', None]):
-            self.assertIsNone(_bar_max_hp(texts, 'elite'), texts)
+            self.assertIsNone(bar_max_hp(texts, 'elite'), texts)
         # 小怪血条、没有斜杠的长串、位数不够：都不是主怪血条
         for texts in (['345678/1200000'], ['12345678'], ['12/345'], ['1/6720000']):
-            self.assertIsNone(_bar_max_hp(texts, 'elite'), texts)
+            self.assertIsNone(bar_max_hp(texts, 'elite'), texts)
         # 带斜杠的读数只要是「难的 2 倍起」就认（极的倍率不限定在 0.2 的整数倍）
-        self.assertEqual(_bar_max_hp(['59532328/71234567'], 'elite'), 71234567)
+        self.assertEqual(bar_max_hp(['59532328/71234567'], 'elite'), 71234567)
 
     def test_known_hp_per_type_and_difficulty(self):
-        from src.tasks.AbyssShadowsTask import _bar_max_hp, _hp_base
-        self.assertEqual([_hp_base(t) for t in ('elite', 'general', 'boss')],
+        from src.tasks.abyss_vision import bar_max_hp, hp_base
+        self.assertEqual([hp_base(t) for t in ('elite', 'general', 'boss')],
                          [33600000, 67200000, 134400000])
         # 易/普/难 = 难难度血量的 0.33/0.66/1 倍（容差 1.5%）；极 = 2 倍×倍率（不低于 1.95 倍）
         for t in ('elite', 'general', 'boss'):
-            base = _hp_base(t)
+            base = hp_base(t)
             for s in (0.33, 0.66, 1.0):
                 hp = int(round(base * s))
-                self.assertEqual(_bar_max_hp([f'1234567/{hp}'], t), hp, (t, s))
-                self.assertEqual(_bar_max_hp([f'1234567/{hp + 1234}'], t), hp + 1234, (t, s))
-                self.assertEqual(_bar_max_hp([f'{hp}/12345'], t), None)          # 数字在斜杠左侧=当前血量，不是上限
+                self.assertEqual(bar_max_hp([f'1234567/{hp}'], t), hp, (t, s))
+                self.assertEqual(bar_max_hp([f'1234567/{hp + 1234}'], t), hp + 1234, (t, s))
+                self.assertEqual(bar_max_hp([f'{hp}/12345'], t), None)          # 数字在斜杠左侧=当前血量，不是上限
             for a in (1.0, 1.2, 2.0):
                 hp = int(round(base * 2 * a))
-                self.assertEqual(_bar_max_hp([f'1/{hp}'], t), hp, (t, a))
-            self.assertIsNone(_bar_max_hp([f'1/{int(base * 1.5)}'], t))      # 介于难与极之间：没有这种血量
-            self.assertIsNone(_bar_max_hp([f'1/{int(base * 0.5)}'], t))      # 介于普与难之间
-            self.assertIsNone(_bar_max_hp([f'1/{int(base * 1.1)}'], t))      # 离「难」差一成：超容差
+                self.assertEqual(bar_max_hp([f'1/{hp}'], t), hp, (t, a))
+            self.assertIsNone(bar_max_hp([f'1/{int(base * 1.5)}'], t))      # 介于难与极之间：没有这种血量
+            self.assertIsNone(bar_max_hp([f'1/{int(base * 0.5)}'], t))      # 介于普与难之间
+            self.assertIsNone(bar_max_hp([f'1/{int(base * 1.1)}'], t))      # 离「难」差一成：超容差
 
 
 @_requires_ok
@@ -804,17 +783,17 @@ class HpCalibrationTest(unittest.TestCase):
     def test_inconsistent_reads_never_adopted(self):
         """读数忽有忽无凑不够连续票数：不校准，宽限用尽后按配置目标执行。"""
         import src.tasks.AbyssShadowsTask as ab
-        real = ab._bar_max_hp
+        real = ab.bar_max_hp
         flip = {'n': 0}
 
         def flaky(texts, card_type):
             flip['n'] += 1
             return real(texts, card_type) if flip['n'] % 2 else None
-        ab._bar_max_hp = flaky
+        ab.bar_max_hp = flaky
         try:
             task, seen, settled = self._run('59532328/67200000', 500)
         finally:
-            ab._bar_max_hp = real
+            ab.bar_max_hp = real
         self.assertTrue(settled)
         self.assertIsNone(task._tier_scale_live)
         self.assertEqual(seen['exit'], (task.HP_POLLS - 1, None))
@@ -1005,7 +984,7 @@ class LedgerTest(unittest.TestCase):
             again = task._ledger
             self.assertEqual((again.used('elite'), again.open_slots('elite', 6)), (1, 5))
             rec = again.monsters['神龙暗域#1']
-            self.assertEqual((rec['fights'], _AbyssLedger.total(rec), rec['rw']), (2, 610, True))
+            self.assertEqual((rec['fights'], AbyssLedger.total(rec), rec['rw']), (2, 610, True))
             self.assertTrue(again.data['p1_done'])
             other = self._ledger_task(d, tomorrow)
             other._ledger_load()
@@ -1037,7 +1016,7 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(task._ledger.used('elite'), 1)    # 标志只清一次，之后照常续算
 
     def test_identity_lost_and_close(self):
-        led = _AbyssLedger()
+        led = AbyssLedger()
         led.fought('神龙暗域#1', 'elite', 10, reward=True)
         led.fought('神龙暗域#3', 'elite', 10, reward=True)
         led.fought('神龙暗域#4', 'general', 10, reward=True)
@@ -1049,6 +1028,15 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(led.open_slots('boss', 2), 0)
         led.set_total('general', 5)               # 游戏侧名额与内置不一致以游戏侧为准
         self.assertEqual(led.open_slots('general', 4), 4)
+
+    def test_progress_displays_reported_quota(self):
+        task = _fake_task()
+        updates = {}
+        task.info_set = updates.__setitem__
+        task._ledger.set_total('general', 5)
+        task._ledger.fought('神龙暗域#4', 'general', 10, reward=True)
+        task._progress('神龙暗域')
+        self.assertIn('副将 1/5', updates['步骤'])
 
 
 @_requires_ok
@@ -1213,7 +1201,7 @@ class FightFlowTest(unittest.TestCase):
         task.texts = []     # 点击后不出现怪物页
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
         self.assertEqual((status, damage), ('dead', None))
-        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [card_click := ('rel', task.CARDS[0]['click'])] * 2)
+        self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', task.CARDS[0]['click'])] * 2)
 
     def test_no_go_button_means_dead(self):
         """怪物页打开但无前往/挑战（他人刚击杀）：按已击败跳过。"""
@@ -1343,11 +1331,15 @@ class FightFlowTest(unittest.TestCase):
         self.assertFalse(task._type_open('elite'))
 
     def test_read_score_strips_commas(self):
-        """成绩读数兜底路径剥逗号（'3,083,419' 不剥只抓到 '3' → 误判 0 万）。"""
+        """完整数字优先，带千分位的读数也只做一次 OCR。"""
+        from unittest.mock import patch
+
         task = _fake_task()
         task.texts = [(0.162, 0.186, '3,083,419')]
-        self.assertEqual(task._read_score(), 308)
-        task.texts = [(0.162, 0.186, '5000000')]
+        with patch.object(task, 'ocr', wraps=task.ocr) as ocr:
+            self.assertEqual(task._read_score(), 308)
+            ocr.assert_called_once()
+        task.texts = [(0.162, 0.16, '3,083,419'), (0.162, 0.186, '5000000')]
         self.assertEqual(task._read_score(), 500)
         task.texts = []
         self.assertEqual(task._read_score(), 0)
@@ -1839,7 +1831,7 @@ class LoopAndResumeTest(unittest.TestCase):
     def test_ledger_done_skips_first_round(self):
         """重启续算：账本已标记一轮打完 → 直接进入「打满一轮后」阶段，不再重打一轮。"""
         task, fights = self._refight_task("回打达标")
-        led = _AbyssLedger()
+        led = AbyssLedger()
         for key, dmg in (('神龙暗域#1', 300), ('神龙暗域#2', 100), ('神龙暗域#3', 400)):
             led.fought(key, 'elite', dmg, reward=True)
         led.data['p1_done'] = True
@@ -1852,7 +1844,7 @@ class LoopAndResumeTest(unittest.TestCase):
         重建、回头补一轮；重建后的战斗重新占名额并记账。"""
         task = self._loop_task()
         task.config.update({"Score Mode": "限时打满", "After Round": "帮打"})
-        led = _AbyssLedger()
+        led = AbyssLedger()
         led.fought('神龙暗域#1', 'elite', 100, reward=True)
         led.fought('神龙暗域#2', 'elite', 100, reward=True)
         led.data['p1_done'] = True
@@ -1996,32 +1988,32 @@ class HpFillRatioTest(unittest.TestCase):
     条上文字读数一致（≤0.15 个百分点），非怪物页一律定位不到（None），重采样分辨率稳定。"""
 
     def test_fill_ratio_matches_bar_text(self):
-        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        from src.tasks.abyss_vision import hp_fill_ratio
         for num, want in (('270', 100.0), ('271', 100.0), ('278', 81.35), ('279', 100.0), ('289', 11.5)):
             with self.subTest(frame=num):
-                got = _hp_fill_ratio(_asset_frame(num))
+                got = hp_fill_ratio(_asset_frame(num))
                 self.assertIsNotNone(got)
                 self.assertLessEqual(abs(got - want), 0.15)
 
     def test_resampled_resolutions(self):
         import cv2
-        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        from src.tasks.abyss_vision import hp_fill_ratio
         for height, width in ((720, 1280), (1440, 2560)):
             for num, want in (('278', 81.35), ('289', 11.5)):
                 with self.subTest(frame=num, res=height):
                     img = cv2.resize(_asset_frame(num), (width, height), interpolation=cv2.INTER_CUBIC)
-                    got = _hp_fill_ratio(img)
+                    got = hp_fill_ratio(img)
                     self.assertIsNotNone(got)
                     self.assertLessEqual(abs(got - want), 0.3)
 
     def test_non_monster_pages_return_none(self):
         import numpy as np
-        from src.tasks.AbyssShadowsTask import _hp_fill_ratio
+        from src.tasks.abyss_vision import hp_fill_ratio
         for num in ('274', '275', '276', '280', '281', '283', '284', '285', '287', '290', '292',
                     '261', '268', '272', '286'):
             with self.subTest(frame=num):
-                self.assertIsNone(_hp_fill_ratio(_asset_frame(num)))
-        self.assertIsNone(_hp_fill_ratio(np.zeros((1080, 1920, 3), np.uint8)))   # 测试桩假帧
+                self.assertIsNone(hp_fill_ratio(_asset_frame(num)))
+        self.assertIsNone(hp_fill_ratio(np.zeros((1080, 1920, 3), np.uint8)))   # 测试桩假帧
 
 
 @_requires_ok

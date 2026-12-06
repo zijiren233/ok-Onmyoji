@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -149,7 +150,7 @@ def get_remote_commit(repo, ref, proxy=None, mirror=None):
     """查询指定分支/Tag/Commit 对应的远程最新 commit SHA（失败返回空串，不阻断下载）。
 
     镜像前缀（gh-proxy 等）同样可以代理 api.github.com，拼在 API 地址前即可走镜像查询。"""
-    url = f"https://api.github.com/repos/{repo}/commits/{ref}"
+    url = f"https://api.github.com/repos/{repo}/commits/{urllib.parse.quote(ref, safe='')}"
     if mirror:
         m = mirror.strip()
         if m:
@@ -244,7 +245,8 @@ def _stamp_version(root, ref_type, ref):
 def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
     repo = _normalize_repo(repo)
     state = _load_state(root)
-    remote_sha = get_remote_commit(repo, ref, proxy=proxy, mirror=mirror)
+    prefixes = {"branch": "refs/heads/", "tag": "refs/tags/", "commit": ""}
+    remote_sha = get_remote_commit(repo, prefixes[ref_type] + ref, proxy=proxy, mirror=mirror)
     if (not force and remote_sha
             and state.get("repo") == repo
             and state.get("ref_type") == ref_type
@@ -258,7 +260,9 @@ def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
         print(f"[WARN] 无法获取远端 commit（网络受限或接口限流），跳过本次检查：{repo} @ {ref_type}:{ref}")
         return False
 
-    url = _archive_url(repo, ref_type, ref, mirror=mirror)
+    # 分支可能在查询版本与下载之间更新。按 SHA 下载可保证部署记录和文件一致。
+    url = (_archive_url(repo, "commit", remote_sha, mirror=mirror) if remote_sha
+           else _archive_url(repo, ref_type, ref, mirror=mirror))
     print(f"正在下载：{url}")
     opener = _build_opener(proxy)
     with tempfile.TemporaryDirectory(prefix="ok_omj_deploy_") as tmp:
@@ -287,9 +291,7 @@ def deploy_ref(root, repo, ref_type, ref, proxy=None, mirror=None, force=True):
             "repo": repo,
             "ref_type": ref_type,
             "ref": ref,
-            # 远端 SHA 拿不到（匿名限流/只配镜像）时保留旧值——写成空串会让 --auto 的
-            # 「无新版本就跳过」永远失效，每次都强制全量重下
-            "commit": remote_sha or state.get("commit") or "",
+            "commit": remote_sha,
             "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         _save_state(root, new_state)

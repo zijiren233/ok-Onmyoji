@@ -1,15 +1,15 @@
+import random
 import re
 import time
-import random
-
-import numpy as np
 
 from ok import TaskDisabledException
 
+from src.feature_boxes import BOX
 from src.tasks.BaseOmjTask import BaseOmjTask
+from src.tasks.mixins.scrolling_list import ScrollingListMixin
 
 
-class BaseBattleTask(BaseOmjTask):
+class BaseBattleTask(ScrollingListMixin, BaseOmjTask):
     """战斗任务基类：统一管理阵容锁定、预设队伍切换等战斗配置。"""
     # 是否由「挑战次数/挑战时限」驱动战斗循环；非次数驱动任务置 False，初始化时移除无效的 Time Limit 配置项
     COUNT_DRIVEN = True
@@ -17,29 +17,9 @@ class BaseBattleTask(BaseOmjTask):
     # 类属性默认 True（配置了加成的任务收尾一律尝试关闭）；确认关闭成功后置 False 去重。
     # 声明 Buff Enable 的任务族（BuffBattleTask 下游）在任务开头早开加成时也会置位。
     _buffs_may_be_on = True
-    # ── 竖向滚动条滑块识别（标定 track=滑块中心行程：y0=顶部态滑块中心、y1=底部态
-    # 滑块中心，顶部态读数≈0 / 底部态读数≈1，与 0.05/0.95 阈值两侧留真实余量）──
-    # 式神录预设列表：strip(0.806,0.826) track(0.1824,0.8648) + 六边形滑块模板——
-    # 模板匹配实测顶/底态滑块中心（顶态 0.182 / 底态 0.865），三态
-    # conf 0.72/0.87/1.00、负样本 ≤0.34。教训：旧 track_y1=0.5843 反推自素材库
-    # 一帧文件名「滑块0.584」，该名系误标——真实滑块中心在 0.86 一带，0.584 只是帧
-    # 里 y≈0.58 处一条 6px 静态亮缘；窗口被误标截短后，滑块一游出窗口（真进度 ~60%）
-    # 就读到静态缘恒 ~0.98→日志恒 0.99、未到底即报到界（实机复现）。此带**不能用
-    # 剖面法**：strip 带内混入列表卡片金边（随滚动移动）与静态亮缘，最上亮段启发式
-    # 必咬错（floor 12-15 全参数实测误读 0.59-0.87）→ 该面板走第 5 元素指定的模板匹配
-    # （模板文件名坐标=裁片左上角，sprite 须在裁片内居中——中心换算 loc+半模板 依赖它）。
-    # at-top ≤0.05 / at-bottom ≥0.95 对称阈值。其他已实测面板几何（御魂页队伍预设
-    # strip(0.725,0.737) track(0.265,0.618)，实机三态 顶0.025/中0.615/底0.980 多帧
-    # 互证；战斗准备/妖气组队左下面板 strip(0.534,0.560)
-    # track(0.387,0.824) 同法反推，复验 顶0.019/中0.524/底0.982）仍走剖面法
-    # （亮度门槛 floor 15/最短段 10px：滑块段对比 ≥19，面板静缘只有 Δ10-12）。
+    # 式神录的卡片边缘会干扰亮度判定，使用滑块模板。
     SHIKIGAMI_PRESET_SCROLLBAR = (0.806, 0.826, 0.1824, 0.8648,
                                   'Shikigami_Preset_Thumb_1920x1080_1543_906')
-    # 标定滑块到顶/到底比例阈值（判定共用，对称 0.05/0.95）；底界收严史：实机出现过
-    # 真底前一页读 0.92（惯性步进未贴轨底），0.80 会把接近底/误报读数当到底漏扫末页，
-    # 到底判定的主力是补滑交叉验证与文本 stale，比例只收严不做宽
-    AT_TOP_RATIO = 0.05
-    AT_BOTTOM_RATIO = 0.95
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -78,8 +58,7 @@ class BaseBattleTask(BaseOmjTask):
             "Time Limit": "挑战时限（分钟，0 为不限）：从本轮开始计时，到点后打完当前场次即结束，与挑战次数谁先到谁停；两项均为 0 或留空表示一直运行",
             "BattleTime": "单场战斗的超时时间，一般无需修改；若战斗时长接近或可能超过 180 秒，可设为预计战斗时长加 30 秒",
             "Green Enable": "是否绿标（协战时标记集火目标的绿色序号）：从左到右填写 1-6，6 为阴阳师，0 为不绿标",
-            "翻页上限": "列表翻页手势上限（全局，默认 15）：预设/分组等列表回顶与翻到底的最大滑动轮数，"
-                        "预设特别多时可调大；到底由滑块比例/钳底证据/连续三轮文本无变化共同判定，翻满即停",
+            "翻页上限": "每次搜索预设或分组时，向上或向下翻页的上限。预设较多时可调大。",
         })
         self.config_type.update({
             "AttackNumber": {"min": 0, "max": 9999},
@@ -169,10 +148,7 @@ class BaseBattleTask(BaseOmjTask):
         return name or None
 
     def _preset_swap_team(self):
-        """B 类页面「队伍预设」面板换队的队伍名决策（全任务单源）：开关未开启返回
-        None（静默）；开启但未填「队伍名」返回 None 并打一次 info——空名=明确不换队，
-        按当前阵容战斗；填了名返回名字，应用失败由调用方按失败收尾
-        （失败即败口径不变）。"""
+        """返回要出战的预设队伍。未启用换队或留空时使用当前阵容。"""
         if not self.config.get("Preset Enable"):
             return None
         name = self._preset_team_name()
@@ -180,20 +156,8 @@ class BaseBattleTask(BaseOmjTask):
             self.log_info("开启了预设换队但未填队伍名，跳过换队，按当前阵容战斗")
         return name
 
-    # ---- 预设应用的两条路径 ----
-    # 1) 页面级「队伍预设」面板（突破/结契/地域鬼王/御灵/英杰/觉醒/御魂等）：出战同时
-    #    替换御魂和队伍，识别失败应当失败收尾，不允许回落到战斗内再换。
-    # 2) 式神录预设应用（斗技/妖气组队/秘闻等）：这些场景的战斗准备界面预设不会替换
-    #    御魂（甚至可能直接开战），必须进战斗前在式神录把对应队伍的御魂套到当前阵容上。
-    #    两条路径的分组定位同口径：分组名非空先点分组列再找队伍，
-    #    留空在当前分组直接找，禁止跨分组自动搜索。
-
     def switch_team_by_page_preset(self, team_name, group_name=""):
-        """页面级「队伍预设」面板换队的统一入口：按本任务声明的 _PRESET_* 几何常量
-        打开面板选队出战（同时替换御魂和队伍），任一步失败返回 False，由调用方按失败
-        收尾。入口默认用 _PRESET_ENTRY_POINT 固定点（OCR 框偏低会点空的场景）；未声明
-        该常量的任务（如鬼王详情页已通关/未通关两态入口漂移）改点 OCR 命中框中心
-        自适应。几何实测与面板版式说明见各任务的 _PRESET_* 注释块。"""
+        """使用任务定义的入口和面板位置，选择队伍及其御魂。"""
         return self.switch_team_by_page_panel(
             team_name, group_name,
             entry_box=self._PRESET_ENTRY_BOX,
@@ -207,19 +171,10 @@ class BaseBattleTask(BaseOmjTask):
                                   confirm_box=(0.38, 0.52, 0.72, 0.72),
                                   entry_text="队伍预设", go_text="出战", max_pages=4,
                                   scrollbar=None):
-        """在页面「队伍预设」面板中按名称选队并点「出战」（同时替换御魂和队伍）。
+        """按队伍名选择预设，面板收起后返回成功。
 
-        需停留在目标页面；入口在屏幕边缘（多为右缘竖排文字）时传固定 entry_point
-        （OCR 框偏低会点空）；入口在底部图标行等整体可点区域时可不传 entry_point，
-        直接点 OCR 命中框中心。选队先看当前视口，找不到先回滚到列表顶部（面板会
-        记住上次滚动位置）再逐页下翻。scrollbar= 传面板列表滑块标定几何时，回顶
-        优先走「拖滑块一步回顶/已在顶部零滑动」（如妖气准备页 PREP_PANEL_SCROLLBAR），
-        未传走自适应滑块定位。任一步识别失败都返回 False，由调用方按失败
-        收尾——绝不允许按当前阵容继续开打。
-
-        两种面板形态：go_box 传框=标准面板（选队后点「出战」）；go_box=None 时为
-        点卡片直接生效的面板（无独立出战按钮），此时必须提供 open_re/open_box
-        作为面板开启与收起的判据。
+        点击卡片直接出战的面板使用 open_re 和 open_box 判断开合。
+        若入口文字与可点击图标分离，使用 entry_point 点击图标。
         """
         if go_box is None and (open_re is None or open_box is None):
             raise ValueError("go_box 为空时必须提供 open_re 与 open_box（面板开启判据）")
@@ -227,8 +182,6 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         def panel_open():
-            # ocr() 无 raise_if_not_found 参数（只有 wait_ocr 有），误传会 TypeError；
-            # 无命中时 ocr() 本就返回空列表，bool() 即可
             if go_box is None:
                 return bool(self.ocr(match=open_re, box=self.box_of_screen(*open_box)))
             return bool(self.ocr(match=re.compile(f'^{go_text}$'),
@@ -284,45 +237,7 @@ class BaseBattleTask(BaseOmjTask):
                 return False
             self.click_box(grp, after_sleep=0.8)
 
-        rx = re.compile(re.escape(team_name))
-        name_region = self.box_of_screen(*name_box)
-        mid_x = (name_box[0] + name_box[2]) / 2
-
-        def scan_visible():
-            cands = [b for b in (self.ocr(match=rx, box=name_region) or [])
-                     if re.search(rx, b.name)]
-            if not cands:
-                return None
-            # 精确同名优先：搜「葛叶土」不应先命中前缀相似的「葛叶土单」
-            return next((b for b in cands if b.name.strip() == team_name), cands[0])
-
-        def page_texts():
-            # 当前视口全部文本，用于翻页前后对比（内容不变 = 触底/到顶）
-            return tuple(b.name for b in (self.ocr(box=name_region) or []))
-
-        target = scan_visible()
-        if target is None:
-            # 面板会记住上次的滚动位置，可能停在列表中部：先回滚到顶部再逐页下翻，
-            # 否则位于当前视口上方的队伍永远扫不到。回顶验收用 _swipe_list_to_top：
-            # scrollbar= 标定几何（如妖气准备页 PREP_PANEL_SCROLLBAR）可读时拖滑块
-            # 一步回顶、已在顶部零滑动；未标定面板自适应滑块定位（list_box=name_box，
-            # 御魂页/地域鬼王等）拖滑块一步回顶；文本判据连续两轮无变化兜底，
-            # 防滑动未生效误判；预算走全局「翻页上限」配置（默认 15）
-            self._swipe_list_to_top(
-                mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
-                scrollbar=scrollbar,
-                list_box=name_box, page_texts=page_texts,
-                stop=lambda: scan_visible() is not None)
-            target = scan_visible()
-        if target is None:
-            # 逐页下翻扫描到底：到底早停（标定滑块 ≥0.95 / 自适应钳底证据 / 文本
-            # stale-2，_swipe_list_to_bottom）——预算已配置化为全局「翻页上限」；
-            # 预设多时浪费、迟滞页单轮误判风险与回顶同构
-            self._swipe_list_to_bottom(
-                mid_x, name_box[1] + 0.06, name_box[3] - 0.08,
-                list_box=name_box, page_texts=page_texts,
-                stop=lambda: scan_visible() is not None)
-            target = scan_visible()
+        target = self._find_in_scrolling_list(team_name, name_box, scrollbar=scrollbar)
         if target is None:
             self.log_warning(f"「{entry_text}」面板里没有找到名为「{team_name}」的队伍，换队失败",
                              screenshot=True)
@@ -364,447 +279,8 @@ class BaseBattleTask(BaseOmjTask):
         close_panel()
         return False
 
-    _THUMB_TPL_CACHE = {}
-
-    def _scrollbar_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1, template=None):
-        """竖向滚动条滑块位置比例（0=轨道顶，1=轨道底）；识别不出返回 None（fail-open）。
-
-        传第 5 参 template（模板文件名，见 SHIKIGAMI_PRESET_SCROLLBAR）走模板匹配
-        （`_template_thumb_ratio`）；否则走剖面法：strip x 带内逐行取亮度中值，
-        在 track y 范围内找**最上连续亮段**（滑块亮于轨道底/面板底色）取其中心。
-        track 语义=滑块中心行程（y0/y1=顶部态/底部态滑块中心），顶部态读数≈0、
-        底部态读数≈1。几何按面板实测：式神录预设列表走模板法（strip 带内混入卡片
-        金边与静态亮缘，剖面法最上亮段必咬错——旧 track_y1=0.5843 反推自误标素材
-        「滑块0.584」，真实滑块中心 0.859，窗口截短后滑块游出即恒读 ~0.98，未到底
-        即报到界，实机复现）；战斗准备左下预设面板 strip(0.534,0.560)
-        track(0.387,0.824)（旧口径 track(0.36,0.85) 顶/底态读 0.055/0.946 反推，
-        单人/妖气组队准备页同版式）。御魂页窄条 strip(0.725,0.737) track(0.265,0.618)
-        （已接线 `BaseTeamDungeonTask.PANEL_SCROLLBAR`，复验 顶 0.025/中 0.615/底 0.980；
-        旧口径 strip(0.713,0.724) 量到列表卡片亮边、track_y0 0.282 使顶态整段出窗读
-        None——「仅顶态可读」旧结论系标定错位，非滑块形态不可读）。at-top 阈
-        ≤0.05 / at-bottom 阈 ≥0.95 对称，两侧余量真实（顶部态读数≈0）。
-        剖面法亮度门槛 floor 8→15、最短段 5→10px：滑块段对比度 ≥19（三轨实测
-        22-48），面板静缘只有 Δ10-12（门槛 15 在御魂/准备页/式神录素材帧上验证）。"""
-        if template is not None:
-            return self._template_thumb_ratio(strip_x0, strip_x1, track_y0, track_y1, template)
-        frame = getattr(self, 'frame', None)
-        if not isinstance(frame, np.ndarray):
-            return None   # 无像素帧（测试桩 FakeFrame 等）fail-open，退回文本判据
-        fh, fw = frame.shape[:2]
-        strip = frame[int(track_y0 * fh):int(track_y1 * fh),
-                      int(strip_x0 * fw):int(strip_x1 * fw)].astype(int)
-        if strip.size == 0:
-            return None
-        prof = np.median((strip[..., 0] + 2 * strip[..., 1] + strip[..., 2]) // 4, axis=1)
-        base = np.percentile(prof, 30)
-        hi = np.percentile(prof, 90)
-        on = prof > base + max(15, (hi - base) * 0.45)
-        start = None
-        for i, v in enumerate(on):
-            if v and start is None:
-                start = i
-            elif not v and start is not None:
-                break   # 最上亮段即滑块（track 范围已排除静态装饰）
-        if start is None:
-            return None
-        end = start
-        while end < len(on) and on[end]:
-            end += 1
-        if end - start < 10:
-            return None
-        center = (start + end) / 2 / len(on)
-        return float(min(1.0, max(0.0, center)))
-
-    @classmethod
-    def _thumb_template(cls, name):
-        """加载滑块模板（assets/templates，app 根优先、仓库根回退供单测直跑），缓存。"""
-        tpl = cls._THUMB_TPL_CACHE.get(name)
-        if tpl is not None:
-            return tpl
-        import os
-        path = None
-        try:
-            from ok.util.file import get_path_relative_to_exe
-            path = get_path_relative_to_exe(os.path.join('assets', 'templates', f'{name}.png'))
-        except Exception:
-            path = None
-        if not path or not os.path.isfile(path):
-            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                'assets', 'templates', f'{name}.png')
-        if not os.path.isfile(path):
-            return None
-        import cv2
-        tpl = cv2.imread(path)
-        if tpl is None:
-            return None
-        cls._THUMB_TPL_CACHE[name] = tpl
-        return tpl
-
-    def _template_thumb_ratio(self, strip_x0, strip_x1, track_y0, track_y1, template_name):
-        """滑块比例（模板法）：strip 邻域带内 TM_CCOEFF_NORMED 匹配六边形滑块模板，
-        中心经 track 映射 0..1。conf<0.6 → None（负样本实测 ≤0.46，正样本 ≥0.74，
-        两侧余量足）。帧非模板参考分辨率（1920x1080）时先缩放（框架 FeatureSet 同口径）。"""
-        frame = getattr(self, 'frame', None)
-        if not isinstance(frame, np.ndarray):
-            return None
-        tpl = self._thumb_template(template_name)
-        if tpl is None:
-            return None
-        import cv2
-        th, tw = tpl.shape[:2]
-        fh, fw = frame.shape[:2]
-        if (fh, fw) != (1080, 1920):
-            interp = cv2.INTER_CUBIC if fh * fw < 1080 * 1920 else cv2.INTER_AREA
-            frame = cv2.resize(frame, (1920, 1080), interpolation=interp)
-        pad_x = 20
-        x0 = max(0, int(strip_x0 * 1920) - pad_x)
-        x1 = min(1920, int(strip_x1 * 1920) + pad_x)
-        y0, y1 = int(0.08 * 1080), int(0.97 * 1080)
-        region = frame[y0:y1, x0:x1]
-        if region.shape[0] <= th or region.shape[1] <= tw:
-            return None
-        res = cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED)
-        _, score, _, loc = cv2.minMaxLoc(res)
-        if score < 0.6:
-            return None
-        cy = (loc[1] + th / 2 + y0) / 1080
-        return float(min(1.0, max(0.0, (cy - track_y0) / (track_y1 - track_y0))))
-
-    def _detect_scrollbar_thumb(self, list_box, prev_frame):
-        """在 list_box 右缘外侧带内**自适应定位**滚动条滑块（无需每页面板标定，
-        其余列表不再要截图）。
-
-        原理（**差分主导**，真图审计）：滑动前后两帧逐像素差分，
-        检测带内找「**窄差分列簇**」——实测定标：滑块簇宽 32-41px、差分行占比峰
-        ≤0.19；行文本/装饰宽簇 ≥54px、峰 0.5-0.9。判别三则：簇宽 12~54px、
-        colmoved 峰 ≤0.35、面板边线（6px）被宽度下限排除；滑块跨骑/贴边与行文本
-        连通成宽簇时（御魂 实测 157px），按「滑块列=簇内 colmoved 低谷」
-        二次剖分分离候选。静态装饰零差分天然出局。滑块现位置 y：差分行内取
-        **当前帧最亮行簇**
-        （滑块到达行亮度最高，离开行露出轨道变暗——地域鬼王六边形滑块 45 vs 轨道
-        42 的 3 级亮度差即可分辨，亮度剖面 percentile 归一化无法跨过的低对比滑块
-        由差分通路解决）。列簇评分 = 差分行占比峰值 + 贴近列表右缘加分。
-        检测带 **(右缘-0.05, 右缘+0.155)**：滑块可跨骑行区右缘（地域鬼王页六边形
-        滑块 0.883-0.897 vs 行区右缘 0.893、页面B 0.905-0.915 vs 0.914，247-255
-        实测；实为地域鬼王队伍预设面板）。
-        右缘 ≥0.94 贴屏（式神录分组列滑块 0.982-0.995 实测）：带内收
-        (右缘-0.05, 右缘+0.02) 防越过屏幕右缘。
-        prev_frame=滑动前帧（ndarray copy），与 self.frame（滑动后）差分。
-        框架契约：两帧差分依赖 `_swipe` 内 `reset_scene()` 使下一次 `self.frame`
-        访问触发新采集——新增滑动路径若绕过 reset_scene，差分会静默退化为零位移。
-        返回 (strip_x0, strip_x1, thumb_cy_abs) 或 None（fail-open，调用方退回文本判据）。"""
-        frame = getattr(self, 'frame', None)
-        if (not isinstance(frame, np.ndarray) or not isinstance(prev_frame, np.ndarray)
-                or frame.shape != prev_frame.shape or frame.ndim != 3):
-            return None
-        fh, fw = frame.shape[:2]
-        if not isinstance(list_box, tuple) and hasattr(list_box, 'width'):
-            # 防御归一化：误传 ok Box 对象（绝对像素 x/y/width/height）时转换，
-            # 不让 list_box[2] 直接 TypeError 崩任务
-            list_box = (list_box.x / fw, list_box.y / fh,
-                        (list_box.x + list_box.width) / fw,
-                        (list_box.y + list_box.height) / fh)
-        if list_box[2] >= 0.94:     # 贴屏：滑块被切在列表右缘与屏幕边之间
-            x0 = max(list_box[2] - 0.05, 0.0)
-            x1 = min(list_box[2] + 0.02, 1.0)
-        else:
-            x0 = max(list_box[2] - 0.05, 0.0)   # 左扩跨骑行区右缘的滑块
-            x1 = min(list_box[2] + 0.155, 1.0)
-        y0, y1 = int(list_box[1] * fh), int(list_box[3] * fh)
-        if y1 - y0 < 40 or x1 - x0 < 0.012:
-            return None
-
-        def lum(img):
-            return (img[..., 0].astype(int) + 2 * img[..., 1].astype(int)
-                    + img[..., 2].astype(int)) // 4
-
-        # 性能（P2）：先裁行区间+检测带再算亮度——全帧 lum 有 150MB+ 内存流量，
-        # 裁剪后（带高×带宽 ≈ 500×400）成本降约 95%，结果完全等价
-        xa, xb = int(x0 * fw), int(x1 * fw) + 1
-        cur, prv = lum(frame[y0:y1, xa:xb]), lum(prev_frame[y0:y1, xa:xb])
-        moved = np.abs(cur - prv) > 22
-        colmoved = moved.mean(axis=0)
-        on = np.nonzero(colmoved > 0.015)[0]
-        if not len(on):
-            return None
-        clusters = []
-        start = on[0]
-        for p, q in zip(on, on[1:], strict=False):    # 列簇（合并 ≤3px 断口）
-            if q - p > 3:
-                clusters.append((start, p))
-                start = q
-        clusters.append((start, on[-1]))
-        max_w = int(0.028 * fw)     # 滑块簇宽上限：实测窄簇 32-41px
-        min_w = 12                  # 下限：排除面板边线（式神录 0.841-0.843 实测 6px）
-        cands = []
-        for g0, g1 in clusters:
-            seg = colmoved[g0:g1 + 1]
-            width = g1 - g0 + 1
-            if width > max_w:
-                # 宽簇（行文本/装饰差分带）二次剖分：滑块跨骑/贴边时与行文本差分
-                # 连通成宽簇（御魂 实测 157px、页面B 128px），滑块列是簇内
-                # colmoved 低谷（峰 ≤0.19 vs 文本 0.5-0.9）——分离「弱差分连续段」
-                # （≥0.015 且 <峰×0.25，边框过渡带 0.2 级不入段，页面B 实测教训）
-                # 为候选；右端纯零区不计入段宽。剖分段在行区内，评分 ×0.7 降权
-                # （独立窄簇优先，如地域鬼王装饰带尾部 vs 真滑块）
-                low_thr = max(seg.max() * 0.25, 0.015)
-                idx = np.nonzero((seg >= 0.015) & (seg < low_thr))[0]
-                if not len(idx):
-                    continue
-                lstart = idx[0]
-                for p, q in zip(idx, idx[1:], strict=False):
-                    if q - p > 3:
-                        cands.append((g0 + lstart, g0 + p, 0.7))
-                        lstart = q
-                cands.append((g0 + lstart, g0 + idx[-1], 0.7))
-                continue
-            if seg.max() > 0.35:
-                continue    # 行文本/装饰强差分簇（峰 0.5-0.9），滑块簇峰实测 ≤0.19
-            cands.append((g0, g1, 1.0))
-        best = None
-        band_w = max(1.0, float(xb - xa))   # 簇索引均为带内坐标，映射回全屏时加 xa
-        for g0, g1, penalty in cands:
-            width = g1 - g0 + 1
-            if width < min_w or width > max_w:
-                continue
-            strip_moved = moved[:, g0:g1 + 1]
-            mrows = np.nonzero(strip_moved.mean(axis=1) > 0.30)[0]
-            if not len(mrows):
-                continue
-            prof = np.percentile(cur[:, g0:g1 + 1], 75, axis=1)
-            vals = prof[mrows]
-            cand = mrows[vals >= np.percentile(vals, 85)]   # 差分行中最亮 15% ≈ 滑块现位置
-            cy = float((y0 + (cand[0] + cand[-1]) / 2) / fh)
-            near = 1.0 - g0 / band_w
-            score = (colmoved[g0:g1 + 1].max() * 2 + near * 0.3) * penalty
-            if best is None or score > best[0]:
-                # float() 收口对齐 _scrollbar_thumb_ratio（np.float64 不可 JSON 序列化）
-                best = (score, (float((xa + g0) / fw), float((xa + g1) / fw), cy))
-        if best is None:
-            return None
-        _, (sx0, sx1, cy) = best
-        return (sx0, sx1, cy)
-
-    def _drag_thumb_to_list_top(self, list_box, strip, thumb_cy):
-        """自适应模式拖滑块：拖到**列表顶缘**（轨道顶恒≈列表顶，无需标定 track），
-        拖完由调用方复核「滑块中心 ≤ 列表顶+0.06」。"""
-        frame = getattr(self, 'frame', None)
-        if not isinstance(frame, np.ndarray):
-            return
-        fh, fw = frame.shape[:2]
-        x = (strip[0] + strip[1]) / 2 * fw
-        self.log_info(f"拖动列表滑块回顶（{thumb_cy:.3f} → 列表顶 {list_box[1] + 0.02:.3f}）")
-        self._swipe(x, thumb_cy * fh, x, (list_box[1] + 0.02) * fh, 0.6)
-
-    def _drag_scrollbar_thumb_to_top(self, scrollbar, ratio):
-        """把滑块拖到轨道顶（一步回顶）：按当前滑块中心比例反推
-        绝对坐标，沿 strip 中线拖到轨道顶（含 0.02 余量），拖完由调用方复核比例。
-        scrollbar 允许带第 5 元素（模板名，式神录），几何只取前 4 项。"""
-        strip_x0, strip_x1, track_y0, track_y1 = scrollbar[:4]
-        frame = self.frame
-        if not isinstance(frame, np.ndarray):
-            return
-        fh, fw = frame.shape[:2]
-        x = (strip_x0 + strip_x1) / 2 * fw
-        y_thumb = (track_y0 + ratio * (track_y1 - track_y0)) * fh
-        y_top = (track_y0 + 0.02) * fh
-        self.log_info(f"拖动滚动条滑块回顶（比例 {ratio:.2f} → 0）")
-        self._swipe(x, y_thumb, x, y_top, 0.6)
-
-    def _scan_rounds(self):
-        """全局「翻页上限」配置（默认 15）：列表回顶/翻到底的最大
-        滑动手势轮数，钳位 5~30。桩环境无 config 或非法值回落 15。"""
-        cfg = getattr(self, 'config', None)
-        v = cfg.get("翻页上限") if isinstance(cfg, dict) else None
-        try:
-            return max(5, min(30, int(v)))
-        except (TypeError, ValueError):
-            return 15
-
-    def _swipe_list_to_top(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
-                           list_box=None, page_texts=None, stop=None, max_rounds=None):
-        """下滑把竖列表滚回顶部（视口向上），返回是否判定为到顶。
-
-        三层 fallback：
-        ① scrollbar=(x0,x1,y0,y1) 显式标定几何（式神录等已实测页面）——滑块可读时
-        **先拖动滑块到轨道顶一步回顶**（最多 2 次），拖完复核比例 ≤0.25 即到顶；
-        ② list_box=(x1,y1,x2,y2) 未标定页面——**自适应定位滑块**（`_detect_scrollbar_thumb`
-        两帧差分，无需截图标定）后拖到列表顶一步回顶，拖后复核滑块中心 ≤ 列表顶+0.06
-        （轨道顶恒≈列表顶，与各页 track 无关）；最多拖 2 次；
-        ③ 拖不动/不可读/定位失败退回逐屏滑动，文本不变判据**连续两轮**无变化才算到顶
-        ——单轮无变化可能是滑动未生效，单轮即停会把停在列表中部的面板误判成顶
-        。
-        stop() 返回 True 时立即结束（如回顶途中扫到目标）。"""
-        if max_rounds is None:
-            max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
-        explicit = False
-        if scrollbar is not None:
-            # ① 拖动滑块到轨道顶：一步回顶（比逐屏滑动快）；
-            # 最多拖 2 次，拖偏/拖不动（滑块未到顶或不可读）退回下面的逐屏滑动验收
-            for _ in range(2):
-                ratio = self._scrollbar_thumb_ratio(*scrollbar)
-                if ratio is None:
-                    break
-                explicit = True
-                if ratio <= self.AT_TOP_RATIO:
-                    return True
-                self._drag_scrollbar_thumb_to_top(scrollbar, ratio)
-                self.sleep(0.9)
-                if stop is not None and stop():
-                    return True
-                ratio2 = self._scrollbar_thumb_ratio(*scrollbar)
-                if ratio2 is not None and ratio2 <= self.AT_TOP_RATIO:
-                    return True
-        if not explicit and list_box is not None:
-            # ② 自适应滑块定位：留存滑动前帧 → 一次下滑 → 两帧差分找滑块细条
-            # （候选须随滚动位移，静态装饰伪命中被硬性排除）→ 拖到列表顶一步回顶
-            # → 复核滑块贴列表顶（拖不动/无候选退回文本判据）
-            prev = getattr(self, 'frame', None)
-            prev = prev.copy() if isinstance(prev, np.ndarray) else None
-            # 慢速受控步进：每滑≈一视口（stop 逐步采样不跳页），滑动位移供差分定位
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.8)
-            self.sleep(0.9)
-            if stop is not None and stop():
-                return True
-            auto = self._detect_scrollbar_thumb(list_box, prev) if prev is not None else None
-            for _ in range(2):
-                if auto is None:
-                    break
-                self._drag_thumb_to_list_top(list_box, auto[0:2], auto[2])
-                self.sleep(0.9)
-                if stop is not None and stop():
-                    return True
-                fresh = self._detect_scrollbar_thumb(list_box, prev)
-                if fresh is not None and fresh[2] <= list_box[1] + 0.06:
-                    return True
-                auto = fresh
-        seen = page_texts() if page_texts is not None else None
-        stale = 0
-        for _ in range(max_rounds):
-            # 慢速受控步进：每滑≈一视口，stop 逐步采样不跳页（快甩跨多页会漏采样）
-            self._swipe(mid_x, y_near_top, mid_x, y_near_bottom, 0.8)
-            self.sleep(0.9)
-            if stop is not None and stop():
-                return True
-            if scrollbar is not None:
-                ratio = self._scrollbar_thumb_ratio(*scrollbar)
-                if ratio is not None:
-                    if ratio <= self.AT_TOP_RATIO:
-                        return True
-                    continue    # 滑块可读且未到顶：继续滑（文本判据仅在滑块不可读时兜底）
-            if page_texts is not None:
-                now = page_texts()
-                if now == seen:
-                    stale += 1
-                    if stale >= 2:
-                        return True
-                else:
-                    stale = 0
-                    seen = now
-        return False
-
-    def _swipe_list_to_bottom(self, mid_x, y_near_top, y_near_bottom, scrollbar=None,
-                              list_box=None, page_texts=None, stop=None, max_rounds=None):
-        """上滑翻到列表底（视口向尾），返回是否判定到底。与 `_swipe_list_to_top` 对称
-        的三层 fallback：
-        ① scrollbar 标定几何可读 → 滑块比例 ≥0.95 即到底（式神录实测轨道）；
-        ② list_box 自适应**钳底证据**：逐轮翻页前后帧差分找滑块——曾命中过（滑块
-        存在证据）后某轮 detect None 且**行文本仍在变** → 滑块停在轨道底钳制=到底。
-        不受「轨道底≠列表底」影响（式神录 track 底 0.62 vs 列表底 0.90 实测，
-        绝对位置贴底判定不可用）；从未命中（无可见滑块面板，如页面B/C）不判滑块
-        到底，落 ③；
-        ③ 文本 stale-2 兜底：**连续两轮**无变化才算到底——单轮无变化可能是滑动
-        未生效，旧单轮即停会在迟滞页提前误判到底漏扫（与回顶问题同构）。
-        stop() 每轮手势后检查（如途中扫到目标），命中立即 True。"""
-        if max_rounds is None:
-            max_rounds = self._scan_rounds()   # 全局「翻页上限」配置
-        seen = page_texts() if page_texts is not None else None
-        stale = 0
-        thumb_seen = False
-        prev = getattr(self, 'frame', None)
-        prev = prev.copy() if isinstance(prev, np.ndarray) else None
-        for _ in range(max_rounds):
-            # 手指上滑=视口下移；慢速受控步进：每滑≈一视口，stop 逐步采样不跳页
-            self._swipe(mid_x, y_near_bottom, mid_x, y_near_top, 0.8)
-            self.sleep(0.9)
-            if stop is not None and stop():
-                return True
-            now = page_texts() if page_texts is not None else None
-            if scrollbar is not None:
-                ratio = self._scrollbar_thumb_ratio(*scrollbar)
-                if ratio is not None:
-                    if ratio >= self.AT_BOTTOM_RATIO:
-                        return True
-                    continue    # 标定可读且未到底：继续翻（文本兜底仅在不可读时）
-            cur = getattr(self, 'frame', None)
-            if list_box is not None and isinstance(cur, np.ndarray) and prev is not None:
-                hit = self._detect_scrollbar_thumb(list_box, prev)
-                if hit is not None:
-                    thumb_seen = True
-                elif thumb_seen and now is not None and now != seen:
-                    return True     # 行文本在滚而滑块未动 → 轨道底钳制=到底
-                prev = cur.copy()
-            if now is not None:
-                if now == seen:
-                    stale += 1
-                    if stale >= 2:
-                        return True
-                else:
-                    stale = 0
-                    seen = now
-        return False
-
-    def _locate_in_column(self, name, box):
-        r"""在竖排单列（分组列）内按名定位：先扫当前视口（精确同名优先，防「分组1」
-        误中「分组12」）；未命中先滚回列顶再逐屏下翻——面板/页签会记住上次滚动位置，
-        不回顶就扫不到视口上方的分组。画面文字不再变化=到顶/到底。
-        匹配带 (?!\d) 负向数字断言：目标在下方屏幕而视口只有「分组10」这类高位编号时，
-        子串命中会误点（精确同名优先只救得了同屏场景）——数字后缀排除后
-        继续下翻找真正的目标，非数字后缀（如「土」vs「土单」）不受影响。
-        box 传归一化 (x1, y1, x2, y2)。返回命中框或 None（到底仍未命中）。"""
-        rx = re.compile(re.escape(name) + r'(?!\d)')
-        region = self.box_of_screen(*box)
-        mid_x = (box[0] + box[2]) / 2
-        y_near_top, y_near_bottom = box[1] + 0.06, box[3] - 0.08
-
-        def texts():
-            return tuple(b.name for b in (self.ocr(box=region) or []))
-
-        def scan():
-            hits = [b for b in (self.ocr(match=rx, box=region) or []) if re.search(rx, b.name)]
-            return next((b for b in hits if b.name.strip() == name), hits[0]) if hits else None
-
-        hit = scan()
-        if hit is not None:
-            self.log_info(f"分组「{name}」当前视口命中")
-            return hit
-        # 滚回列顶：手指下滑（视口向上）；自适应滑块定位（list_box=box，分组列
-        # 未标定几何）拖滑块一步回顶；文本判据连续两轮无变化兜底
-        # （单轮无变化可能是滑动未生效「分组多时回不到顶漏扫」）
-        self._swipe_list_to_top(mid_x, y_near_top, y_near_bottom,
-                                list_box=box, page_texts=texts,
-                                stop=lambda: scan() is not None)
-        # 逐屏下翻扫描到底（手指上滑=视口向下）：自适应钳底证据 + 文本 stale-2
-        # 到底早停（_swipe_list_to_bottom），到底仍无命中返回 None
-        self._swipe_list_to_bottom(mid_x, y_near_top, y_near_bottom,
-                                   list_box=box, page_texts=texts,
-                                   stop=lambda: scan() is not None)
-        final = scan()
-        if final is not None:
-            self.log_info(f"分组「{name}」回顶下翻后命中")
-        else:
-            self.log_info(f"分组列扫到底未找到「{name}」")
-        return final
-
     def _apply_preset_souls(self, team_name=None):
-        """任务开始时在式神录按队伍名应用预设御魂（只套御魂配置，不更换出战式神）。
-
-        team_name=None 读取「队伍名」配置；分组名读「Group Name」配置（可空），
-        随队伍名一起在式神录预设列表定位（不跨分组自动搜索）。返回 False 表示填了名
-        但应用失败，调用方必须按失败收尾；开关未开启返回 False 是历史口径（现有调用方
-        都先判开关再调用），未填名返回 True（空名=明确不换队，按当前御魂战斗，爬塔
-        先例）——绝不允许的只是「填了名应用失败还拿错误御魂继续战斗」。
-        """
+        """在式神录应用预设御魂，保留现有出战阵容。"""
         if not self.config.get("Preset Enable"):
             return False
         name = self._preset_team_name() if team_name is None else str(team_name or "").strip()
@@ -820,14 +296,7 @@ class BaseBattleTask(BaseOmjTask):
                              notify=True)
 
     def _preset_tab_apply_souls(self, team_name: str, group_name: str = ""):
-        """式神录「预设」页签内按名字找到队伍并应用其御魂配置（需已停留在式神录界面）。
-        group_name 非空先在分组列定位该分组（与页面「队伍预设」面板同口径：正则子串
-        命中、精确同名优先，列内先扫当前视口、未命中回列顶再逐屏下翻，找不到即失败），
-        再只在当前所选分组内翻页搜队伍——不跨分组
-        自动搜索（分组由配置显式指定）；group_name 留空在当前分组
-        直接找。应用时点队伍卡右侧「应用御魂」图标并点掉最多两次确认弹窗。找不到
-        「预设」页签时告警返回 False（不负责退出式神录：由调用方按 SHIKIGAMI_BACK_RECT
-        盲点 + 落地复验收尾）。返回是否应用成功；失败时调用方按失败收尾（失败即败口径）。"""
+        """从式神录的指定分组应用预设御魂。分组留空时使用当前分组。"""
         if not team_name:
             return False
         if not self.wait_click_ocr(match='预设',
@@ -839,7 +308,6 @@ class BaseBattleTask(BaseOmjTask):
 
         group_name = str(group_name or "").strip()
         if group_name:
-            from src.feature_boxes import BOX
             grp = self._locate_in_column(group_name, BOX['Home_Shikigami_Group'])
             if grp is None:
                 self.log_warning(f"式神录预设分组列中未找到分组「{group_name}」")
@@ -847,66 +315,57 @@ class BaseBattleTask(BaseOmjTask):
             self.click_box(grp, after_sleep=0.8)
             self.log_info(f"已定位预设分组「{group_name}」")
 
-        # 卡片名列 (0.43, 0.16, 0.69, 0.90)：避开顶栏「队伍预设」、左侧等级「60」、右端三图标(x>=0.697)及底端「新建预设队伍」
-        # 两个名字框各司其职：OCR 一律用框架 Box 对象——ok 的
-        # ocr(box=) 只认 Box（box.y 访问），传 BOX tuple 会 'tuple' object has no
-        # attribute 'y' 崩任务；自适应滑块带（list_box）才用 BOX 归一化 tuple
-        from src.feature_boxes import BOX
         name_box = self.B('Home_Shikigami_Group_Name')
         name_list_box = BOX['Home_Shikigami_Group_Name']
         # 精确匹配队名（兼容偶发前置序号），防止「葛叶土」误命中「葛叶土单」
         rx = re.compile(rf'^(?:\d+\s*)?{re.escape(team_name)}$')
 
-        def page_names():
-            return tuple(b.name for b in (self.ocr(box=name_box) or []))
-
         def search_current_view():
-            # 下滑回到列表顶部：标定滚动条验收（实测 strip/track）拖滑块
-            # 一步回顶；标定读不出时自适应定位（list_box=name_box）兜底，再退回
-            # 文本不变判据（连续两轮）；预算为全局「翻页上限」防「预设特别多回不到顶漏扫」
+            boxes = ()
+            hit = None
+
+            def scan():
+                nonlocal boxes, hit
+                boxes = self.ocr(box=name_box) or ()
+                hit = next((b for b in boxes if rx.search(b.name.strip())), None)
+                return hit is not None
+
+            def page_names():
+                return tuple(b.name for b in boxes)
+
+            if scan():
+                return hit
             self._swipe_list_to_top(
                 0.59, 0.30, 0.74, scrollbar=self.SHIKIGAMI_PRESET_SCROLLBAR,
-                list_box=name_list_box, page_texts=page_names,
-                stop=lambda: next(((b) for b in (self.ocr(box=name_box) or [])
-                                   if rx.search(b.name.strip())), None) is not None)
+                list_box=name_list_box, page_texts=page_names, stop=scan)
+            if hit is not None:
+                return hit
             last = None
             stale = 0
             rounds = self._scan_rounds()
-            ratio = None   # 上一轮翻页后的滑块比例（本轮开头先消费它判到界）
-
-            def find_in(boxes):
-                return next((b for b in boxes if rx.search(b.name.strip())), None)
+            ratio = None
 
             def flip_once():
-                # 慢速受控翻页：拖动阶段列表跟手 1:1、抬手速度≈0 不触发惯性连翻
-                # ——快速甩动一次跨多页时中间页从未被采样，目标恰落在页隙即漏扫
+                # 慢滑让相邻视口重叠。
                 self._swipe(0.59, 0.68, 0.59, 0.34, 1.0)
                 self.sleep(random.uniform(1.0, 1.4))
 
             for page in range(rounds):
-                boxes = self.ocr(box=name_box) or []
-                hit = find_in(boxes)
                 if hit is not None:
                     return hit
-                names = [b.name for b in boxes]
+                names = page_names()
                 if names == last:
-                    # 单轮无变化先补滑一次（长滑动可能被列表迟滞吞掉），补滑后仍无
-                    # 变化才计 stale；连续两轮无变化即判到底（两次滚动无变化=真到底，
-                    # 与回顶/到底 helper 同阈值）；有标定滑块比例兜底（真到底
-                    # ratio≥0.95 会先触发），stale 只是滑块不可读时的保守文本判据
+                    # 补滑后仍无变化，再记为一次停滞。
                     self._swipe(0.59, 0.70, 0.59, 0.32, 1.0)
                     self.sleep(random.uniform(1.2, 1.6))
-                    boxes = self.ocr(box=name_box) or []
-                    hit = find_in(boxes)
-                    if hit is not None:
+                    if scan():
                         return hit
-                    names = [b.name for b in boxes]
+                    names = page_names()
                     if names != last:
                         stale = 0
                         last = names
                         continue
                     stale += 1
-                    self.log_info(f"预设列表第 {page + 1} 轮无变化（stale {stale}/2）")
                     if stale >= 2:
                         self.log_info(f"预设列表连续 {stale} 轮无变化，判定到底（共翻 {page + 1} 轮）")
                         return None
@@ -914,15 +373,12 @@ class BaseBattleTask(BaseOmjTask):
                     stale = 0
                     last = names
                 if ratio is not None and ratio >= self.AT_BOTTOM_RATIO:
-                    # 上一轮翻页后滑块已在界内：补滑一轮交叉验证是否真到底——
-                    # 比例误报时提前停会把后半列表漏扫
+                    # 补滑一页，避免滑块误判导致漏扫。
                     self.log_info(f"上一轮翻页后滑块到界（比例 {ratio:.2f}），补滑验证是否真到底")
                     flip_once()
-                    boxes = self.ocr(box=name_box) or []
-                    hit = find_in(boxes)
-                    if hit is not None:
+                    if scan():
                         return hit
-                    names = [b.name for b in boxes]
+                    names = page_names()
                     if names == last:
                         self.log_info(f"滑块到界且补滑后文本无变化，判定到底（共翻 {page + 1} 轮，"
                                       f"末页读到：{'、'.join(names) if names else '无文本'}）")
@@ -930,15 +386,16 @@ class BaseBattleTask(BaseOmjTask):
                     self.log_info("滑块读数误报（补滑后文本仍变化），继续翻页")
                     last = names
                     stale = 0
-                    ratio = None   # 已消费；顺势走本轮常规翻页并重读比例（不 continue）
-                # 上滑向后翻页，等待列表停稳；翻完再读滑块——日志反映本轮翻页后的位置
-                # （旧实现翻页前读：日志里的比例其实是上一轮留下的状态，误导排查）
                 flip_once()
                 ratio = self._scrollbar_thumb_ratio(*self.SHIKIGAMI_PRESET_SCROLLBAR)
                 ratio_txt = f"{ratio:.2f}" if ratio is not None else "不可读"
                 self.log_info(f"预设列表第 {page + 1} 轮翻页后（滑块比例 {ratio_txt}）")
+                scan()
+            if hit is not None:
+                return hit
+            names = page_names()
             self.log_info(f"预设列表翻满 {rounds} 轮未找到目标"
-                          f"（末页读到：{'、'.join(last) if last else '无文本'}）")
+                          f"（末页读到：{'、'.join(names) if names else '无文本'}）")
             return None
 
         target = search_current_view()
@@ -1056,11 +513,7 @@ class BaseBattleTask(BaseOmjTask):
     PREP_PANEL_GROUP_BOX = (0.02, 0.26, 0.135, 0.90)
     PREP_PANEL_NAME_BOX = (0.20, 0.30, 0.31, 0.88)
     PREP_PANEL_GO_BOX = (0.27, 0.88, 0.40, 0.97)
-    # 战斗准备页左下面板列表滑块标定（单人准备页与妖气组队准备页同版式；track=滑块
-    # 中心行程，由旧几何 track(0.36,0.85) 顶部态读 0.055/底部态读 0.946 反推）。
-    # track_y0=0.387 避开面板顶缘装饰亮段（0.30-0.31 亮段会抢「最上连续亮段」致全帧
-    # 误读 0.01）。只接回顶判定，不接到底：深处态未必真底（贴底界会早停漏扫），
-    # 到底走自适应钳底证据+stale
+    # 单人和妖气组队的准备页面板共用滑块行程，仅用于回顶。
     PREP_PANEL_SCROLLBAR = (0.534, 0.560, 0.3868, 0.8237)
     # 返回箭头盲点区：式神录（37/38/218 灯笼罩式，亮区 x0.021-0.064/y0.021-0.104）与
     # 准备页（219 圆钩式，~(0.035,0.045)）左上箭头无独立模板特征，返回走盲点 + 落地复验。

@@ -332,3 +332,75 @@ msgstr "Mail"
 
 msgid "领任务"
 msgstr "Claim Missions"
+
+msgid "完成庭院签到并领取礼包屋的每日礼包。"
+msgstr "Complete courtyard check-in and claim the daily gift."
+
+msgid "领取归席补给并连续挑战罪狱试炼。"
+msgstr "Claim the daily event supplies and run the trial."
+
+msgid "本次最多打赢的场数。填 0 会打完剩余次数。"
+msgstr "Maximum wins per run. Set to 0 to use all remaining attempts."
+
+msgid "单场结算等待上限（秒）。战斗超时后结束任务。"
+msgstr "Seconds to wait for each result. The task stops when a battle times out."
+
+msgid "开启后按队伍名换队。关闭时使用当前阵容。"
+msgstr "Use the named preset when enabled. Otherwise, keep the current team."
+
+msgid "「队伍预设」中的分组名。留空时使用当前分组。"
+msgstr "Preset group name. Leave blank to use the current group."
+
+msgid "「队伍预设」中的队伍名。留空时使用当前阵容。"
+msgstr "Team preset name. Leave blank to keep the current team."
+
+msgid "刷新寮集体任务，直到词条包含关键字。留空时直接使用当前任务。"
+msgstr "Refresh the guild quest until its description contains the keyword. Leave blank to use the current quest."
+
+msgid "本次最多刷新多少次词条。"
+msgstr "Maximum refreshes per run."
+
+msgid "弹出确认时，选「取消」可保留尚未完成的任务。选「确认」继续一键完成。"
+msgstr "Choose Cancel to keep unfinished quests or Confirm to continue."
+
+msgid "按设定的成绩目标挑战狭间暗域，优先拿个人奖励。各模式见「流程」。"
+msgstr "Challenge the Abyss and prioritize personal rewards. See the flow guide for modes."
+
+msgid "会长或副会长可代开活动。开启会消耗寮勋章，当天无法再打道馆。"
+msgstr "Guild leaders or deputies can open the event. Opening it costs guild medals and locks Guild Dojo for the day."
+
+msgid "代开时使用。易、普、难、极分别消耗 300、600、900、900 寮勋章。"
+msgstr "Difficulty when opening the event. Easy, Normal, Hard, and Extreme cost 300, 600, 900, and 900 guild medals."
+
+msgid "选择达标结算、打满单场时间或连打至击败。各模式适用场景见「流程」。"
+msgstr "Settle at the target score, use the full battle timer, or repeat until the monster is defeated."
+
+msgid "活动中同一只怪最多挑战几场。回打和帮打共用该上限，0 表示不限。"
+msgstr "Maximum fights per monster, including score retries and cleanup. Set to 0 for no limit."
+
+msgid "用于估算档位线。活动由他人开启时可按实际难度设置，实战优先采用血量换算。"
+msgstr "Used to estimate reward thresholds. Match the event difficulty. During battle, the boss health takes priority."
+
+msgid "「延后补打」使用原目标。「摸一下」达到 1 万即结算，之后跳过该怪的回打。"
+msgstr "Fight Later keeps your target. Hit Once settles at 10,000 damage and skips later score attempts for that monster."
+
+msgid "低于此血量百分比的怪留到各区首轮扫完后再打。填 0 关闭。"
+msgstr "Defer monsters below this health percentage until after the first pass. Set to 0 to disable."
+
+msgid "每个暗域内奖励怪的挑战顺序。「打死为止」和帮打按精英、副将、首领排序。"
+msgstr "Order for reward fights in each zone. Fight Until Defeated and cleanup use elite, lieutenant, then boss."
+
+msgid "首轮打完后可退出、补成绩或帮打。限时和打死模式中的回打按帮打执行。"
+msgstr "After the first pass, stop, improve scores, or help clear monsters. In timed or defeat modes, score retries become cleanup fights."
+
+msgid "开打前应用队伍预设并锁定阵容。换队失败会结束任务。"
+msgstr "Apply and lock the team preset before the battle. The task stops if the preset cannot be applied."
+
+msgid "填写游戏中的队伍预设名称。留空时沿用当前阵容。"
+msgstr "Team preset name in the game. Leave blank to keep the current team."
+
+msgid "填写队伍预设所在的分组。留空时在当前分组内查找。"
+msgstr "Group containing the team preset. Leave blank to search the current group."
+
+msgid "单场等待时间（秒）。任务另留 30 秒处理结算。"
+msgstr "Seconds to wait per battle. An additional 30 seconds is available for the results screen."

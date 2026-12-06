@@ -140,7 +140,7 @@ class Layout:
         # 溢出节点右缘（此处 width ≥ h_need，余量非负）
         spare = max(0.0, width - BRANCH_GAP * (nb - 1) - sum(bmins)) / nb
         left = 0.0
-        for b, bmin in zip(n['branches'], bmins):
+        for b, bmin in zip(n['branches'], bmins, strict=True):
             b['_x'] = left
             b['_w'] = bmin + spare
             b['_pill_h'] = pill_h
@@ -228,9 +228,11 @@ class FlowCanvas(QWidget):
         return f
 
     def set_zoom(self, z):
-        self.zoom = max(0.5, min(2.2, z))
-        self._relayout()
-        self.zoomChanged.emit(self.zoom)
+        zoom = max(0.5, min(2.2, z))
+        if zoom != self.zoom:
+            self.zoom = zoom
+            self._resize_canvas()
+            self.zoomChanged.emit(zoom)
 
     def _relayout(self):
         self.L = Layout(self._fonts())
@@ -252,6 +254,9 @@ class FlowCanvas(QWidget):
         # 深嵌套图固有最小宽可能超过默认画布：按需加宽（只向右扩展）；参考表超宽同理
         self.canvas_w = max(DOC_W, self.doc_w + CANVAS_PAD * 2,
                             *(t['_w'] + CANVAS_PAD * 2 for t in self.tables))
+        self._resize_canvas()
+
+    def _resize_canvas(self):
         self.setFixedSize(int(self.canvas_w * self.zoom) + 4,
                           max(int(self.doc_h_total * self.zoom) + 4, 40))
         self.update()
