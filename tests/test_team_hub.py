@@ -150,7 +150,12 @@ class FakePrimitives:
             self.on_click('rel', (x, y))
 
     def click_rect_random(self, rect, margin=0.1, after_sleep=1, **kw):
-        # 真实实现是在矩形内 uniform 取点后走 click_relative；桩取矩形中心（确定性）
+        # 真实实现（humanize._rect_random_point）在矩形内 uniform 取点后走 click_relative，
+        # 且吃双形态：相对坐标元组或 Box 命中框（find_feature 结果）——Back_Home 等传的
+        # 就是 btns[0] Box；桩保持同口径，取矩形中心（确定性）
+        if hasattr(rect, 'x'):
+            h, w = getattr(self.frame, 'shape', (1080, 1920, 3))[:2]
+            rect = (rect.x / w, rect.y / h, (rect.x + rect.width) / w, (rect.y + rect.height) / h)
         x1, y1, x2, y2 = rect
         self.click_relative((x1 + x2) / 2, (y1 + y2) / 2, after_sleep=after_sleep)
 

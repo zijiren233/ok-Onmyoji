@@ -535,14 +535,17 @@ class HomeNavMixin:
         return True
 
     def In_Home(self):
-        # 悬赏封印弹窗关闭钮实测在 (0.927-0.971, 0.121-0.182)，右上角框才罩得住（旧框 0.57-0.66 是死分支）
-        want = self.find_one(["Daily_New_Cancel"], threshold=0.8, box=self.box_of_screen(0.85, 0.05, 1.0, 0.25))
+        # 右上角红叉弹窗（悬赏封印关闭钮实测 (0.927-0.971,0.121-0.182)；归席补给 X 中心
+        # (0.856,0.197)、左缘 0.829——旧框 x≥0.85 会把它裁掉漏检，透明弹窗页庭院特征被盖、
+        # 不关 X 永远判不在主页），右上角框才罩得住（更旧框 0.57-0.66 是死分支）
+        want = self.find_one(["Daily_New_Cancel", "Cancel_Old"], threshold=0.75,
+                             box=self.box_of_screen(0.80, 0.05, 1.0, 0.28))
         if want:
-            self.log_info("悬赏封印")
-            if self.wait_click_feature('Daily_New_Cancel', threshold=0.7,
-                                       box=self.box_of_screen(0.85, 0.05, 1.0, 0.25),
+            self.log_info("右上角红叉弹窗")
+            if self.wait_click_feature(['Daily_New_Cancel', 'Cancel_Old'], threshold=0.7,
+                                       box=self.box_of_screen(0.80, 0.05, 1.0, 0.28),
                                        raise_if_not_found=False, time_out=3, after_sleep=1):
-                self.log_info("关闭悬赏封印")
+                self.log_info("关闭右上角红叉弹窗")
                 self.sleep(1)
         idle = self.find_one(["Home_Idle_setting", "Home_Idle_Chat"], threshold=0.75,
                              box=self.box_of_screen(0.01, 0.02, 0.26, 0.15))
@@ -615,6 +618,21 @@ class HomeNavMixin:
             return True
         return False
 
+    def _dismiss_top_right_cancel(self):
+        """点击右上角红叉关闭弹窗（命中 True）。
+
+        透明背景弹窗（归席补给等）页：左上返回/主页按钮透过弹窗模板照样命中、点击却被
+        弹窗吞掉，只有右上红叉真正关页——归席补给实帧两枚红叉模板全中（Daily_New_Cancel
+        0.81/Cancel_Old 0.85 @中心 (0.856,0.197)，X 左缘 0.829，框须放宽到 x≥0.80 才罩住）。
+        红叉 Art 有光效起伏，阈值取 0.75（红叉页负样本 ≤0.50，两侧留余量）。"""
+        if btns := self.find_feature(['Daily_New_Cancel', 'Cancel_Old'],
+                                     box=self.box_of_screen(0.70, 0.05, 1.0, 0.30),
+                                     threshold=0.75):
+            self.click_rect_random(btns[0], after_sleep=1)
+            self.log_info('点击右上角红叉关闭弹窗')
+            return True
+        return False
+
     def _back_home_after_task(self):
         """任务收尾回主页：已检出被挤下线时直接跳过；若被手动停止打断则补试一次后原样上抛停止异常。"""
         if _get_kicked_offline(type(self)):
@@ -640,12 +658,16 @@ class HomeNavMixin:
                 self.log_warning("收尾回主页补试也被打断，不再重试")
 
     def Back_Home(self):
-        """返回主页：依次尝试主页按钮（连点两次防死点击）、返回按钮与循环消弹窗，
-        失败后等待重连或重启游戏，返回是否成功。"""
+        """返回主页：先试关右上红叉弹窗（透明背景弹窗页左上按钮点了无效，见
+        `_dismiss_top_right_cancel`），再依次主页按钮（连点两次防死点击）、返回按钮，
+        每阶段失败后补试红叉；仍失败进入循环消弹窗，最后等待重连或重启游戏，
+        返回是否成功。"""
         self.log_info('开始返回主页')
         # 记录回主页次数并缓存当前帧留证
         self._bump('home')
         self.remember_frame()
+        if self._dismiss_top_right_cancel() and self.In_Home():
+            return True
         if btns := self.find_feature('Home_Button', box=self.B('Home_Button'), threshold=0.8):
             # 主页按钮连点两次（转场/首帧会吞 PostMessage 点击，实机偶发「点了没反应」，
             # 第二发落定后生效）；每发后消确认弹窗再探测主页
@@ -657,12 +679,17 @@ class HomeNavMixin:
                     return True
                 self._dismiss_exit_confirm()
                 self.sleep(0.6)
+            # 连点两发都没回主页：多为透明弹窗吞点击（归席补给实机复盘），红叉收掉再探
+            if self._dismiss_top_right_cancel() and self.In_Home():
+                return True
         self.sleep(0.3)
         if btns := self.find_feature('Back', box=self.B('Back'), threshold=0.8):
             self.click_rect_random(btns[0])
             self.log_info('点击返回按钮')
             self._dismiss_exit_confirm()
             if self.In_Home():
+                return True
+            if self._dismiss_top_right_cancel() and self.In_Home():
                 return True
             self._dismiss_exit_confirm()
         self.sleep(0.3)

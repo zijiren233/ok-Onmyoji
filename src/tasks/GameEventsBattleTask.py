@@ -56,6 +56,9 @@ class GameEventsBattleTask(BaseBattleTask):
                                                    # 非目标页背景 ≤0.36
     EVENT_MAIN_BOX = (0.13, 0.26, 0.27, 0.78)      # 活动主界面确认（左缘竖排卡名：牌中幻境
                                                    # x≈0.20-0.24 / 罪狱试炼 x≈0.16-0.20，实测）
+    ENTRY_SETTLE_SECONDS = 30                      # 入口→主界面有界交错收尾期限：当期转场
+                                                   # 动画偏长（实机 15:05 动画吃满旧 10s 窗口、
+                                                   # 领票弹窗晚到没人收），30s 覆盖动画+两次弹窗
     TRIAL_CARD_BOX = (0.14, 0.52, 0.22, 0.78)      # 主界面「罪狱试炼（战斗）」竖排卡名（实测）
     TITLE_BOX = (0.10, 0.01, 0.24, 0.09)           # 试炼页标题「罪狱试炼」
     TICKET_PILL_BOX = (0.545, 0.02, 0.67, 0.09)    # 顶部每日票药丸数字（兜底计数）
@@ -163,12 +166,19 @@ class GameEventsBattleTask(BaseBattleTask):
                 self.log_warning("补点后入口图标仍未消失，快速失败", screenshot=True)
                 return False
         # 每日首次进活动会自动领票（归席补给）：获得奖励弹窗 → 归席补给页顶在活动首页前，
-        # 收掉才见主界面；平日两处锚点零命中零点击。不收尾则下方主界面确认必然超时失败
-        self._dismiss_daily_entry_claim()
-        if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
-                         raise_if_not_found=False, time_out=6):
-            self.log_info("进入活动主界面")
-            return True
+        # 收掉才见主界面；平日两处锚点零命中零点击。领票弹窗何时浮现跟随转场动画长度
+        # （当期爬塔入场动画偏长，旧的一次性收尾在动画里全空转、弹窗晚到没人收，实机
+        # 15:05 复盘）——改为有界交错收尾：主界面确认与领票收尾轮流探测直到期限
+        deadline = time.time() + self.ENTRY_SETTLE_SECONDS
+        while True:
+            if self.wait_ocr(match=re.compile("罪狱试炼|牌中幻境"), box=main_box,
+                             raise_if_not_found=False, time_out=2):
+                self.log_info("进入活动主界面")
+                return True
+            self._dismiss_daily_entry_claim()
+            if time.time() >= deadline:
+                break
+            self.sleep(1)   # 轮间节拍：弹窗晚到期间不忙轮询
         self.log_warning("点了活动入口但没等到活动主界面", screenshot=True)
         return False
 
