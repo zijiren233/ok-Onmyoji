@@ -152,6 +152,22 @@ class ClusterClueRowsTest(unittest.TestCase):
         task = self._task([])   # 协作卡标题无数量：两处都读不到不瞎猜
         self.assertIsNone(task._wanted_remaining())
 
+    def test_completed_personal_goal_skips_routes_while_friend_still_has_targets(self):
+        from unittest.mock import Mock
+
+        task = self._task([(0.57, 0.25, '自己击败河童'), (0.70, 0.30, '12/12'),
+                           (0.57, 0.42, '好友击败鲤鱼精'), (0.70, 0.47, '0/8')])
+        task._restore_list_page = Mock(return_value=True)
+        task._open_card_detail = Mock(side_effect=[True, False, False, False])
+        task._close_detail_or_back = Mock(return_value=True)
+        task._parse_clue_rows = Mock(side_effect=AssertionError('个人目标已完成，不应查找挑战路线'))
+        task._turn_list_page = Mock(return_value=None)
+        task.Back_Home = Mock(return_value=True)
+
+        self.assertTrue(task.wanted_battle())
+        task._close_detail_or_back.assert_called_once_with()
+        self.assertEqual([call.args[0] for call in task._open_card_detail.call_args_list], [1, 2, 3, 4])
+
 
 @_requires_ok
 class ListLockedMysteryPrecheckTest(unittest.TestCase):
@@ -274,13 +290,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
 
     def _task(self, remaining=6, find_finish_results=(1, 1, 1), stamina=False,
               post_battle_landing='dungeon', post_challenge='prep', ready_needs_two_clicks=False,
-              ready_stuck=False, challenge_left=None):
+              ready_stuck=False):
         """战斗链桩状态机：挑战→准备页（准备出现）→准备→战斗（准备消失）→
         结算后回副本页（挑战回现）或直接回准备页（post_battle_landing）。
         post_challenge：点「挑战」后的落页（prep/dungeon/void 分支覆盖）；
         ready_needs_two_clicks：首次点「准备」未生效需补点（补点路径）；
-        ready_stuck：「准备」点击始终无响应=准备页卡死分支；
-        challenge_left：进副本后挑战钮 xN 剩余次数角标文本。"""
+        ready_stuck：「准备」点击始终无响应=准备页卡死分支。"""
         class FakeWanted(FakePrimitives, WantedQuestsTask):
             frame = None
 
@@ -331,8 +346,7 @@ class SecretRecommendedBattleTest(unittest.TestCase):
             if key == '前往' and '烽火寄情' not in names:
                 task.texts.append((0.497, 0.110, '烽火寄情'))
                 task.texts = [t for t in task.texts if t[2] != '挑战x3']   # 清掉列表页残留角标
-                if challenge_left:
-                    task.texts.append((0.873, 0.873, challenge_left))   # 挑战钮 xN 角标
+                task.texts.append((0.873, 0.873, 'x3'))   # 每场体力消耗
             elif key == '挑战':   # 副本页 → 按落页参数迁移
                 task.texts = [t for t in task.texts if t[2] not in ('挑战', '挑战x3')]
                 if post_challenge == 'prep':
@@ -398,21 +412,18 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertEqual(len(task.exit_calls), 1)
         self.assertFalse(task.exit_calls[0])
 
-    def test_challenge_left_caps_runs(self):
-        """挑战角标 xN 封顶：计划 ceil(10/2)=5 场 > 剩 3 次 → 按 3 场打完收卡（进度保留）。"""
-        task = self._task(remaining=10, challenge_left='x3')
-        res = task._secret_recommended_battle(dict(self.PICK))
-        self.assertIs(res, True)
-        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 3)
-        self.assertEqual(len(task.find_finish_inputs), 3)
+    def test_stamina_cost_does_not_limit_bounty_fights(self):
+        from unittest.mock import Mock
 
-    def test_challenge_left_zero_skips_card(self):
-        """挑战角标 x0=次数用尽：跳过该卡（退副本回列表，None），不进战斗。"""
-        task = self._task(remaining=6, challenge_left='x0')
-        res = task._secret_recommended_battle(dict(self.PICK))
-        self.assertIsNone(res)
-        self.assertEqual(task.exit_calls, [False])
-        self.assertEqual([c for c in task.clicks if c[0] == 'box'].count(('box', '挑战')), 0)
+        for remaining, fights in ((12, 4), (3, 1), (None, 0)):
+            with self.subTest(remaining=remaining):
+                task = self._task()
+                task._wanted_remaining = Mock(side_effect=AssertionError('进度已在开卡时读取'))
+                result = task._secret_recommended_battle(dict(self.PICK, qty=3), remaining=remaining)
+                self.assertIs(result, True if fights else None)
+                self.assertEqual(task.clicks.count(('box', '挑战')), fights)
+                self.assertEqual(len(task.find_finish_inputs), fights)
+                task._wanted_remaining.assert_not_called()
 
     def test_go_click_never_enters_returns_none(self):
         """3 次「前往」都不见副本标题 → 关详情跳卡（None），不再有挑战点击。"""
@@ -483,6 +494,14 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertNotIn(('box', '挑战'), task.clicks)
         self.assertEqual(task.quit_calls, ['悬赏秘闻推荐'])
         self.assertEqual(len(task.exit_calls), 1)
+
+    def test_stamina_gate_during_challenge_keeps_completed_fights(self):
+        task = self._task(find_finish_results=(1, 3))
+        task._stamina_recent = lambda: len(task.find_finish_inputs) == 2
+        self.assertEqual(task._secret_recommended_battle(dict(self.PICK)), 'stamina')
+        self.assertEqual(task.trigger_count, 2)  # 从第 1 场起，只成功结算了 1 场。
+        self.assertEqual(task.quit_calls, ['悬赏秘闻推荐'])
+        self.assertEqual(task.exit_calls, [False])
 
     def test_personal_target_complete_skips_secret_entry(self):
         task = self._task(remaining=0)

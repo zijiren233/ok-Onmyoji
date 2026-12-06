@@ -50,7 +50,7 @@ class EventVisionFrameTest(VisionFrameTest):
         self.assertEqual(task.secret_battle_find_finish(), 2)
         task.click_rect_random.assert_called_once()
 
-    def test_wanted_rows_pagination_and_challenge_count(self):
+    def test_wanted_rows_pagination_and_challenge_button(self):
         task = self.task(WantedQuestsTask)
         self.assert_template(task, '79', ['Wanted', 'Wanted2'], (0.15, 0.17, 0.27, 0.6))
         self.assert_ocr(task, '80', '悬赏|悬賞', (0.43, 0.05, 0.57, 0.14))
@@ -71,7 +71,7 @@ class EventVisionFrameTest(VisionFrameTest):
             self.assertEqual([(row['type'], row['qty']) for row in rows if row['recommended']], values)
         for number in ('216', '217'):
             self.assert_ocr(task, number, '^挑战$', task._SECRET_CHALLENGE_BOX)
-            self.assertEqual(task._secret_challenge_left(), 3)
+            self.assert_ocr(task, number, r'[xX×]\s*3', (0.852, 0.848, 0.898, 0.902))
 
     def test_uninvited_coop_card_opens_its_own_shard_route(self):
         from ok import TaskDisabledException

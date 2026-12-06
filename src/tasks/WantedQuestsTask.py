@@ -200,9 +200,7 @@ class WantedQuestsTask(BaseBattleTask):
         return rows
 
     def _wanted_remaining(self):
-        """详情页目标剩余数：进度「0/6」@(0.702,0.299)（214/215 conf 0.999，独立一行）
-        读 分母−分子；读不到退标题「击败N个」。协作卡标题无数量（「自己击败XXX」），
-        两处都读不到返回 None（调用方按跳过处理，绝不瞎猜场次）。"""
+        """读取详情上方的个人进度。普通卡可从标题读目标数，协作卡的好友进度在下方。"""
         prog = self.ocr(match=re.compile(r'\d+\s*/\s*\d+'),
                         box=self.box_of_screen(0.63, 0.27, 0.79, 0.33))
         if prog:
@@ -225,11 +223,6 @@ class WantedQuestsTask(BaseBattleTask):
     _SECRET_CHALLENGE_BOX = (0.78, 0.76, 0.95, 0.865)
     _SECRET_CLOSE_RECT = (0.905, 0.12, 0.952, 0.20)
     _SECRET_RECORD_BOX = (0.87, 0.59, 0.99, 0.70)
-    # 「挑战」钮右下 xN 剩余次数角标（实测 conf 0.96 @(0.873,0.873)，
-    # bbox (0.858,0.853,0.888,0.894)；xN=该秘闻剩余挑战次数——详情卡「数量」是每场
-    # 产出（221 详情卡口径），ceil(剩余/数量) 的计划场次不得超过它）
-    _SECRET_CHALLENGE_LEFT_BOX = (0.852, 0.848, 0.898, 0.902)
-    _CHALLENGE_LEFT_RE = re.compile(r'[xX×]\s*(\d+)')
 
     def _secret_wait_next_round(self):
         """等战后回落地：副本页（「挑战」回现）或直接回到准备页（「准备」在场）。
@@ -244,16 +237,6 @@ class WantedQuestsTask(BaseBattleTask):
             return False
         return self.wait_until(landed, time_out=10, settle_time=0, raise_if_not_found=False,
                                post_action=lambda: self.sleep(0.3)) or None
-
-    def _secret_challenge_left(self):
-        """读副本页「挑战」角标剩余次数（xN）：读不到返回 None（不封顶，按计划场次）；
-        0=该秘闻挑战次数已用尽。"""
-        hits = self.ocr(match=re.compile(r'[xX×]\s*\d+'),
-                        box=self.box_of_screen(*self._SECRET_CHALLENGE_LEFT_BOX)) or []
-        if not hits:
-            return None
-        m = self._CHALLENGE_LEFT_RE.search(hits[0].name or '')
-        return int(m.group(1)) if m else None
 
     def _secret_preset_team(self):
         """秘闻推荐换队门控（开关+空名双门）：None=不换队按当前阵容开打。"""
@@ -304,20 +287,13 @@ class WantedQuestsTask(BaseBattleTask):
             return False
         return None
 
-    def _secret_recommended_battle(self, pick):
-        """秘闻推荐流程（实测）：
-        场次=ceil(剩余/数量)，进副本后受挑战钮 xN 剩余次数角标封顶（x0=次数用尽
-        跳过该卡）；点推荐行「前往」→ 游戏自动选中对应秘闻副本和层数
-        （副本页标题=行名分隔符前缀，作为进页判据）→ 进副本先在页内式神录套御魂
-        （只换御魂）→ 每场点「挑战」进准备页，预设面板换式神后点「准备」开战
-        （普通秘闻无锁定/自动准备），战后回副本页或直接回准备页均可续打；打完
-        右上 X 退出必落探索侧秘闻列表页，点主页按钮回主页再重进悬赏
-        （停在准备页则先点左上返回）。
-        返回 True=打完已回列表；None=前往失败/算不出场次/御魂已应用但回不到副本页/
-        战斗失败弃卡——均已回列表跳过该卡（详情关不掉会先走 Back_Home 重进，失败则
-        升级 False）；'stamina'=体力门禁触发已退出副本页；False=战斗超时（落点不可控
-        不弃卡）/退出兜底失败（任务失败收尾）。"""
-        remaining = self._wanted_remaining()
+    _UNREAD_PROGRESS = object()
+
+    def _secret_recommended_battle(self, pick, remaining=_UNREAD_PROGRESS):
+        """按个人剩余目标和推荐层每场数量挑战秘闻。「挑战」旁的寿司表示每场消耗的体力。
+        打完返回 True，跳过本卡返回 None，体力不足返回 'stamina'，无法继续返回 False。"""
+        if remaining is self._UNREAD_PROGRESS:
+            remaining = self._wanted_remaining()
         if remaining is None:
             self.log_warning("目标剩余数读不到（进度与标题都没读出），无法计算场次，跳过该卡",
                              screenshot=True)
@@ -352,19 +328,6 @@ class WantedQuestsTask(BaseBattleTask):
             if not self._close_detail_or_back():
                 return False
             return None
-        # 挑战次数角标封顶（挑战钮右下 xN=剩余挑战次数，实测）：计划场次
-        # 不得超过它——如剩 10 只×每场 3 只=4 场 > 剩 3 次，按 3 场打完收卡（进度
-        # 保留，下轮再打）；角标读不到不封顶。x0=次数用尽，跳过该卡
-        left = self._secret_challenge_left()
-        if left is not None:
-            if left <= 0:
-                self.log_warning("该秘闻挑战次数已用尽（角标 x0），跳过该卡", screenshot=True)
-                if not self._exit_secret_page(False):
-                    return False
-                return None
-            if left < runs:
-                self.log_info(f"秘闻挑战次数仅剩 {left}，本场计划 {runs}→{left} 场")
-                runs = left
         # 进副本后在页内式神录套御魂（实测同版式）。每张秘闻卡进入时都重新应用
         # 一次：碎片面板换队会覆盖御魂，重应用保证秘闻场次吃到的一定是秘闻队伍的
         # 配置；出战式神则由每场准备页的预设面板换（实测只换式神）。
@@ -448,6 +411,10 @@ class WantedQuestsTask(BaseBattleTask):
                     return False
                 return None
             elif res == 3:
+                if self._stamina_recent():
+                    self._stamina_quit("悬赏秘闻推荐")
+                    stamina = True
+                    break
                 self.log_warning("战斗超时！！")
                 return False
             self.trigger_count += 1
@@ -667,6 +634,14 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
+            remaining = self._wanted_remaining()
+            if remaining == 0:
+                self.log_info("本人的悬赏目标已完成，返回列表")
+                if not self._close_detail_or_back():
+                    return False
+                self.count += 1
+                continue
+
             rows, conclusive, locked_mystery = self._parse_clue_rows()
             if not conclusive:
                 # 转场后文字偶尔晚于卡面出现，再读一次线索区。
@@ -701,7 +676,7 @@ class WantedQuestsTask(BaseBattleTask):
             if not shard_rows:
                 # 神秘妖怪类卡：只认带推荐角标的秘闻行，数量最大者场次最少（同数量取靠上行）
                 pick = max(secret_rows, key=lambda r: (r['qty'], -r['y']))
-                res = self._secret_recommended_battle(pick)
+                res = self._secret_recommended_battle(pick, remaining=remaining)
                 if res is False:
                     return False
                 if res == 'stamina':
@@ -710,12 +685,6 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            if self._wanted_remaining() == 0:
-                self.log_info("本人的悬赏目标已完成，返回列表")
-                if not self._close_detail_or_back():
-                    return False
-                self.count += 1
-                continue
             row = max(shard_rows, key=lambda r: r['confidence'])['y']
 
             # 点该行「前往」：OCR 定位按钮本体点其中心（按钮 x 0.826-0.901、行中心
