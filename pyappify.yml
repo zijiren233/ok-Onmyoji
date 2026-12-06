@@ -3,7 +3,7 @@ uac: true
 icon: "icons/icon.png"
 profiles:
   - name: "China"
-    git_url: "https://github.com/zijiren233/ok-Onmyoji.git"
+    git_url: "https://github.com/zijiren233/ok-Onmyoji-pro.git"
     admin: true
     main_script: "main.py"
     requires_python: "3.12"
@@ -13,7 +13,7 @@ profiles:
     show_add_defender: true
 
   - name: "Global"
-    git_url: "https://github.com/zijiren233/ok-Onmyoji.git"
+    git_url: "https://github.com/zijiren233/ok-Onmyoji-pro.git"
     admin: true
     main_script: "main.py"
     requires_python: "3.12"

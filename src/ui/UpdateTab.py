@@ -64,11 +64,13 @@ class UpdateTab(CustomTab):
             "china_pypi": True,
         })
 
-        default_repo = getattr(self._deploy, "DEFAULT_REPO", "zijiren233/ok-Onmyoji")
+        default_repo = getattr(self._deploy, "DEFAULT_REPO", "zijiren233/ok-Onmyoji-pro")
         default_branch = getattr(self._deploy, "DEFAULT_BRANCH", "full-fixed")
-        state = self._deploy.load_state(self._root) if self._deploy else {
-            "repo": default_repo, "ref_type": "branch", "ref": default_branch, "commit": "", "updated_at": ""
-        }
+        if self._deploy:
+            self._deploy.migrate_launcher_repo(self._root)
+            state = self._deploy.load_state(self._root)
+        else:
+            state = {"repo": default_repo, "ref_type": "branch", "ref": default_branch, "commit": "", "updated_at": ""}
 
         self.add_widget(TitleLabel("版本与更新"))
         desc = BodyLabel("更新或切换版本时会保留配置、日志和截图。更新后重启应用即可生效。")
@@ -350,7 +352,7 @@ class UpdateTab(CustomTab):
         self._save_prefs()
         repo = self.repo_edit.text().strip()
         if not repo:
-            self._append_log("请先填写 GitHub 仓库（如 zijiren233/ok-Onmyoji）。")
+            self._append_log(f"请先填写 GitHub 仓库（如 {self._deploy.DEFAULT_REPO}）。")
             return
         proxy = self.proxy_edit.text().strip() or None
         # 先占住 worker 名额再进入忙碌态：被拒绝时绝不能把页面永久锁在忙碌

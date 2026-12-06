@@ -4,7 +4,7 @@ ok-Onmyoji 通过截图识别和窗口操作执行《阴阳师》任务。支持
 
 ## 安装并连接
 
-1. 从 [GitHub Releases](https://github.com/zijiren233/ok-Onmyoji/releases) 下载 Windows 安装程序。国内可选文件名含 `china-setup` 的版本。
+1. 从 [GitHub Releases](https://github.com/zijiren233/ok-Onmyoji-pro/releases) 下载 Windows 安装程序。国内可选文件名含 `china-setup` 的版本。
 2. 启动游戏，将画面设为 16:9，分辨率至少为 1280×720。
 3. 启动 ok-Onmyoji，在连接设置中选择游戏窗口。Windows Graphics Capture 与 PostMessage 可以在游戏窗口被遮挡时运行。最小化后任务会暂停，恢复窗口后继续。
 

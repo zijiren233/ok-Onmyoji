@@ -12,6 +12,51 @@ import deploy
 
 
 class DeployRefTest(unittest.TestCase):
+    def test_old_official_state_moves_to_new_repo_and_keeps_version(self):
+        state = {"repo": "https://github.com/zijiren233/ok-Onmyoji.git", "ref_type": "tag",
+                 "ref": "v1.5.0", "commit": "abc", "updated_at": "yesterday", "extra": 7}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, deploy.STATE_FILE)
+            for old_repo in ("zijiren233/ok-Onmyoji", state["repo"]):
+                with self.subTest(repo=old_repo):
+                    path.write_text(json.dumps({**state, "repo": old_repo}), encoding="utf-8")
+                    loaded = deploy.load_state(folder)
+                    self.assertEqual((loaded["repo"], loaded["ref"], loaded["commit"]),
+                                     ("zijiren233/ok-Onmyoji-pro", "v1.5.0", "abc"))
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                                     {**state, "repo": "zijiren233/ok-Onmyoji-pro"})
+
+            fork = {**state, "repo": "player/ok-Onmyoji"}
+            path.write_text(json.dumps(fork), encoding="utf-8")
+            with patch.object(deploy, "_save_state") as save:
+                self.assertEqual(deploy.load_state(folder)["repo"], "player/ok-Onmyoji")
+                save.assert_not_called()
+
+    def test_launcher_migrates_only_exact_upstream_in_its_own_install(self):
+        old_url = "https://github.com/zijiren233/ok-Onmyoji.git"
+        fork = {"name": "Custom", "git_url": "https://github.com/player/ok-Onmyoji.git"}
+        app = {"name": "ok-Onmyoji", "current_profile": "Custom", "profiles": [
+            {"name": "China", "git_url": old_url, "pip_args": "--quiet"}, fork]}
+        with tempfile.TemporaryDirectory() as folder:
+            working = Path(folder, "data", "apps", "ok-Onmyoji", "working")
+            working.mkdir(parents=True)
+            path = working.parent / "app.json"
+            for invalid in ({"name": "other", "profiles": app["profiles"]}, {"name": "ok-Onmyoji", "profiles": {}}):
+                path.write_text(json.dumps(invalid), encoding="utf-8")
+                with patch.object(deploy, "_write_json") as write:
+                    deploy.migrate_launcher_repo(working)
+                    write.assert_not_called()
+            path.write_text(json.dumps(app), encoding="utf-8")
+            with patch.object(deploy, "_write_json") as write:
+                deploy.migrate_launcher_repo(working.parent / "source")
+                write.assert_not_called()
+            deploy.migrate_launcher_repo(working)
+            app["profiles"][0]["git_url"] = "https://github.com/zijiren233/ok-Onmyoji-pro.git"
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), app)
+            with patch.object(deploy, "_write_json") as write:
+                deploy.migrate_launcher_repo(working)
+                write.assert_not_called()
+
     def test_invalid_state_can_be_reopened(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / deploy.STATE_FILE

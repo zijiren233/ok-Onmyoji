@@ -4,13 +4,13 @@
 
 ## 安装
 
-在 [GitHub Releases](https://github.com/zijiren233/ok-Onmyoji/releases) 下载 Windows 安装程序。国内可选 `ok-Onmyoji-win32-china-setup.exe`，也有使用国际源的完整安装包和需要联网下载依赖的在线安装包。
+在 [GitHub Releases](https://github.com/zijiren233/ok-Onmyoji-pro/releases) 下载 Windows 安装程序。国内可选 `ok-Onmyoji-win32-china-setup.exe`，也有使用国际源的完整安装包和需要联网下载依赖的在线安装包。
 
 使用源码运行需要 Windows 10 或 11 和 Python 3.12。
 
 ```powershell
-git clone -b full-fixed https://github.com/zijiren233/ok-Onmyoji.git
-cd ok-Onmyoji
+git clone -b full-fixed https://github.com/zijiren233/ok-Onmyoji-pro.git
+cd ok-Onmyoji-pro
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe main.py
@@ -26,6 +26,6 @@ Windows Graphics Capture 与 PostMessage 支持后台截图和点击。游戏窗
 
 使用多个账号时，从「多开助手」为每个账号新建独立窗口。窗口标题显示为「ok-Onmyoji · 窗口名」。
 
-[使用指南](docs/index.md) · [开发指南](docs/development.md) · [问题反馈](https://github.com/zijiren233/ok-Onmyoji/issues) · [界面素材库](https://github.com/zijiren233/ok-Onmyoji-assest)
+[使用指南](docs/index.md) · [开发指南](docs/development.md) · [问题反馈](https://github.com/zijiren233/ok-Onmyoji-pro/issues) · [界面素材库](https://github.com/zijiren233/ok-Onmyoji-assest)
 
 本项目免费提供，供个人学习和交流使用。使用风险由使用者自行承担。

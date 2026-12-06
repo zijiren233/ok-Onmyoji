@@ -121,7 +121,7 @@ config = {
     },
     'links': {
         'default': {
-            'github': 'https://github.com/zijiren233/ok-Onmyoji',
+            'github': 'https://github.com/zijiren233/ok-Onmyoji-pro',
         }
     },
     # 截图保存目录；保留策略见 src/ui/screenshot_patch.py（自动修剪旧文件与超限体积）

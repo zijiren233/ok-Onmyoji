@@ -7,7 +7,7 @@
   python deploy.py --list-refs                             # 列出远程可用分支与 Tag
   python deploy.py --branch full-fixed                     # 更新到默认仓库的 full-fixed 分支
   python deploy.py --tag v1.5.0                            # 切换到指定 Tag
-  python deploy.py --repo owner/ok-Onmyoji --branch main   # 切换到其他仓库与分支
+  python deploy.py --repo owner/ok-Onmyoji-pro --branch main   # 切换到其他仓库与分支
   python deploy.py --branch full-fixed --install-deps --china  # 更新代码并用国内镜像装依赖
 """
 import argparse
@@ -15,6 +15,7 @@ import datetime
 import io
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-DEFAULT_REPO = "zijiren233/ok-Onmyoji"
+DEFAULT_REPO = "zijiren233/ok-Onmyoji-pro"
+LEGACY_REPO = "zijiren233/ok-Onmyoji"
 DEFAULT_BRANCH = "full-fixed"
 STATE_FILE = ".deploy_state.json"
 CHINA_PIP_INDEX = "https://mirrors.aliyun.com/pypi/simple"
@@ -72,6 +74,12 @@ def load_state(root):
     ref_type = state.get("ref_type", "branch")
     if ref_type not in ("branch", "tag", "commit"):
         return default
+    if _is_legacy_repo(state["repo"]):
+        state["repo"] = DEFAULT_REPO
+        try:
+            _save_state(root, state)
+        except OSError as e:
+            print(f"[WARN] 无法保存新版仓库地址：{e}", file=sys.stderr)
     return {
         "repo": state["repo"], "ref_type": ref_type, "ref": state["ref"],
         "commit": state["commit"] if isinstance(state.get("commit"), str) else "",
@@ -82,20 +90,23 @@ def load_state(root):
 _load_state = load_state  # 保留旧内部名兼容外部调用
 
 
-def _save_state(root, state):
-    p = os.path.join(root, STATE_FILE)
+def _write_json(path, data):
     # 临时文件 + os.replace 原子写：进程中途被杀也不会留下半截状态文件
-    fd, tmp = tempfile.mkstemp(prefix=STATE_FILE + ".", suffix=".tmp", dir=root)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, p)
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
     except Exception:
         try:
             os.remove(tmp)
         except OSError:
             pass
         raise
+
+
+def _save_state(root, state):
+    _write_json(Path(root) / STATE_FILE, state)
 
 
 def _normalize_repo(repo):
@@ -108,6 +119,39 @@ def _normalize_repo(repo):
     if repo.count("/") != 1:
         raise ValueError(f"仓库格式无效（应为 owner/repo 或 GitHub URL）：{repo}")
     return repo
+
+
+def _is_legacy_repo(value):
+    try:
+        return _normalize_repo(value).casefold() == LEGACY_REPO.casefold()
+    except ValueError:
+        return False
+
+
+def migrate_launcher_repo(root):
+    """升级既有 PyAppify 安装中仍指向原官方仓库的 profile。"""
+    working = Path(root).resolve()
+    if working.parts[-4:] != ("data", "apps", "ok-Onmyoji", "working"):
+        return
+    path = working.parent / "app.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("name") != "ok-Onmyoji":
+            return
+        profiles = data.get("profiles")
+        if not isinstance(profiles, list):
+            return
+        changed = False
+        for profile in profiles:
+            if isinstance(profile, dict) and profile.get("git_url") == f"https://github.com/{LEGACY_REPO}.git":
+                profile["git_url"] = f"https://github.com/{DEFAULT_REPO}.git"
+                changed = True
+        if changed:
+            _write_json(path, data)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        print(f"[WARN] 无法迁移启动器仓库设置：{e}", file=sys.stderr)
 
 
 def _build_opener(proxy=None):
@@ -431,6 +475,7 @@ def main():
     args = parser.parse_args()
 
     root = _app_root()
+    migrate_launcher_repo(root)
     state = _load_state(root)
     repo = _normalize_repo(args.repo) if args.repo else state["repo"]
 
