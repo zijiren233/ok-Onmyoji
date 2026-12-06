@@ -63,7 +63,7 @@ def _frame_with_thumb(strip_x0, strip_x1, thumb_y0, thumb_y1):
     式神录滑块走模板法（剖面法在该 strip 带必咬卡片金边/静态缘），合成帧也须贴真模板。"""
     frame = np.full((1080, 1920, 3), 18, dtype=np.uint8)
     tpl_path = os.path.join(REPO_ROOT, 'assets', 'templates',
-                            'Shikigami_Preset_Thumb_1920x1080_1537_897.png')
+                            'Shikigami_Preset_Thumb_1920x1080_1543_906.png')
     tpl = cv2.imread(tpl_path)
     assert tpl is not None, f'滑块模板缺失：{tpl_path}'
     th, tw = tpl.shape[:2]
@@ -108,7 +108,7 @@ class ScrollbarThumbRatioTest(unittest.TestCase):
         return t._scrollbar_thumb_ratio(*geom)
 
     def test_shikigami_three_states(self):
-        """式神录预设列表 strip(0.806,0.826) track(0.1769,0.8593)（滑块中心行程）：三态。
+        """式神录预设列表 strip(0.806,0.826) track(0.1824,0.8648)（滑块中心行程）：三态。
         旧 track_y1=0.5843 反推自误标素材，滑块游出旧窗口（真进度 ~60%）即恒读 ~0.98。"""
         geom = PRESET_SCROLLBAR
         top = self._ratio(_frame_with_thumb(geom[0], geom[1], 0.160, 0.194), geom)
