@@ -158,7 +158,7 @@ class ListLockedMysteryPrecheckTest(unittest.TestCase):
     """列表级未解锁神秘妖怪预判：描述=线索 + 进度 0/N 双条件（进度 0 时详情必无
     地点/推荐行，实机 18:33 帧几何）；进度≥1 或读不到不预判（fail-open 点进兜底）。"""
 
-    SLOT = (0.07, 0.30, 0.28, 0.60)   # CARD_ROWS[1]
+    SLOT = (0.07, 0.30, 0.28, 0.50)
 
     def _task(self, texts):
         class FakeWanted(FakePrimitives, WantedQuestsTask):
@@ -483,6 +483,12 @@ class SecretRecommendedBattleTest(unittest.TestCase):
         self.assertNotIn(('box', '挑战'), task.clicks)
         self.assertEqual(task.quit_calls, ['悬赏秘闻推荐'])
         self.assertEqual(len(task.exit_calls), 1)
+
+    def test_personal_target_complete_skips_secret_entry(self):
+        task = self._task(remaining=0)
+        self.assertIsNone(task._secret_recommended_battle(dict(self.PICK)))
+        self.assertEqual(len(task.close_page_calls), 1)
+        self.assertEqual(task.clicks, [])
 
     def test_unreadable_remaining_skips_card(self):
         """剩余数读不到（协作卡等）：不瞎算场次，关详情跳卡。"""

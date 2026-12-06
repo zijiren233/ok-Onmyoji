@@ -3,7 +3,6 @@ import time
 
 import cv2
 import numpy as np
-from ok import communicate
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -11,12 +10,12 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 class WantedQuestsTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动（按悬赏清单），移除无效的「挑战时限」选项
     # ── 几何（悬赏封印改版后 UI）──
-    # 列表四张卡的点击横带
+    # 每张卡的横向范围。点插画上半部打开详情，避开下方邀请好友的加号。
     CARD_ROWS = {
-        1: (0.07, 0.30, 0.28, 0.60),
-        2: (0.31, 0.30, 0.49, 0.60),
-        3: (0.52, 0.30, 0.70, 0.60),
-        4: (0.73, 0.30, 0.91, 0.60),
+        1: (0.07, 0.30, 0.28, 0.50),
+        2: (0.31, 0.30, 0.49, 0.50),
+        3: (0.52, 0.30, 0.70, 0.50),
+        4: (0.73, 0.30, 0.91, 0.50),
     }
     # 目标详情页线索行几何：类型标签列 x 0.501-0.582，行 y 中心
     # 0.417/0.523/0.629/0.732（行距 0.105），「前往」列 x 0.826-0.901——扫描框见 _shard_row_center
@@ -28,68 +27,32 @@ class WantedQuestsTask(BaseBattleTask):
     _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
     _PRESET_NAME_BOX = (0.54, 0.19, 0.67, 0.78)     # 预设卡片名称列（右界避开人数/菜单图标列；下界含第 4 位卡名）
     _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
-    # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-自动完成悬赏封印：进「悬赏封印」列表后逐张点卡片，在目标详情里找「式神碎片」类
-线索行点「前往」打完对应碎片副本；神秘妖怪类卡片认「秘闻」行带推荐角标的，按
-「数量」算好场次连打秘闻副本（如剩余 6 只、数量 2 → 打 3 场）；结束后把进度已满
-的可领取奖励一并领取。协作任务（卡面有「好友击败/自己击败」进度文案＝已开始）
-照常代打自己击败部分；还没开始邀请好友的协作不代打，检测到时推送提示请手动处理。
-## 要点
-- 悬赏清单每天 5 点和 18 点刷新，任务每次运行按当时列表处理。
-- 列表页可领取的卡（红色「领取」圆标）先进度收掉再开打；已封印的卡点不开详情，自动跳过。
-- 列表横向可翻页（不止 4 张卡）：本屏处理完，右缘「»」箭头存在就点击右翻继续，已打过的卡翻回来变已封印被快进；末屏箭头消失即结束。
-- 协作卡：卡面读出「好友击败/自己击败」＝已开始，照常打；勾协模板命中但无进度文案＝还没开始邀请，推送提示跳过。
-- 秘闻推荐：多个推荐行取「数量」最大的（场次最少）；点「前往」后游戏自动选中对应秘闻副本和层数。普通秘闻没有锁定/自动准备（那是竞速秘闻专属）：每场点「挑战」后在准备页点「准备」开战，战后回副本页或直接回准备页都能续打，打完场次自动退回列表。只认带推荐角标的秘闻行，妖气/无推荐不自动。
-- 秘闻战斗失败＝当前阵容打不过该推荐：弃卡回列表继续下一张，不重试该卡；战斗超时仍按任务失败收尾（落点不可控不弃卡）。碎片行战斗失败/超时直接结束任务。
-- 未解锁的神秘妖怪（一只都没击败过，详情页只有线索提示「击败1次后显示发现地点」）出不了可前往的推荐，两级跳过：列表卡「描述=线索 + 进度 0/N」双条件直接跳过不点进；万一进了详情（进度读数失败等）按提示行单帧识别立即关闭。进度≥1 的神秘妖怪可能带推荐秘闻，照常点进。
-- 秘闻换装两段式：预设换队开启且填了秘闻队伍名时，进副本先在页内「式神录」套御魂（每张卡重套，碎片面板换队会覆盖御魂），每场准备页再在左下「预设」面板选同名队伍换出战式神（点出战无提示直接关闭，只换式神不换御魂）。
-- 可选预设换队：每场开打前在碎片副本页底部「队伍预设」面板按队伍名选队出战（同时替换御魂和队伍），留空队伍名则跳过换队；换队失败直接结束，不拿当前阵容硬打。
-- 秘闻队伍名（可选）：预设换队开启时，秘闻推荐用同名队伍完成两段换装——进副本页内式神录套御魂 + 每场准备页预设面板换式神；留空跳过，失败直接结束任务。
-- 每场开战前锁定阵容；首场检测自动，后续点绿标集火。
-- 碎片行战斗失败/超时直接结束任务；秘闻推荐战斗失败弃卡回列表继续（见上）；打完回主页收尾。"""
+    README = """## 悬赏封印
+悬赏每天 5 点和 18 点刷新。任务逐页领取可领奖励，打开未封印的卡片查看可挑战的地点。
+## 挑战路线
+- 优先前往式神碎片副本。没有碎片路线时，选择带「推荐」且每场目标数量最多的秘闻，按剩余目标数计算场次。
+- 协作悬赏直接挑战「自己击败」的目标，无需先邀请好友。自己的进度已满便继续下一张；另一项由好友完成。收到好友的协作邀请时，按全局「协作邀请」设置接受或拒绝。
+- 未解锁地点或只有探索、妖气等路线的卡片会跳过。秘闻战败会继续下一张，碎片战败或战斗超时会结束任务。
+## 队伍预设
+开启预设换队后，碎片副本在「队伍预设」应用队伍和御魂。推荐秘闻使用「秘闻队伍名」，先在式神录应用御魂，再在准备页换队。队伍名留空时使用当前阵容；指定的队伍应用失败时结束任务。"""
+
     FLOW_CHART = [
-        ("start", "启动：日常-悬赏封印"),
-        ("step", "回主页 → 点「悬赏封印」入口（双模板兜底，点击→2秒确认窗→被吞补点一次）→ OCR 标题验证列表页"),
-        ("loop", "逐张悬赏卡（每屏 4 张，处理完按右缘「»」箭头翻页继续）", [
-            ("step", "先收「领取」圆标已亮的可领奖励"),
-            ("dec", "卡面描述=「线索」且进度 0/N（未解锁神秘妖怪预判）?", [
-                ("是", [("note", "列表级预判跳过，不点进（进度0 详情必无地点/推荐行）")]),
-                ("否", [
-                    ("dec", "协作未开始（勾协模板命中且无进度文案）?", [
-                        ("是", [("step", "推送提示，跳过该张（代打也无法完成）")]),
-                        ("否", [
-                            ("dec", "点卡打开目标详情?", [
-                                ("否（已封印等）", [("note", "跳过该张")]),
-                                ("是", [
-                                    ("dec", "线索行里有「式神碎片」类?", [
-                                        ("是", [("step", "点该行「前往」→ 章节页点「式神碎片」→ 挑战副本")]),
-                                        ("否", [
-                                            ("dec", "秘闻行带推荐角标（按数量取最大）?", [
-                                                ("是", [("step", "按剩余/数量算场次 → 前往自动选中的秘闻副本 →（预设换队开且填了秘闻队伍名：页内式神录套御魂，失败 → 结束任务）→ 每场挑战后准备页预设面板换式神再点准备连打 → 退回列表（战斗失败=打不过，弃卡回列表继续下一张）")]),
-                                                ("否", [("step", "关闭详情，跳过（探索/妖气/无推荐秘闻不自动；未解锁神秘妖怪按提示行单帧识别同此跳过）")]),
-                                            ]),
-                                        ]),
-                                    ]),
-                                ]),
-                            ]),
-                            ("step", "预设换队（可选，碎片副本页面板）→ 锁定阵容 → 点开战", "首场检测自动，后续点绿标"),
-                            ("step", "等结算", "失败/超时 → return False"),
-                            ("step", "返回主页 → 重进悬赏继续下一张"),
-                        ]),
-                    ]),
-                ]),
+        ("start", "进入悬赏封印列表"),
+        ("loop", "逐页处理悬赏卡", [
+            ("step", "领取可领奖励，打开未封印的卡片"),
+            ("dec", "当前目标可在哪挑战？", [
+                ("式神碎片", [("step", "前往碎片副本，按设置换队后挑战")]),
+                ("推荐秘闻", [("step", "选每场数量最多的推荐地点，按剩余目标数挑战")]),
+                ("目标已完成或无可用地点", [("step", "返回列表，继续下一张")]),
             ]),
         ]),
-        ("step", "收尾领取 + Back_Home"),
-        ("end", "结束"),
+        ("end", "领取剩余奖励，返回庭院"),
     ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-悬赏封印"
-        self.description = ("自动完成悬赏封印；已开始的协作（卡面有好友击败/自己击败进度文案）照常代打，"
-                            "还没开始邀请好友的协作不代打，仅推送提示；悬赏清单每天 5 点和 18 点刷新")
+        self.description = "逐张处理悬赏，挑战式神碎片或推荐秘闻，领取可领奖励。协作悬赏处理自己的目标。"
         # 悬赏按 4 张悬赏卡固定打完，次数/时限不由配置驱动；预设换队可选（碎片副本页面板）
         self._drop_config_keys("AttackNumber", "Time Limit")
         self.default_config.update({
@@ -169,7 +132,7 @@ class WantedQuestsTask(BaseBattleTask):
         self.log_warning("关闭目标详情后未回到列表页")
         return False
 
-    # 详情页线索类型词（四类 + 勾协）：类型列读出任一即证明页面渲染完成
+    # 详情出现地点类型后即可以判断是否有可用路线。
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
     # 未解锁神秘妖怪页的独有提示行（实机 18:32：该页只有线索标题与
     # 「击败1次神秘妖怪后显示该妖怪的发现地点」提示，没有任何类型标签行，
@@ -389,6 +352,9 @@ class WantedQuestsTask(BaseBattleTask):
             if not self._close_detail_or_back():
                 return False
             return None
+        if remaining == 0:
+            self.log_info("本人的悬赏目标已完成，返回列表")
+            return None if self._close_detail_or_back() else False
         qty = pick['qty']
         runs = -(-remaining // qty)   # ceil(remaining/qty)
         dungeon = self._LAYER_SEP_RE.split(pick['name'].split('(')[0], 1)[0].strip()
@@ -586,28 +552,6 @@ class WantedQuestsTask(BaseBattleTask):
         mask[gold] = 255
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
 
-    def _coop_card_intercept(self, index):
-        """协作卡闸口（每张卡都查）：
-        - 卡面读出「好友击败/自己击败」进度文案＝协作已开始（已接受邀请），
-          剩余的自己击败部分与普通卡同构，**照常代打**返回 False；
-        - 勾协模板命中但读不到进度文案＝协作还没开始邀请人，代打也无法完成，
-          推送提示手动处理，返回 True；
-        - 两者皆无＝普通卡，返回 False。"""
-        slot = self.CARD_ROWS[index]
-        box = self.box_of_screen(slot[0], 0.20, slot[2], 0.80)
-        texts = self.ocr(box=box, threshold=0.2) or []
-        if any('好友击败' in b.name or '自己击败' in b.name for b in texts):
-            self.log_info(f"第 {index} 张为已开始的协作卡，照常代打自己击败部分")
-            return False
-        jade = self.find_one(["Home_WantedQuests_Jade"], threshold=0.75, box=box)
-        friend = self.find_one(["Home_WantedQuests_Friend", "Home_WantedQuests_Friend2"],
-                               threshold=0.75, box=box)
-        if jade or friend:
-            communicate.notification.emit('有勾协请手动处理', '提示', False, True, None, None)
-            self.log_warning(f"第 {index} 张协作卡还没开始邀请好友，代打无法完成，请手动处理")
-            return True
-        return False
-
     def _back_to_wanted(self):
         """战斗后从章节页回到悬赏封印列表页：Back_Home 多级返回到主页再重进。"""
         self.Back_Home()
@@ -636,7 +580,7 @@ class WantedQuestsTask(BaseBattleTask):
                     self.log_info("详情页延迟打开，继续")
                     return True
                 self.log_info("详情未打开且卡面无封印，补点一次")
-            self.click_rect_random(self.CARD_ROWS[index])
+            self.click_rect_random((slot[0] + 0.03, slot[1], slot[2] - 0.02, slot[3]))
             self.log_info(f"打开第 {index} 张悬赏卡" + ("（补点）" if attempt == 2 else ""))
             if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=title,
                              raise_if_not_found=False, time_out=wait):
@@ -693,11 +637,6 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 协作闸口放在封印预判之后：已封印的卡不可能是待打协作，省一次扫描
-            if self._coop_card_intercept(self.count):
-                self.count += 1
-                continue
-
             if not self._open_card_detail(self.count, slot):
                 self.count += 1
                 continue
@@ -724,7 +663,7 @@ class WantedQuestsTask(BaseBattleTask):
                     stale = [r for r in rows if r['type'] == '秘闻' and r['recommended']
                              and (not r['name'] or r['qty'] <= 0)]
                     note = f"（另有 {len(stale)} 行推荐秘闻因数量/名称未读出被跳过）" if stale else ""
-                    self.log_info("线索里没有「式神碎片」或带推荐的秘闻行（勾协/探索/妖气/无推荐不自动）"
+                    self.log_info("当前没有可挑战的式神碎片或推荐秘闻"
                                   f"{note}，关闭详情跳过", screenshot=True)
                 else:
                     self.log_warning("线索区始终未读出任何类型标签（页面异常），按无线索跳过",
@@ -746,6 +685,12 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
+            if self._wanted_remaining() == 0:
+                self.log_info("本人的悬赏目标已完成，返回列表")
+                if not self._close_detail_or_back():
+                    return False
+                self.count += 1
+                continue
             row = max(shard_rows, key=lambda r: r['confidence'])['y']
 
             # 点该行「前往」：OCR 定位按钮本体点其中心（按钮 x 0.826-0.901、行中心

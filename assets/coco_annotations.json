@@ -337,12 +337,6 @@
    "height": 900
   },
   {
-   "id": 75,
-   "file_name": "images/1.png",
-   "width": 2560,
-   "height": 1440
-  },
-  {
    "id": 76,
    "file_name": "images/0.png",
    "width": 2560,
@@ -1573,32 +1567,6 @@
    "iscrowd": 0
   },
   {
-   "id": 73,
-   "image_id": 53,
-   "category_id": 74,
-   "bbox": [
-    583,
-    1021,
-    143,
-    147
-   ],
-   "area": 21021,
-   "iscrowd": 0
-  },
-  {
-   "id": 74,
-   "image_id": 53,
-   "category_id": 75,
-   "bbox": [
-    278,
-    735,
-    78,
-    74
-   ],
-   "area": 5772,
-   "iscrowd": 0
-  },
-  {
    "id": 76,
    "image_id": 54,
    "category_id": 76,
@@ -1895,19 +1863,6 @@
     72
    ],
    "area": 16200,
-   "iscrowd": 0
-  },
-  {
-   "id": 102,
-   "image_id": 75,
-   "category_id": 102,
-   "bbox": [
-    283,
-    741,
-    74,
-    65
-   ],
-   "area": 4810,
    "iscrowd": 0
   },
   {
@@ -3116,16 +3071,6 @@
    "supercategory": ""
   },
   {
-   "id": 74,
-   "name": "Home_WantedQuests_Jade",
-   "supercategory": ""
-  },
-  {
-   "id": 75,
-   "name": "Home_WantedQuests_Friend",
-   "supercategory": ""
-  },
-  {
    "id": 76,
    "name": "Utilize_Select",
    "supercategory": ""
@@ -3238,11 +3183,6 @@
   {
    "id": 101,
    "name": "WantedQuests_Feature",
-   "supercategory": ""
-  },
-  {
-   "id": 102,
-   "name": "Home_WantedQuests_Friend2",
    "supercategory": ""
   },
   {

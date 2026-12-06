@@ -73,6 +73,61 @@ class EventVisionFrameTest(VisionFrameTest):
             self.assert_ocr(task, number, '^挑战$', task._SECRET_CHALLENGE_BOX)
             self.assertEqual(task._secret_challenge_left(), 3)
 
+    def test_uninvited_coop_card_opens_its_own_shard_route(self):
+        from ok import TaskDisabledException
+
+        task = self.task(WantedQuestsTask)
+        self.replay_wait_ocr(task)
+        self.set_frame('297')
+        labels = {b.name: b for b in task.ocr(box=task.box_of_screen(0.07, 0.54, 0.285, 0.74))}
+        self.assertTrue({'邀请好友', '自己击败河童', '0/12', '好友击败鲤鱼精', '0/8'} <= labels.keys())
+        invite_button = labels['邀请好友']
+
+        def open_detail(rect, **_):
+            self.assertLess(rect[3] * self.executor.method.height, invite_button.y)
+            self.assertTrue(0.09 < rect[0] < rect[2] < 0.29)
+            self.set_frame('298')
+
+        def stop_at_destination(box, **_):
+            self.assertEqual(box.name, '前往')
+            self.assertAlmostEqual((box.y + box.height / 2) / self.executor.method.height, 0.417, delta=0.02)
+            raise TaskDisabledException()
+
+        task.click_rect_random = Mock(side_effect=open_detail)
+        task.click_box = Mock(side_effect=stop_at_destination)
+        with self.assertRaises(TaskDisabledException):
+            task.wanted_battle()
+        task.click_rect_random.assert_called_once()
+        task.click_box.assert_called_once()
+        self.assertEqual(task._wanted_remaining(), 12)
+        rows, _, _ = task._parse_clue_rows()
+        self.assertEqual((rows[0]['type'], rows[0]['name'], rows[0]['qty']), ('式神碎片', '第七章(数量:14)', 14))
+
+    def test_invite_friends_panel_is_not_an_incoming_request(self):
+        task = self.task(WantedQuestsTask)
+        self.replay_wait_ocr(task)
+        task.wait_click_ocr = Mock()
+        for frame in ('297', '298', '299'):
+            self.set_frame(frame)
+            self.assertFalse(task.handle_coop_invite())
+        self.assert_ocr(task, '299', '^邀请$', (0.36, 0.72, 0.54, 0.85))
+        task.wait_click_ocr.assert_not_called()
+
+    def test_completed_personal_shard_target_returns_to_list(self):
+        from ok import TaskDisabledException
+
+        task = self.task(WantedQuestsTask)
+        self.replay_wait_ocr(task)
+        self.set_frame('297')
+        task.click_rect_random = Mock(side_effect=lambda *_: self.set_frame('298'))
+        task._wanted_remaining = Mock(return_value=0)
+        task._close_detail_or_back = Mock(side_effect=TaskDisabledException())
+        task.click_box = Mock()
+        with self.assertRaises(TaskDisabledException):
+            task.wanted_battle()
+        task._close_detail_or_back.assert_called_once()
+        task.click_box.assert_not_called()
+
     def test_daily_gift_affairs_and_mail(self):
         daily = self.task(DailyTask)
         self.assert_template(daily, '171', 'Courtyard_Sign_Slip_Fox', daily.SIGN_SLIP_BOX)
