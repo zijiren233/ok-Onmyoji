@@ -300,11 +300,9 @@ class MyTab(CustomTab):
             return
         try:
             inst = instances.rename_instance(instance_id, name)
-        except ValueError as e:      # 对话框关掉之后别的窗口抢注了同一个名字
-            InfoBar.error("这个名字用不了", str(e), position=InfoBarPosition.TOP, duration=4000, parent=self)
-            return
-        except OSError as e:
-            InfoBar.error("改名失败", str(e), position=InfoBarPosition.TOP, duration=5000, parent=self)
+        except (OSError, ValueError) as e:
+            # 对话框关掉之后的变数：名字被别的窗口抢注、它刚被启动（数据层按锁拒）、盘上出错
+            InfoBar.error("改名失败", str(e), position=InfoBarPosition.TOP, duration=4000, parent=self)
             return
         self.logger.info(f"实例 #{instance_id} 改名：{current} → {inst.name}")
         if instance_id == self.current_id:
@@ -329,7 +327,8 @@ class MyTab(CustomTab):
         row = self._rows[instance_id]
         name = row['inst'].name
         box = MessageBox(f"删除窗口「{name}」？",
-                         "它的全部设置（任务配置、计划任务、一键多任务批次、收藏）会一起放进回收站，"
+                         "它的全部设置（任务配置、计划任务、一键多任务批次、收藏）会一起放进回收站"
+                         f"（回收站里按目录名「instance_{instance_id}」显示），"
                          "需要的话能从回收站找回。", parent=self)
         box.yesButton.setText("删除")
         box.cancelButton.setText("取消")

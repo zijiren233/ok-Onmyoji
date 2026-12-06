@@ -17,16 +17,24 @@ version = "dev"
 
 def _get_instance_id():
     """从命令行 --instance N 或环境变量 OK_INSTANCE 获取实例编号，默认 1；
-    非法值（如 --instance abc）告警后按默认处理，不阻断启动。"""
+    非法值（如 --instance abc、0、负数）告警后按默认处理，不阻断启动。"""
+    value = None
     for i, arg in enumerate(sys.argv):
         if arg == '--instance' and i + 1 < len(sys.argv):
             try:
-                return int(sys.argv[i + 1])
+                value = int(sys.argv[i + 1])
             except ValueError:
                 logger.warning(f"非法的 --instance 值 {sys.argv[i + 1]!r}，按默认实例 1 处理")
                 break
-    env = os.environ.get("OK_INSTANCE", "")
-    return int(env) if env.isdigit() else 1
+    if value is None:
+        env = os.environ.get("OK_INSTANCE", "")
+        value = int(env) if env.isdigit() else 1
+    if value < 1:
+        # 0/负数没有实例目录（1 号是 configs 根，其余从 instance_2 起），配置会落进
+        # 别人的目录，锁名还带着原编号，单实例守卫互相拦不住——一律按缺省兜底
+        logger.warning(f"实例编号 {value} 不合法（至少为 1），按默认实例 1 处理")
+        value = 1
+    return value
 
 
 _instance_id = _get_instance_id()

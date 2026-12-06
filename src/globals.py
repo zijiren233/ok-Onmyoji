@@ -225,11 +225,23 @@ _RETIRED_GLOBAL_CONFIGS = {
 }
 
 
+def _is_reparse_point(path):
+    """目录是不是链接（junction/符号链接/挂载点）：st_file_attributes 的 REPARSE 位，
+    非 Windows 平台没有这个属性恒为否。"""
+    try:
+        st = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return True                         # 读不动的目录按不可碰处理
+    return bool(getattr(st, 'st_file_attributes', 0) & 0x400)   # FILE_ATTRIBUTE_REPARSE_POINT
+
+
 def remove_retired_global_configs(configs_dir):
     """删除已下线且从未改过的全局配置文件。
 
     全局配置只会落在配置目录根（configs 与各实例 configs/instance_N 的根），不会进
     task_profiles 等子目录——只直查这两层，绝不误伤更深处的使用者文件。
+    链接目录（junction 等）整目录跳过：删/读会写穿到链接目标，清理绝不该摸到配置
+    目录树外面去。
     幂等：文件不在或内容被改过都原样跳过；读不了的文件跳过并记日志，不阻断启动。
     返回删除的文件数。
     """
@@ -238,6 +250,9 @@ def remove_retired_global_configs(configs_dir):
         return 0
     from src.instances import list_instances     # 延迟导入：实例目录名单（含 configs 根）
     for folder in [i.path for i in list_instances(configs_dir)]:
+        if _is_reparse_point(folder):
+            logger.warning(f"实例目录是链接（junction/符号链接），跳过其中的下线配置清理：{folder}")
+            continue
         for name, default in _RETIRED_GLOBAL_CONFIGS.items():
             path = os.path.join(folder, name)
             if not os.path.isfile(path):

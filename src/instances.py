@@ -35,6 +35,7 @@ _ERROR_ALREADY_EXISTS = 183
 
 _kernel32 = None
 _instance_lock = None       # 本进程持有的实例锁句柄：进程存活期间不放，退出由系统回收
+_own_lock_id = None         # _instance_lock 属于哪个实例：本进程只可能持自己那把，改名放行就认它
 _starting_locks = {}        # 本进程替「正在启动的实例」占的启动位 {编号: 句柄}
 
 
@@ -78,14 +79,18 @@ def instance_dir(instance_id, configs_dir=None):
 
 
 def load_instance_name(instance_id, configs_dir=None):
-    """实例名：instance.json 的 name；缺失、损坏、手改坏（空白/过长/带控制字符）都用缺省名。"""
+    """实例名：instance.json 的 name；缺失、损坏、手改坏（空白/过长/带控制字符/字符集
+    不合法）都用缺省名。写入侧 name_error 已拦住坏名字，读侧再按 valid_profile_name
+    白名单滤一道防手改文件：标题栏不能出现双向控制符这类显示层危险字符，列表里也
+    不能有看不见名字的行（纯零宽字符）。"""
     try:
         data = read_json_file(os.path.join(instance_dir(instance_id, configs_dir), INSTANCE_META))
     except (OSError, ValueError):      # 被占用、非文本等读不了的情况同按缺失处理
         data = None
     name = data.get('name') if isinstance(data, dict) else None
     name = name.strip() if isinstance(name, str) else ''
-    if len(name) > MAX_NAME_LEN or any(ord(ch) < 32 for ch in name):
+    if (len(name) > MAX_NAME_LEN or any(ord(ch) < 32 for ch in name)
+            or not valid_profile_name(name)):
         name = ''
     return name or default_name(instance_id)
 
@@ -144,6 +149,11 @@ def _set_name(instance_id, name, configs_dir, instances):
     if error:
         raise ValueError(error)
     path = instance_dir(instance_id, configs_dir)
+    # 落盘前按最新列表再查一次重名：调用方拿到的快照可能已过期（两个窗口同时给各自的
+    # 新窗口起同一个名字）。残余竞态窗口缩到毫秒级；彻底封死需要跨窗口串行化，不值得
+    fresh = [i.name for i in list_instances(configs_dir) if i.id != instance_id]
+    if name.casefold() in {n.casefold() for n in fresh}:
+        raise ValueError(f'已经有叫「{name}」的窗口了')
     write_json_file(os.path.join(path, INSTANCE_META), {'name': name})
     return Instance(instance_id, name, path)
 
@@ -166,7 +176,16 @@ def create_instance(name, configs_dir=None):
 
 
 def rename_instance(instance_id, name, configs_dir=None):
-    """实例改名：只改显示的名字，配置目录与数据不动；名字不合法抛 ValueError。"""
+    """实例改名：只改显示的名字，配置目录与数据不动；名字不合法抛 ValueError。
+
+    正在运行（或正在启动）的实例不许改名——运行中的窗口标题在启动时读定，只改盘上的
+    名字会让标题与列表对不上；本窗口自己例外（持着自己的运行锁，改名即时生效）。
+    """
+    if is_instance_live(instance_id):
+        if _own_lock_id != instance_id:
+            raise ValueError('这个窗口正在运行，先关掉它再改名')
+    elif _held(lock_name(instance_id, STARTING_SUFFIX)):
+        raise ValueError('这个窗口正在启动，稍后再试')
     return _set_name(instance_id, name, configs_dir, list_instances(configs_dir))
 
 
@@ -175,6 +194,9 @@ def remove_instance(instance_id, configs_dir=None):
 
     1 号是主窗口不许删；正在运行（含正在启动）的实例不许删——它的进程还在读写
     这份配置。不满足抛 ValueError。
+    检查通过后先替它占住「启动位」再动手：占住后别的窗口在这段时间拉不起它，而
+    「首查时还没人动、占位前刚被别的窗口拉起」的交错也会在占位后的复核里被拦下——
+    目录不会在子进程正要起来时被送进回收站（否则它会把目录当缺省重建，名字丢失）。
     """
     if instance_id == 1:
         raise ValueError('主窗口不能删除')
@@ -183,7 +205,16 @@ def remove_instance(instance_id, configs_dir=None):
     path = instance_dir(instance_id, configs_dir)
     if not os.path.isdir(path):
         return True
-    _to_recycle_bin(path)
+    slot = _mutex(lock_name(instance_id, STARTING_SUFFIX))
+    if slot is None and sys.platform == 'win32':
+        raise ValueError('这个窗口正在启动，稍后再试')
+    try:
+        if is_instance_live(instance_id):       # 首查之后、占位之前刚被拉起的进程
+            raise ValueError('这个窗口正在运行，先关掉它再删除')
+        _to_recycle_bin(path)
+    finally:
+        if slot is not None:
+            _kernel32.CloseHandle(slot)
     return not os.path.exists(path)
 
 
@@ -239,13 +270,14 @@ def hold_instance_lock(instance_id, wait=0):
     锁被占着时最多等 wait 秒——更新后的「重启生效」是先起新进程再退旧进程，上一进程
     还在退出时新进程要等它放锁；等不到返回 False（同实例已有进程在跑）。
     """
-    global _instance_lock
+    global _instance_lock, _own_lock_id
     if _instance_lock is not None or sys.platform != 'win32':
         return True
     deadline = time.monotonic() + max(0.0, wait)
     while True:
         _instance_lock = _mutex(lock_name(instance_id))
         if _instance_lock is not None:
+            _own_lock_id = instance_id    # 这把锁是谁的记下来：改名只放行持锁的本窗口
             return True
         if time.monotonic() >= deadline:
             return False
@@ -305,10 +337,14 @@ def _entry_scripts():
 
 
 def launch_instance(instance_id):
-    """以 --instance N 另起一个进程，返回 Popen；找不到程序入口抛 OSError。"""
+    """以 --instance N 另起一个进程，返回 Popen；找不到程序入口，或实例配置目录已经
+    不在（行上的状态最多是一秒前的旧账），抛 OSError——不带目录硬拉，进程会把目录
+    当缺省重建，列表里冒出一个没有名字的空实例。"""
     main_py = _entry_script()
     if not os.path.isfile(main_py):
         raise OSError(f'未找到程序入口 {main_py}')
+    if not os.path.isdir(instance_dir(instance_id)):
+        raise OSError(f'窗口 #{instance_id} 的配置目录不存在，可能刚被删除')
     return subprocess.Popen(
         [sys.executable, main_py, '--instance', str(instance_id)],
         cwd=os.path.dirname(main_py),

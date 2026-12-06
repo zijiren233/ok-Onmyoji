@@ -103,6 +103,7 @@ class _LockCase(unittest.TestCase):
         if instances._instance_lock is not None:
             instances._kernel32.CloseHandle(instances._instance_lock)
             instances._instance_lock = None
+        instances._own_lock_id = None
 
     def _other_process(self, suffix=''):
         """假装的「另一个进程」：直接占住 LOCK_ID 的锁（或启动位）。返回放锁函数，用例结束
@@ -164,10 +165,14 @@ class InstanceNamingTest(_TempConfigs):
             self.assertEqual(json.load(f), {'name': '大号'})
 
     def test_unusable_name_file_falls_back_to_default(self):
-        # 缺失、损坏、类型不对、空白、手改坏（过长 / 带控制字符）都按没起名处理
+        # 缺失、损坏、类型不对、空白、手改坏（过长 / 控制字符 / 字符集外）都按没起名处理：
+        # 读侧白名单拦住双向控制符、纯零宽字符这类「标题栏危险 / 看不见名字」的显示层字符
         bad = ('{bad', '[]', '{"name": "   "}', '{"name": 5}',
                json.dumps({'name': '一' * 17}, ensure_ascii=False),
-               json.dumps({'name': '大\n号'}, ensure_ascii=False))
+               json.dumps({'name': '大\n号'}, ensure_ascii=False),
+               json.dumps({'name': '大\u202e号'}, ensure_ascii=False),
+               json.dumps({'name': '\u200b\u200b'}, ensure_ascii=False),
+               json.dumps({'name': '大😀号'}, ensure_ascii=False))
         for text in bad:
             with self.subTest(text=text):
                 self._write('instance.json', text)
@@ -314,6 +319,118 @@ class InstanceMutationTest(_TempConfigs):
                 self.instances.remove_instance(3)
         self.assertTrue(os.path.isdir(path))                                # 失败不退化成永久删除
 
+    def test_rename_refuses_while_running_or_starting(self):
+        """运行中/启动中的实例不许改名（确认框开着的时候它刚被启动也一样）：数据层按锁拒绝。"""
+        hold = self.instances._mutex(self.instances.lock_name(3))
+        try:
+            with self.assertRaisesRegex(ValueError, '正在运行'):
+                self.instances.rename_instance(3, '改名')
+        finally:
+            self.instances._kernel32.CloseHandle(hold)
+        slot = self.instances._mutex(self.instances.lock_name(3, self.instances.STARTING_SUFFIX))
+        try:
+            with self.assertRaisesRegex(ValueError, '正在启动'):
+                self.instances.rename_instance(3, '改名')
+        finally:
+            self.instances._kernel32.CloseHandle(slot)
+        self.assertEqual(self.instances.load_instance_name(3), '3')         # 被拒的改名不落盘
+
+    def test_own_running_window_can_still_rename_itself(self):
+        """本窗口自己（持着自己的运行锁）改名不受限——改名即时生效那条路；
+        持锁身份只放行自己的编号，别的实例照旧被拦。"""
+        self.assertTrue(self.instances.hold_instance_lock(3))
+        self.addCleanup(self._release_own_lock)
+        self.assertEqual(self.instances.rename_instance(3, '自己').name, '自己')
+        other = self.instances._mutex(self.instances.lock_name(2))
+        try:
+            with self.assertRaisesRegex(ValueError, '正在运行'):
+                self.instances.rename_instance(2, '改名')
+        finally:
+            self.instances._kernel32.CloseHandle(other)
+
+    def _release_own_lock(self):
+        if self.instances._instance_lock is not None:
+            self.instances._kernel32.CloseHandle(self.instances._instance_lock)
+            self.instances._instance_lock = None
+        self.instances._own_lock_id = None
+
+    def test_rename_rejects_a_name_claimed_after_the_snapshot(self):
+        """调用方拿到的实例快照已过期（别的窗口刚写进同名）：落盘前按最新列表拦下。"""
+        self.instances.create_instance('小号')                               # 快照里还没有它
+        stale = self.instances.list_instances()
+        self.instances.create_instance('撞名')                               # 快照之后冒出的同名窗口
+        target = next(i for i in stale if i.id == 3)
+        self.assertEqual(target.name, '3')                                   # 快照确实不含新窗口
+        with self.assertRaisesRegex(ValueError, '已经有叫「撞名」的窗口了'):
+            self.instances._set_name(target.id, '撞名', self.root, stale)
+        self.assertEqual(self.instances.load_instance_name(3), '3')
+
+    def test_remove_blocked_when_launch_starts_midway(self):
+        """删除的检查与动手之间它刚被别的窗口占了启动位：占位失败拦下，目录原样。"""
+        path = os.path.join(self.root, 'instance_3')
+        with mock.patch.object(self.instances, 'is_instance_running', return_value=False), \
+                mock.patch.object(self.instances, '_to_recycle_bin') as recycle:
+            slot = self.instances._mutex(                    # 首查之后，别的窗口占了启动位
+                self.instances.lock_name(3, self.instances.STARTING_SUFFIX))
+            try:
+                with self.assertRaisesRegex(ValueError, '正在启动'):
+                    self.instances.remove_instance(3)
+                self.assertTrue(os.path.isdir(path))
+                recycle.assert_not_called()
+            finally:
+                self.instances._kernel32.CloseHandle(slot)
+
+    def test_remove_rechecks_live_lock_after_taking_the_slot(self):
+        """首查之后、占位之前刚抢到运行锁的进程：占位后的复核拦下，不送目录进回收站。"""
+        path = os.path.join(self.root, 'instance_3')
+        with mock.patch.object(self.instances, 'is_instance_running', return_value=False), \
+                mock.patch.object(self.instances, 'is_instance_live', return_value=True), \
+                mock.patch.object(self.instances, '_to_recycle_bin') as recycle:
+            with self.assertRaisesRegex(ValueError, '正在运行'):
+                self.instances.remove_instance(3)
+            self.assertTrue(os.path.isdir(path))
+            recycle.assert_not_called()
+        self.assertFalse(self.instances.is_instance_running(3))             # 启动位用完即放
+
+    def test_remove_releases_the_slot_when_done(self):
+        with mock.patch.object(self.instances, 'is_instance_running', return_value=False), \
+                mock.patch.object(self.instances, '_to_recycle_bin',
+                                  side_effect=lambda p: shutil.rmtree(p)):
+            self.assertTrue(self.instances.remove_instance(3))
+        self.assertFalse(self.instances.is_instance_running(3))             # 括号收口：启动位还了
+
+    def test_recycle_bin_operation_translates_failures(self):
+        """SHFileOperation 失败/被取消都如实抛错——绝不静默退化成永久删除；标志位带全。"""
+        fake_shellcon = types.SimpleNamespace(
+            FO_DELETE=3, FOF_ALLOWUNDO=0x40, FOF_NOCONFIRMATION=0x10,
+            FOF_SILENT=0x4, FOF_WANTNUKEWARNING=0x400)
+        calls = []
+        shell = types.SimpleNamespace()
+
+        def operation(struct):
+            calls.append(struct)
+            return result[0]
+
+        shell.SHFileOperation = operation
+        modules = {'win32com': types.SimpleNamespace(shell=None),
+                   'win32com.shell': types.SimpleNamespace(shell=shell, shellcon=fake_shellcon)}
+        path = os.path.join(self.root, 'instance_3')
+        result = [(0, False)]
+        with mock.patch.dict(sys.modules, modules):
+            self.instances._to_recycle_bin(path)
+        self.assertEqual(calls[-1][1], 3)                                   # FO_DELETE
+        self.assertEqual(calls[-1][2], path)
+        self.assertEqual(calls[-1][4], 0x40 | 0x10 | 0x4 | 0x400)   # 可找回+免确认+静默+永久删征询
+        result[0] = (5, False)
+        with mock.patch.dict(sys.modules, modules):
+            with self.assertRaisesRegex(OSError, '错误码 5'):
+                self.instances._to_recycle_bin(path)
+        result[0] = (0, True)
+        with mock.patch.dict(sys.modules, modules):
+            with self.assertRaisesRegex(OSError, '已取消'):
+                self.instances._to_recycle_bin(path)
+        self.assertTrue(os.path.isdir(path))                                # 全程没真删
+
 
 @_requires_ok
 class RetiredGlobalConfigTest(unittest.TestCase):
@@ -362,6 +479,30 @@ class RetiredGlobalConfigTest(unittest.TestCase):
             self.assertEqual(remove_retired_global_configs(d), 0)
             with open(path, encoding='utf-8') as f:
                 self.assertEqual(json.load(f), {'角色': 'zijiren'})
+
+
+    def test_linked_instance_dir_is_skipped(self):
+        """实例目录是 junction/符号链接：整目录跳过——清理绝不该写穿到配置树外面去。"""
+        import src.globals as globals_mod
+        from src.globals import remove_retired_global_configs
+        with tempfile.TemporaryDirectory() as d:
+            self._write(os.path.join(d, 'instance_9', '角色信息.json'), '{"角色": ""}')
+            with mock.patch.object(globals_mod, '_is_reparse_point',
+                                   side_effect=lambda p: p.endswith('instance_9')):
+                self.assertEqual(remove_retired_global_configs(d), 0)
+            self.assertTrue(os.path.isfile(os.path.join(d, 'instance_9', '角色信息.json')))
+            self.assertEqual(remove_retired_global_configs(d), 1)           # 恢复正常目录：照常清理
+
+    def test_reparse_point_detector(self):
+        import src.globals as globals_mod
+        with mock.patch.object(globals_mod.os, 'stat', side_effect=OSError('读不动')):
+            self.assertTrue(globals_mod._is_reparse_point('whatever'))      # 读不动按不可碰处理
+        with mock.patch.object(globals_mod.os, 'stat',
+                               return_value=types.SimpleNamespace(st_file_attributes=0x400)):
+            self.assertTrue(globals_mod._is_reparse_point('whatever'))      # REPARSE 位
+        with mock.patch.object(globals_mod.os, 'stat',
+                               return_value=types.SimpleNamespace(st_file_attributes=0x20)):
+            self.assertFalse(globals_mod._is_reparse_point('whatever'))
 
 
 @_requires_ok
@@ -426,12 +567,25 @@ class InstanceProcessTest(_LockCase):
         entry = instances._entry_script()
         self.assertTrue(os.path.isfile(entry), entry)                      # 入口必须真是仓库根下的 main.py
         self.assertEqual(entry, os.path.join(REPO_ROOT, 'main.py'))
-        with mock.patch.object(instances.subprocess, 'Popen') as popen:
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(instances, 'instances_root', lambda configs_dir=None: root), \
+                mock.patch.object(instances.subprocess, 'Popen') as popen:
+            os.makedirs(os.path.join(root, 'instance_9'))
             instances.launch_instance(9)
         args, kwargs = popen.call_args
         self.assertEqual(args[0], [sys.executable, entry, '--instance', '9'])
         self.assertEqual(kwargs['cwd'], REPO_ROOT)
         self.assertEqual(kwargs['creationflags'], getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+    def test_launch_without_config_dir_reports_it(self):
+        """列表是一秒前的旧账、目录刚被删：不硬拉（硬拉会让进程把目录当缺省重建）。"""
+        from src import instances
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(instances, 'instances_root', lambda configs_dir=None: root), \
+                mock.patch.object(instances.subprocess, 'Popen') as popen:
+            with self.assertRaisesRegex(OSError, '配置目录'):
+                instances.launch_instance(9)
+        popen.assert_not_called()
 
     def test_launch_without_entry_reports_path(self):
         from src import instances
@@ -543,6 +697,32 @@ class InstanceGuardTest(_LockCase):
         body = inspect.getsource(bootstrap.main)
         self.assertLess(body.index('guard_single_instance()'), body.index('install_log_filter()'))
 
+    def test_startup_message_watchdog_forces_exit(self):
+        """非交互会话里没人点弹框：看门狗到点强制退出（码 2）；弹框正常关掉则取消，不退出。"""
+        import src.bootstrap as bootstrap
+        exits = []
+
+        def unattended_box(_hwnd, text, title, _flags):
+            exits.append(('box', title, text))                 # 弹框「没人点」：挂着直到看门狗开火
+            time.sleep(0.3)                                    # 弹框挂着的时间比看门狗长
+            return 1
+
+        with mock.patch.object(bootstrap, 'STARTUP_MESSAGE_TIMEOUT', 0.05), \
+                mock.patch.object(bootstrap.os, '_exit',
+                                  side_effect=lambda code: exits.append(('exit', code))), \
+                mock.patch.object(bootstrap.ctypes.windll.user32, 'MessageBoxW',
+                                  side_effect=unattended_box):
+            bootstrap._show_startup_message('标题', '正文')
+        self.assertEqual(exits, [('box', '标题', '正文'), ('exit', 2)])   # 看门狗先开火，退出码 2
+
+    def test_startup_message_normal_close_exits_nothing(self):
+        import src.bootstrap as bootstrap
+        with mock.patch.object(bootstrap, 'STARTUP_MESSAGE_TIMEOUT', 60), \
+                mock.patch.object(bootstrap.os, '_exit') as _exit, \
+                mock.patch.object(bootstrap.ctypes.windll.user32, 'MessageBoxW', return_value=1):
+            bootstrap._show_startup_message('标题', '正文')     # 有人点掉（返回 1）：照常返回
+        _exit.assert_not_called()
+
 
 @_requires_ok
 class NamePromptTest(unittest.TestCase):
@@ -591,6 +771,24 @@ class NamePromptTest(unittest.TestCase):
         self.assertEqual(run('  大号  ', True), '大号')
         self.assertIsNone(run('   ', True))                                # 空白=没起名
         self.assertIsNone(run('大号', False))                               # 取消
+        host.close()
+
+
+    def test_validator_exception_is_shown_not_accepted(self):
+        """validator 自己炸了（校验代码的 bug）：按不合法处理并把原因亮出来，不静默通过。"""
+        from PySide6.QtWidgets import QWidget
+        from src.ui.common import _NamePrompt
+        host = QWidget()
+        host.show()
+
+        def broken(_text):
+            raise RuntimeError('校验代码坏了')
+
+        dlg = _NamePrompt(host, '标题', '大号', broken)
+        self.assertFalse(dlg.validate())
+        self.assertIn('校验出错', dlg.error_label.text())
+        self.assertIn('校验代码坏了', dlg.error_label.text())
+        dlg.close()
         host.close()
 
 
@@ -703,6 +901,16 @@ class MyTabTest(_LockCase):
         self._bars['error'].assert_not_called()                          # 不再误报「打开后马上退出了」
         self.assertIn('已退出（代码 7）', log.info.call_args.args[0])
         self.assertFalse(self.instances.is_instance_running(2))
+
+    def test_double_start_race_reports_already_running(self):
+        """点开瞬间它被别处拉起、子进程被守卫拦下退出（代码 2）：提示去切换，不报启动失败。"""
+        with mock.patch.object(self.instances, 'launch_instance', return_value=_Proc(2)):
+            self.tab._open(2)
+        self.assertEqual(self.tab._rows[2]['state'], 'stopped')
+        self._bars['error'].assert_not_called()
+        title, text = self._bar('warning')
+        self.assertEqual(title, '已经在运行')
+        self.assertIn('请从任务栏切换过去', text)
 
     def test_normal_close_is_silent(self):
         with mock.patch.object(self.instances, 'launch_instance', return_value=_Proc(None, 0)):
@@ -817,6 +1025,15 @@ class MyTabTest(_LockCase):
             self.tab._rename(2)                                           # 取消：什么都不变
         self.assertEqual(self.instances.load_instance_name(2), '二号')
 
+    def test_rename_refusal_after_dialog_is_reported(self):
+        """对话框关掉之后的变数（刚被启动 / 名字被抢注）：如实报「改名失败」并带原因。"""
+        with mock.patch.object(self.mytab, 'prompt_name', return_value='新名'), \
+                mock.patch.object(self.instances, 'rename_instance',
+                                  side_effect=ValueError('这个窗口正在运行，先关掉它再改名')):
+            self.tab._rename(2)
+        self.assertEqual(self._bar('error'), ('改名失败', '这个窗口正在运行，先关掉它再改名'))
+        self.assertEqual(self.instances.load_instance_name(2), '大号')
+
     def test_running_window_cannot_be_renamed_or_deleted(self):
         self.assertTrue(self.instances.hold_instance_lock(2))
         self.tab._refresh()
@@ -880,6 +1097,26 @@ class InstanceConfigWiringTest(unittest.TestCase):
         self.assertEqual(config['config_folder'], instances.config_folder(config['instance_id']))
         self.assertEqual(config['gui_title'],
                          instances.window_title(instances.load_instance_name(config['instance_id'])))
+
+    def test_instance_id_clamped_to_at_least_one(self):
+        """--instance 0/负数这类落不进任何实例目录的编号（1 号是 configs 根，目录从
+        instance_2 起）：告警后按 1 兜底，不然配置会写进别人的目录且守卫互相拦不住。"""
+        from src.config import _get_instance_id
+        cases = [
+            (['main.py', '--instance', '0'], '', 1),
+            (['main.py', '--instance', '-3'], '', 1),
+            (['main.py', '--instance', '0'], '9', 1),       # argv 给了编号就不到环境变量里找
+            (['main.py'], '0', 1),
+            (['main.py'], '-3', 1),                          # env 只认 isdigit，负号本来就进不来
+            (['main.py', '--instance', '9'], '', 9),
+            (['main.py', '--instance', 'abc'], '2', 2),      # 非法 argv 沿用旧语义：落到环境变量
+            (['main.py'], '', 1),
+        ]
+        for argv, env, expected in cases:
+            with self.subTest(argv=argv, env=env), \
+                    mock.patch.object(sys, 'argv', argv), \
+                    mock.patch.dict(os.environ, {'OK_INSTANCE': env}):
+                self.assertEqual(_get_instance_id(), expected)
 
     def test_character_config_is_retired(self):
         from src.config import config

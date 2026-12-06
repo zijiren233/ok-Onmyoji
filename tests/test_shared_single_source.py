@@ -96,6 +96,11 @@ class DailyStateTest(unittest.TestCase):
             DailyStateMixin.save_day_state(path, {'n': 1}, '2029-12-31')   # 别的日子的存档
             self.assertIsNone(DailyStateMixin.load_day_state(path, self.DAY))
 
+    def test_unreadable_file_reads_as_empty(self):
+        """文件被占用等读不了的情况：按没有存档处理，不抛。"""
+        with mock.patch('src.tasks.mixins.daily_state.read_json_file', side_effect=OSError('被占用')):
+            self.assertIsNone(DailyStateMixin.load_day_state(os.path.join('d', 'state.json'), self.DAY))
+
     def test_path_is_config_folder_file(self):
         self.assertTrue(DailyStateMixin.day_state_path('abyss_ledger.json').endswith('abyss_ledger.json'))
 
