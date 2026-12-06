@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject
 
 from ok import Logger
 from src.config_store import write_json_atomic
+from src.tasks import abyss_order
 
 logger = Logger.get_logger(__name__)
 
@@ -147,9 +148,18 @@ _REMOVED_CONFIG_KEYS = (
 _HUMANIZE_RE = re.compile(r'^\s*([01])\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$')
 
 
-def _migrate_task_config(data, filename):
+def _migrate_task_config(data, filename, *, is_profile=False):
     """就地迁移单个任务配置 dict；返回是否有改动。"""
     changed = False
+    if filename == "AbyssShadowsTask.json" and not is_profile:
+        changed = abyss_order.migrate_orders(data)
+        # 框架加载前会静默重置类型不符的值，在此记录原因。
+        for key, default in (("Region Order", abyss_order.DEFAULT_REGION_ORDER),
+                             ("Challenge Order", abyss_order.DEFAULT_TYPE_ORDER)):
+            if key in data and not isinstance(data[key], str):
+                logger.warning(f"狭间暗域 {key} 需要逗号分隔的编号，已使用默认顺序 {default}")
+                data[key] = default
+                changed = True
     humanize = data.get("Humanize")
     if isinstance(humanize, str):
         m = _HUMANIZE_RE.match(humanize)
@@ -189,6 +199,7 @@ def migrate_packed_task_configs(configs_dir):
     if not os.path.isdir(configs_dir):
         return 0
     for root, _dirs, files in os.walk(configs_dir):
+        is_profile = "task_profiles" in os.path.relpath(root, configs_dir).split(os.sep)
         for name in files:
             if not name.endswith(".json"):
                 continue
@@ -202,7 +213,7 @@ def migrate_packed_task_configs(configs_dir):
             if not isinstance(data, dict):
                 continue
             try:
-                if _migrate_task_config(data, name):
+                if _migrate_task_config(data, name, is_profile=is_profile):
                     write_json_atomic(path, data)
                     migrated += 1
                     logger.info(f"任务配置迁移：{path}")

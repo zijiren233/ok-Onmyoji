@@ -12,6 +12,7 @@ from ok import Logger
 from ok.util.file import read_json_file
 
 from src.config_store import write_json_atomic
+from src.tasks import abyss_order
 
 logger = Logger.get_logger(__name__)
 
@@ -87,8 +88,11 @@ class ConfigProfiles:
             raise ValueError(f'档案名不合法：{name!r}（允许中文/字母/数字/空格/_-()，≤40 字符）')
         keys = user_keys if user_keys is not None else config
         data = {k: config.get(k) for k in keys if not str(k).startswith('_')}
+        count = len(data)
+        if self.task_key == abyss_order.TASK_NAME:
+            data[abyss_order.ORDER_VERSION] = 1
         write_json_atomic(self._path(name.strip()), data)
-        logger.info(f'配置档案已保存：{self.task_key} / {name.strip()}（{len(data)} 项）')
+        logger.info(f'配置档案已保存：{self.task_key} / {name.strip()}（{count} 项）')
 
     def load(self, name):
         """读取一份档案，返回 dict；文件不存在/损坏/不是 JSON 对象返回 None。"""
@@ -104,6 +108,8 @@ class ConfigProfiles:
             data = None
         if data is None:
             logger.warning(f'配置档案读取失败：{self.task_key} / {name}')
+        elif self.task_key == abyss_order.TASK_NAME:
+            abyss_order.migrate_orders(data)
         return {k: v for k, v in data.items() if not k.startswith('_')} if data is not None else None
 
     def delete(self, name):

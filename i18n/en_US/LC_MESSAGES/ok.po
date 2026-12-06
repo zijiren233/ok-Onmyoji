@@ -152,7 +152,13 @@ msgid "Low HP Skip"
 msgstr "Defer Low HP"
 
 msgid "Low HP Tactic"
-msgstr "Low HP Tactic"
+msgstr "Priority when only low-health reward targets remain"
+
+msgid "延后补打"
+msgstr "Improve scores"
+
+msgid "摸一下"
+msgstr "Hit once"
 
 #. Qt context: O_Settings
 msgid "Minimal"
@@ -372,8 +378,8 @@ msgstr "Guild leaders or deputies can open the event. Opening it costs guild med
 msgid "代开时使用。易、普、难、极分别消耗 300、600、900、900 寮勋章。"
 msgstr "Difficulty when opening the event. Easy, Normal, Hard, and Extreme cost 300, 600, 900, and 900 guild medals."
 
-msgid "选择达标结算、打满单场时间或连打至击败。各模式适用场景见「流程」。"
-msgstr "Settle at the target score, use the full battle timer, or repeat until the monster is defeated."
+msgid "「摸一下」对每只有奖励的新怪打出 1 点伤害，拿完可用名额就退出。其他模式可追求指定成绩、打满单场时间或连打至击败。"
+msgstr "Hit once deals at least 1 damage to each new reward target and ends when the available rewards are secured. Other modes aim for a target score, use the full battle timer, or fight until the monster is defeated."
 
 msgid "活动中同一只怪最多挑战几场。回打和帮打共用该上限，0 表示不限。"
 msgstr "Maximum fights per monster, including score retries and cleanup. Set to 0 for no limit."
@@ -381,14 +387,14 @@ msgstr "Maximum fights per monster, including score retries and cleanup. Set to 
 msgid "难模式使用奖励表原值。极模式参考双倍血量场次，本寮血量升高后可使用自定义成绩。"
 msgstr "Hard uses the reward table directly. Extreme uses estimates from double-health runs. Use a custom score if your guild encounters higher health."
 
-msgid "「延后补打」使用原目标。「摸一下」达到 1 万即结算，之后跳过该怪的回打。"
-msgstr "Fight Later keeps your target. Hit Once settles at 10,000 damage and skips later score attempts for that monster."
+msgid "各区还能拿新奖励的怪都低于阈值时生效。「摸一下」先给每只打出 1 点，再按全区剩余血量从高到低补成绩。「补打」先补已有奖励怪，再按原目标打剩余新怪。只有开启回打才补已有奖励怪。"
+msgstr "When all remaining new reward targets are below the threshold, Hit once deals at least 1 damage to each before revisiting rewarded monsters from highest health to lowest across zones. Improve scores revisits rewarded monsters first, then fights new targets to their normal scores. Revisits require score retries to be enabled."
 
-msgid "低于此血量百分比的怪留到各区首轮扫完后再打。填 0 关闭。"
-msgstr "Defer monsters below this health percentage until after the first pass. Set to 0 to disable."
+msgid "先打血量达到阈值的新奖励怪。低于阈值的留到所有区域扫完，读不到血量时按正常目标打。填 0 关闭。"
+msgstr "Fight new reward targets at or above the threshold first. Defer those below it until all zones have been checked. Use the normal score target when health is unreadable. Set to 0 to disable."
 
-msgid "首轮奖励怪的类型顺序。「打死为止」和帮打按精英、副将、首领排序。"
-msgstr "Monster type priority for the first reward round. Fight Until Defeated and cleanup use elite, lieutenant, then boss."
+msgid "1 精英、2 副将、3 首领。用英文逗号排列全部编号，每个填一次。默认 3,2,1，首领先打。补打和帮打也使用此顺序。"
+msgstr "1 = elite, 2 = lieutenant, 3 = boss. Enter each number once, separated by commas. The default 3,2,1 prioritizes bosses. This order also applies to deferred targets and cleanup."
 
 msgid "Region Order"
 msgstr "Zone priority"
@@ -405,8 +411,8 @@ msgstr "Highest health within each zone"
 msgid "跨区优先高血量"
 msgstr "High health across zones"
 
-msgid "按优先顺序填写暗域名称，例如孔雀→神龙→白藏主→黑豹。未填写的暗域按书册顺序补在末尾，留空时从当前暗域开始。"
-msgstr "Enter zone names in priority order, e.g. 孔雀→神龙→白藏主→黑豹. Omitted zones follow in book order. Leave blank to start in the current zone."
+msgid "1 神龙、2 孔雀、3 白藏主、4 黑豹。用英文逗号排列全部编号，每个填一次。默认 1,2,3,4。"
+msgstr "1 = Dragon, 2 = Peacock, 3 = Hakuzosu, 4 = Black Panther. Enter each number once, separated by commas. The default is 1,2,3,4."
 
 msgid "同一类型中，按卡位或按战报血量选怪。跨区时按区域顺序查找，均未达到开打血量时选血量最高的怪。"
 msgstr "Choose monsters of the same type by card position or health shown in the report. Scan zones in priority order. If no target reaches the threshold, choose the healthiest available."
@@ -420,17 +426,17 @@ msgstr "Finish low-health monsters first during cleanup"
 msgid "血量达到此百分比就开打。填 100 总是选同类中血量最高的怪，填 0 选首个能读到血量的暗域。"
 msgstr "Stop searching at this health percentage. Use 100 to choose the healthiest monster of the same type, or 0 to choose the first zone with a readable health bar."
 
-msgid "帮打仍按精英、副将、首领的顺序。在当前暗域内先打同类中血量最低的怪，血量未知时排在同类末尾。"
-msgstr "During cleanup, fight elites, lieutenants, then bosses. Within each type and zone, fight the lowest-health monster first. Monsters with unreadable health come last."
+msgid "帮打按挑战顺序选择类型，在当前暗域内先打同类中血量最低的怪，血量未知时排在同类末尾。"
+msgstr "Cleanup follows your monster type priority. Within each type and zone, fight the lowest-health monster first. Monsters with unreadable health come last."
 
-msgid "极难度双倍血量时，单只精英的估算目标（万）为1 档 1、2 档 874、3 档 3496、4 档 6116、5 档 12232。选「不打」可跳过该类型。"
-msgstr "Estimated targets per elite on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 874, 3496, 6116, 12232. Select Skip to skip this monster type."
+msgid "极难度双倍血量时，单只精英的估算目标为1 档 1 点、2 档 874 万、3 档 3496 万、4 档 6116 万、5 档 12232 万。选「不打」可跳过该类型。"
+msgstr "Estimated damage targets per elite on Extreme with double health, in tier order: 1 point, 8.74 million, 34.96 million, 61.16 million, 122.32 million. Select Skip to skip this monster type."
 
-msgid "极难度双倍血量时，单只副将的估算目标（万）为1 档 1、2 档 338、3 档 1682、4 档 6722、5 档 11760、6 档 21842。选「不打」可跳过该类型。"
-msgstr "Estimated targets per lieutenant on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 338, 1682, 6722, 11760, 21842. Select Skip to skip this monster type."
+msgid "极难度双倍血量时，单只副将的估算目标为1 档 1 点、2 档 338 万、3 档 1682 万、4 档 6722 万、5 档 11760 万、6 档 21842 万。选「不打」可跳过该类型。"
+msgstr "Estimated damage targets per lieutenant on Extreme with double health, in tier order: 1 point, 3.38 million, 16.82 million, 67.22 million, 117.6 million, 218.42 million. Select Skip to skip this monster type."
 
-msgid "极难度双倍血量时，单只首领的估算目标（万）为1 档 1、2 档 580、3 档 2922、4 档 8762、5 档 14602、6 档 35042。选「不打」可跳过该类型。"
-msgstr "Estimated targets per boss on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 580, 2922, 8762, 14602, 35042. Select Skip to skip this monster type."
+msgid "极难度双倍血量时，单只首领的估算目标为1 档 1 点、2 档 580 万、3 档 2922 万、4 档 8762 万、5 档 14602 万、6 档 35042 万。选「不打」可跳过该类型。"
+msgstr "Estimated damage targets per boss on Extreme with double health, in tier order: 1 point, 5.8 million, 29.22 million, 87.62 million, 146.02 million, 350.42 million. Select Skip to skip this monster type."
 
 msgid "首轮打完后可退出、补成绩或帮打。限时和打死模式中的回打按帮打执行。"
 msgstr "After the first pass, stop, improve scores, or help clear monsters. In timed or defeat modes, score retries become cleanup fights."

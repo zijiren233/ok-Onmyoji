@@ -1,5 +1,5 @@
 import unittest
-from itertools import product
+from itertools import permutations, product
 
 from tests._support import requires_ok
 from tests.test_abyss_shadows import _fake_task
@@ -38,11 +38,210 @@ class AbyssTargetOrderTest(unittest.TestCase):
         for resume in (None, ("scene", "黑豹暗域")):
             with self.subTest(resume=resume):
                 task = self._task({}, "按卡位")
-                task.config["Region Order"] = "孔雀暗域、白藏主 -> 孔雀"
+                task.config["Region Order"] = "2,3,1,4"
                 self.assertTrue(task._hunt_loop(resume))
                 self.assertEqual([r for event, r in task.events if event == "report"], order)
                 self.assertEqual([r for event, r in task.events if event == "book"],
                                  [order[0]] if resume is None else [])
+
+    def test_all_numeric_permutations_preserve_priority_in_each_phase(self):
+        task = self._task({})
+        regions = ("神龙暗域", "孔雀暗域", "白藏主暗域", "黑豹暗域")
+        for perm in permutations(range(4)):
+            task.config["Region Order"] = ", ".join(str(i + 1) for i in perm)
+            self.assertEqual(task._region_order(), tuple(regions[i] for i in perm))
+        cards_by_type = ([0, 1, 2], [3, 4], [5])
+        hp = (70, 60, 50, 80, 20, 40)
+        task._report_card_hp = lambda card: hp[card["idx"]]
+        for perm, mode in product(permutations(range(3)), ("奖励挡位", "打死为止")):
+            with self.subTest(order=perm, mode=mode):
+                task.config.update({"Challenge Order": ",".join(str(i + 1) for i in perm), "Score Mode": mode})
+                indexes = [index for t in perm for index in cards_by_type[t]]
+                for defer_hp in (False, True):
+                    picked = task._pick_first_round(task.CARDS[::-1], regions[0], defer_hp)
+                    self.assertEqual([card["idx"] for card in picked], indexes)
+                for lowest in (False, True):
+                    task.config["Help Low HP First"] = lowest
+                    expected = [i for t in perm for i in sorted(cards_by_type[t], key=hp.__getitem__)] if lowest else indexes
+                    picked = task._pick_help(task.CARDS[::-1], regions[0])
+                    self.assertEqual([card["idx"] for card in picked], expected)
+
+    def test_invalid_priorities_fall_back_and_warn_once_per_setting(self):
+        from unittest.mock import Mock
+
+        invalid = (None, "", 321, "１２３", "1，2，3", "1, 2,,3", "1,2,2", "0,1,2", "1,3",
+                   "1→2→3", "321", "1,2,3,", "3,2,1.0", "精英→副将→首领", ["3", "2", "1"])
+        task = self._task({})
+        for value in invalid:
+            with self.subTest(value=value):
+                task.config.update({"Challenge Order": value, "Region Order": value})
+                task.log_warning = Mock()
+                for _ in range(2):
+                    self.assertEqual(task._type_order(), ("boss", "general", "elite"))
+                    self.assertEqual(task._region_order(), tuple(task.BOOK_POINTS))
+                messages = [str(c.args[0]) for c in task.log_warning.call_args_list]
+                self.assertEqual(len(messages), 2)
+                self.assertIn("3,2,1", messages[0])
+                self.assertIn("1,2,3,4", messages[1])
+
+    def test_old_abyss_settings_and_profiles_convert_to_numeric_orders(self):
+        import tempfile
+        from pathlib import Path
+        from src.config_store import write_json_atomic
+        from src.globals import _migrate_task_config
+        from src.task_profiles import ConfigProfiles
+        from src.tasks.abyss_order import ORDER_VERSION
+
+        original = {"Region Order": "孔雀暗域、白藏主 -> 孔雀", "Challenge Order": "副将→首领→精英"}
+        expected = {"Region Order": "2,3,1,4", "Challenge Order": "2,3,1"}
+        data = dict(original)
+        self.assertFalse(_migrate_task_config(data, "OtherTask.json"))
+        self.assertTrue(_migrate_task_config(data, "AbyssShadowsTask.json"))
+        self.assertEqual(data, {**expected, ORDER_VERSION: 1})
+        self.assertFalse(_migrate_task_config(data, "AbyssShadowsTask.json"))
+        data.update(original)
+        self.assertFalse(_migrate_task_config(data, "AbyssShadowsTask.json"))
+        self.assertEqual(data, {**original, ORDER_VERSION: 1})
+        with tempfile.TemporaryDirectory() as folder:
+            profile = ConfigProfiles("日常-寮内-狭间暗域", folder)
+            write_json_atomic(Path(profile.dir) / "旧档案.json", original)
+            current = {}
+            applied, skipped = profile.apply("旧档案", current, dict(expected))
+            self.assertEqual((set(applied), skipped, current), (set(expected), [], expected))
+            profile.save("新档案", original)
+            self.assertEqual(profile.load("新档案"), original)
+
+    def test_backup_import_only_migrates_old_orders(self):
+        import tempfile
+        from src.config_backup import build_task_bundle, import_task_bundle, read_task_user_config
+        from src.task_profiles import ConfigProfiles
+        from src.tasks.AbyssShadowsTask import AbyssShadowsTask
+
+        name = "日常-寮内-狭间暗域"
+        old = {"Region Order": "孔雀", "Challenge Order": "副将→首领→精英"}
+        numeric = {"Region Order": "2,1,3,4", "Challenge Order": "2,3,1"}
+        for version, expected in ((1, numeric), (2, old)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
+                bundle = {"kind": "task", "version": version, "task": name, "task_names": {"AbyssShadowsTask": name},
+                          "tasks": {"AbyssShadowsTask": old}, "profiles": {name: {"测试": old}}}
+                import_task_bundle(bundle, name, config_folder=folder)
+                self.assertEqual(read_task_user_config("AbyssShadowsTask", folder), expected)
+                self.assertEqual(ConfigProfiles(name, folder).load("测试"), expected)
+                exported = build_task_bundle(name, folder, AbyssShadowsTask)
+                self.assertEqual(exported["version"], 2)
+                self.assertEqual(exported["tasks"]["AbyssShadowsTask"], expected)
+                self.assertEqual(exported["profiles"][name]["测试"], expected)
+
+    def test_unrelated_and_score_only_backups_keep_version_one(self):
+        import tempfile
+        from pathlib import Path
+        from src.config_backup import build_global_bundle, build_task_bundle
+        from src.config_store import write_json_atomic
+        from src.task_profiles import ConfigProfiles
+        from src.tasks.AbyssShadowsTask import AbyssShadowsTask
+
+        name = "日常-寮内-狭间暗域"
+        other = type("OtherTask", (), {})
+        index = {name: AbyssShadowsTask, "其他任务": other}
+        with tempfile.TemporaryDirectory() as folder:
+            write_json_atomic(Path(folder) / "AbyssShadowsTask.json", {"Elite Score": 10})
+            ConfigProfiles("其他任务", folder).save("同名键", {"Region Order": "1,2,3,4"})
+            self.assertEqual(build_task_bundle("其他任务", folder, other)["version"], 1)
+            self.assertEqual(build_global_bundle(folder, index)["version"], 1)
+            ConfigProfiles(name, folder).save("挑战", {"Challenge Order": "3,2,1"})
+            self.assertEqual(build_global_bundle(folder, index)["version"], 2)
+
+    def test_startup_uses_instance_config_and_leaves_same_named_profiles_alone(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from src.config_store import write_json_atomic
+        from src.globals import migrate_packed_task_configs
+        from src.tasks.abyss_order import ORDER_VERSION
+
+        with tempfile.TemporaryDirectory() as folder:
+            instance = Path(folder) / "instance-2"
+            actual = instance / "AbyssShadowsTask.json"
+            unrelated = instance / "task_profiles" / "其他任务" / actual.name
+            value = {"Region Order": "孔雀", "Challenge Order": 321}
+            write_json_atomic(unrelated, value)
+            write_json_atomic(actual, value)
+            with patch("src.globals.logger.warning") as warning:
+                self.assertEqual(migrate_packed_task_configs(folder), 1)
+                warning.assert_called_once()
+                self.assertIn("3,2,1", warning.call_args.args[0])
+                self.assertEqual(migrate_packed_task_configs(folder), 0)
+            self.assertEqual(json.loads(actual.read_text(encoding="utf-8")),
+                             {"Region Order": "2,1,3,4", "Challenge Order": "3,2,1", ORDER_VERSION: 1})
+            self.assertEqual(json.loads(unrelated.read_text(encoding="utf-8")), value)
+
+    def test_cross_region_custom_type_order_precedes_higher_hp(self):
+        monsters = {"神龙暗域": {1: 100, 4: 80, 5: 99}, "孔雀暗域": {4: 88, 5: 100}}
+        task = self._task(monsters)
+        task.config.update({"Challenge Order": "2,1,3", "Region Order": "2,1,3,4"})
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(self._fights(task), ["孔雀暗域#5", "神龙暗域#5", "神龙暗域#2", "孔雀暗域#6", "神龙暗域#6"])
+
+    def test_tapped_rewards_refight_by_live_hp_across_regions(self):
+        dragon, peacock = '神龙暗域', '孔雀暗域'
+        monsters = {peacock: {0: 60, 3: None, 4: 100, 5: 60}, dragon: {0: 97, 1: 60, 2: 99, 3: 100}}
+        task = self._task(monsters)
+        task.config.update({'Low HP Tactic': '摸一下', 'Low HP Skip': 30, 'Score Mode': '自定义成绩', 'Refight Cap': 2,
+                            'Region Order': '2,1,3,4', 'Challenge Order': '3,1,2',
+                            'Elite Score': 1, 'General Score': 1, 'Boss Score': 1})
+        task._regions = task._region_order()
+        task._ledger.data['low_hp_round'] = True
+        for region, cards in monsters.items():
+            for idx in cards:
+                card = task.CARDS[idx]
+                record = task._ledger.rec(task._key(region, card), card['type'])
+                record.update(rw=True, fights=1, dmg=[1], hp=10)
+        task._ledger.monsters[peacock + '#5']['dmg'] = [10_000]
+        task._ledger.monsters[dragon + '#3']['rw'] = False
+        task._ledger.monsters[dragon + '#4']['fights'] = 2
+        # 已封印的目标仍在账本中，战报不会返回它。
+        task._ledger.rec(dragon + '#6', 'boss').update(rw=True, fights=1, dmg=[1], hp=100)
+        fight = task.fight_card
+
+        def fight_then_refresh(card, key, **kw):
+            fight(card, key, **kw)
+            if key == dragon + '#1':
+                # 第二张战报：其他玩家压低了原本并列最高的首领血量。
+                monsters[peacock][5] = 12
+            return 'ok', 10_000
+
+        task.fight_card = fight_then_refresh
+        self.assertTrue(task._refight_stage())
+        self.assertEqual(self._fights(task), [dragon + '#1', peacock + '#1', dragon + '#2',
+                                              peacock + '#6', peacock + '#4'])
+
+    def test_hp_tie_prefers_configured_region_then_type(self):
+        dragon, peacock = '神龙暗域', '孔雀暗域'
+        task = self._task({dragon: {3: 60}, peacock: {0: 60, 3: 60}})
+        task.config.update({'Low HP Tactic': '摸一下', 'Low HP Skip': 30, 'Score Mode': '自定义成绩',
+                            'Region Order': '2,1,3,4', 'Challenge Order': '2,1,3',
+                            'Elite Score': 1, 'General Score': 1, 'Refight Cap': 2})
+        task._regions = task._region_order()
+        task._ledger.data['low_hp_round'] = True
+        for region, card in ((dragon, task.CARDS[3]), (peacock, task.CARDS[0]), (peacock, task.CARDS[3])):
+            task._ledger.fought(task._key(region, card), card['type'], 1, reward=True)
+        self.assertTrue(task._refight_stage())
+        self.assertEqual(self._fights(task), [peacock + '#4', peacock + '#1', dragon + '#4'])
+
+    def test_no_low_hp_round_or_disabled_threshold_keeps_gap_priority(self):
+        dragon = '神龙暗域'
+        for low_hp_round, threshold in ((False, 30), (True, 0)):
+            with self.subTest(low_hp_round=low_hp_round, threshold=threshold):
+                task = self._task({dragon: {0: 90, 1: 10}})
+                task.config.update({'Low HP Tactic': '摸一下', 'Low HP Skip': threshold,
+                                    'Score Mode': '自定义成绩', 'Elite Score': 1, 'Refight Cap': 2})
+                task._regions = task._region_order()
+                task._ledger.data['low_hp_round'] = low_hp_round
+                task._ledger.fought(dragon + '#1', 'elite', 10, reward=True)
+                task._ledger.fought(dragon + '#2', 'elite', 9_998, reward=True)
+                self.assertTrue(task._refight_stage())
+                self.assertEqual(self._fights(task), [dragon + '#2', dragon + '#1'])
 
     def test_regional_order_compares_only_within_same_type_and_region(self):
         task = self._task({"神龙暗域": {0: 100, 3: 45, 4: 70, 5: 50}, "孔雀暗域": {5: 95}},
@@ -52,7 +251,7 @@ class AbyssTargetOrderTest(unittest.TestCase):
 
     def test_cross_region_stops_on_eighty_percent_in_current_type(self):
         task = self._task({"孔雀暗域": {0: 100, 5: 79}, "神龙暗域": {5: 80}, "白藏主暗域": {5: 100}})
-        task.config["Region Order"] = "孔雀→神龙"
+        task.config["Region Order"] = "2,1,3,4"
         self.assertTrue(task._hunt_loop())
         self.assertEqual(task.events[:4], [("book", "孔雀暗域"), ("report", "孔雀暗域"),
                                           ("report", "神龙暗域"), ("fight", "神龙暗域#6")])
@@ -119,7 +318,7 @@ class AbyssTargetOrderTest(unittest.TestCase):
         task.config.pop("Cross Region HP")
         self.assertEqual(task._cross_region_hp(), 80)
         for value, expected in ((None, 80), ("", 80), ("invalid", 80), (float("nan"), 80),
-                                (float("inf"), 80), (-10, 0), (0, 0), ("96", 96), (100, 100), (230, 100)):
+                                (float("inf"), 80), (-10, 80), (0, 0), ("96", 96), (100, 100), (230, 80)):
             with self.subTest(value=value):
                 task.config["Cross Region HP"] = value
                 self.assertEqual(task._cross_region_hp(), expected)
@@ -166,7 +365,7 @@ class AbyssTargetOrderTest(unittest.TestCase):
     def test_help_order_matches_reference_including_caps_and_unknown_hp(self):
         region = "神龙暗域"
         task = _fake_task()
-        task.config.update({"Help Low HP First": True, "Refight Cap": 1})
+        task.config.update({"Help Low HP First": True, "Refight Cap": 1, "Challenge Order": "1,2,3"})
         task._ledger.fought(f"{region}#5", "general", 30, reward=True)
         task._ledger.close_type("elite", 6)
         # 直接按索引列出各级别，检验实际调度在名额用尽时仍可帮打。
@@ -209,3 +408,20 @@ class AbyssTargetOrderTest(unittest.TestCase):
         task._report_card_hp = lambda card: self.fail("默认帮打不应读取血量")
         self.assertTrue(task._hunt_loop())
         self.assertEqual(self._fights(task), ["孔雀暗域#1", "孔雀暗域#2"])
+
+    def test_default_help_drops_card_defeated_during_previous_fight(self):
+        region = "神龙暗域"
+        monsters = {region: {0: 90, 1: 100, 2: 100}}
+        task = self._task(monsters)
+        task.config.update({"After Round": "帮打", "Refight Cap": 1})
+        task._ledger.data["p1_done"] = True
+        fight = task.fight_card
+
+        def finish_with_guildmate(card, key, **kwargs):
+            monsters[region].pop(1, None)
+            return fight(card, key, **kwargs)
+
+        task.fight_card = finish_with_guildmate
+        task._report_card_hp = lambda card: self.fail("按卡位帮打时无需读取血量")
+        self.assertTrue(task._hunt_loop())
+        self.assertEqual(self._fights(task), [f"{region}#1", f"{region}#3"])

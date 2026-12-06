@@ -15,10 +15,11 @@ from ok.util.config import Config
 from ok.util.file import read_json_file
 
 from src.config_store import write_json_atomic
+from src.tasks import abyss_order
 
 logger = Logger.get_logger(__name__)
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 
 
 def _folder(config_folder=None):
@@ -40,6 +41,8 @@ def _read_user_config(path):
         return None
     if not isinstance(data, dict):
         return None
+    if os.path.basename(path) == "AbyssShadowsTask.json":
+        abyss_order.migrate_orders(data)
     return {k: v for k, v in data.items() if not str(k).startswith("_")}
 
 
@@ -48,6 +51,8 @@ def _restore_task_config(cls_name, folder, cfg):
     path = _task_config_path(cls_name, folder)
     current = read_json_file(path)
     data = current if isinstance(current, dict) else {}
+    if cls_name == "AbyssShadowsTask":
+        abyss_order.migrate_orders(data)
     data.update({k: v for k, v in cfg.items() if not k.startswith("_")})
     write_json_atomic(path, data)
 
@@ -112,6 +117,36 @@ def _check_bundle_sections(bundle):
         _check_table(bundle["batches"], ("batches",))
 
 
+def _upgrade_abyss_orders(bundle):
+    """版本 1 的备份可能含旧暗域名称顺序。保留其他任务与调用方的原始数据。"""
+    if bundle.get("version", 1) != 1:
+        return bundle
+    tasks = dict(bundle.get("tasks") or {})
+    profiles = dict(bundle.get("profiles") or {})
+
+    def upgrade(config):
+        if not isinstance(config, dict) or not config:
+            return config
+        converted = dict(config)
+        abyss_order.migrate_orders(converted)
+        converted.pop(abyss_order.ORDER_VERSION, None)
+        return converted
+
+    if "AbyssShadowsTask" in tasks:
+        tasks["AbyssShadowsTask"] = upgrade(tasks["AbyssShadowsTask"])
+    named = profiles.get(abyss_order.TASK_NAME)
+    if isinstance(named, dict):
+        profiles[abyss_order.TASK_NAME] = {name: upgrade(cfg) for name, cfg in named.items()}
+    return {**bundle, "tasks": tasks, "profiles": profiles}
+
+
+def _export_version(tasks, profiles):
+    settings = [tasks.get("AbyssShadowsTask"), *profiles.get(abyss_order.TASK_NAME, {}).values()]
+    if any(isinstance(cfg, dict) and ("Challenge Order" in cfg or "Region Order" in cfg) for cfg in settings):
+        return BUNDLE_VERSION
+    return 1
+
+
 def build_task_bundle(task_name, config_folder=None, task_cls=None):
     """任务级导出：该任务配置 + 全部档案（经 profile_store 多态读取——批次任务的
     "档案"= 全部批次 ``{批次名: {'items': [...]}}``，普通任务= 键值档案文件）。
@@ -129,15 +164,17 @@ def build_task_bundle(task_name, config_folder=None, task_cls=None):
         data = store.load(name)
         if data is not None:
             profiles[name] = data          # 损坏档案 load 返回 None，跳过不进包
+    tasks = {cls.__name__: _read_user_config(_task_config_path(cls.__name__, folder)) or {}}
+    profiles = {task_name: profiles}
     return {
-        "version": BUNDLE_VERSION,
+        "version": _export_version(tasks, profiles),
         "app": "ok-Onmyoji",
         "kind": "task",
         "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "task": task_name,
         "task_names": {cls.__name__: task_name},
-        "tasks": {cls.__name__: _read_user_config(_task_config_path(cls.__name__, folder)) or {}},
-        "profiles": {task_name: profiles},
+        "tasks": tasks,
+        "profiles": profiles,
         "schedule": None,
         "batches": None,
     }
@@ -170,7 +207,7 @@ def build_global_bundle(config_folder=None, task_index=None):
                 if data:
                     profiles[task] = data
     return {
-        "version": BUNDLE_VERSION,
+        "version": _export_version(tasks, profiles),
         "app": "ok-Onmyoji",
         "kind": "global",
         "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -280,6 +317,7 @@ def import_bundle(bundle, config_folder=None, live_tasks=None):
     """
     from src import batch_model as bm
     _check_bundle_sections(bundle)
+    bundle = _upgrade_abyss_orders(bundle)
     folder = _folder(config_folder)
     summary = []
     restored_tasks = 0
@@ -321,6 +359,7 @@ def import_task_bundle(bundle, task_name, task=None, config_folder=None):
     if bundle.get("kind") != "task" or bundle.get("task") != task_name:
         return None, [f"备份文件不属于任务「{task_name}」"]
     _check_bundle_sections(bundle)
+    bundle = _upgrade_abyss_orders(bundle)
     summary = []
     cls_name = next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), "")
     cfg = (bundle.get("tasks") or {}).get(cls_name or "", {})

@@ -4,7 +4,7 @@
 class AbyssLedger:
     """逐怪记录以「暗域#卡位」索引，奖励名额按怪物类型统计。"""
 
-    VERSION = 1
+    VERSION = 2
     TYPES = frozenset(('elite', 'general', 'boss'))
 
     @staticmethod
@@ -23,6 +23,10 @@ class AbyssLedger:
             return
         monsters = data.get('monsters')
         self.data['p1_done'] = isinstance(monsters, dict) and data.get('p1_done') is True
+        self.data['low_hp_round'] = data.get('low_hp_round') is True
+        covered = data.get('p1_types')
+        if isinstance(covered, list):
+            self.data['p1_types'] = [t for t in covered if isinstance(t, str) and t in self.TYPES]
         slots = data.get('slots')
         for key, value in (slots.items() if isinstance(slots, dict) else ()):
             if key not in self.TYPES or not isinstance(value, dict):
@@ -31,6 +35,8 @@ class AbyssLedger:
                 parsed = self._int(value.get(field), None)
                 if parsed is not None:
                     self.slots(key)[field] = parsed
+        # 第一版把每场伤害向下取整为万。旧记录只能恢复到当时保存的精度。
+        damage_unit = 10_000 if data.get('version') == 1 else 1
         for key, value in (monsters.items() if isinstance(monsters, dict) else ()):
             if not isinstance(key, str) or not isinstance(value, dict):
                 continue
@@ -46,7 +52,7 @@ class AbyssLedger:
                 record['hp'] = hp
             damage = value.get('dmg')
             if isinstance(damage, list):
-                record['dmg'] = [n for item in damage if (n := self._int(item)) > 0]
+                record['dmg'] = [n * damage_unit for item in damage if (n := self._int(item)) > 0]
         for card_type in self.TYPES:
             slot = self.slots(card_type)
             if 'used' not in slot:
@@ -81,8 +87,11 @@ class AbyssLedger:
         """记录一场挑战。该怪首次占用名额时返回 True。"""
         r = self.rec(key, card_type)
         r['fights'] += 1
-        if damage:
-            r['dmg'].append(int(damage))
+        if not damage:
+            r['stall'] += 1
+            return False
+        r['stall'] = 0
+        r['dmg'].append(int(damage))
         if reward and not r['rw']:
             r['rw'] = True
             self.slots(card_type)['used'] = self.used(card_type) + 1
@@ -91,7 +100,7 @@ class AbyssLedger:
 
     @staticmethod
     def total(rec):
-        """该怪累计成绩（万）。"""
+        """该怪已结算的累计伤害点数。"""
         return int(sum(rec.get('dmg') or []))
 
     def set_total(self, card_type, total):
