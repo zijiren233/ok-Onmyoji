@@ -46,8 +46,8 @@ class Instance:
 
 
 def window_title(name):
-    """窗口标题（gui_title）：应用名 · 实例名。窗口标题栏与标题栏文字显示它，启动条按钮
-    每秒重读；通知、关于页、诊断包名在启动时读一次，运行中改名后到下次启动才跟上。"""
+    """窗口标题（gui_title）：应用名 · 实例名。窗口标题栏与标题栏文字显示它；启动条按钮、
+    诊断包名每秒/每次导出实时重读；通知、关于页在启动时读一次，改名后到下次启动才跟上。"""
     return f'{APP_NAME} · {name}'
 
 
@@ -188,7 +188,9 @@ def remove_instance(instance_id, configs_dir=None):
 
 
 def _to_recycle_bin(path):
-    """目录送进回收站（可找回）。回收站用不了时报错，绝不退化成永久删除。"""
+    """目录送进回收站（可找回）。回收站被禁用/不可用时，Windows 会先征询「永久删除」
+    （FOF_WANTNUKEWARNING），确认才会永久删、取消则保留目录；操作失败直接报错，
+    绝不静默退化成永久删除。"""
     if sys.platform != 'win32':
         shutil.rmtree(path)
         return

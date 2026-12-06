@@ -11,6 +11,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -34,6 +35,7 @@ _requires_ok = unittest.skipUnless(OK_AVAILABLE, "需要 ok-script 框架（Wind
 
 if OK_AVAILABLE:
     from src.tasks.BaseOmjTask import BaseOmjTask
+    from src.tasks.BondlingTask import BondlingTask
     from src.tasks.DailyTask import DailyTask
     from src.tasks.ExplorationTask import ExplorationTask
     from src.tasks.GameEventsBattleTask import GameEventsBattleTask
@@ -96,6 +98,15 @@ class DailyStateTest(unittest.TestCase):
 
     def test_path_is_config_folder_file(self):
         self.assertTrue(DailyStateMixin.day_state_path('abyss_ledger.json').endswith('abyss_ledger.json'))
+
+    def test_failed_write_leaves_no_tmp(self):
+        """写盘中途失败（盘满/占用）：异常照抛给调用方记告警，半截临时文件不留。"""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'state.json')
+            with mock.patch('src.tasks.mixins.daily_state.json.dump', side_effect=OSError('盘满')):
+                with self.assertRaises(OSError):
+                    DailyStateMixin.save_day_state(path, {'n': 1}, self.DAY)
+            self.assertEqual(os.listdir(d), [])
 
 
 @_requires_ok
@@ -271,6 +282,55 @@ class CallSiteRegressionTest(unittest.TestCase):
         task.texts = [PANEL_TITLE]
         task.on_click = lambda kind, key: setattr(task, 'texts', [])
         self.assertTrue(task._dismiss_sweep_popups())          # 处理过弹窗：调用方继续循环
+
+    def test_bondling_buy_plate_scroll_marks_success(self):
+        """契灵购盘：点购买后弹「获得奖励」=买到了（单源卷轴关掉 → 再点一次关购买框 →
+        复核余量）；没弹卷轴=契忆不足，同样关购买框但按失败收。"""
+        def make(on_click=None):
+            task = _fake_of(BondlingTask)
+            task.config = {"Bondling Mode": "低级盘子", "Buy Low Plate": True}
+            task._plate_left = lambda: 2
+            if on_click is not None:
+                task.on_click = on_click
+            return task
+
+        def buy_then_scroll(task):
+            def on_click(kind, key):
+                if key == (0.5, 0.8):                    # 点「购买」→ 奖励卷轴出现
+                    task.texts.append(SCROLL_TITLE)
+                else:                                    # 点空白 → 卷轴关闭
+                    task.remove_text('获得奖励')
+            return on_click
+
+        task = make()
+        task.on_click = buy_then_scroll(task)
+        task.texts = [(0.5, 0.2, '百物式盘')]            # 购买弹窗
+        self.assertTrue(task._try_buy_plate())
+        self.assertEqual(_taps(task), [('rel', (0.518, 0.041)),  # 顶部「+」
+                                        ('rel', (0.5, 0.8)),     # 「购买」
+                                        ('rel', REWARD_SCROLL_TAP),   # 关奖励卷轴（默认动作区）
+                                        ('rel', (0.2, 0.23))])   # 再关购买框（同中心点）
+
+        task = make()
+        task.texts = [(0.5, 0.2, '百物式盘')]            # 点购买后没弹卷轴 = 契忆不足
+        self.assertFalse(task._try_buy_plate())
+        self.assertEqual(_taps(task), [('rel', (0.518, 0.041)),
+                                        ('rel', (0.5, 0.8)),
+                                        ('rel', (0.2, 0.23))])
+
+    def test_bondling_battle_scroll_settles_via_left_blank(self):
+        """结契战斗等待：结算屏不是通用版式，「获得奖励」卷轴在场=战斗已结算——
+        用调用方自带动作区点左上空白（禁点屏幕中心，会弹物品详情）。"""
+        task = _fake_of(BondlingTask)
+        task.config = {"Continuous Catch": False, "BattleTime": 100}
+        task.texts = [SCROLL_TITLE]
+        task.on_click = lambda kind, key: task.remove_text('获得奖励')
+        bumps = []
+        task._bump = lambda key: bumps.append(key)
+        task._dismiss_continue_screens = lambda **kw: None
+        self.assertFalse(task._catch_battle_wait())            # 卷轴结算未知胜负，按未胜记账
+        self.assertEqual(_taps(task), [('rel', (0.25, 0.25))])  # 调用方自带动作区的中心
+        self.assertEqual(bumps, ['lose'])
 
 
 if __name__ == "__main__":

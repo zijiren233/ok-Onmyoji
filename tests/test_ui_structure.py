@@ -48,7 +48,7 @@ UI_SYMBOLS = {
     "UpdateTab.py": {"_Worker", "UpdateTab"},
     "diagnosis_patch.py": {"_DirectOcrJob", "_run_ocr_direct", "install_diagnosis_patch"},
     "favorite_patch.py": {"_reorder_rows", "install_favorite_patch"},
-    "flow_dsl.py": {"normalize"},
+    "flow_dsl.py": {"normalize", "_text"},
     "flow_patch.py": {"install_flow_patch"},
     "flowchart.py": {"Layout", "FlowCanvas", "render_flow_png"},
     "flow_paint.py": {"_rr", "_capsule", "_arrow_head", "_vline", "_hline", "_arrow",
@@ -105,6 +105,26 @@ class UiSymbolInventoryTest(unittest.TestCase):
 
 
 # ── 纯逻辑行为回归（全部 duck-typing，不依赖 Qt 控件） ───────────────────────
+
+class FlowDslNormalizeTest(unittest.TestCase):
+    """流程 DSL 归一化：合法图通过；空文本/空分支标签/未知节点当场抛错（写错立刻可见）。"""
+
+    def test_valid_chart_passes(self):
+        from src.ui.flow_dsl import normalize
+        nodes = normalize([("start", "开始"),
+                           ("dec", "打完?", [("是", [("end", "结束")]), ("否", [])])])
+        self.assertEqual(nodes[0]['kind'], 'start')
+        self.assertEqual([b['label'] for b in nodes[1]['branches']], ['是', '否'])
+
+    def test_blank_text_and_labels_are_rejected(self):
+        from src.ui.flow_dsl import normalize
+        for bad in ([("step", "  ")], [("note", "")], [("loop", " ", [])],
+                    [("dec", "  ", [("是", [])])], [("dec", "?", [("", [])])],
+                    [("nope", "x")]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    normalize(bad)
+
 
 class _FakeSpin:
     def __init__(self, v):

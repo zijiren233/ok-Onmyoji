@@ -6,6 +6,7 @@
 """
 import json
 import os
+import tempfile
 
 from ok.util.file import ensure_dir_for_file, read_json_file
 
@@ -38,10 +39,21 @@ class DailyStateMixin:
 
     @staticmethod
     def save_day_state(path, data, day, **stamp):
-        """当日状态原子落盘，盖上 day 与 stamp；异常交调用方记告警。"""
+        """当日状态原子落盘，盖上 day 与 stamp；异常交调用方记告警。
+
+        与 scheduler_model/batch_model 同一质量线：mkstemp 唯一临时名（并发写不互踩）
+        + 失败清掉半截临时文件。"""
         data = dict(data, day=day, **stamp)
         ensure_dir_for_file(path)
-        tmp = f'{path}.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, path)
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp',
+                                   dir=os.path.dirname(path) or '.')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp, path)              # 原子替换：读方只见旧文件或新文件
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise

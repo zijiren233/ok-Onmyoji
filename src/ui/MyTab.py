@@ -145,7 +145,12 @@ class MyTab(CustomTab):
                 instances.end_starting(instance_id)
                 if code not in (None, 0):
                     name = instances.load_instance_name(instance_id)
-                    if started is not None and time.monotonic() - started < LAUNCH_FAIL_WINDOW:
+                    if code == 2:
+                        # 守卫拦下的重复启动（极窄竞态：点开瞬间它被别处拉起），提示不同
+                        InfoBar.warning("已经在运行", f"窗口「{name}」刚刚已在别处打开，"
+                                        "请从任务栏切换过去",
+                                        position=InfoBarPosition.TOP, duration=5000, parent=self)
+                    elif started is not None and time.monotonic() - started < LAUNCH_FAIL_WINDOW:
                         self.logger.error(f"实例 #{instance_id} 启动后即退出，代码 {code}")
                         InfoBar.error("启动失败", f"窗口「{name}」打开后马上退出了（代码 {code}），"
                                       f"原因见 logs/{instance_id}/ok-script.log",

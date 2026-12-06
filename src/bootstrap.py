@@ -25,6 +25,9 @@ from src.config import config
 
 logger = logging.getLogger("ok")
 
+# 单实例守卫弹框的看门狗秒数：非交互会话（计划任务/断开的 RDP）里 MessageBoxW 没人能点，
+# 进程会挂着不放——超时强制退出，把场景交还给「下次启动重试」
+STARTUP_MESSAGE_TIMEOUT = 180
 # 单实例守卫等上一进程退出的秒数：更新后的「重启生效」是先起新进程再退旧进程，
 # 新进程启动时旧的还在收尾，得给它放锁的时间
 INSTANCE_LOCK_WAIT = 30
@@ -153,11 +156,21 @@ def install_multi_window_devices():
 
 
 def _show_startup_message(title, text):
-    """启动早期还没有窗口可当父窗口：直接弹系统消息框（警告图标 + 置顶 + 抢前台）。"""
-    if sys.platform == 'win32':
-        ctypes.windll.user32.MessageBoxW(None, text, title, 0x30 | 0x1000 | 0x10000)
-    else:
+    """启动早期还没有窗口可当父窗口：直接弹系统消息框（警告图标 + 置顶 + 抢前台）。
+
+    非交互会话（计划任务/断开的 RDP）里没人能点掉弹框、进程会一直挂着——看门狗到点
+    强制退出，超时前正常关掉则照常返回。"""
+    import threading
+    if sys.platform != 'win32':
         print(text, file=sys.stderr)
+        return
+    watchdog = threading.Timer(STARTUP_MESSAGE_TIMEOUT, os._exit, [2])
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x30 | 0x1000 | 0x10000)
+    finally:
+        watchdog.cancel()
 
 
 def guard_single_instance():

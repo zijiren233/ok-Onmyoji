@@ -316,7 +316,7 @@ class AbyssShadowsTask(BaseBattleTask):
   《低血量延后》大于 0 时生效。默认《延后补打》：照常打到目标或时间到；《摸一下》：
   一出成绩就退、之后不再回打，用这只怪的档位换时间，适合输出低、时间不够的号。
 - **《同怪连打上限》**：同一只怪整个活动最多打几场，默认 0=不限。防止一只怪总打不死、
-  把时间全耗在它身上。
+  把时间全耗在它身上；帮打轮换同样受限（各成绩模式下都生效）。
 ## 档位与活动开启
 - **《精英目标档位》《副将目标档位》《首领目标档位》**：每种怪打到第几档就换下一只，
   选《不打》则整个活动不碰这类怪。默认精英 2 档、副将 3 档、首领 3 档：各拿 2 次随机
@@ -448,7 +448,7 @@ class AbyssShadowsTask(BaseBattleTask):
             ("回打达标后帮打", [("step", "先按「回打达标」补到达标"),
                                  ("step", "再按「帮打」轮流打到活动结束")]),
         ]),
-        ("step", "Back_Home"),
+        ("step", "回主页"),
         ("end", "结束"),
     ]
 
@@ -644,8 +644,9 @@ class AbyssShadowsTask(BaseBattleTask):
             "Open Enable": {"sub_configs": {True: ["Difficulty"]}},
             "Difficulty": {"type": "drop_down", "options": ["易", "普", "难", "极"]},
             # 成绩模式按所选值显隐参数行：奖励挡位→三档位+连打上限+档位表难度+低血量打法、
-            # 自定义成绩→三成绩+连打上限+低血量打法、打死为止→连打上限；限时打满无参数行
-            # （低血量打法只在「达标即退」的两种模式下有意义）。框架 sub_configs 原生机制
+            # 自定义成绩→三成绩+连打上限+低血量打法、打死为止→连打上限、限时打满→连打上限
+            # （帮打轮换也受它约束）；低血量打法只在「达标即退」的两种模式下有意义。
+            # 框架 sub_configs 原生机制
             "Score Mode": {
                 "type": "drop_down",
                 "options": ["奖励挡位", "自定义成绩", "限时打满", "打死为止"],
@@ -654,6 +655,7 @@ class AbyssShadowsTask(BaseBattleTask):
                                  "Tier Difficulty", "Low HP Tactic"],
                     "自定义成绩": ["Elite Score", "General Score", "Boss Score", "Refight Cap",
                                    "Low HP Tactic"],
+                    "限时打满": ["Refight Cap"],
                     "打死为止": ["Refight Cap"],
                 },
             },
@@ -695,7 +697,7 @@ class AbyssShadowsTask(BaseBattleTask):
             "General Score": "自定义成绩：每只副将的目标伤害（万）；0=不碰副将",
             "Boss Score": "自定义成绩：每只首领的目标伤害（万）；0=不碰首领",
             "Refight Cap": "同一只怪整个活动最多打几场，0=不限。防止一只怪总打不死、把时间全耗在它"
-                           "身上（连打与回打都受限）",
+                           "身上（连打、回打与帮打轮换都受限）",
             "Tier Difficulty": "开打前按哪个难度推算档位线（档位表是「难」口径：极=2 倍、普约 2/3、"
                                "易约 1/3）。活动由别人开启或代开难度不符时在这里改；开打后任务按实战"
                                "主怪血量自动校准",
@@ -937,7 +939,7 @@ class AbyssShadowsTask(BaseBattleTask):
         消失为止」走基类 dismiss_reward_scroll 单源，动作区用本场景的底部空白。单帧探测，
         返回弹窗是否在场。"""
         shown = self.dismiss_reward_scroll(tap_rect=self.GAIN_TAP_RECT, what="暗域获得奖励弹窗")
-        if shown is not None:
+        if shown:
             self.log_info("「获得奖励」弹窗（暗域奖励），点掉")
         return shown
 
@@ -1400,7 +1402,15 @@ class AbyssShadowsTask(BaseBattleTask):
                     self.log_warning("恢复场战斗收尾失败，交 Back_Home 兜底",
                                      screenshot=True, notify=True)
                     return False
-                start = self._current_region_name() or start
+                region = self._current_region_name()
+                if region:
+                    start = region
+                else:
+                    # 罕见：战斗前后两次都读不出场景标题。按回退区起环形推进不会漏打，
+                    # 但接管场所在区的卡会先记到错的区名下——「奖励剩余」校验会在开打时
+                    # 当场发现并按游戏侧余量重建（类型级名额自愈），这里告警+截图留证
+                    self.log_warning(f"接管场收尾后读不出所在区，按「{start}」起环形推进",
+                                     screenshot=True)
                 # 接管场收尾若落怪物页先关页（与 _fight_once 同口径），再在干净场景查横幅
                 self._close_monster_page()
                 self._check_finish()

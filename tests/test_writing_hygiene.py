@@ -46,7 +46,7 @@ def _iter_targets():
             for fn in files:
                 if fn.endswith('.py'):
                     yield os.path.relpath(os.path.join(root, fn), REPO_ROOT)
-    for fn in ('AGENTS.md', 'README.md'):
+    for fn in ('AGENTS.md', 'README.md', 'Introduction.md'):
         yield fn
 
 

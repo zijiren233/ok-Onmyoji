@@ -467,12 +467,13 @@ class PlanAndPickTest(unittest.TestCase):
 
     def test_config_sub_configs_declaration(self):
         """框架 sub_configs 契约：成绩模式按所选值显隐参数行（奖励挡位→三档位+连打上限+档位表
-        难度+低血量打法、自定义成绩→三成绩+连打上限+低血量打法、打死为止→连打上限、限时打满
-        无参数行）；难度随代开开关、队伍参数随预设开关显隐。被引用键必须已声明且有描述（防拼错键名静默失效）。"""
+        难度+低血量打法、自定义成绩→三成绩+连打上限+低血量打法、打死为止/限时打满→连打上限，
+        帮打轮换在各模式下都受限所以行要可见）；难度随代开开关、队伍参数随预设开关显隐。
+        被引用键必须已声明且有描述（防拼错键名静默失效）。"""
         stub = type('StubExecutor', (), {'scene': None})()
         task = AbyssShadowsTask(stub, None)
         rule = task.config_type["Score Mode"]["sub_configs"]
-        self.assertEqual(set(rule), {"奖励挡位", "自定义成绩", "打死为止"})
+        self.assertEqual(set(rule), {"奖励挡位", "自定义成绩", "限时打满", "打死为止"})
         self.assertEqual(set(rule["奖励挡位"]),
                          {"Elite Tier", "General Tier", "Boss Tier", "Refight Cap", "Tier Difficulty",
                           "Low HP Tactic"})
@@ -2044,7 +2045,7 @@ class RegionStateFrameTest(unittest.TestCase):
         stub.device_manager = type('StubDevice', (), {'supported_ratio': None})()
         task = AbyssShadowsTask(stub, None)
         task._coop_gate = lambda: None          # 弹窗门禁（多人协作弹窗检测）与模板匹配无关
-        for height, width in ((1080, 1920), (720, 1280)):
+        for height, width in ((1080, 1920), (1440, 2560), (720, 1280)):
             stub.method = type('StubMethod', (), {'width': width, 'height': height})()
             for num in ('284', '285', '287', '290', '291'):
                 img = _asset_frame(num)

@@ -61,7 +61,7 @@ class GateTask(BaseBattleTask):
                 ]),
             ]),
         ]),
-        ("step", "Back_Home"),
+        ("step", "回主页"),
         ("end", "结束"),
     ]
 

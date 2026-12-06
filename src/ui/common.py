@@ -54,8 +54,12 @@ class _NamePrompt(MessageBoxBase):
         self.viewLayout.addWidget(self.error_label)
 
     def validate(self):
-        """点「确定」时校验：不合法留在框里，把原因显示出来。"""
-        reason = self.validator(self.edit.text().strip()) if self.validator else None
+        """点「确定」时校验：不合法留在框里，把原因显示出来（validator 出异常按不合法处理，
+        原因显示出来——静默 accept 会把坏名字存下去）。"""
+        try:
+            reason = self.validator(self.edit.text().strip()) if self.validator else None
+        except Exception as e:
+            reason = f'校验出错（{e}），请换一个名字'
         self.error_label.setText(reason or "")
         self.error_label.setVisible(bool(reason))
         return not reason
