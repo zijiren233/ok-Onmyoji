@@ -226,22 +226,25 @@ _RETIRED_GLOBAL_CONFIGS = {
 
 
 def remove_retired_global_configs(configs_dir):
-    """删除已下线且从未改过的全局配置文件（configs 根与多开实例子目录都看）。
+    """删除已下线且从未改过的全局配置文件。
 
+    全局配置只会落在配置目录根（configs 与各实例 configs/instance_N 的根），不会进
+    task_profiles 等子目录——只直查这两层，绝不误伤更深处的使用者文件。
     幂等：文件不在或内容被改过都原样跳过；读不了的文件跳过并记日志，不阻断启动。
     返回删除的文件数。
     """
     removed = 0
     if not os.path.isdir(configs_dir):
         return 0
-    for folder, _dirs, files in os.walk(configs_dir):
-        for name in files:
-            if name not in _RETIRED_GLOBAL_CONFIGS:
-                continue
+    from src.instances import list_instances     # 延迟导入：实例目录名单（含 configs 根）
+    for folder in [i.path for i in list_instances(configs_dir)]:
+        for name, default in _RETIRED_GLOBAL_CONFIGS.items():
             path = os.path.join(folder, name)
+            if not os.path.isfile(path):
+                continue
             try:
                 with open(path, encoding="utf-8") as f:
-                    untouched = json.load(f) == _RETIRED_GLOBAL_CONFIGS[name]
+                    untouched = json.load(f) == default
                 # 文件关掉再删：Windows 不许删除被占用的文件
                 if untouched:
                     os.remove(path)

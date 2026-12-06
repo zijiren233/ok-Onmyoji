@@ -46,7 +46,8 @@ class Instance:
 
 
 def window_title(name):
-    """窗口标题（gui_title）：应用名 · 实例名。启动条按钮、通知、诊断包名都跟着它。"""
+    """窗口标题（gui_title）：应用名 · 实例名。窗口标题栏与标题栏文字显示它，启动条按钮
+    每秒重读；通知、关于页、诊断包名在启动时读一次，运行中改名后到下次启动才跟上。"""
     return f'{APP_NAME} · {name}'
 
 
@@ -295,6 +296,12 @@ def _entry_script():
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), _ENTRY_NAMES[0])
 
 
+def _entry_scripts():
+    """两个程序入口（正常启动 / 调试）在应用根下的绝对路径：认进程时的对照表。"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return {os.path.normcase(os.path.join(root, name)) for name in _ENTRY_NAMES}
+
+
 def launch_instance(instance_id):
     """以 --instance N 另起一个进程，返回 Popen；找不到程序入口抛 OSError。"""
     main_py = _entry_script()
@@ -307,27 +314,36 @@ def launch_instance(instance_id):
 
 
 def _instance_pids(instance_id):
-    """正在跑的该实例的进程号：命令行是「本目录的程序入口 --instance N」。
+    """正在跑的该实例的进程号：命令行是「本目录的程序入口 [--instance N]」。
 
     认进程而不认窗口标题——标题只差一个后缀的两个名字（「大号」与「大号 2」）按前缀
-    会认错窗口，标题的排版也随框架版本变。
-    """
+    会认错窗口，标题的排版也随框架版本变。--instance 可带可不带：桌面快捷方式与
+    「重启生效」的原样传参链路都不带，不带视为 1 号；带则必须等于要找的编号。
+    （用 OK_INSTANCE 环境变量启动的实例匹配不到，当前没有入口这么启动，切窗口
+    会对它退到「请从任务栏切换过去」的提示。）"""
     import psutil
-    entry = os.path.normcase(_entry_script())
+    entries = _entry_scripts()
     pids = set()
     for proc in psutil.process_iter(['pid', 'cmdline']):
         cmd = proc.info.get('cmdline')
-        if not isinstance(cmd, list) or len(cmd) < 4:
+        if not isinstance(cmd, list) or len(cmd) < 2:
             continue
-        if (os.path.basename(str(cmd[1])).lower() not in _ENTRY_NAMES
-                or cmd[2] != '--instance' or cmd[3] != str(instance_id)):
+        if os.path.basename(str(cmd[1])).lower() not in _ENTRY_NAMES:
             continue
         try:
             script = cmd[1] if os.path.isabs(cmd[1]) else os.path.join(proc.cwd(), cmd[1])
         except Exception:              # 进程已退出 / 无权读它的工作目录
             continue
-        if os.path.normcase(os.path.normpath(script)) == entry:
-            pids.add(proc.info['pid'])
+        if os.path.normcase(os.path.normpath(script)) not in entries:
+            continue
+        rest = cmd[2:]
+        if '--instance' in rest:
+            i = rest.index('--instance')
+            if i + 1 >= len(rest) or rest[i + 1] != str(instance_id):
+                continue
+        elif instance_id != 1:         # 不带参数的启动只可能是主窗口
+            continue
+        pids.add(proc.info['pid'])
     return pids
 
 

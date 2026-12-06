@@ -4,6 +4,8 @@
 （窗口标题「ok-Onmyoji · 名字」）。数据与运行锁在 src/instances.py，本页只管界面：
 运行状态每秒从命名互斥量读一次——进程退出即自动变回「未启动」，不需要谁通知谁。
 """
+import time
+
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
@@ -19,6 +21,8 @@ from src.config import config
 from src.ui.common import prompt_name
 
 REFRESH_MS = 1000
+# 启动后这么长时间内退出才报「启动失败」；之后的退出是正常关闭或运行中出了别的事
+LAUNCH_FAIL_WINDOW = 15
 
 # 各运行状态的行内文案：(状态标签, 按钮文字)；按钮隐藏的状态文字为空
 _STATE_TEXT = {
@@ -36,6 +40,7 @@ class MyTab(CustomTab):
         self.icon = FluentIcon.FLAG
         self.current_id = config.get('instance_id', 1)
         self._procs = {}       # 本窗口启动的子进程 {编号: Popen}：用来发现「一启动就退出」
+        self._proc_starts = {}  # 各自的启动时刻：区分启动失败与之后的正常关闭/异常退出
         self._rows = {}        # {编号: 行内动态控件}
         self._setup_ui()
         self._timer = QTimer(self)
@@ -131,17 +136,23 @@ class MyTab(CustomTab):
         改名（含别的窗口做的）就重建列表，否则只更新状态变了的行。"""
         try:
             for instance_id in list(self._procs):
-                code = self._procs[instance_id].poll()
+                proc = self._procs[instance_id]
+                code = proc.poll()
                 if code is None and not instances.is_instance_live(instance_id):
                     continue
                 del self._procs[instance_id]
+                started = self._proc_starts.pop(instance_id, None)
                 instances.end_starting(instance_id)
                 if code not in (None, 0):
                     name = instances.load_instance_name(instance_id)
-                    self.logger.error(f"实例 #{instance_id} 启动后即退出，代码 {code}")
-                    InfoBar.error("启动失败", f"窗口「{name}」打开后马上退出了（代码 {code}），"
-                                 f"原因见 logs/{instance_id}/ok-script.log",
-                                  position=InfoBarPosition.TOP, duration=8000, parent=self)
+                    if started is not None and time.monotonic() - started < LAUNCH_FAIL_WINDOW:
+                        self.logger.error(f"实例 #{instance_id} 启动后即退出，代码 {code}")
+                        InfoBar.error("启动失败", f"窗口「{name}」打开后马上退出了（代码 {code}），"
+                                      f"原因见 logs/{instance_id}/ok-script.log",
+                                      position=InfoBarPosition.TOP, duration=8000, parent=self)
+                    else:
+                        # 跑了一阵之后才退出（正常关闭代码是 0，走不到这里）：不是启动失败
+                        self.logger.info(f"实例 #{instance_id} 的窗口已退出（代码 {code}）")
             insts = instances.list_instances()
             states = self._states(insts)
             rows = self._rows
@@ -243,11 +254,13 @@ class MyTab(CustomTab):
                             position=InfoBarPosition.TOP, duration=3000, parent=self)
             return
         try:
-            self._procs[inst.id] = instances.launch_instance(inst.id)
+            proc = instances.launch_instance(inst.id)
         except OSError as e:
             instances.end_starting(inst.id)
             InfoBar.error("启动失败", str(e), position=InfoBarPosition.TOP, duration=5000, parent=self)
             return
+        self._procs[inst.id] = proc
+        self._proc_starts[inst.id] = time.monotonic()
         self.logger.info(f"启动实例 #{inst.id}：{inst.name}")
         # 先对账：一启动就退出的直接报失败，不再报「正在打开」
         self._refresh()
@@ -257,7 +270,8 @@ class MyTab(CustomTab):
 
     def _open(self, instance_id):
         row = self._rows[instance_id]
-        # 点下去那一刻再核一次：行上的状态最多是一秒前的，别拿旧状态去起第二个进程
+        # 点下去那一刻再核一次锁：行上的状态最多是一秒前的，别拿旧状态去起第二个进程；
+        # 未运行时的重复启动由启动位互斥量仲裁（_launch 里占不到会提示「正在启动」）
         if instances.is_instance_live(instance_id):
             if instances.activate_instance(instance_id):
                 self.logger.info(f"切到实例 #{instance_id} 的窗口")
@@ -265,7 +279,7 @@ class MyTab(CustomTab):
                 InfoBar.info("已在运行", f"窗口「{row['inst'].name}」已经在运行"
                                           "（可能还在启动），请从任务栏切换过去",
                              position=InfoBarPosition.TOP, duration=4000, parent=self)
-        elif row['state'] == 'stopped' and not instances.is_instance_running(instance_id):
+        elif row['state'] == 'stopped':
             self._launch(row['inst'])
 
     def _rename(self, instance_id):

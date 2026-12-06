@@ -327,11 +327,12 @@ class RetiredGlobalConfigTest(unittest.TestCase):
             self._write(os.path.join(d, 'instance_9', 'task_profiles', '角色信息.json'), '{"角色": ""}')
             self._write(os.path.join(d, 'instance_8', '角色信息.json'), '{"角色": "我的号"}')
             self._write(os.path.join(d, 'instance_7', '角色信息.json'), 'not json')
-            self.assertEqual(remove_retired_global_configs(d), 3)
+            self.assertEqual(remove_retired_global_configs(d), 2)          # 只清两层根上的
             left = sorted(os.path.relpath(os.path.join(r, f), d)
                           for r, _dirs, files in os.walk(d) for f in files)
             self.assertEqual(left, [os.path.join('instance_7', '角色信息.json'),
-                                    os.path.join('instance_8', '角色信息.json')])
+                                    os.path.join('instance_8', '角色信息.json'),
+                                    os.path.join('instance_9', 'task_profiles', '角色信息.json')])
             self.assertEqual(remove_retired_global_configs(d), 0)          # 幂等
             self.assertEqual(remove_retired_global_configs(os.path.join(d, 'nope')), 0)
 
@@ -443,9 +444,9 @@ class InstanceProcessTest(_LockCase):
         entry = instances._entry_script()
         py = sys.executable
 
-        def pids(procs, cwd=lambda: os.path.dirname(entry)):
+        def pids(procs, iid=2, cwd=lambda: os.path.dirname(entry)):
             with mock.patch.dict(sys.modules, {'psutil': _fake_psutil(procs, cwd)}):
-                return instances._instance_pids(2)
+                return instances._instance_pids(iid)
 
         self.assertEqual(pids([(1, [py, entry, '--instance', '2'])]), {1})
         self.assertEqual(pids([(1, [py, entry, '--instance', '22'])]), set())       # 编号只差一位：不是它
@@ -453,6 +454,14 @@ class InstanceProcessTest(_LockCase):
         self.assertEqual(pids([(1, ['pythonw.exe', r'C:\x\.pyappify-shortcut.py'])]), set())
         self.assertEqual(pids([(1, [py, entry, '--instance', '2']), (2, [py, 'main.py', '--instance', '2'])]),
                          {1, 2})                                    # 相对路径的入口按进程工作目录解析
+        # 不带 --instance 的启动（桌面快捷方式 / 「重启生效」原样传参）：只属于主窗口
+        self.assertEqual(pids([(1, [py, entry])], iid=1), {1})
+        self.assertEqual(pids([(1, [py, entry, '-t', '3', '-e'])], iid=1), {1})     # headless 计划执行也是 1 号
+        self.assertEqual(pids([(1, [py, entry])], iid=2), set())
+        self.assertEqual(pids([(1, [py, entry, '--instance', '2'])], iid=1), set())  # 显式编号不冒充主窗口
+        self.assertEqual(pids([(1, ['pythonw.exe', entry])], iid=1), {1})            # 快捷方式用 pythonw
+        self.assertEqual(pids([(1, [py, os.path.join(REPO_ROOT, 'main_debug.py')])], iid=1), {1})   # 调试入口也是主窗口
+        self.assertEqual(pids([(1, [py, os.path.join(REPO_ROOT, 'main_debug.py'), '--instance', '2'])]), {1})
 
         def denied():
             raise PermissionError('无权读取')
@@ -687,10 +696,23 @@ class MyTabTest(_LockCase):
         self.assertEqual(self._bar('success')[0], '正在打开')
         self.assertTrue(self.instances.is_instance_running(2))
         self._bars['error'].assert_not_called()
-        self.tab._refresh()                                             # 下一拍对账才发现
+        self.tab._proc_starts[2] -= 60    # 跑了一阵（字面 60 秒，不读常量）才退出：不是启动失败
+        with mock.patch.object(self.tab, 'logger') as log:
+            self.tab._refresh()                                         # 下一拍对账才发现
         self.assertEqual(self.tab._rows[2]['state'], 'stopped')
-        self.assertIn('（代码 7）', self._bar('error')[1])
+        self._bars['error'].assert_not_called()                          # 不再误报「打开后马上退出了」
+        self.assertIn('已退出（代码 7）', log.info.call_args.args[0])
         self.assertFalse(self.instances.is_instance_running(2))
+
+    def test_normal_close_is_silent(self):
+        with mock.patch.object(self.instances, 'launch_instance', return_value=_Proc(None, 0)):
+            self.tab._open(2)                                           # 起来了一小会儿被正常关闭（代码 0）
+        self.tab._proc_starts[2] -= 60    # 字面 60 秒：与窗口常量解耦，常量被改坏也咬得住
+        with mock.patch.object(self.tab, 'logger') as log:
+            self.tab._refresh()
+        self.assertEqual(self.tab._rows[2]['state'], 'stopped')
+        self._bars['error'].assert_not_called()
+        log.info.assert_not_called()                                     # 正常关闭不出声
 
     def test_periodic_refresh_only_reads_disk_while_the_page_is_shown(self):
         with mock.patch.object(self.instances, 'list_instances', side_effect=OSError('目录被占')) as listing:
