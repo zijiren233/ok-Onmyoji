@@ -135,6 +135,11 @@ class _TempConfigs(unittest.TestCase):
         self._mkdir('instance_2')
         instances.rename_instance(2, '大号')
         self._mkdir(os.path.join('instance_3', 'task_profiles'))
+        # 改名按锁拒会探真机互斥量：真机上同号实例可能正被用户跑着——测试声明
+        # 「本进程就是 1 号窗口」（生产语义：持自己锁的窗口改自己名不受限）
+        self._saved_own_lock = instances._own_lock_id
+        instances._own_lock_id = 1
+        self.addCleanup(setattr, instances, '_own_lock_id', self._saved_own_lock)
 
     def tearDown(self):
         self.instances.instances_root = self._real_root
@@ -803,6 +808,11 @@ class MyTabTest(_LockCase):
         from src.config import config
         import src.ui.MyTab as mytab
         self.instances, self.mytab, self.config = instances, mytab, config
+        # 本页就是 1 号窗口（current_id=1）：改名按锁拒探真机互斥量，真机上 1 号
+        # 可能正被用户跑着——声明持自己锁（生产语义：本窗口改自己名不受限）
+        self._saved_own_lock = instances._own_lock_id
+        instances._own_lock_id = 1
+        self.addCleanup(setattr, instances, '_own_lock_id', self._saved_own_lock)
         self._tmp = tempfile.TemporaryDirectory()
         self.root = self._tmp.name
         self._real_root = instances.instances_root

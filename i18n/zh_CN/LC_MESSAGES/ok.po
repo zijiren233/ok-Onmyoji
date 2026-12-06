@@ -249,6 +249,9 @@ msgstr "古迹演武队伍"
 msgid "Rest Window"
 msgstr "夜间休息窗"
 
+msgid "Ryou First"
+msgstr "寮突破优先"
+
 msgid "RyouToppa"
 msgstr "寮突破"
 
