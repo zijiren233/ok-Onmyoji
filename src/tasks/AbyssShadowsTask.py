@@ -952,7 +952,15 @@ class AbyssShadowsTask(BaseBattleTask):
         if not (data and isinstance(data.get('monsters'), dict)):
             self._ledger = AbyssLedger()
             return
-        data.setdefault('slots', {})
+        data['monsters'] = {
+            key: value for key, value in data['monsters'].items()
+            if isinstance(key, str) and isinstance(value, dict)
+        }
+        slots = data.get('slots')
+        data['slots'] = {
+            key: value for key, value in slots.items()
+            if isinstance(key, str) and isinstance(value, dict)
+        } if isinstance(slots, dict) else {}
         data.setdefault('p1_done', False)
         self._ledger = AbyssLedger(data)
         used = sum(self._ledger.used(t) for t in self.QUOTA)

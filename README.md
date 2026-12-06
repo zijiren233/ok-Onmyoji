@@ -26,6 +26,6 @@ Windows Graphics Capture 与 PostMessage 支持后台截图和点击。游戏窗
 
 使用多个账号时，从「多开助手」为每个账号新建独立窗口。窗口标题显示为「ok-Onmyoji · 窗口名」。
 
-[使用指南](docs/index.md) · [开发指南](docs/development.md) · [问题反馈](https://github.com/zijiren233/ok-Onmyoji/issues)
+[使用指南](docs/index.md) · [开发指南](docs/development.md) · [问题反馈](https://github.com/zijiren233/ok-Onmyoji/issues) · [界面素材库](https://github.com/zijiren233/ok-Onmyoji-assest)
 
 本项目免费提供，供个人学习和交流使用。使用风险由使用者自行承担。

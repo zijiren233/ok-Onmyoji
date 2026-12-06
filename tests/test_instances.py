@@ -1117,9 +1117,15 @@ class InstanceConfigWiringTest(unittest.TestCase):
         from src.config import config
         self.assertEqual([c.name for c in config['global_configs']], ['协作邀请'])
         src = os.path.join(REPO_ROOT, 'src')
-        hits = [os.path.relpath(os.path.join(r, f), REPO_ROOT)
-                for r, _dirs, files in os.walk(src) for f in files if f.endswith('.py')
-                if '角色信息' in open(os.path.join(r, f), encoding='utf-8').read()]
+        hits = []
+        for root, _dirs, files in os.walk(src):
+            for filename in files:
+                if not filename.endswith('.py'):
+                    continue
+                path = os.path.join(root, filename)
+                with open(path, encoding='utf-8') as source_file:
+                    if '角色信息' in source_file.read():
+                        hits.append(os.path.relpath(path, REPO_ROOT))
         self.assertEqual(hits, [os.path.join('src', 'globals.py')])      # 只剩「下线清理表」提到它
 
     def test_readme_describes_named_windows(self):

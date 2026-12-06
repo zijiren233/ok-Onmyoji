@@ -999,6 +999,14 @@ class LedgerTest(unittest.TestCase):
                 json.dump(stale, f, ensure_ascii=False)
             task._ledger_load()
             self.assertEqual(task._ledger.used('elite'), 0)    # 旧结构存档按无效处理
+            malformed = dict(again.data, slots=None, monsters={'坏记录': None})
+            task._ledger_save()
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(dict(malformed, day=today, version=AbyssLedger.VERSION), f,
+                          ensure_ascii=False)
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 0)    # 损坏字段按空结构恢复
+            self.assertEqual(task._ledger.monsters, {})
 
     def test_fresh_flag_starts_empty_even_with_valid_file(self):
         """本任务刚开启活动=新一场：盘上有当日的有效账本也不沿用，从空起步。"""
