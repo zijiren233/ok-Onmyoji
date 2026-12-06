@@ -5,7 +5,7 @@ from ok import TaskDisabledException
 
 from src.tasks import abyss_guide
 from src.tasks.abyss_ledger import AbyssLedger
-from src.tasks.abyss_vision import bar_max_hp, hp_base, hp_fill_ratio, region_label_selected, seal_binary
+from src.tasks.abyss_vision import bar_max_hp, hp_fill_ratio, region_label_selected, report_card_hp, seal_binary
 from src.tasks.BaseBattleTask import BaseBattleTask
 
 _TITLE_RE = re.compile('暗域')
@@ -31,42 +31,31 @@ _HP_PCT_RE = re.compile(r'(\d{1,3}\.\d{1,2})\s*%')
 _REGION_DONE_ZH = {'egg': '红蛋，奖励未领', 'sealed': '已封印，奖励已领'}
 
 
-def _scaled_tier_bounds(bounds, multiplier):
+def _tier_estimates(bounds, multiplier):
     return [1, *(max(1, round(value * multiplier)) for value in bounds[1:])]
 
 
-def _tier_lines(bounds, mul=1):
-    return '、'.join(f'{i} 档 {value}' for i, value in enumerate(_scaled_tier_bounds(bounds, mul), 1))
+def _tier_lines(bounds):
+    return '、'.join(f'{i} 档 {value}' for i, value in enumerate(bounds, 1))
 
 
 def _tier_tables(damage, rewards, type_zh, extreme, defaults):
-    def span(bounds, index):
-        lower = bounds[index]
-        if index + 1 == len(bounds):
-            return f'{lower} 以上'
-        return f'{lower}–{bounds[index + 1]}'
-
     rows = []
     for key, zh in type_zh.items():
-        hard_bounds = damage[key]
-        extreme_bounds = _scaled_tier_bounds(hard_bounds, extreme)
+        reference = damage[key]
+        extreme_targets = _tier_estimates(reference, extreme)
         rows.append([zh])
         for i, (gold, soul, draws) in enumerate(rewards[key]):
-            rows.append([f'{i + 1}档', span(hard_bounds, i), span(extreme_bounds, i),
+            rows.append([f'{i + 1}档', str(reference[i]), str(extreme_targets[i]),
                          str(gold), str(soul), str(draws)])
-    tiers = {key: int(defaults[key][:-1]) for key in type_zh}
-    target = '、'.join(f"{zh} {tiers[key]} 档" for key, zh in type_zh.items())
-    counts = {key: rewards[key][tiers[key] - 1][2] for key in type_zh}
-    how = (f'各拿 {next(iter(counts.values()))} 次随机奖励' if len(set(counts.values())) == 1 else
-           '随机奖励 ' + '、'.join(f"{zh} {counts[key]} 次" for key, zh in type_zh.items()))
+    target = '、'.join(f"{zh} {defaults[key][:-1]} 档" for key, zh in type_zh.items())
     return [{
-        'title': '单只怪物的奖励档位',
-        'columns': ['档位', '伤害·难（万）', '伤害·极（按难×2 换算）', '金币', '御魂', '奖励随机次数'],
+        'title': '单只怪物的成绩目标与参考奖励',
+        'columns': ['档位', '难·成绩（万）', '极·估算目标（万）', '金币', '御魂', '随机奖励次数'],
         'rows': rows,
-        'note': '「难」列来自玩家攻略（非官方数据）。「极」列按「难」的 2 倍换算，表中按血量倍率 1 计。'
-                '「普」「易」分别按「难」的约 2/3 和 1/3 估算。除 1 档下限外，伤害线按难度和血量倍率调整。'
-                '任务优先采用实战血量换算。达到下一档下限即进入下一档，奖励以游戏内「奖励」页为准。'
-                f'默认目标为{target}，{how}。',
+        'note': '「难」列采用玩家提供的难模式奖励表。「普」「易」按「难」的 66%、33% 估算。'
+                '「极」列按双倍血量场次估算；其中精英 874 万、副将 1682 万可拿两次随机奖励。各难度的首档目标均为 1 万。'
+                f'默认选择{target}。本寮血量升高后，可按实得奖励调整自定义成绩。',
     }]
 
 
@@ -139,8 +128,6 @@ class AbyssShadowsTask(BaseBattleTask):
     SCORE_BOX = (0.04, 0.155, 0.30, 0.225)         # 成绩数字 @(0.162,0.186)
     # 框比场景标题宽，避免把血量斜杠裁读成数字。
     BOSS_HP_BOX = (0.25, 0.0, 0.75, 0.10)
-    HP_VOTES = 3
-    HP_POLLS = 4
     SETTLE_BOX = (0.25, 0.50, 0.55, 0.62)          # 结算「本次伤害」@(0.361,0.557)
     DAMAGE_BOX = (0.35, 0.60, 0.70, 0.72)          # 伤害数字 64363257 @(0.508,0.657)
     # 狭间胜利横幅为异版式（Battle_Success 模板实测 MISS 0.343），结算识别走上面 OCR 锚
@@ -154,39 +141,42 @@ class AbyssShadowsTask(BaseBattleTask):
 
     # 个人奖励配额（官方口径：按「只」计；怪物页「奖励剩余 6/6、4/4、2/2」实测印证）
     QUOTA = {'elite': 6, 'general': 4, 'boss': 2}
-    # 攻略数据采用「难」难度。实战确认「极」的基础伤害线是两倍。
-    TIER_DAMAGE = {          # 各档伤害下界（升序）；1 档下界 1 万=有伤害即算
+    # 玩家提供的难模式奖励表。任务按万读取成绩，首档目标取 1 万。
+    TIER_DAMAGE = {
         'elite': (1, 437, 1748, 3058, 6116),
         'general': (1, 169, 841, 3361, 5880, 10921),
         'boss': (1, 290, 1461, 4381, 7301, 17521),
     }
-    TIER_REWARDS = {         # 各档奖励：(金币, 御魂, 奖励随机次数)；随机次数列是合并格，按格线量测定准
+    TIER_REWARDS = {         # 金币、御魂、随机奖励次数
         'elite': ((2000, 2, 1), (4000, 4, 2), (6000, 6, 2), (8000, 8, 2), (10000, 10, 3)),
         'general': ((2000, 2, 1), (3000, 2, 1), (6000, 4, 2), (9000, 6, 2), (12000, 8, 3),
                     (15000, 10, 3)),
         'boss': ((2000, 2, 2), (5000, 2, 2), (10000, 4, 2), (15000, 6, 3), (20000, 8, 3),
                  (25000, 10, 3)),
     }
-    # 各难度档位线相对上表（=难）的倍率：极=2×血量倍率（这里按倍率 1）、普/易按血量比推算
-    TIER_SCALE = {'极': 2.0, '难': 1.0, '普': 0.66, '易': 0.33}
+    # 固定的成绩目标估值。「极」参考双倍血量场次的玩家攻略。
+    TIER_ESTIMATE_SCALE = {'极': 2.0, '难': 1.0, '普': 0.66, '易': 0.33}
     TYPE_ZH = {'elite': '精英', 'general': '副将', 'boss': '首领'}
     TIER_KEYS = {'elite': 'Elite Tier', 'general': 'General Tier', 'boss': 'Boss Tier'}
     SCORE_KEYS = {'elite': 'Elite Score', 'general': 'General Score', 'boss': 'Boss Score'}
-    # 默认档位均有 2 次随机奖励，伤害线约为主怪血量的一成。
+    # 三个默认档位在原表中均有两次随机奖励。
     DEFAULT_TIERS = {'elite': '2档', 'general': '3档', 'boss': '3档'}
     # 「流程」页签的奖励档位表（与上面的档位数据、默认档位同源，见 _tier_tables）
-    FLOW_TABLES = _tier_tables(TIER_DAMAGE, TIER_REWARDS, TYPE_ZH, TIER_SCALE['极'], DEFAULT_TIERS)
+    FLOW_TABLES = _tier_tables(TIER_DAMAGE, TIER_REWARDS, TYPE_ZH, TIER_ESTIMATE_SCALE['极'], DEFAULT_TIERS)
     TYPE_ORDERS = ['首领→副将→精英', '首领→精英→副将', '副将→首领→精英',
                    '副将→精英→首领', '精英→副将→首领', '精英→首领→副将']
     COOP_ORDER = ('elite', 'general', 'boss')         # 帮打固定连协顺序（先低级后高级）
     AFTER_ROUND_OPTIONS = ['退出', '回打达标', '帮打', '回打达标后帮打']
     LOW_HP_TACTICS = ['延后补打', '摸一下']            # 低血量怪最终怎么打（摸一下=出成绩即退）
-    CONFIG_ORDER = ("Open Enable", "Score Mode", "Low HP Skip", "Challenge Order", "After Round",
-                    "Preset Enable")
+    TARGET_OPTIONS = ('按卡位', '区内优先高血量', '跨区优先高血量')
+    DEFAULT_CROSS_REGION_HP = 80
+    CONFIG_ORDER = ("Open Enable", "Score Mode", "Low HP Skip", "Challenge Order", "Region Order",
+                    "Target Selection", "After Round", "Preset Enable")
     ASSEMBLY_WAIT = 240                             # 集结期兜底上限（官方 3 分钟 + 余量）
     STALL_GIVEUP = 3                                # 回打连续 N 场无有效伤害即放弃该怪
     # 活动结束时正在进行的挑战也会结算，只需预留进场和首轮出手时间。
     CHALLENGE_SECS = 30 * 60
+    WALK_TIMEOUT = 8
     FIGHT_RESERVE = 45                              # 开新场所需剩余秒数（进场导航 10-30s + 首轮出手）
     ENDING_SLACK = 60                               # 收尾窗口=截止前 FIGHT_RESERVE+本值，其内进场失败按收工
 
@@ -201,7 +191,6 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False           # 名额被按游戏侧重建：回头补一轮
         self._finish = False           # 顶栏「挑战结束」
         self._deadline = None
-        self._tier_scale_live = None     # 战斗内按主怪血量校准出的档位线倍率（None=未校准）
         self._regions = list(self.BOOK_POINTS)
         self._fought_run = set()       # 本次运行已打过的怪（账本身份作废时仍可防止同一只重复占名额）
         self._skip_keys = set()        # 两连判死拉黑的卡
@@ -224,7 +213,11 @@ class AbyssShadowsTask(BaseBattleTask):
             "Low HP Tactic": "延后补打",
             "Low HP Skip": 30,
             "Challenge Order": self.TYPE_ORDERS[0],
+            "Region Order": "",
+            "Target Selection": self.TARGET_OPTIONS[0],
+            "Cross Region HP": self.DEFAULT_CROSS_REGION_HP,
             "After Round": "回打达标后帮打",
+            "Help Low HP First": False,
             "Preset Enable": False,
             "Team Name": "",
             "Group Name": "",
@@ -248,8 +241,13 @@ class AbyssShadowsTask(BaseBattleTask):
             "Refight Cap": {"min": 0, "max": 99},
             "Tier Difficulty": {"type": "drop_down",
                                 "options": ["跟随挑战难度", "极", "难", "普", "易"]},
-            "After Round": {"type": "drop_down", "options": list(self.AFTER_ROUND_OPTIONS)},
+            "After Round": {"type": "drop_down", "options": list(self.AFTER_ROUND_OPTIONS),
+                            "sub_configs": {stage: ["Help Low HP First"]
+                                            for stage in ("帮打", "回打达标后帮打", "回打达标")}},
             "Challenge Order": {"type": "drop_down", "options": list(self.TYPE_ORDERS)},
+            "Target Selection": {"type": "drop_down", "options": list(self.TARGET_OPTIONS),
+                                 "sub_configs": {"跨区优先高血量": ["Cross Region HP"]}},
+            "Cross Region HP": {"min": 0, "max": 100},
             "Low HP Skip": {"min": 0, "max": 100},
             "Low HP Tactic": {"type": "drop_down", "options": list(self.LOW_HP_TACTICS)},
             # 档位下拉的档数跟随档位表数据（精英 5 档、副将/首领 6 档），不另抄一份
@@ -258,14 +256,14 @@ class AbyssShadowsTask(BaseBattleTask):
             # 队伍参数只随预设换队开关显示（空名=不换队的口径不变）
             "Preset Enable": {"sub_configs": {True: ["Team Name", "Group Name"]}},
         })
-        extreme = self.TIER_SCALE['极']
         self.config_description.update({
             "Open Enable": "会长或副会长可代开活动。开启会消耗寮勋章，当天无法再打道馆。",
             "Difficulty": "代开时使用。易、普、难、极分别消耗 300、600、900、900 寮勋章。",
             "Score Mode": "选择达标结算、打满单场时间或连打至击败。各模式适用场景见「流程」。",
             **{
-                key: f"单只{self.TYPE_ZH[card_type]}的目标档位。极难度参考伤害（万，倍率 1）"
-                     f"为{_tier_lines(self.TIER_DAMAGE[card_type], extreme)}。选「不打」可跳过该类型。"
+                key: f"极难度双倍血量时，单只{self.TYPE_ZH[card_type]}的估算目标（万）为"
+                     f"{_tier_lines(_tier_estimates(self.TIER_DAMAGE[card_type], self.TIER_ESTIMATE_SCALE['极']))}。"
+                     "选「不打」可跳过该类型。"
                 for card_type, key in self.TIER_KEYS.items()
             },
             **{
@@ -273,11 +271,15 @@ class AbyssShadowsTask(BaseBattleTask):
                 for card_type, key in self.SCORE_KEYS.items()
             },
             "Refight Cap": "活动中同一只怪最多挑战几场。回打和帮打共用该上限，0 表示不限。",
-            "Tier Difficulty": "用于估算档位线。活动由他人开启时可按实际难度设置，实战优先采用血量换算。",
+            "Tier Difficulty": "难模式使用奖励表原值。极模式参考双倍血量场次，本寮血量升高后可使用自定义成绩。",
             "Low HP Tactic": "「延后补打」使用原目标。「摸一下」达到 1 万即结算，之后跳过该怪的回打。",
             "Low HP Skip": "低于此血量百分比的怪留到各区首轮扫完后再打。填 0 关闭。",
-            "Challenge Order": "每个暗域内奖励怪的挑战顺序。「打死为止」和帮打按精英、副将、首领排序。",
+            "Challenge Order": "首轮奖励怪的类型顺序。「打死为止」和帮打按精英、副将、首领排序。",
+            "Region Order": "按优先顺序填写暗域名称，例如孔雀→神龙→白藏主→黑豹。未填写的暗域按书册顺序补在末尾，留空时从当前暗域开始。",
+            "Target Selection": "同一类型中，按卡位或按战报血量选怪。跨区时按区域顺序查找，均未达到开打血量时选血量最高的怪。",
+            "Cross Region HP": "血量达到此百分比就开打。填 100 总是选同类中血量最高的怪，填 0 选首个能读到血量的暗域。",
             "After Round": "首轮打完后可退出、补成绩或帮打。限时和打死模式中的回打按帮打执行。",
+            "Help Low HP First": "帮打仍按精英、副将、首领的顺序。在当前暗域内先打同类中血量最低的怪，血量未知时排在同类末尾。",
             "Preset Enable": "开打前应用队伍预设并锁定阵容。换队失败会结束任务。",
             "Team Name": "填写游戏中的队伍预设名称。留空时沿用当前阵容。",
             "Group Name": "填写队伍预设所在的分组。留空时在当前分组内查找。",
@@ -299,59 +301,13 @@ class AbyssShadowsTask(BaseBattleTask):
         """档位下拉选项：不打 + 各档（档数跟随档位表数据，不另抄一份）。"""
         return ['不打'] + [f'{i}档' for i in range(1, len(cls.TIER_DAMAGE[card_type]) + 1)]
 
-    def _tier_scale(self):
-        """实战校准优先，校准前按配置难度推算。"""
-        if self._tier_scale_live is not None:
-            return self._tier_scale_live
+    def _tier_bounds(self, card_type):
+        """所选难度下各档使用的成绩目标（万）。"""
         diff = str(self.config.get("Tier Difficulty") or "跟随挑战难度")
         if diff == "跟随挑战难度":
             diff = str(self.config.get("Difficulty") or "极")
-        return self.TIER_SCALE.get(diff, self.TIER_SCALE['极'])
-
-    def _scale_label(self, scale):
-        """档位线倍率 → 口径名：易/普/难，或「极·血量倍率 A」。"""
-        for name in ('易', '普', '难'):
-            if abs(scale - self.TIER_SCALE[name]) < 0.01:
-                return name
-        return f'极·血量倍率 {scale / 2:g}'
-
-    def _note_tier_scale(self, scale, why):
-        """记下实测档位线倍率（本次运行沿用）并留日志；与配置推算不一致时点明改按实测。"""
-        guess = self._tier_scale()
-        self._tier_scale_live = scale
-        label = self._scale_label(scale)
-        if abs(scale - guess) > 0.01:
-            self.log_info(f"{why}：档位线按「{label}」换算（倍率 {scale:g}；配置推算为 "
-                          f"{guess:g}，改按实测）")
-        else:
-            self.log_info(f"{why}：档位线倍率 {scale:g}（{label}），与配置推算一致")
-
-    def _hp_scale_watcher(self, card_type, tier):
-        """四次血条读数中有三次相同才校准。得出结论前不按成绩退出。"""
-        if not tier or self._tier_scale_live is not None:
-            return None
-        votes = {}
-        polls = 0
-
-        def watch(target):
-            nonlocal polls
-            if self._tier_scale_live is not None or polls >= self.HP_POLLS:
-                return target, True
-            polls += 1
-            hp = bar_max_hp([b.name for b in (
-                self.ocr(box=self.box_of_screen(*self.BOSS_HP_BOX)) or [])], card_type)
-            if hp is None:
-                return target, polls >= self.HP_POLLS
-            votes[hp] = votes.get(hp, 0) + 1
-            if votes[hp] < self.HP_VOTES:
-                return target, polls >= self.HP_POLLS
-            self._note_tier_scale(hp / hp_base(card_type), f"主怪血量 {hp / 10000:g} 万")
-            return self._tier_bounds(card_type)[tier - 1], True
-        return watch
-
-    def _tier_bounds(self, card_type):
-        """各档的最低伤害（万）。第一档固定为 1 万。"""
-        return _scaled_tier_bounds(self.TIER_DAMAGE[card_type], self._tier_scale())
+        multiplier = self.TIER_ESTIMATE_SCALE.get(diff, self.TIER_ESTIMATE_SCALE['极'])
+        return _tier_estimates(self.TIER_DAMAGE[card_type], multiplier)
 
     def _tier_target(self, card_type):
         """单怪成绩目标（万）。0 跳过该类型，None 表示打满。"""
@@ -378,14 +334,12 @@ class AbyssShadowsTask(BaseBattleTask):
         return n if 0 < n <= len(self.TIER_DAMAGE[card_type]) else 0
 
     def _fight_target(self, card_type, early_exit=True, tap=False):
-        """返回本场的成绩目标和用于血量校准的档位。"""
+        """帮打等自然结算，摸一下打到 1 万，其他场次按该类型的成绩目标结算。"""
         if not early_exit:
-            return None, None
+            return None
         if tap:
-            return 1, None
-        n = self._tier_index(card_type) if self.config.get("Score Mode") == "奖励挡位" else 0
-        target = self._tier_bounds(card_type)[n - 1] if n else self._tier_target(card_type)
-        return target, (n or None)
+            return 1
+        return self._tier_target(card_type)
 
     # ---- 入口导航 ----
     def abyss_select_page(self):
@@ -563,6 +517,9 @@ class AbyssShadowsTask(BaseBattleTask):
                 alive.append(card)
         return alive, len(alive) == 0
 
+    def _report_card_hp(self, card):
+        return report_card_hp(self.frame, card)
+
     # ---- 怪物页与战斗 ----
     def _monster_page_open(self):
         return bool(self.ocr(match=_TYPE_TAG_RE, box=self.box_of_screen(*self.TYPE_TAG_BOX)))
@@ -723,7 +680,7 @@ class AbyssShadowsTask(BaseBattleTask):
             self._close_monster_page()
             return 'dead', None
         if go[0].name == '前往':
-            self.click_box(go[0], after_sleep=1)
+            self.click_box(go[0], after_sleep=0)
             button = self._await_challenge(card, region_key)
             if not button:
                 self._close_monster_page()
@@ -743,9 +700,8 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("准备页点准备未进战斗", screenshot=True)
                 return 'failed', None
         self.change_auto()
-        # 这一场的成绩目标与档序（见 _fight_target）：战斗内按主怪血量校准档位线时按档序重算
-        target, tier = self._fight_target(card['type'], early_exit=early_exit, tap=tap)
-        settled, damage = self._battle_watch(card, region_key, target=target, tier=tier)
+        target = self._fight_target(card['type'], early_exit=early_exit, tap=tap)
+        settled, damage = self._battle_watch(card, region_key, target=target)
         return ('ok', damage) if settled else ('failed', None)
 
     def _challenge_notice(self):
@@ -818,60 +774,65 @@ class AbyssShadowsTask(BaseBattleTask):
         self.log_warning("挑战仍受限频，结束本次任务")
         return 'failed'
 
-    def _confirm_no_reward(self, card_type, time_out):
-        """没有零奖励提示时返回 None。出现提示时返回是否点中确定。"""
-        if not self.wait_ocr(match=_NO_REWARD_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
-                             raise_if_not_found=False, time_out=time_out):
-            return None
-        return self._accept_no_reward(card_type)
-
     def _accept_no_reward(self, card_type):
         self.log_info("奖励次数已用尽的确认弹窗：勾选不再提醒后确定")
         self._close_type(card_type, "零奖励确认弹窗")
         self.click_relative(*self.NO_REMEMBER_POINT, after_sleep=0.6)
         return bool(self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                        raise_if_not_found=False, time_out=4, after_sleep=0.2))
+                                        raise_if_not_found=False, time_out=4, settle_time=0, after_sleep=0))
 
     def _await_challenge(self, card, region_key):
-        """处理沿途弹窗，返回到达后出现的「挑战」按钮。"""
-        deadline = time.time() + 25
-        while time.time() < deadline and self.enabled:
-            confirmed = self._confirm_no_reward(card['type'], 1)
-            if confirmed is False:
-                return False
-            if confirmed:
-                continue
-            if self.wait_ocr(match=_GOTO_RE, box=self.box_of_screen(*self.POPUP_TEXT_BOX),
-                             raise_if_not_found=False, time_out=1):
+        """从前往或弹窗确认开始等走图，挑战按钮出现即返回。"""
+        confirmed = set()
+        prompt_box = self.box_of_screen(*self.POPUP_TEXT_BOX)
+        button_box = self.box_of_screen(*self.GO_BOX)
+        ok_box = self.box_of_screen(*self.POPUP_OK_BOX)
+
+        def next_action():
+            # 弹窗后仍可看见底层按钮。弹窗消失之前只处理弹窗，每种只确认一次。
+            for line in self.ocr(box=prompt_box):
+                for prompt in (_GOTO_RE, _NO_REWARD_RE):
+                    if prompt.search(line.name):
+                        return None if prompt in confirmed else (prompt, None)
+            hits = self.ocr(match=_CHALLENGE_BTN_RE, box=button_box)
+            if hits and not self.ocr(match=_OK_RE, box=ok_box):
+                return None, hits[0]
+            return None
+
+        while self.enabled:
+            action = self.wait_until(next_action, time_out=self.WALK_TIMEOUT, settle_time=0)
+            if not action:
+                break
+            prompt, button = action
+            if button is not None:
+                return button
+            if prompt is _GOTO_RE:
                 self.log_info("确认跨区前往目标怪物")
-                self.wait_click_ocr(match=_OK_RE, box=self.box_of_screen(*self.POPUP_OK_BOX),
-                                    raise_if_not_found=False, time_out=4, after_sleep=1)
-                continue
-            challenge = self.ocr(match=_CHALLENGE_BTN_RE, box=self.box_of_screen(*self.GO_BOX))
-            if challenge:
-                return challenge[0]
-            self.sleep(1)
+                accepted = self.wait_click_ocr(match=_OK_RE, box=ok_box,
+                                               time_out=4, settle_time=0, after_sleep=0)
+            else:
+                accepted = self._accept_no_reward(card['type'])
+            if not accepted:
+                self.log_warning("前往途中的确认弹窗未能关闭", screenshot=True)
+                return False
+            confirmed.add(prompt)
         self.log_warning("前往后没等到「挑战」按钮", screenshot=True)
         self.snapshot(f"等挑战超时-{region_key}")
         return False
 
     _TARGET_UNSET = object()
 
-    def _battle_watch(self, card, region_key, target=_TARGET_UNSET, tier=None):
+    def _battle_watch(self, card, region_key, target=_TARGET_UNSET):
         """等待结算或达到累计成绩时提前退出。伤害读不到时仍返回结算成功。"""
         if target is self._TARGET_UNSET:
-            target, tier = self._fight_target(card['type'])
+            target = self._fight_target(card['type'])
         deadline = time.time() + max(60, self.BattleTime) + 30
-        watch = self._hp_scale_watcher(card['type'], tier)
         exited = False
         while time.time() < deadline and self.enabled:
             if self.wait_ocr(match=_SETTLE_RE, box=self.box_of_screen(*self.SETTLE_BOX),
                              raise_if_not_found=False, time_out=0.5):
                 break
-            ready = True
-            if watch:
-                target, ready = watch(target)
-            if ready and target is not None and not exited:
+            if target is not None and not exited:
                 score = self._read_score()
                 if score >= target:
                     self.log_info(f"{region_key} 当前成绩 {score} 万 ≥ 目标 {target} 万，"
@@ -983,6 +944,17 @@ class AbyssShadowsTask(BaseBattleTask):
                     return name
         return None
 
+    def _region_order(self, start=None):
+        regions = list(self.BOOK_POINTS)
+        names = str(self.config.get("Region Order") or "")
+        aliases = {region.removesuffix("暗域"): region for region in regions}
+        chosen = [aliases[name] for word in re.split(r'[\s,，、;；→>\-/|]+', names)
+                  if (name := word.removesuffix("暗域")) in aliases]
+        if chosen:
+            return list(dict.fromkeys(chosen + regions))
+        index = regions.index(start) if start in regions else 0
+        return regions[index:] + regions[:index]
+
     def _hunt_loop(self, resume=None):
         """从当前暗域开始，先打各只奖励怪，再按配置回打或帮打。"""
         self._ledger_load()
@@ -994,8 +966,7 @@ class AbyssShadowsTask(BaseBattleTask):
         self._reopen = False
         self._finish = False
         self._deadline = None
-        self._tier_scale_live = None  # 每次运行重新按实战主怪血量校准（倍率逐场活动会变）
-        start = resume[1] if resume and resume[1] else next(iter(self.BOOK_POINTS))
+        start = resume[1] if resume and resume[1] else self._region_order()[0]
         try:
             if resume and resume[0] in ('battle', 'settlement'):
                 if resume[0] == 'settlement':
@@ -1036,9 +1007,7 @@ class AbyssShadowsTask(BaseBattleTask):
                 elif resume is None and self._deadline is None:
                     # 倒计时被遮住时，进场后的活动时长给出截止上界。
                     self._deadline = time.time() + self.CHALLENGE_SECS
-            regions = list(self.BOOK_POINTS)
-            i = regions.index(start) if start in regions else 0
-            self._regions = regions[i:] + regions[:i]
+            self._regions = self._region_order(start)
             for _ in range(3):
                 if not self.enabled:
                     raise TaskDisabledException()
@@ -1095,12 +1064,12 @@ class AbyssShadowsTask(BaseBattleTask):
         """先打血量充足的奖励怪，再补因低血量跳过的怪。"""
         for _ in range(3):
             self._reopen = False
-            state = {'deferred': 0}
-            if not self._pass_regions(lambda region: self._round_visit(region, True, state)):
+            deferred = set()
+            if not self._round_pass(True, deferred):
                 return False
-            if state['deferred'] and not self._finish:
+            if deferred and not self._finish:
                 self.log_info("回头补打此前因低血量延后的奖励怪")
-                if not self._pass_regions(lambda region: self._round_visit(region, False, state)):
+                if not self._round_pass(False, deferred):
                     return False
             if self._finish or not self._reopen:
                 break
@@ -1111,23 +1080,62 @@ class AbyssShadowsTask(BaseBattleTask):
         self._ledger_save()
         return True
 
-    def _round_visit(self, region, defer_hp, state):
-        """阶段一单区处理：按调度挑奖励怪逐只打，打到本区没有候选为止。"""
-        while self.enabled and not self._finish:
-            alive = self._alive_cards(region)
-            if alive is None:
+    def _round_pass(self, defer_hp, deferred):
+        if self.config.get("Target Selection") != "跨区优先高血量":
+            return self._pass_regions(lambda region: self._round_visit((region,), defer_hp, deferred))
+        for card_type in self._type_order(coop=self._kill_mode()):
+            if self._round_visit(self._regions, defer_hp, deferred, card_type) is False:
                 return False
-            cands = self._pick_first_round(alive, region, defer_hp)
-            if not cands:
+        return True
+
+    def _round_visit(self, regions, defer_hp, deferred, card_type=None):
+        """逐场重看战报。跨区模式先打完当前类型，再查找下一类。"""
+        threshold = self._cross_region_hp() if card_type else None
+        while self.enabled and not self._finish:
+            if card_type and not self._type_open(card_type):
                 return
-            card = cands[0]
+            best = None
+            for region in self._active_regions(regions) if card_type else regions:
+                alive = self._alive_cards(region)
+                if alive is None:
+                    return False
+                if card_type:
+                    alive = [card for card in alive if card['type'] == card_type]
+                candidates = self._pick_first_round(alive, region, defer_hp, deferred)
+                if not candidates:
+                    continue
+                hp, card = self._preferred_card(candidates)
+                if best is None or hp > best[0]:
+                    best = (hp, region, card)
+                if threshold is not None and hp >= threshold:
+                    break
+            if best is None:
+                return
+            if card_type:
+                self._check_finish()
+            if self._finish or not self.enabled:
+                return
+            _, region, card = best
             res = self._fight_once(region, card, defer_hp=defer_hp, require_reward=True)
             if res is False:
                 return False
             if res == 'deferred':
-                state['deferred'] += 1
+                deferred.add(self._key(region, card))
             elif res is None and self._kill_mode() and self._focus(region, card) is False:
                 return False
+
+    def _preferred_card(self, candidates):
+        best_hp, best_card = -1, candidates[0]
+        if self.config.get("Target Selection") not in self.TARGET_OPTIONS[1:]:
+            return best_hp, best_card
+        # 未识别血量排在已知血量之后。相同血量保留卡位顺序。
+        for card in candidates:
+            if card['type'] != best_card['type']:
+                break
+            hp = self._report_card_hp(card)
+            if hp is not None and hp > best_hp:
+                best_hp, best_card = hp, card
+        return best_hp, best_card
 
     def _after_round(self):
         """阶段二：「打满一轮后」配置——退出/回打达标/帮打/回打达标后帮打。"""
@@ -1192,9 +1200,11 @@ class AbyssShadowsTask(BaseBattleTask):
                 alive = self._alive_cards(region)
                 if alive is None:
                     return False
-                for card in self._pick_help(alive, region):
-                    if self._finish or not self.enabled:
-                        return
+                attempted = set()
+                candidates = self._pick_help(alive, region)
+                while candidates and self.enabled and not self._finish:
+                    card = candidates.pop(0)
+                    attempted.add(card['idx'])
                     res = self._fight_once(region, card, early_exit=False)
                     if res is False:
                         return False
@@ -1202,6 +1212,12 @@ class AbyssShadowsTask(BaseBattleTask):
                         state['fought'] += 1
                         if self._kill_mode() and self._focus(region, card) is False:
                             return False
+                    if (candidates and self.config.get("Help Low HP First")
+                            and self.enabled and not self._finish):
+                        alive = self._alive_cards(region)
+                        if alive is None:
+                            return False
+                        candidates = self._pick_help([c for c in alive if c['idx'] not in attempted], region)
 
             if not self._pass_regions(visit):
                 return False
@@ -1229,16 +1245,17 @@ class AbyssShadowsTask(BaseBattleTask):
             if res == 'dead':
                 return
 
-    def _pass_regions(self, visit):
-        """逐区排卡，每次读取怪物前由 _alive_cards 确认分区。"""
-        for i, region in enumerate(self._regions):
+    def _active_regions(self, regions):
+        for i, region in enumerate(regions):
             self._check_finish()
             if self._finish or not self.enabled:
-                return True
-            self.info_set("步骤", f"{region}（区 {i + 1}/{len(self._regions)}）")
-            if visit(region) is False:
-                return False
-        return True
+                return
+            self.info_set("步骤", f"{region}（区 {i + 1}/{len(regions)}）")
+            yield region
+
+    def _pass_regions(self, visit):
+        """逐区排卡，每次读取怪物前由 _alive_cards 确认分区。"""
+        return all(visit(region) is not False for region in self._active_regions(self._regions))
 
     def _fight_once(self, region, card, early_exit=True, defer_hp=False, can_claim=True, require_reward=False):
         """结算后记账并返回 None，进场失败返回 False。跳过或活动结束时返回对应状态。"""
@@ -1333,6 +1350,14 @@ class AbyssShadowsTask(BaseBattleTask):
         """「低血量延后阈值」（%），0=不启用。"""
         return self._int_config("Low HP Skip")
 
+    def _cross_region_hp(self):
+        raw = self.config.get("Cross Region HP", self.DEFAULT_CROSS_REGION_HP)
+        try:
+            threshold = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            return self.DEFAULT_CROSS_REGION_HP
+        return max(0, min(100, threshold))
+
     def _is_low_hp(self, hp):
         """血量是否低于「低血量延后」阈值；阈值 0（未启用）或读不出（None）恒 False。"""
         threshold = self._low_hp_threshold()
@@ -1355,19 +1380,23 @@ class AbyssShadowsTask(BaseBattleTask):
                 and card_type not in self._type_exhausted
                 and self._tier_target(card_type) != 0)
 
+    def _type_order(self, coop=False):
+        if coop:
+            return self.COOP_ORDER
+        names = str(self.config.get("Challenge Order") or self.TYPE_ORDERS[0]).split('→')
+        rank = {name: i for i, name in enumerate(names)}
+        return sorted(self.TYPE_ZH, key=lambda t: rank.get(self.TYPE_ZH[t], len(rank)))
+
     def _ordered(self, cards, coop=False):
         """按配置的类型顺序和卡位排序。帮打和清场采用连协顺序。"""
-        if coop:
-            rank = {t: i for i, t in enumerate(self.COOP_ORDER)}
-        else:
-            names = str(self.config.get("Challenge Order") or self.TYPE_ORDERS[0]).split('→')
-            rank = {t: (names.index(zh) if zh in names else len(names))
-                    for t, zh in self.TYPE_ZH.items()}
+        rank = {t: i for i, t in enumerate(self._type_order(coop))}
         return sorted(cards, key=lambda c: (rank[c['type']], c['idx']))
 
-    def _pick_first_round(self, alive, region, defer_hp):
+    def _pick_first_round(self, alive, region, defer_hp, deferred=None):
         """选择尚未打过、还有奖励名额的怪。首扫跳过已知残血怪。"""
         out = []
+        if deferred is None:
+            deferred = set()
         # 打死为止目的是清场：固定连协顺序（先低级后高级）
         for card in self._ordered(alive, coop=self._kill_mode()):
             t = card['type']
@@ -1375,7 +1404,8 @@ class AbyssShadowsTask(BaseBattleTask):
             rec = self._ledger.rec(key, t)
             if not self._type_open(t) or key in self._fought_run or rec['rw']:
                 continue
-            if defer_hp and self._is_low_hp(rec['hp']):
+            if defer_hp and (key in deferred or self._is_low_hp(rec['hp'])):
+                deferred.add(key)
                 continue
             out.append(card)
         return out
@@ -1411,9 +1441,17 @@ class AbyssShadowsTask(BaseBattleTask):
         return [c for _, _, c in sorted(out, key=lambda x: (x[0], x[1]))]
 
     def _pick_help(self, alive, region):
-        """帮打候选：还活着的怪，固定连协顺序（「不打」的类型照旧不打；达连打上限的跳过）。"""
-        return [c for c in self._ordered(alive, coop=True)
-                if self._tier_target(c['type']) != 0 and not self._capped(self._key(region, c))]
+        """按连协顺序帮打，跳过禁打类型和已达连打上限的怪。"""
+        candidates = [c for c in alive if self._tier_target(c['type']) != 0
+                      and not self._capped(self._key(region, c))]
+        if not self.config.get("Help Low HP First"):
+            return self._ordered(candidates, coop=True)
+
+        def priority(card):
+            hp = self._report_card_hp(card)
+            return self.COOP_ORDER.index(card['type']), hp if hp is not None else 101, card['idx']
+
+        return sorted(candidates, key=priority)
 
     def _close_report_if_open(self):
         """收尾时点战报右上红叉，关闭失败仍继续返回庭院。"""

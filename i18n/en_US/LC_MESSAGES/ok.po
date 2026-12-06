@@ -378,8 +378,8 @@ msgstr "Settle at the target score, use the full battle timer, or repeat until t
 msgid "活动中同一只怪最多挑战几场。回打和帮打共用该上限，0 表示不限。"
 msgstr "Maximum fights per monster, including score retries and cleanup. Set to 0 for no limit."
 
-msgid "用于估算档位线。活动由他人开启时可按实际难度设置，实战优先采用血量换算。"
-msgstr "Used to estimate reward thresholds. Match the event difficulty. During battle, the boss health takes priority."
+msgid "难模式使用奖励表原值。极模式参考双倍血量场次，本寮血量升高后可使用自定义成绩。"
+msgstr "Hard uses the reward table directly. Extreme uses estimates from double-health runs. Use a custom score if your guild encounters higher health."
 
 msgid "「延后补打」使用原目标。「摸一下」达到 1 万即结算，之后跳过该怪的回打。"
 msgstr "Fight Later keeps your target. Hit Once settles at 10,000 damage and skips later score attempts for that monster."
@@ -387,8 +387,50 @@ msgstr "Fight Later keeps your target. Hit Once settles at 10,000 damage and ski
 msgid "低于此血量百分比的怪留到各区首轮扫完后再打。填 0 关闭。"
 msgstr "Defer monsters below this health percentage until after the first pass. Set to 0 to disable."
 
-msgid "每个暗域内奖励怪的挑战顺序。「打死为止」和帮打按精英、副将、首领排序。"
-msgstr "Order for reward fights in each zone. Fight Until Defeated and cleanup use elite, lieutenant, then boss."
+msgid "首轮奖励怪的类型顺序。「打死为止」和帮打按精英、副将、首领排序。"
+msgstr "Monster type priority for the first reward round. Fight Until Defeated and cleanup use elite, lieutenant, then boss."
+
+msgid "Region Order"
+msgstr "Zone priority"
+
+msgid "Target Selection"
+msgstr "First-round target selection"
+
+msgid "按卡位"
+msgstr "Card position"
+
+msgid "区内优先高血量"
+msgstr "Highest health within each zone"
+
+msgid "跨区优先高血量"
+msgstr "High health across zones"
+
+msgid "按优先顺序填写暗域名称，例如孔雀→神龙→白藏主→黑豹。未填写的暗域按书册顺序补在末尾，留空时从当前暗域开始。"
+msgstr "Enter zone names in priority order, e.g. 孔雀→神龙→白藏主→黑豹. Omitted zones follow in book order. Leave blank to start in the current zone."
+
+msgid "同一类型中，按卡位或按战报血量选怪。跨区时按区域顺序查找，均未达到开打血量时选血量最高的怪。"
+msgstr "Choose monsters of the same type by card position or health shown in the report. Scan zones in priority order. If no target reaches the threshold, choose the healthiest available."
+
+msgid "Cross Region HP"
+msgstr "Cross-zone health threshold"
+
+msgid "Help Low HP First"
+msgstr "Finish low-health monsters first during cleanup"
+
+msgid "血量达到此百分比就开打。填 100 总是选同类中血量最高的怪，填 0 选首个能读到血量的暗域。"
+msgstr "Stop searching at this health percentage. Use 100 to choose the healthiest monster of the same type, or 0 to choose the first zone with a readable health bar."
+
+msgid "帮打仍按精英、副将、首领的顺序。在当前暗域内先打同类中血量最低的怪，血量未知时排在同类末尾。"
+msgstr "During cleanup, fight elites, lieutenants, then bosses. Within each type and zone, fight the lowest-health monster first. Monsters with unreadable health come last."
+
+msgid "极难度双倍血量时，单只精英的估算目标（万）为1 档 1、2 档 874、3 档 3496、4 档 6116、5 档 12232。选「不打」可跳过该类型。"
+msgstr "Estimated targets per elite on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 874, 3496, 6116, 12232. Select Skip to skip this monster type."
+
+msgid "极难度双倍血量时，单只副将的估算目标（万）为1 档 1、2 档 338、3 档 1682、4 档 6722、5 档 11760、6 档 21842。选「不打」可跳过该类型。"
+msgstr "Estimated targets per lieutenant on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 338, 1682, 6722, 11760, 21842. Select Skip to skip this monster type."
+
+msgid "极难度双倍血量时，单只首领的估算目标（万）为1 档 1、2 档 580、3 档 2922、4 档 8762、5 档 14602、6 档 35042。选「不打」可跳过该类型。"
+msgstr "Estimated targets per boss on Extreme with double health, in units of 10,000 damage, from the first tier up: 1, 580, 2922, 8762, 14602, 35042. Select Skip to skip this monster type."
 
 msgid "首轮打完后可退出、补成绩或帮打。限时和打死模式中的回打按帮打执行。"
 msgstr "After the first pass, stop, improve scores, or help clear monsters. In timed or defeat modes, score retries become cleanup fights."

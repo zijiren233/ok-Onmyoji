@@ -53,9 +53,26 @@ class ReportCardAndIconTest(unittest.TestCase):
                 live, cleared = task.plan_cards()
                 self.assertFalse(cleared)
                 self.assertEqual([card['idx'] for card in live], [0, 2, 3, 4, 5])
+                for card, expected in zip(live, (2, 11, 13, 15, 36), strict=True):
+                    self.assertAlmostEqual(task._report_card_hp(card), expected, delta=1.5)
 
 
 class ReportRewardOverlayTest(VisionFrameTest):
+    def test_health_bars_require_an_uncovered_report(self):
+        task = self.task(AbyssShadowsTask)
+        for number, expected in (('284', (28, 5, 0, 85, 64, 97)), ('291', None), ('270', None)):
+            self.set_frame(number)
+            frame = self.executor.frame
+            for size in _SIZES:
+                with self.subTest(number=number, size=size):
+                    self.executor.frame = cv2.resize(frame, size, interpolation=cv2.INTER_CUBIC)
+                    for card in task.CARDS:
+                        hp = task._report_card_hp(card)
+                        if expected is None:
+                            self.assertIsNone(hp)
+                        else:
+                            self.assertAlmostEqual(hp, expected[card['idx']], delta=1.5)
+
     def test_reward_must_close_before_using_underlying_report(self):
         task = self.task(AbyssShadowsTask)
         task.snapshot = task.wait_click_ocr = Mock()

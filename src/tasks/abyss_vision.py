@@ -9,14 +9,13 @@ _BAR_SPLIT_RE = re.compile(r'(?<!\d)(\d{1,9})\s*[/|lI]\s*(\d{7,9})(?!\d)')
 _BAR_FUSED_RE = re.compile(r'\d{13,}')              # 斜杠被 OCR 读成 7 后粘成的长数字串
 
 
-# 主怪血量（万）：精英 易 1108.8 / 普 2217.6 / 难 3360（攻略口径），副将 ×2、首领 ×4
-# （极基础 13440/26880 同比）；极 = 难 ×2 × 倍率（倍率随通关用时每次约 ±0.2、不低于 1）
+# 血条 OCR 用各类型的常见血量上限校验读数。
 _HP_WAN = (1108.8, 2217.6, 3360.0)                  # 精英：易 / 普 / 难
 _HP_RATIO = {'elite': 1.0, 'general': 2.0, 'boss': 4.0}
 
 
 def hp_base(card_type):
-    """该类型主怪在「难」（档位表口径难度）下的血量。"""
+    """该类型主怪在「难」的参考血量上限。"""
     return int(round(_HP_WAN[2] * _HP_RATIO[card_type] * 10000))
 
 
@@ -61,6 +60,34 @@ def region_label_selected(frame, center_y):
     hsv = cv2.cvtColor(label, cv2.COLOR_BGR2HSV)
     gold = cv2.inRange(hsv, (17, 50, 215), (37, 220, 255))
     return cv2.countNonZero(gold) > gold.size * .09
+
+
+# 战报原始布局为 1920×1080。各卡位记录血条左端和中心行，首领金框的两角盖在血条下沿。
+_REPORT_BARS = ((663, 736), (1024, 736), (1389, 736), (798, 552), (1267, 552), (1019, 337))
+_REPORT_FRAMES_BGR = {'elite': (211, 153, 86), 'general': (224, 70, 181), 'boss': (127, 232, 252)}
+
+
+def report_card_hp(frame, card):
+    """按战报血条的连续红色长度估算血量百分比。边框缺失或被弹窗遮住时返回 None。"""
+    h, w = frame.shape[:2]
+    left, y = _REPORT_BARS[card['idx']]
+    sx, sy = w / 1920, h / 1080
+    x0, x1 = round(left * sx), round((left + 115) * sx)
+    card_type = card['type']
+    border_y = round((y + (9 if card_type == 'boss' else 7)) * sy)
+    border = frame[border_y, x0:x1, :3].astype(np.int16)
+    close_color = np.max(abs(border - _REPORT_FRAMES_BGR[card_type]), axis=1) <= 30
+    if not len(border) or close_color.mean() < 0.65:
+        return None
+    strip = frame[round((y - 1) * sy):round((y + 2) * sy), x0:x1, :3]
+    if not strip.size:
+        return None
+    b, g, r = cv2.split(strip.astype(np.int16))
+    red = ((r > 160) & (r - g > 54) & (r - b > 55)).mean(axis=0) >= .5
+    # 只量从左端连续填充的血条，忽略右侧透出的头像或红章。
+    gaps = np.flatnonzero(~red)
+    length = int(gaps[0]) if gaps.size else len(red)
+    return 100 * length / len(red)
 
 
 def hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
