@@ -2,6 +2,7 @@ import re
 import time
 
 from src.tasks.BaseBattleTask import BaseBattleTask
+from src.tasks.hunt_score import read_hunt_score
 
 
 class HuntTask(BaseBattleTask):
@@ -18,55 +19,64 @@ class HuntTask(BaseBattleTask):
     _PRESET_GO_BOX = (0.66, 0.765, 0.75, 0.845)     # 面板底部「出战」按钮
     # 详情页「挑战」按钮（ (0.878,0.825,0.960,0.907)）；今日打完变「已挑战」（78 号）
     DETAIL_CHALLENGE_BOX = (0.87, 0.81, 0.97, 0.92)
+    TITLE_BOX = (0.06, 0.01, 0.24, 0.11)
+    RESULT_BOX = (0.30, 0.445, 0.69, 0.618)
+    PERSONAL_DAMAGE_BOX = (0.09, 0.512, 0.21, 0.551)  # 排行榜下方固定的个人成绩行。
+    SCORE_MODES = ("打满一场", "摸一下", "自定义成绩")
+    MIN_BATTLE_TIMEOUT = 270  # 单场四分钟，另留半分钟给加载和结算。
     # ── 任务说明与流程图：GUI「流程」页签渲染 ──
-    README = """## 任务说明
-寮内狩猎战（每周一~周四）：进阴阳寮 → 狩猎战入口 → 点挑战 → 准备 → 一场打完收工。
-多人玩法（TEAM_SESSION）：全程不做休息/摸鱼/输入抖动（队友会干等），因此也没有伪装人类选项。
-## 要点
-- 预设换队：开启后在狩猎战详情页底部「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍，
-  可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打。
-- 今日已挑战（按钮位变「已挑战」）直接按完成收尾。
-- 绿标位：战斗中点选我方式神，使其优先获得治疗/增益等支援效果；狩猎战为六式神阵容
-  （与常规五式神布局不同），号位顺序以实机校准为准。"""
+    README = """## 鬼王麒麟
+周一至周四，每人每天可挑战一次。鬼王被击败后，尚未挑战的成员仍可打残影，按本场总伤害参与排名。
+## 成绩模式
+- 《打满一场》战斗至自然结算，适合争取伤害排名。
+- 《摸一下》确认自己的当前成绩大于 0 后提前结算，适合只想参与的成员。
+- 《自定义成绩》达到《目标伤害（万）》后提前结算。例如填 1000，目标就是 1000 万伤害。识别和退出期间仍可能继续造成伤害。
+成绩读不到时继续战斗。提前退场和自然结束都以实际结算为准，当天只打这一场。
+## 阵容
+开启《预设换队》并填写《队伍名》，会在挑战前同时更换式神和御魂。可指定《队伍分组名》。详情已显示「已挑战」时直接结束。"""
     FLOW_CHART = [
-        ("start", "启动：日常-寮内-狩猎战"),
-        ("step", "回主页"),
-        ("step", "进阴阳寮 → 点「狩猎」进狩猎战", "寮页签没有 → 神社 YinYang_Shrine → YinYang_Hunt 兜底"),
-        ("dec", "按钮位已是「已挑战」?", [
-            ("是", [("step", "今日已完成，直接收尾")]),
+        ("start", "寮内狩猎战"),
+        ("step", "从阴阳寮进入鬼王麒麟详情"),
+        ("dec", "今日已挑战？", [
+            ("是", [("step", "今日已完成")]),
             ("否", [
-                ("dec", "开启「预设换队」?", [
-                    ("是", [("step", "详情页「队伍预设」面板按「队伍名」选队出战", "失败直接结束任务")]),
-                    ("否", []),
+                ("step", "按设置换队，点击挑战并准备"),
+                ("dec", "成绩模式是「打满一场」？", [
+                    ("是", [("step", "战斗至自然结算")]),
+                    ("否", [("step", "读取自己的当前成绩", "摸一下取得正分或达到自定义目标时，提前结算")]),
                 ]),
-                ("step", "点「挑战」→ 准备页点「准备」→ 检测自动"),
-                ("step", "等胜利横幅（战斗耗时上限）", "没等到 → 战斗失败 return False"),
+                ("step", "核对本场结算伤害"),
             ]),
         ]),
-        ("step", "Back_Home"),
-        ("end", "结束"),
+        ("end", "返回庭院"),
     ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.name = "日常-寮内-狩猎战"
-        self.description = "寮内狩猎战，每周一~周四开放。多人玩法全程不休息、不摸鱼（队友会干等）"
+        self.description = "挑战阴阳寮的鬼王麒麟，可打满一场或达到个人伤害目标后提前结算。"
         self.default_config.update({
+            "Score Mode": self.SCORE_MODES[0],
+            "Hunt Target Score": 1000,
             "Preset Enable": False,
             "Team Name": "",
             "Group Name": "",
-            # 狩猎战单局战斗限时 3 分钟：基类默认 180s 会在战斗刚到点时触发超时判负
-            # （等待起点=点开战进战斗，非任务开始），留 30 秒结算/加载余量防中途退
-            "BattleTime": 210,
+            "BattleTime": self.MIN_BATTLE_TIMEOUT,
         })
-        self.config_type["BattleTime"] = {"min": 180, "max": 600}
+        self.config_type.update({
+            "Score Mode": {"type": "drop_down", "options": list(self.SCORE_MODES),
+                           "sub_configs": {"自定义成绩": ["Hunt Target Score"]}},
+            "Hunt Target Score": {"min": 1, "max": 99_999_999},
+            "BattleTime": {"min": self.MIN_BATTLE_TIMEOUT, "max": 600},
+            "Preset Enable": {"sub_configs": {True: ["Team Name", "Group Name", "翻页上限"]}},
+        })
         self.config_description.update({
-            "BattleTime": "单场战斗的超时时间：狩猎战单局限时 3 分钟，默认 210 秒（留 30 秒结算/加载余量，"
-                          "避免打满 3 分钟时被误判超时中途退出）；从点击开战进入战斗起算，与任务开始时间无关",
-            "Preset Enable": "预设换队：在狩猎战详情页底部「队伍预设」面板按「队伍名」选队出战（同时替换御魂和队伍，"
-                             "可选先切「分组名」）；换队失败直接结束任务，不按当前阵容硬打",
-            "Team Name": "要应用的队伍预设名称（开启预设换队后按此名字在「队伍预设」面板选队并出战；留空跳过换队，按当前阵容战斗）",
-            "Group Name": "队伍预设分组名（可选）：先定位到该分组再找队伍，留空则不切换分组、直接在当前分组里查找",
+            "Score Mode": "打满一场可争取排名。摸一下在个人成绩大于 0 后结算，自定义成绩在达到目标后结算。",
+            "Hunt Target Score": "按万填写个人伤害目标。例如填 1000 表示 1000 万。自然结算时即使未达标，当天也不再开战。",
+            "BattleTime": "等待本场结算的秒数。麒麟单场限时 4 分钟，至少等待 270 秒。",
+            "Preset Enable": "挑战前在麒麟详情页应用队伍和御魂。换队失败会结束任务。",
+            "Team Name": "填写游戏中的队伍预设名称。留空时沿用当前阵容。",
+            "Group Name": "填写队伍预设所在的分组。留空时在当前分组内查找。",
         })
         # 狩猎战一场打完即收工，次数与时限都不适用；多人玩法永不触发伪装人类
         self._drop_config_keys("AttackNumber", "Time Limit",
@@ -100,88 +110,154 @@ class HuntTask(BaseBattleTask):
                 self.log_warning("没有进入狩猎战页面")
                 self.Back_Home()
                 return False
-            if self.battle():
+            completed = self.battle()
+            if completed:
                 self.Back_Home()
-                return True
-            else:
-                return False
+            return completed
         finally:
             self.log_summary(t0, "狩猎小结")
+
     def hunt_page(self):
         if not self.wait_click_feature('YinYang_Lodge', threshold=0.7,
-                                        box=self.B('YinYang_Lodge'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到YinYang_Lodge")
-        self.info_set("步骤", "进入YinYang_Lodge")
-        if self.wait_click_ocr(match=re.compile("狩猎"), time_out=3,
-                         box=self.box_of_screen(0.01, 0.21, 0.19, 0.71),
-                         raise_if_not_found=False):
-            self.log_info("进入狩猎战")
-            if self.wait_ocr(match=re.compile("狩猎"), time_out=6,
-                             box=self.box_of_screen(0.06, 0.01, 0.24, 0.11),
-                             raise_if_not_found=False):
-                self.log_info("进入狩猎战")
-                return True
-            else:
-                return False
-        if not self.wait_click_feature("YinYang_Shrine", threshold=0.7,
-                                        box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到YinYang_Shrine")
-        # （1920x1080）：神社日程板「狩猎战」木牌徽标实测 (0.174-0.231, 0.399-0.492)；
-        # 旧框 y0=0.49 与徽标几乎无交集，模板不完整落在搜索框内时 FeatureSet 静默返回空，
-        # 兜底必失败 → 框改为完整罩住徽标并留余量（框内实匹配 0.986、寮主页负样本 0.334）
-        if not self.wait_click_feature("YinYang_Hunt", threshold=0.7,
-                                       box=self.box_of_screen(0.10, 0.28, 0.31, 0.60),
+                                       box=self.B('YinYang_Lodge'),
                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到YinYang_Hunt")
-        if self.wait_ocr(match=re.compile("狩猎"),time_out=6,
-                         box=self.box_of_screen(0.06, 0.01, 0.24, 0.11),
-                         raise_if_not_found=False):
-            self.log_info("进入狩猎战")
-            return True
-        else:
-            self.log_warning("没有进入狩猎")
+            self.log_warning("未找到阴阳寮入口")
             return False
+        self.info_set("步骤", "进入狩猎战")
+        if not self.wait_click_ocr(match=re.compile("狩猎"), time_out=3,
+                                   box=self.box_of_screen(0.01, 0.21, 0.19, 0.71), raise_if_not_found=False):
+            if not self.wait_click_feature("YinYang_Shrine", threshold=0.7,
+                                           box=self.box_of_screen(0.65, 0.83, 0.76, 0.99),
+                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+                return False
+            if not self.wait_click_feature("YinYang_Hunt", threshold=0.7,
+                                           box=self.box_of_screen(0.10, 0.28, 0.31, 0.60),
+                                           raise_if_not_found=False, time_out=6, after_sleep=1):
+                return False
+        return bool(self.wait_ocr(match="狩猎战", box=self.box_of_screen(*self.TITLE_BOX), time_out=6,
+                                  raise_if_not_found=False))
+
+    def _score_target(self):
+        mode = self.config.get("Score Mode", self.SCORE_MODES[0])
+        if mode == "打满一场":
+            return None
+        if mode == "摸一下":
+            return 1
+        if mode != "自定义成绩":
+            raise ValueError("狩猎成绩模式无效，请重新选择")
+        value = self.config.get("Hunt Target Score")
+        if type(value) is not int or not 1 <= value <= self.config_type["Hunt Target Score"]["max"]:
+            raise ValueError("狩猎目标伤害须为设置范围内的正整数（万）")
+        return value * 10_000
+
     def battle(self):
-        self.sleep(1)
-        # 今日已挑战（按钮位变「已挑战」）：直接按完成收尾，不再开战
-        if self.wait_ocr(match=re.compile('已挑战'),
-                         box=self.box_of_screen(*self.DETAIL_CHALLENGE_BOX),
-                         raise_if_not_found=False, time_out=2):
+        button_box = self.box_of_screen(*self.DETAIL_CHALLENGE_BOX)
+        buttons = self.wait_ocr(match=re.compile(r'^(已挑战|挑战)$'), box=button_box,
+                                raise_if_not_found=False, time_out=4)
+        if not buttons:
+            self.log_warning("未识别到麒麟详情页的挑战状态", screenshot=True)
+            return False
+        if buttons[0].name == "已挑战":
             self.log_info("今日狩猎战已挑战，无需再打")
             return True
+        try:
+            target = self._score_target()
+        except ValueError as exc:
+            self.log_warning(str(exc))
+            return False
         if team_name := self._preset_swap_team():
-            # 详情页底部「队伍预设」面板换队出战（同时替换御魂和队伍）；
-            # 应用失败按失败收尾，绝不按当前阵容硬打（未开开关/未填名=不换队直接打）
             group_name = str(self.config.get("Group Name") or "").strip()
             if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                 self.log_warning("狩猎战「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
                 return False
-        self.click_rect_random(self.DETAIL_CHALLENGE_BOX)
-        self.log_info("点击挑战")
-        if self.wait_ocr(match=re.compile("预设|加成"),time_out=6,
-                         box=self.box_of_screen(0.0, 0.89, 0.14, 1),
-                         raise_if_not_found=False):
-            self.log_info("进入狩猎战战斗页面")
-        else:
-            self.log_warning("未检测到「预设|加成」竖签（准备页存疑），仍按当前画面继续")
-        self.sleep(1)
-        self.log_info("点击准备")
-        self.click_rect_random((0.87, 0.73, 0.96, 0.86))
-        self.log_info("检测是否为自动")
-        self.change_auto()
-        if self.wait_click_feature('Battle_Success', threshold=0.8,
-                                box=self.box_of_screen(0.2, 0, 0.5, 0.43),
-                                raise_if_not_found=False,
-                                time_out=self.BattleTime,
-                                after_sleep=0.5,
-                                # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
-                                post_action=lambda: self.sleep(0.3)):
-            self.log_info("战斗完成")
-            return True
-        else:
-            self.log_info("战斗失败")
-            self.Back_Home()
+            buttons = self.wait_ocr(match="挑战", box=button_box, time_out=4, raise_if_not_found=False)
+            if not buttons:
+                self.log_warning("换队后未找到麒麟挑战按钮", screenshot=True)
+                return False
+        self.click_box(buttons[0], after_sleep=0.3)
+        if not self.prep_enter_battle() and not self.wait_until(
+                lambda: self._result_button() or self.ocr(match="当前成绩", box=self.box_of_screen(0.03, 0.10, 0.14, 0.17)),
+                time_out=4, settle_time=0):
+            self.log_warning("未确认进入麒麟战斗", screenshot=True)
             return False
+        self.change_auto()
+        return self._wait_hunt_result(target)
+
+    def _result_button(self):
+        banner = self.find_one('Battle_Success', threshold=0.8, box=self.box_of_screen(0.2, 0, 0.5, 0.43))
+        if banner:
+            return banner
+        hits = self.ocr(match='本次伤害', box=self.box_of_screen(*self.RESULT_BOX))
+        return hits[0] if hits else None
+
+    def _exit_confirmation(self):
+        prompt = self.ocr(match=re.compile(r'(退出|离开|结束)(本[次场])?(战斗|挑战)'),
+                          box=self.box_of_screen(0.29, 0.33, 0.73, 0.54))
+        if prompt:
+            buttons = self.ocr(match=re.compile(r'^(确定|确认)$'), box=self.box_of_screen(*self.POPUP_OK_BOX))
+            return buttons[0] if buttons else None
+        return None
+
+    def _wait_hunt_result(self, target):
+        previous_score = None
+        exit_clicks = confirm_clicks = 0
+        next_click = 0
+
+        def observe():
+            nonlocal previous_score, exit_clicks, confirm_clicks, next_click
+            if self._result_button():
+                return 'result', self._read_damage_points(self.RESULT_BOX, ('本次伤害',))
+            if target is None:
+                return None
+            now = time.monotonic()
+            if exit_clicks:
+                if self.ocr(match='已挑战', box=self.box_of_screen(*self.DETAIL_CHALLENGE_BOX)) and self.ocr(
+                        match='狩猎战', box=self.box_of_screen(*self.TITLE_BOX)):
+                    own = self.ocr(match=re.compile(r'^[0-9]{1,12}$'), box=self.box_of_screen(*self.PERSONAL_DAMAGE_BOX))
+                    return 'done', int(own[0].name) if len(own) == 1 else None
+                if button := self._exit_confirmation():
+                    if now >= next_click and confirm_clicks < 2:
+                        self.click_box(button, after_sleep=0.3)
+                        confirm_clicks += 1
+                        next_click = now + 2
+                    return None
+            if confirm_clicks or exit_clicks >= 2 or now < next_click:
+                return None
+            score = read_hunt_score(self)
+            reached = previous_score is not None and score is not None and target <= previous_score <= score
+            previous_score = score
+            if reached:
+                self.log_info(f"狩猎当前成绩 {score:,}，已达到目标 {target:,}，请求提前结算")
+                self.click_rect_random(self.BATTLE_EXIT_RECT, after_sleep=0.3)
+                exit_clicks += 1
+                previous_score = None
+                next_click = now + 1
+            return None
+
+        # 旧配置可能仍保存着 210 秒，给四分钟的完整场次留够结算时间。
+        event = self.wait_until(observe, time_out=max(self.MIN_BATTLE_TIMEOUT, self.BattleTime),
+                                settle_time=0, post_action=lambda: self.sleep(0.5))
+        if not event:
+            self.log_warning("等待麒麟结算超时，未确认本场完成", screenshot=True)
+            return False
+        page, damage = event
+        if page == 'result' and damage is None:
+            # 胜利横幅可能先于伤害数字出现；零分也是有效读数。
+            def read_result():
+                score = self._read_damage_points(self.RESULT_BOX, ('本次伤害',))
+                return None if score is None else (score,)
+
+            result = self.wait_until(read_result, time_out=2, settle_time=0)
+            damage = result[0] if result else None
+        if damage is not None:
+            self.info_set("本次伤害", f"{damage:,}")
+            if target is not None and damage < target:
+                self.log_warning(f"麒麟已结算，实际伤害 {damage:,}，未达目标 {target:,}")
+            else:
+                self.log_info(f"麒麟已结算，本次伤害 {damage:,}")
+        else:
+            self.log_warning("麒麟已结算，未能读到本次伤害")
+        if page == 'result' and (marker := self._result_button()):
+            self.click_box(marker, after_sleep=0.5)
+        return True
 

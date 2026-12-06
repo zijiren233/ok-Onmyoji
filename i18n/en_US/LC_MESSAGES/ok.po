@@ -560,3 +560,30 @@ msgstr "Team name"
 
 msgid "Group Name"
 msgstr "Group name"
+
+msgid "日常-寮内-狩猎战"
+msgstr "Daily - Guild - Kirin Hunt"
+
+msgid "挑战阴阳寮的鬼王麒麟，可打满一场或达到个人伤害目标后提前结算。"
+msgstr "Fight the guild Kirin to the end or finish early at your personal damage target."
+
+msgid "Hunt Target Score"
+msgstr "Target damage (×10,000)"
+
+msgid "打满一场"
+msgstr "Fight to the end"
+
+msgid "打满一场可争取排名。摸一下在个人成绩大于 0 后结算，自定义成绩在达到目标后结算。"
+msgstr "Fight to the end for a higher rank. Hit once finishes after you deal damage. Custom score finishes once your personal damage reaches the target."
+
+msgid "按万填写个人伤害目标。例如填 1000 表示 1000 万。自然结算时即使未达标，当天也不再开战。"
+msgstr "Enter a personal damage target in units of 10,000. For example, 1000 means 10 million damage. A completed battle uses the daily attempt even if the target was missed."
+
+msgid "等待本场结算的秒数。麒麟单场限时 4 分钟，至少等待 270 秒。"
+msgstr "Time to wait for the results, in seconds. A Kirin battle lasts up to four minutes. The minimum timeout is 270 seconds."
+
+msgid "挑战前在麒麟详情页应用队伍和御魂。换队失败会结束任务。"
+msgstr "Apply the team and its Souls on the Kirin detail page. The task stops if the preset cannot be applied."
+
+msgid "本次伤害"
+msgstr "Damage dealt"

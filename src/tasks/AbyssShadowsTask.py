@@ -27,7 +27,6 @@ _NO_REWARD_RE = re.compile('无法获得奖励')
 _CHALLENGE_BTN_RE = re.compile('^挑战$')
 _CHALLENGE_NOTICE_RE = re.compile(r'频繁点击|挑战阶段已.{0,2}束')
 _GOTO_RE = re.compile('是否前往(.+?)挑战该怪物')
-_SCORE_NUM_RE = re.compile(r'\d{1,12}|\d{1,3}(?:[,，]\d{3}){1,3}')
 # 血量保留小数，避开「同名怪物血量减少50%」。
 _HP_PCT_RE = re.compile(r'([0-9]{1,3}\.[0-9]{1,2})\s*[%％]')
 _REGION_DONE_ZH = {'egg': '红蛋，奖励未领', 'sealed': '已封印，奖励已领'}
@@ -984,15 +983,6 @@ class AbyssShadowsTask(BaseBattleTask):
                 self.log_warning("补等后仍未见结算页", screenshot=True)
                 return False, None
         return self._settle_click_through(observed)
-
-    def _read_damage_points(self, box, labels):
-        """同帧确认标签与完整数字，保留个位，忽略战斗特效等无关文字。"""
-        hits = self.ocr(box=self.box_of_screen(*box)) or []
-        if not any(hit.name.strip() in labels for hit in hits):
-            return None
-        values = {int(text.replace(',', '').replace('，', '')) for hit in hits
-                  if _SCORE_NUM_RE.fullmatch(text := hit.name.strip())}
-        return values.pop() if len(values) == 1 else None
 
     def _read_score(self):
         return self._read_damage_points(self.SCORE_BOX, ('当前成绩',))

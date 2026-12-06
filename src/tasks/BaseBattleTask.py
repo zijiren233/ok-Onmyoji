@@ -9,6 +9,9 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 from src.tasks.mixins.scrolling_list import ScrollingListMixin
 
 
+_SCORE_NUM_RE = re.compile(r'\d{1,12}|\d{1,3}(?:[,，]\d{3}){1,3}')
+
+
 class BaseBattleTask(ScrollingListMixin, BaseOmjTask):
     """战斗任务基类：统一管理阵容锁定、预设队伍切换等战斗配置。"""
     # 是否由「挑战次数/挑战时限」驱动战斗循环；非次数驱动任务置 False，初始化时移除无效的 Time Limit 配置项
@@ -531,6 +534,15 @@ class BaseBattleTask(ScrollingListMixin, BaseOmjTask):
     # 阴界之门轮数确认与 _exit_via_topleft_confirm 缺省框共用。基类单源声明，子类不再各自
     # 重复定义（曾导致漏声明的子类走缺省框时 AttributeError 的隐患）
     POPUP_OK_BOX = (0.52, 0.55, 0.66, 0.66)
+
+    def _read_damage_points(self, box, labels):
+        """同帧确认成绩标签与唯一完整数字，保留个位。"""
+        hits = self.ocr(box=self.box_of_screen(*box)) or []
+        if not any(hit.name.strip() in labels for hit in hits):
+            return None
+        values = {int(text.replace(',', '').replace('，', '')) for hit in hits
+                  if _SCORE_NUM_RE.fullmatch(text := hit.name.strip())}
+        return values.pop() if len(values) == 1 else None
 
     def _exit_via_topleft_confirm(self, confirm_box=None):
         """点左上退出按钮 → 确认弹窗点「确定/确认」（单源：契灵 _exit_no_plate 与
