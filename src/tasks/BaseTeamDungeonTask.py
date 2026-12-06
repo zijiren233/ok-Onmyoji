@@ -399,6 +399,9 @@ class BaseTeamDungeonTask(FriendInviterMixin, BuffBattleTask):
                 self.click_green()
 
             if not self._wait_battle_result():
+                if self._stamina_recent():
+                    self._stamina_quit("队长连战")
+                    break
                 return False
 
             if self.count == 1:

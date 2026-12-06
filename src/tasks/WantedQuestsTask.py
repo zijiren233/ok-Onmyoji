@@ -9,7 +9,6 @@ from src.tasks.BaseBattleTask import BaseBattleTask
 
 class WantedQuestsTask(BaseBattleTask):
     COUNT_DRIVEN = False   # 非次数驱动（按悬赏清单），移除无效的「挑战时限」选项
-    # ── 几何（悬赏封印改版后 UI）──
     # 每张卡的横向范围。点插画上半部打开详情，避开下方邀请好友的加号。
     CARD_ROWS = {
         1: (0.07, 0.30, 0.28, 0.50),
@@ -17,11 +16,7 @@ class WantedQuestsTask(BaseBattleTask):
         3: (0.52, 0.30, 0.70, 0.50),
         4: (0.73, 0.30, 0.91, 0.50),
     }
-    # 目标详情页线索行几何：类型标签列 x 0.501-0.582，行 y 中心
-    # 0.417/0.523/0.629/0.732（行距 0.105），「前往」列 x 0.826-0.901——扫描框见 _shard_row_center
-    # ── 碎片副本页「队伍预设」面板（与 74 狩猎详情页同族骨架只量偏移）──
-    # 入口搜索框必须罩住整行合并标签（实机 OCR 把「阴阳术队伍预设式神录」读成一行
-    # conf 1.00，窄框会从中间切断导致正则匹配不到）
+    # 碎片副本底部的「阴阳术」「队伍预设」「式神录」可能被 OCR 合成一行。
     _PRESET_ENTRY_BOX = (0.60, 0.92, 0.88, 1.0)     # 底部图标行整排文字
     _PRESET_ENTRY_POINT = (0.742, 0.90)             # 入口图标中心（OCR 框偏低，点图标不点文字框）
     _PRESET_GROUP_BOX = (0.435, 0.21, 0.52, 0.90)   # 面板左栏分组列（默认分组~分组7 整列）
@@ -94,13 +89,9 @@ class WantedQuestsTask(BaseBattleTask):
             return True
         finally:
             self.log_summary(t0, "悬赏小结")
+
     def wanted_page(self):
-        """主页 → 悬赏封印列表页；页验=OCR 标题「悬赏/悬賞」（ (0.447,0.064,0.554,0.129)）。
-        入口点击走基类 click_entry_confirm 单源（困28点怪同款「点击→确认窗→被吞补点」，
-        任务开始与战斗后重进共用；正向口径）：确认窗内 0.3-0.4s 随机间隔轮询标题，
-        识别到一轮即成功（锚点出现本身是强证据），窗耗尽=点击被吞（列表页动画吞点/
-        落点偏移）补点一次。模板 3 秒找不到（落点异常或已在列表页）由轮询的标题判据
-        直通。"""
+        """从庭院打开悬赏列表。未见标题时重试入口，给最后一次转场留出时间。"""
         entry_box = self.box_of_screen(0.15, 0.17, 0.27, 0.6)
         title_box = self.box_of_screen(0.43, 0.05, 0.57, 0.14)
         self.click_entry_confirm(
@@ -108,7 +99,6 @@ class WantedQuestsTask(BaseBattleTask):
                                             raise_if_not_found=False, time_out=3),
             lambda: bool(self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
                                        raise_if_not_found=False, time_out=0.3)))
-        # 最终 3 秒标题窗只兜「补点后转场稍慢」的尾差
         if not self.wait_ocr(match=re.compile('悬赏|悬賞'), box=title_box,
                              raise_if_not_found=False, time_out=3):
             self.log_warning("找不到悬赏封印列表页", screenshot=True)
@@ -117,10 +107,7 @@ class WantedQuestsTask(BaseBattleTask):
         return True
 
     def close_target_page(self):
-        """关闭目标详情页回列表页：右上角粉色 X（ (0.905,0.155,0.955,0.215)，
-        与 81 号 (0.91,0.10,0.96,0.15) 两个位置轮换点）；以详情标题（悬赏目标/自己击败，
-        协作卡是后者）消失为关闭判据——列表页与详情页顶部都有「悬赏封印」标题，
-        不能用它判定（曾误判已关闭）。"""
+        """交替尝试两种布局的关闭按钮。列表与详情共用页标题，以目标描述消失确认关闭。"""
         for attempt in range(4):
             self.click_rect_random((0.90, 0.14, 0.97, 0.22) if attempt % 2 == 0
                                    else (0.90, 0.09, 0.97, 0.16))
@@ -134,19 +121,13 @@ class WantedQuestsTask(BaseBattleTask):
 
     # 详情出现地点类型后即可以判断是否有可用路线。
     _CLUE_TYPE_RE = re.compile('探索|秘闻|妖气|勾玉|碎片')
-    # 未解锁神秘妖怪页的独有提示行（实机 18:32：该页只有线索标题与
-    # 「击败1次神秘妖怪后显示该妖怪的发现地点」提示，没有任何类型标签行，
-    # 也出不了推荐角标）——命中即单帧定论跳过，不再按「页面异常」空转重试
+    # 未解锁的神秘妖怪只显示解锁提示，没有可前往的地点。
     _LOCKED_MYSTERY_RE = re.compile('击败\\s*1\\s*次神秘妖怪后')
-    # 列表卡位描述行+进度带（实机 18:33 实测：描述 y 0.627-0.664、进度 y 0.660-0.687，
-    # 同带一次 OCR，x 用 CARD_ROWS 槽位）；普通卡描述=「击败N个X」，神秘卡=「线索：…」
+    # 单张列表卡的描述和进度在同一区域。
     _LIST_CARD_CLUE_BAND = (0.61, 0.70)
 
     def _locked_mystery_precheck(self, slot):
-        """列表级未解锁神秘妖怪预判（实机 18:33 双条件）：描述行以「线索」开头且
-        进度读数为 0/N。提示行「击败1次神秘妖怪后显示该妖怪的发现地点」保证进度 0
-        时详情必无地点行/推荐行，可安全跳过不点进；进度≥1（已解锁，可能带推荐秘闻）
-        或任一条件读不到=不预判，照常点进详情（详情级单帧识别兜底）。"""
+        """只跳过描述以「线索」开头且进度为 0/N 的卡。其他情况打开详情核对。"""
         texts = self.ocr(box=self.box_of_screen(slot[0], self._LIST_CARD_CLUE_BAND[0],
                                                 slot[2], self._LIST_CARD_CLUE_BAND[1]),
                          threshold=0.05) or []
@@ -158,8 +139,8 @@ class WantedQuestsTask(BaseBattleTask):
             return False
         m = re.fullmatch(r'(\d+)\s*/\s*\d+', prog)
         return int(m.group(1)) == 0
-    # 详情页标题：普通卡=「悬赏目标：击败N个X」；协作卡=「自己击败XXX」（无悬赏目标，
-    # 21:42 实机——开卡判据与关闭判据都要带它）
+
+    # 普通卡显示「悬赏目标」，协作卡按自己和好友分别显示目标。
     _DETAIL_TITLE_RE = re.compile('悬赏目标|自己击败|好友击败')
 
     # 线索行类型词全表（类型列各标签独立成行无合并）：碎片行走章节副本，
@@ -171,17 +152,8 @@ class WantedQuestsTask(BaseBattleTask):
     _LAYER_SEP_RE = re.compile(r'[·.．•]')
 
     def _parse_clue_rows(self):
-        """目标详情页线索行单帧解析（214/215 真实引擎实测，各项 conf≥0.988）：宽区
-        (0.46,0.34,0.93,0.82) 一帧读出全部行——类型标签中心 x≈0.523（行 y
-        0.417/0.523/0.628/0.732，行距 0.105）、行内容与标签同 y、推荐角标中心
-        (0.89, 行中心−0.034)、前往按钮 x≈0.861（右界 0.93 必须罩住角标，旧碎片
-        口径的 0.80 会把它裁出框外）。返回 (rows, conclusive, locked_mystery)，rows
-        每行 {type, name, qty, recommended, y, confidence} 按 y 升序；conclusive=
-        读到任一类型词（页面渲染完成的证明，此时解析不出行是确定结论——21:38
-        实机无碎片卡曾空转 7 秒的教训）；locked_mystery=读到未解锁神秘妖怪的独有
-        提示行（同属渲染完成证明，单帧定论——该页永远出不了类型行，重试与补扫
-        全是空转）。一帧两者皆无（页面未渲染完/窗口被遮挡抓帧异常）隔 0.8s 重读，
-        5 轮仍无按不可判定处理（沿用旧 _shard_row_center 的重试与 conclusive 口径）。"""
+        """一次读取所有地点和推荐角标，返回地点行、页面是否可判定、线索是否未解锁。
+        读到地点类型或解锁提示即可判定；两者都没出现时等待页面渲染后重读。"""
         wide = self.box_of_screen(0.46, 0.34, 0.93, 0.82)
         for attempt in range(5):
             texts = self.ocr(box=wide, threshold=0.05) or []
@@ -524,20 +496,20 @@ class WantedQuestsTask(BaseBattleTask):
         return self._back_to_wanted()
 
     def _claim_ready(self):
-        """领取进度已满的悬赏奖励：卡上红色「领取」圆标（85 号 (0.375,0.552,0.423,0.601)），
-        点击后弹「获得奖励」面板（通用版式，基类 dismiss_reward_scroll 点面板外空白关闭）。
-        单帧扫描无可领立即返回（避免空等）。"""
-        claimed = False
+        """领取当前屏可领的奖励。卷轴关不掉或领完仍有按钮时停止。"""
+        box = self.box_of_screen(0.06, 0.52, 0.93, 0.63)
+        claim = re.compile('^领取$')
         for _ in range(4):
-            hits = self.ocr(match=re.compile('领取'),
-                            box=self.box_of_screen(0.06, 0.52, 0.93, 0.63))
+            hits = self.ocr(match=claim, box=box)
             if not hits:
-                break
+                return True
             self.click_box(hits[0], after_sleep=1)
-            claimed = True
-            self.log_info("领取悬赏奖励")
-            self.dismiss_reward_scroll(time_out=3)
-        return claimed
+            if self.dismiss_reward_scroll(time_out=3) is False:
+                return False
+        if self.ocr(match=claim, box=box):
+            self.log_warning("领取后奖励按钮仍在，停止处理悬赏")
+            return False
+        return True
 
     @staticmethod
     def _sealed_stamp_mask(mat):
@@ -553,9 +525,79 @@ class WantedQuestsTask(BaseBattleTask):
         return cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
 
     def _back_to_wanted(self):
-        """战斗后从章节页回到悬赏封印列表页：Back_Home 多级返回到主页再重进。"""
-        self.Back_Home()
-        return self.wanted_page()
+        """重新从庭院打开列表，并回到正在处理的那一屏。"""
+        return self.Back_Home() and self.wanted_page() and self._restore_list_page() and self._claim_ready()
+
+    @staticmethod
+    def _list_cards(frame):
+        height, width = frame.shape[:2]
+        cards = []
+        for center in (0.190, 0.399, 0.608, 0.817):
+            card = frame[int(height * .26):int(height * .72),
+                         int(width * (center - .087)):int(width * (center + .087))]
+            cards.append(cv2.resize(cv2.cvtColor(card, cv2.COLOR_BGR2GRAY), (80, 90),
+                                    interpolation=cv2.INTER_AREA))
+        return cards
+
+    @staticmethod
+    def _same_card(before, after):
+        # 保留插画、目标和进度，裁去卡框，容许卡片靠到边缘时的轻微偏移。
+        scores = cv2.matchTemplate(before, after[4:-4, 7:-7], cv2.TM_CCOEFF_NORMED)
+        return cv2.minMaxLoc(scores)[1] >= 0.93
+
+    def _turn_list_page(self, right):
+        """返回翻页后首个待查卡位。该方向已到头返回 None，点击无效返回 False。"""
+        frame = self.frame
+        if frame is None:
+            return False
+        # 左右箭头互为镜像，用同一张模板匹配。
+        match = self.find_one('Wanted_Page_Next', threshold=0.7,
+                              box=self.box_of_screen(0.88, 0.44, 0.99, 0.62),
+                              frame=frame if right else cv2.flip(frame, 1))
+        if not match:
+            return None
+        before = self._list_cards(frame)
+        x = (match.x + match.width / 2) / frame.shape[1]
+        y = (match.y + match.height / 2) / frame.shape[0]
+        self.click_relative(x if right else 1 - x, y, after_sleep=1)
+
+        after = []
+
+        def changed():
+            nonlocal after
+            current = self.frame
+            if current is not None:
+                after = self._list_cards(current)
+                # 一张卡刷新进度或出现领取按钮，也会改变局部画面。
+                return sum(not self._same_card(a, b) for a, b in zip(before, after, strict=True)) >= 2
+            return False
+
+        if not self.wait_until(changed, time_out=2, settle_time=0.2, raise_if_not_found=False):
+            self.log_warning("点翻页箭头后卡面未变化")
+            return False
+        if right:
+            # 末屏可能只补入一两张卡。多张连续插画都能对应时，跳过已处理的重叠部分。
+            overlaps = [n for n in (2, 3)
+                        if all(self._same_card(a, b) for a, b in zip(before[-n:], after[:n], strict=True))]
+            if len(overlaps) == 1:
+                return 1 + overlaps[0]
+        return 1
+
+    def _restore_list_page(self):
+        # 有的入口重开后回到首页，有的保留上次位置。先用左箭头找到首页。
+        for _ in range(9):
+            turned = self._turn_list_page(right=False)
+            if turned is None:
+                break
+            if not turned:
+                return False
+        else:
+            return False
+        for _ in range(self._wanted_page_index):
+            if not self._turn_list_page(right=True):
+                self.log_warning("未能回到正在处理的悬赏页")
+                return False
+        return True
 
     def _close_detail_or_back(self):
         """关闭目标详情回列表；连续点 X 未生效时走 Back_Home 重进兜底——详情页不关
@@ -566,15 +608,10 @@ class WantedQuestsTask(BaseBattleTask):
         return self._back_to_wanted()
 
     def _open_card_detail(self, index, slot):
-        """点卡打开详情页。战斗后刚重进列表页时页面可能仍在过渡，单次点击
-        等 3 秒会被当成「已封印/异常」跳过（21:20 实机：第 4 张是全页唯一未封卡被跳过）。
-        标题正则含「自己击败/好友击败」：协作卡详情没有「悬赏目标」标题（21:42 实机）。
-        未点开时先复核印章模板排除真封印，再补点一次；补点前复查标题防止详情只是
-        开得慢（详情页上补点会误触「前往」列）。返回 True 表示详情页已打开。"""
+        """点击插画，以目标标题确认详情打开。重试前复查标题和封印，避免误点详情里的「前往」。"""
         title = self.box_of_screen(0.48, 0.21, 0.79, 0.28)
         for attempt, wait in ((1, 3), (2, 4)):
             if attempt == 2:
-                # 首次点击可能只是开得慢：复查到标题就不要再点卡
                 if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=title,
                                  raise_if_not_found=False, time_out=1.5):
                     self.log_info("详情页延迟打开，继续")
@@ -585,8 +622,6 @@ class WantedQuestsTask(BaseBattleTask):
             if self.wait_ocr(match=self._DETAIL_TITLE_RE, box=title,
                              raise_if_not_found=False, time_out=wait):
                 return True
-            # 复核印章：真封印卡点不开是预期，直接跳过；未封印才值得补点
-            # 阈值 0.62：147 槽1「感谢好友」浮条遮挡印章下部时掩码分 0.719，未封印负样本槽内最高 0.166
             if self.find_one('Wanted_Sealed', threshold=0.62,
                              box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
                              mask_function=self._sealed_stamp_mask):
@@ -598,30 +633,23 @@ class WantedQuestsTask(BaseBattleTask):
     def wanted_battle(self):
         self.count = 1          # 打到第几张卡
         self.trigger_count = 1  # 战斗了几次
-        scrolls = 0             # 已右翻次数（列表横滑不止 4 张卡，91/92 实机）
+        self._wanted_page_index = 0
+        if not self._restore_list_page() or not self._claim_ready():
+            return False
 
         while True:
-            # 本屏 4 张处理完：右缘有 » 箭头（Wanted_Page_Next，
-            # (0.903-0.947, 0.489-0.543)，只在还有更多卡时出现，末屏消失）就点击
-            # 右翻继续扫新屏——已打过的卡翻回来会变已封印被预判快进跳过；
-            # 没箭头或翻页次数到顶（防滚死）才收尾
             if self.count > 4:
-                if scrolls >= 8 or not self.find_one('Wanted_Page_Next', threshold=0.7,
-                                                     box=self.box_of_screen(0.88, 0.44, 0.99, 0.62)):
+                turned = self._turn_list_page(right=True)
+                if turned is None:
                     break
-                scrolls += 1
-                self.log_info("本屏处理完，右翻查看更多悬赏卡")
-                self.click_rect_random((0.908, 0.492, 0.945, 0.545), after_sleep=1.2)
-                self.count = 1
+                if not turned or self._wanted_page_index >= 8:
+                    return False
+                self._wanted_page_index += 1
+                self.count = turned
+                if not self._claim_ready():
+                    return False
 
-            # 进度已满的卡先领奖励（领取后会变成已封印，不会再占点击）
-            self._claim_ready()
-
-            # 已封印卡点不开详情：先用 Wanted_Sealed 印章模板（灰白卡面实测裁整框，
-            # 归一化高 0.341；常规已封印 0.915-1.000，147 槽1 带「感谢好友」遮挡 0.719，
-            # 槽内未封印负样本最高 0.166，故阈值取 0.62 兼顾协作已封印遮挡态）
-            # 在卡位上预判，命中直接跳过，不再白点一次等 3 秒超时；搜索框高度必须
-            # ≥ 模板高（FeatureSet 对模板大于搜索区会静默返回空——首次上线即踩此坑）。
+            # 搜索区要容纳整枚印章。「感谢好友」遮住下部时仍可从金色笔画识别。
             slot = self.CARD_ROWS[self.count]
             if self.find_one('Wanted_Sealed', threshold=0.62,
                              box=self.box_of_screen(slot[0], 0.28, slot[2], 0.73),
@@ -630,8 +658,6 @@ class WantedQuestsTask(BaseBattleTask):
                 self.count += 1
                 continue
 
-            # 未解锁神秘妖怪列表级预判（描述=线索 + 进度 0/N 双条件，进度 0 时详情
-            # 必无地点/推荐行）：命中直接跳过不点进；进度≥1 可能带推荐照常点进
             if self._locked_mystery_precheck(slot):
                 self.log_info(f"第 {self.count} 张未解锁神秘妖怪（线索+进度0 列表预判），跳过")
                 self.count += 1
@@ -643,8 +669,7 @@ class WantedQuestsTask(BaseBattleTask):
 
             rows, conclusive, locked_mystery = self._parse_clue_rows()
             if not conclusive:
-                # 扫描不可判定（详情页未渲染完/窗口被遮挡抓帧异常——实机 19:20 案例）：
-                # 隔 1.5 秒宽区补扫一次，解析出行继续，仍读不到按无线索跳过并取证
+                # 转场后文字偶尔晚于卡面出现，再读一次线索区。
                 self.sleep(1.5)
                 texts = self.ocr(box=self.box_of_screen(0.46, 0.34, 0.93, 0.82),
                                  threshold=0.05) or []
@@ -713,7 +738,8 @@ class WantedQuestsTask(BaseBattleTask):
                 self.log_info("点了「前往」但未进入章节页，重试")
             if not entry:
                 self.log_warning("前往碎片副本失败（点「前往」无响应），跳过该卡")
-                self.close_target_page()
+                if not self._close_detail_or_back():
+                    return False
                 self.count += 1
                 continue
             self.click_box(entry[0], after_sleep=1)
@@ -722,13 +748,15 @@ class WantedQuestsTask(BaseBattleTask):
                                  box=self.box_of_screen(0.83, 0.79, 0.94, 0.90),
                                  raise_if_not_found=False, time_out=5):
                 self.log_warning("碎片副本页未出现「挑战」，跳过该卡")
-                self._back_to_wanted()
+                if not self._back_to_wanted():
+                    return False
                 self.count += 1
                 continue
             if self._stamina_recent():
                 # 碎片副本耗体力：门禁已关购买弹窗，收工（已打卡数保留，剩余卡下轮再打）
                 self._stamina_quit("悬赏碎片副本")
-                self._back_to_wanted()
+                if not self._back_to_wanted():
+                    return False
                 break
             self.sleep(1)
             team_name = self._preset_swap_team()
@@ -739,7 +767,7 @@ class WantedQuestsTask(BaseBattleTask):
                 if not self.switch_team_by_page_preset(team_name, group_name=group_name):
                     self.log_warning("碎片副本页「队伍预设」面板换队失败（找不到队伍或面板未响应），结束任务")
                     return False
-            # 后续轮次重新上锁，避免停在准备界面等人工开战（83 号：阵容锁 (0.838,0.696,0.914,0.759)）
+            # 锁定阵容，下一场可直接开战。
             self.Lock_team((0.82, 0.66, 0.96, 0.8))
             self.sleep(1)
             self.click_rect_random((0.83, 0.80, 0.93, 0.89))  # 挑战
@@ -758,14 +786,12 @@ class WantedQuestsTask(BaseBattleTask):
                 return False
             self.trigger_count += 1
             self.count += 1
-            # 打完必回列表（翻页后 slot 编号与屏位置解耦，下一屏还要靠封印预判快进）
+            # 从章节返回后，恢复当前页并领取刚完成的悬赏。
             if not self._back_to_wanted():
                 return False
 
         # 全部处理完，收尾再领一轮奖励
-        self._claim_ready()
-        self.Back_Home()
-        return True
+        return self._claim_ready() and self.Back_Home()
 
 
 

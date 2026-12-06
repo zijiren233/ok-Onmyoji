@@ -25,6 +25,7 @@ from datetime import date, datetime, time as dtime, timedelta
 
 from ok import Logger
 from ok.util.config import Config
+from src.config_store import repair_ids, write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -209,20 +210,15 @@ def schedule_file(config_folder=None):
     return os.path.join(config_folder or Config.config_folder or "configs", "schedule.json")
 
 
+_STORED_ROW_DEFAULTS = {
+    "id": "", "task": "", "remark": "", "enabled": False, "cron": "",
+    "priority": 20, "profile": "", "last_run": "", "next_run": "",
+    "last_status": "", "last_message": "",
+}
+
+
 def default_row():
-    return {
-        "id": f"r{uuid.uuid4().hex[:10]}",
-        "task": "",
-        "remark": "",           # 行备注：区分同一任务的多行计划（如 上午 1 小时 / 下午 100 次）
-        "enabled": False,
-        "cron": "0 8 * * *",
-        "priority": 20,
-        "profile": "",
-        "last_run": "",
-        "next_run": "",
-        "last_status": "",      # "" | "ok" | "failed"
-        "last_message": "",
-    }
+    return {**_STORED_ROW_DEFAULTS, "id": f"r{uuid.uuid4().hex[:10]}", "cron": "0 8 * * *"}
 
 
 def _new_plan_id():
@@ -241,29 +237,38 @@ def _normalize(raw):
     else:
         # v1（单 rows 列表）→ 原样包成单个默认方案
         rows = raw.get("rows", []) if isinstance(raw, dict) else []
-        plans = [{"id": _new_plan_id(), "name": "默认方案",
+        plans = [{"id": "", "name": "默认方案",
                   "rows": rows if isinstance(rows, list) else []}]
-    seen_ids = set()
     clean = []
     for plan in plans:
         if not isinstance(plan, dict):
             continue
-        rows = [r for r in plan.get("rows", []) if isinstance(r, dict)]
-        for row in rows:
-            row["task"] = migrate_legacy_task_names(row.get("task", "")) or ""
-            rid = str(row.get("id") or "").strip()
-            if not rid or rid in seen_ids:      # 缺失/重复 id 会让面板重建与刷新互调死循环
-                rid = default_row()["id"]
-                while rid in seen_ids:
-                    rid = default_row()["id"]
-            row["id"] = rid
-            seen_ids.add(rid)
-        clean.append({"id": str(plan.get("id") or _new_plan_id()),
+        stored_rows = plan.get("rows")
+        rows = []
+        for stored_row in stored_rows if isinstance(stored_rows, list) else []:
+            if not isinstance(stored_row, dict):
+                continue
+            # 旧行缺少排期时保持未排期；08:00 仅用于界面新建行。
+            row = stored_row.copy()
+            try:
+                row["priority"] = int(row["priority"]) if type(row.get("priority")) in (str, float, int) else 20
+            except (ValueError, OverflowError):
+                row["priority"] = 20
+            for key, default in _STORED_ROW_DEFAULTS.items():
+                if type(row.get(key)) is not type(default):
+                    row[key] = default
+            migrated_task = migrate_legacy_task_names(row["task"])
+            row["task"] = migrated_task if isinstance(migrated_task, str) else ""
+            row["id"] = stored_row.get("id")
+            rows.append(row)
+        clean.append({"id": plan.get("id"),
                       "name": str(plan.get("name") or "未命名方案"),
                       "rows": rows})
     if not clean:
-        clean = [default_plan()]
-    active = str(raw.get("active_id", "")) if isinstance(raw, dict) else ""
+        clean = [{"id": "", "name": "默认方案", "rows": []}]
+    repair_ids(clean, "p")
+    repair_ids([row for plan in clean for row in plan["rows"]], "r")
+    active = str(raw.get("active_id", "")).strip() if isinstance(raw, dict) else ""
     if active not in {p["id"] for p in clean}:
         active = clean[0]["id"]
     return {"version": SCHEDULE_VERSION, "plans": clean, "active_id": active}
@@ -292,8 +297,6 @@ def load_schedule(use_cache=True, config_folder=None, bootstrap=True):
                 _read_cache.update({"path": path, "sig": sig, "data": data})
             return data
         except FileNotFoundError:
-            # 引导落盘：默认方案的 id 是随机的，只在内存 fabricate 会让两次 load 的
-            # active_id 对不上（面板按 id 查方案/行将永远落空）；写盘后 id 从此稳定
             data = _normalize(None)
             if not bootstrap:
                 return data
@@ -309,22 +312,8 @@ def load_schedule(use_cache=True, config_folder=None, bootstrap=True):
 def save_schedule(data, config_folder=None):
     path = schedule_file(config_folder)
     with _lock:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        import json
-        import tempfile
-        data = _normalize(data)                # 写前再归一，保证盘上永远是合法结构
-        fd, tmp = tempfile.mkstemp(prefix="schedule.", suffix=".tmp",
-                                   dir=os.path.dirname(path) or ".")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)              # 原子替换：读方只见旧文件或新文件
-        except BaseException:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            raise
+        data = _normalize(data)
+        write_json_atomic(path, data)
         _read_cache.update({"path": None, "sig": None, "data": None})
     return data
 
@@ -389,7 +378,7 @@ def update_row_in_plan(plan_id, row_id, patch, *, expected=None):
             return
         for row in plan["rows"]:
             if row.get("id") == row_id and (expected is None or row == expected):
-                row.update({key: patch[key] for key in default_row() if key in patch})
+                row.update({key: patch[key] for key in _STORED_ROW_DEFAULTS if key in patch})
                 updated = True
                 return
 
@@ -494,7 +483,7 @@ def update_row(row_id, patch):
         for row in rows:
             if isinstance(row, dict) and row.get("id") == row_id:
                 for k, v in patch.items():
-                    if k in default_row():
+                    if k in _STORED_ROW_DEFAULTS:
                         row[k] = v
                 return True
         return False

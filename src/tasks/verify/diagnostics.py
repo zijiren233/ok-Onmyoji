@@ -90,7 +90,7 @@ class VerifyCapture(VerifyMixin, BaseOmjTask):
 
     def verify(self):
         secs = max(5, int(self.config.get("采集秒数", "60") or 60))
-        thr = max(0.5, float(self.config.get("变化灵敏度", "3") or 3))
+        thr = max(0.0, self._num_config("变化灵敏度", 3))
         folder = self.shot_folder()
         self.log_info(f"开始采集 {secs} 秒：请现在手动切到想截图的画面 → {folder}", notify=True)
         last, saved, end = None, 0, time.monotonic() + secs

@@ -691,6 +691,7 @@ class ApplySoulsFromSecretPageTest(unittest.TestCase):
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True
         task.wanted_page = lambda: True
+        task._restore_list_page = lambda: True
 
         def on_click(kind, key):
             if key == '式神录':   # 进入页内式神录
@@ -879,6 +880,7 @@ class ExitSecretPageLandingTest(unittest.TestCase):
         task.home_calls = []
         task.Back_Home = lambda: task.home_calls.append(1) or True
         task.wanted_page = lambda: True
+        task._restore_list_page = lambda: True
         task.close_page_calls = []
         task.close_target_page = lambda: task.close_page_calls.append(1) or True
         return task

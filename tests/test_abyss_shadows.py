@@ -110,6 +110,7 @@ def _fake_task():
     task._finish = False
     task._tier_scale_live = None
     task._regions = list(task.BOOK_POINTS)
+    task._report_region_selected = lambda region: True
     task._ghost_g = {}
     task._ghost_miss = {}
     task._ledger_save = lambda: None      # 单测不落盘（主循环用例另有计数桩）
@@ -755,7 +756,7 @@ class HpCalibrationTest(unittest.TestCase):
                 elif kind == 'ocr' and key == '确定':
                     task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
                 elif kind == 'rel' and key == CONTINUE_CENTER:
-                    task.remove_text(TIP)
+                    task.texts.clear()
 
             def sleep(seconds):
                 seen['poll'] += 1
@@ -905,15 +906,17 @@ class SharedSourceWiringTest(unittest.TestCase):
         """战报页已开、人在神龙暗域；点左列条目后的状态迁移由 on_click 给定。"""
         task = self._report_task([self.REPORT_ANCHOR, (0.5, 0.044, '神龙暗域')])
         task.on_click = on_click
+        task.selected_region = '神龙暗域'
+        task._report_region_selected = lambda region: task.selected_region == region
         return task
 
-    def test_switch_region_confirms_scene_title(self):
-        """切区：点左列条目 → 场景标题变成目标区才算到；正常到达不探奖励弹窗、零告警。"""
+    def test_switch_region_confirms_report_selection(self):
+        """点击左列条目后，角色位置不变，战报切换到白藏主。"""
         entry = AbyssShadowsTask.SIDE_POINTS['白藏主暗域']
 
         def on_click(kind, key):
             if kind == 'rel' and key == entry:
-                task.texts[1] = (0.5, 0.044, '白藏主暗域')
+                task.selected_region = '白藏主暗域'
 
         task = self._switch_task(on_click)
         with _window_clock(task):
@@ -948,7 +951,7 @@ class SharedSourceWiringTest(unittest.TestCase):
         with _window_clock(task):
             self.assertFalse(task._switch_region_via_report('白藏主暗域'))
         self.assertEqual([c for c in task.clicks if c[0] == 'rel'], [('rel', (0.128, 0.679))] * 2)
-        self.assertEqual(task.warnings, ['切区没到 白藏主暗域'])
+        self.assertEqual(task.warnings, ['战报未选中白藏主暗域'])
 
     def test_dismiss_gain_popup_shared_box_bottom_tap(self):
         """「获得奖励」弹窗（点到红蛋条目触发的暗域奖励）：标题在卷轴型（靠上）/面板型（居中）两种
@@ -981,7 +984,12 @@ class SharedSourceWiringTest(unittest.TestCase):
 
 @_requires_ok
 class LedgerTest(unittest.TestCase):
-    """个人账本：经基类按日状态文件单源落盘/读盘、同日限定、名额与身份作废。"""
+    """个人账本的按日持久化、奖励名额和怪物记录。"""
+
+    def test_unreadable_monster_map_reopens_first_round(self):
+        ledger = AbyssLedger({'p1_done': True, 'monsters': None, 'slots': {'elite': {'used': 2}}})
+        self.assertFalse(ledger.data['p1_done'])
+        self.assertEqual(ledger.used('elite'), 2)
 
     def _ledger_task(self, folder, day):
         """账本落盘走真实文件（临时目录）；游戏日由测试给定。"""
@@ -1033,6 +1041,19 @@ class LedgerTest(unittest.TestCase):
             task._ledger_load()
             self.assertEqual(task._ledger.used('elite'), 0)    # 损坏字段按空结构恢复
             self.assertEqual(task._ledger.monsters, {})
+            partial = dict(again.data, slots={'elite': {'used': 'bad'}},
+                           monsters={'可用记录': {'type': 'elite', 'fights': 2,
+                                                'dmg': [10, 'bad'], 'rw': True},
+                                     '坏记录': {'type': 'unknown'}}, p1_done='true')
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(dict(partial, day=today, version=AbyssLedger.VERSION), f,
+                          ensure_ascii=False)
+            task._ledger_load()
+            self.assertEqual(task._ledger.used('elite'), 1)
+            self.assertFalse(task._ledger.data['p1_done'])
+            self.assertEqual(AbyssLedger.total(task._ledger.monsters['可用记录']), 10)
+            self.assertEqual(task._ledger.monsters['可用记录']['fights'], 2)
+            self.assertNotIn('坏记录', task._ledger.monsters)
 
     def test_fresh_flag_starts_empty_even_with_valid_file(self):
         """本任务刚开启活动=新一场：盘上有当日的有效账本也不沿用，从空起步。"""
@@ -1109,7 +1130,7 @@ class FightFlowTest(unittest.TestCase):
                 order.append('ok')
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and k == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
@@ -1136,7 +1157,7 @@ class FightFlowTest(unittest.TestCase):
             elif kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
@@ -1145,6 +1166,13 @@ class FightFlowTest(unittest.TestCase):
         self.assertNotIn(('ocr', '确定'), task.clicks)
         self.assertIn(('box', '挑战'), task.clicks)
         self.assertIn(('rel', CONTINUE_CENTER), task.clicks)
+
+    def test_stuck_settlement_fails_with_or_without_continue_tip(self):
+        for tip in ([], [TIP]):
+            with self.subTest(tip=bool(tip)):
+                task = self._battle_task(mode="限时打满")
+                task.texts = [TAG, CHALLENGE_BTN, SETTLE_TXT, DAMAGE_NUM, *tip]
+                self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#1'), ('failed', None))
 
     def test_settle_damage_unreadable_still_ok(self):
         """结算页「本次伤害」读不到（特效遮挡/OCR 抖动）：这场照常算打完（'ok', None），
@@ -1164,8 +1192,7 @@ class FightFlowTest(unittest.TestCase):
             if kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, TIP])     # 有结算页，但伤害数字读不出
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
-                task.remove_text(SETTLE_TXT)
+                task.texts.clear()
 
         task.on_click = on_click
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
@@ -1222,7 +1249,7 @@ class FightFlowTest(unittest.TestCase):
                 order.append('challenge')
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
@@ -1259,7 +1286,7 @@ class FightFlowTest(unittest.TestCase):
             if kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         task.texts = [TAG, CHALLENGE_BTN]
@@ -1339,7 +1366,7 @@ class FightFlowTest(unittest.TestCase):
             elif kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         status, damage = task.fight_card(task.CARDS[0], '神龙暗域#1')
@@ -1356,13 +1383,18 @@ class FightFlowTest(unittest.TestCase):
             if kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1')
         self.assertEqual(status, 'ok')
         self.assertEqual(task._type_exhausted, {'elite'})
         self.assertFalse(task._type_open('elite'))
+
+    def test_impossible_reward_counter_is_ignored(self):
+        task = self._battle_task()
+        task.texts = [(0.88, 0.938, '奖励剩余8/6'), (0.88, 0.938, '奖励剩余0/0')]
+        self.assertIsNone(task._read_reward_left())
 
     def test_read_score_strips_commas(self):
         """完整数字优先，带千分位的读数也只做一次 OCR。"""
@@ -1405,7 +1437,7 @@ class FightFlowTest(unittest.TestCase):
             if kind == 'box' and key == '挑战':
                 task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])
             elif kind == 'rel' and key == CONTINUE_CENTER:
-                task.remove_text(TIP)
+                task.texts.clear()
 
         task.on_click = on_click
         self.assertEqual(task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=True),
@@ -1443,7 +1475,7 @@ class FightFlowTest(unittest.TestCase):
                     elif kind == 'ocr' and key == '确定':
                         task.texts.extend([SETTLE_TXT, DAMAGE_NUM, TIP])     # 提前退出即结算
                     elif kind == 'rel' and key == CONTINUE_CENTER:
-                        task.remove_text(TIP)
+                        task.texts.clear()
 
                 task.on_click = on_click
                 status, _ = task.fight_card(task.CARDS[0], '神龙暗域#1', defer_hp=False)
@@ -1487,14 +1519,23 @@ class LoopAndResumeTest(unittest.TestCase):
         task = _fake_task()
         task.calls = []
         task.config["After Round"] = "退出"
-        task.enter_region = lambda region, first=False: task.calls.append(('enter', region)) or True
+        task.enter_region = lambda region: task.calls.append(('book', region)) or True
+        task.selected_region = None
+        task._report_region_selected = lambda region: task.selected_region == region
+
+        def select_tab(kind, key):
+            if kind == 'rel':
+                task.selected_region = next(region for region, point in task.SIDE_POINTS.items() if point == key)
+                task.calls.append(('enter', task.selected_region))
+
+        task.on_click = select_tab
         task._open_report = lambda: task.calls.append(('report',)) or True
         task._close_report_if_open = lambda: None
         task.wait_assembly = lambda: 'ready'
         task._ledger_load = lambda: None
         task.saves = []
         task._ledger_save = lambda: task.saves.append(1)
-        task._alive_cards = alive or (lambda region: [])
+        task.plan_cards = lambda: (alive(task.selected_region) if alive else [], False)
         return task
 
     def test_all_dead_regions_pass_without_fights(self):
@@ -1520,7 +1561,7 @@ class LoopAndResumeTest(unittest.TestCase):
         task = self._loop_task(lambda region: self.fail('全区已打完不应排卡'))
         task.features = [(*_icon_center(r), 'Abyss_Region_Sealed') for r in task.BOOK_POINTS]
         self.assertTrue(task._hunt_loop())
-        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [])
         self.assertEqual(task._ledger.monsters, {})
 
     def test_cleared_current_region_not_visited_on_resume(self):
@@ -1536,23 +1577,22 @@ class LoopAndResumeTest(unittest.TestCase):
         """切区点到的其实是红蛋（状态漏判，enter_region 返回 'done'）：该区按打完跳过。"""
         task = self._loop_task(lambda region: self.fail('点到红蛋的区不应排卡')
                                if region == '孔雀暗域' else [])
-        real_enter = task.enter_region
+        select = task._switch_region_via_report
 
-        def enter(region, first=False):
-            real_enter(region, first)
-            return 'done' if region == '孔雀暗域' else True
+        def enter(region):
+            return 'done' if region == '孔雀暗域' else select(region)
 
-        task.enter_region = enter
+        task._switch_region_via_report = enter
         self.assertTrue(task._hunt_loop())
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', r) for r in task.BOOK_POINTS])
+                         [('enter', r) for r in task.BOOK_POINTS if r != '孔雀暗域'])
 
     def test_finish_banner_ends_immediately(self):
         task = self._loop_task()
         task.wait_assembly = lambda: 'finish'
         task._alive_cards = lambda region: self.fail('挑战结束后不应再排卡')
         self.assertTrue(task._hunt_loop())
-        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
+        self.assertEqual(task.calls, [('book', '神龙暗域')])
 
     def test_each_card_fought_once_per_region(self):
         """先打一轮：同区每卡只打一场（限时一场即换下一只），不重复打同一只；
@@ -1592,26 +1632,18 @@ class LoopAndResumeTest(unittest.TestCase):
         task.fight_card = lambda c, k, **kw: ('ok', 100)
         task.texts = [(0.513, 0.105, '挑战结束 00:36')]
         self.assertTrue(task._hunt_loop())
-        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
+        self.assertEqual(task.calls, [('book', '神龙暗域')])
 
-    def test_finish_banner_checked_on_region_landing(self):
-        """切区落地（无面板的干净场景）即查「挑战结束」：命中就不再开该区战报。
-        战报/总览面板开着时顶栏签被压暗、被上移的跑马灯压住，实测 OCR 读不出——
-        落地这一查是活跃寮里横幅的主读点。"""
+    def test_finish_banner_checked_between_regions(self):
+        """扫完一区后活动结束，不再选下一区。"""
         task = self._loop_task()
-        real_enter = task.enter_region
-        regions = list(task.BOOK_POINTS)
+        def finish():
+            task.texts = [(0.513, 0.105, '挑战结束 00:36')]
+            return [], True
 
-        def enter(region, first=False):
-            real_enter(region, first)
-            if region == regions[1]:
-                task.texts = [(0.513, 0.105, '挑战结束 00:36')]     # 切到第 2 区时活动已结束
-            return True
-
-        task.enter_region = enter
+        task.plan_cards = finish
         self.assertTrue(task._hunt_loop())
-        landed = task.calls.index(('enter', regions[1]))
-        self.assertEqual(task.calls[landed + 1:], [])                 # 落地即收工：没再开战报
+        self.assertEqual([c for c in task.calls if c[0] == 'enter'], [('enter', '神龙暗域')])
         self.assertTrue(task._finish)
 
     def test_finish_banner_checked_after_closing_monster_page(self):
@@ -1684,21 +1716,36 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual(watched, [({'type': 'elite'}, '恢复场', None)])
         # 所在区（孔雀）不切区；其后环形 白藏主 → 黑豹 → 神龙（回到首区补未占的名额）
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', r) for r in ('白藏主暗域', '黑豹暗域', '神龙暗域')])
+                         [('enter', r) for r in ('孔雀暗域', '白藏主暗域', '黑豹暗域', '神龙暗域')])
 
     def test_resume_scene_continues_cyclic(self):
         """崩溃恢复-场景内：所在区不切区，其后环形推进回到首区前的区。"""
         task = self._loop_task()
         self.assertTrue(task._hunt_loop(resume=('scene', '白藏主暗域')))
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', r) for r in ('黑豹暗域', '神龙暗域', '孔雀暗域')])
+                         [('enter', r) for r in ('白藏主暗域', '黑豹暗域', '神龙暗域', '孔雀暗域')])
+
+    def test_settlement_resume_reenters_named_region_before_fighting(self):
+        task = self._loop_task()
+        task._settle_click_through = lambda: (True, 6436)
+        self.assertTrue(task._hunt_loop(('settlement', None)))
+        self.assertEqual([r for action, *r in task.calls if action == 'enter'],
+                         [[region] for region in task.BOOK_POINTS])
+        task._settle_click_through = lambda: (False, None)
+        self.assertFalse(task._hunt_loop(('settlement', None)))
+
+    def test_resume_confirms_pending_exit_before_watching_battle(self):
+        task = self._loop_task()
+        task.texts = [(0.5, 0.4, '确认退出战斗吗？'), CONFIRM]
+        task._battle_watch = lambda *a, **kw: (('ocr', '确定') in task.clicks, None)
+        self.assertTrue(task._hunt_loop(('battle', None)))
 
     def test_resume_scene_missing_region_falls_back_to_first(self):
         """崩溃恢复-区名读不出：回退首区续打（后续区正常切）。"""
         task = self._loop_task()
         self.assertTrue(task._hunt_loop(resume=('scene', None)))
         self.assertEqual([c for c in task.calls if c[0] == 'enter'],
-                         [('enter', r) for r in list(task.BOOK_POINTS)[1:]])
+                         [('enter', r) for r in task.BOOK_POINTS])
 
     def test_dead_card_blacklisted_after_two_strikes(self):
         """同卡连续两次判死（点卡开不了页）→ 拉黑不再选，防章漏判死循环。"""
@@ -1719,7 +1766,7 @@ class LoopAndResumeTest(unittest.TestCase):
         task = _fake_task()
         self.assertIsNone(task._resume_state())
         task.texts = [(0.086, 0.141, '当前成绩')]
-        self.assertEqual(task._resume_state(), ('battle', None))
+        self.assertIsNone(task._resume_state())
         task.texts = [(0.5, 0.044, '神龙暗域')]
         self.assertEqual(task._resume_state(), ('scene', '神龙暗域'))
         # 战斗 HUD 共享血池锚（首段伤害打出前、「当前成绩」标签未出现的崩溃窗口）；
@@ -1728,8 +1775,24 @@ class LoopAndResumeTest(unittest.TestCase):
         self.assertEqual(task._resume_state(), ('battle', None))
         task.texts = [(0.5, 0.044, '53558917767200000')]
         self.assertEqual(task._resume_state(), ('battle', None))
+        task.texts = [(0.5, 0.044, '206678/336570')]
+        self.assertIsNone(task._resume_state())
         task.texts = [(0.5, 0.044, '集结中 02:12')]
         self.assertIsNone(task._resume_state())
+
+    def test_stop_during_first_round_does_not_persist_completion(self):
+        from ok import TaskDisabledException
+
+        task = self._loop_task()
+
+        def stop_during_pass(*args, **kwargs):
+            task._enabled = False
+            return True
+
+        task._pass_regions = stop_during_pass
+        with self.assertRaises(TaskDisabledException):
+            task._first_round()
+        self.assertFalse(task._ledger.data['p1_done'])
 
     # ---- 「打满一轮后」行为 ----
     def _refight_task(self, after):
@@ -2086,6 +2149,15 @@ class RegionStateFrameTest(unittest.TestCase):
                     hits = {card['idx'] for card in self.task.CARDS if self.task._card_sealed(card)}
                     self.assertEqual(hits, expected)
 
+    def test_selected_report_region(self):
+        for size in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
+            for num, region in (('284', '孔雀暗域'), ('285', '神龙暗域'), ('287', '白藏主暗域'),
+                                ('290', None), ('291', None)):
+                with self.subTest(frame=num, size=size):
+                    _set_vision_frame(self.task, num, size)
+                    selected = [r for r in self.task.SIDE_POINTS if self.task._report_region_selected(r)]
+                    self.assertEqual(selected, [region] if region else [])
+
 
 @_requires_ok
 @unittest.skipUnless(os.path.isdir(_ASSET_LIB) and find_spec('onnxocr'), "需要本地截图和应用 OCR")
@@ -2117,6 +2189,117 @@ class AbyssOcrFrameTest(unittest.TestCase):
                 _set_vision_frame(self.task, num)
                 self.assertEqual((self.task._monster_page_open(), self.task._read_hp(),
                                   self.task._read_reward_left()), expected)
+
+    def test_resume_state_uses_abyss_battle_signatures(self):
+        for num, expected in (
+            ('76', None), ('211', None), ('274', ('battle', None)), ('275', ('battle', None)),
+            ('276', ('battle', None)), ('277', ('settlement', None)),
+        ):
+            with self.subTest(frame=num):
+                _set_vision_frame(self.task, num)
+                self.assertEqual(self.task._resume_state(), expected)
+
+    def test_switch_region_from_report_preview(self):
+        from unittest.mock import patch
+
+        task = self.task
+        _set_vision_frame(task, '284')
+        self.assertEqual(task._current_region_name(), '孔雀暗域')
+
+        def select_tab(x, y, **_):
+            self.assertEqual((x, y), task.SIDE_POINTS['神龙暗域'])
+            _set_vision_frame(task, '285')
+
+        with (patch.object(task, 'click_relative', side_effect=select_tab) as select,
+              patch.object(task, 'region_state', return_value=None),
+              patch.object(task, 'wait_click_ocr') as click_text):
+            self.assertTrue(task._switch_region_via_report('孔雀暗域'))
+            select.assert_not_called()
+            self.assertTrue(task._switch_region_via_report('神龙暗域'))
+            self.assertTrue(task._report_region_selected('神龙暗域'))
+            self.assertEqual(task._current_region_name(), '孔雀暗域')
+            select.assert_called_once()
+            click_text.assert_not_called()
+
+    def test_fight_card_rejects_a_different_monster_type(self):
+        from unittest.mock import patch
+
+        _set_vision_frame(self.task, '270')
+        def read(match, box, **_):
+            return self.task.ocr(match=match, box=box)
+
+        with (patch.object(self.task, '_switch_region_via_report', return_value=True),
+              patch.object(self.task, 'click_relative'), patch.object(self.task, 'log_warning'),
+              patch.object(self.task, 'wait_ocr', side_effect=read),
+              patch.object(self.task, '_close_monster_page') as close):
+            result = self.task.fight_card(self.task.CARDS[3], '神龙暗域#4')
+            self.assertEqual(result, ('failed', None))
+            close.assert_called_once_with()
+
+    def test_deferred_remote_card_reselects_tab_after_return(self):
+        from unittest.mock import patch
+
+        task = self.task
+        region = '神龙暗域'
+        card = task.CARDS[3]
+        _set_vision_frame(task, '284')
+        clicks = []
+
+        def click(x, y, **_):
+            clicks.append((x, y))
+            if (x, y) == task.SIDE_POINTS[region]:
+                _set_vision_frame(task, '285')
+            else:
+                self.assertEqual((x, y), card['click'])
+                self.assertTrue(task._report_region_selected(region))
+                _set_vision_frame(task, '278')
+
+        with (patch.object(task, '_ledger', AbyssLedger()),
+              patch.object(task, 'config', dict(task.default_config, **{'Low HP Skip': 90})),
+              patch.object(task, 'region_state', return_value=None),
+              patch.object(task, 'click_relative', side_effect=click),
+              patch.object(task, 'wait_ocr', side_effect=lambda match, box, **_: task.ocr(match=match, box=box)),
+              patch.object(task, '_close_monster_page', side_effect=lambda: _set_vision_frame(task, '284')),
+              patch.object(task, 'plan_cards', return_value=([card], False)) as read_cards):
+            self.assertEqual(task._fight_once(region, card, defer_hp=True), 'deferred')
+            self.assertEqual(task._ledger.monsters['神龙暗域#4']['hp'], 81.35)
+            self.assertNotIn('孔雀暗域#4', task._ledger.monsters)
+            self.assertTrue(task._report_region_selected('孔雀暗域'))
+            self.assertEqual(task._alive_cards(region), [card])
+            self.assertTrue(task._report_region_selected(region))
+            read_cards.assert_called_once()
+            self.assertEqual(clicks, [task.SIDE_POINTS[region], card['click'], task.SIDE_POINTS[region]])
+
+    def test_cross_region_walk_and_reward_confirmation(self):
+        from unittest.mock import patch
+
+        task = self.task
+        _set_vision_frame(task, '270')
+        clicks = []
+        frames = iter(('288', '289', '286', '274'))
+        def read(match, box, **_):
+            return task.ocr(match=match, box=box)
+
+        def click(hit, **_):
+            clicks.append(hit.name)
+            _set_vision_frame(task, next(frames))
+
+        def click_text(match, box, **_):
+            hits = read(match, box)
+            if hits:
+                click(hits[0])
+            return bool(hits)
+
+        with (patch.object(task, 'wait_ocr', side_effect=read),
+              patch.object(task, 'wait_click_ocr', side_effect=click_text),
+              patch.object(task, 'click_box', side_effect=click),
+              patch.object(task, 'click_relative') as remember, patch.object(task, '_close_type') as close_type,
+              patch.object(task, 'change_auto'), patch.object(task, '_fight_target', return_value=(None, None)),
+              patch.object(task, '_battle_watch', return_value=(True, None)), patch.object(task, '_enabled', True)):
+            self.assertEqual(task._fight_from_page(task.CARDS[0], '神龙暗域#1'), ('ok', None))
+            self.assertEqual(clicks, ['前往', '确定', '挑战', '确定'])
+            remember.assert_called_once_with(*task.NO_REMEMBER_POINT, after_sleep=0.6)
+            close_type.assert_called_once_with('elite', '零奖励确认弹窗')
 
     def test_battle_score_and_settlement_damage(self):
         for num, expected in (

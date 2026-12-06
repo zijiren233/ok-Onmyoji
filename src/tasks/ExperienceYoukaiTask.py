@@ -20,33 +20,3 @@ class ExperienceYoukaiTask(BaseYoukaiTask):
         self.name = "日常-战斗-经验妖怪"
         self.default_config["AttackNumber"] = 2
         self.config_description["AttackNumber"] = attempts_description()
-
-    def _wait_and_click_settle(
-        self,
-        settle_rect: tuple[float, float, float, float] | None = None,
-    ) -> bool:
-        """点击胜利画面的空白处。如果随后出现经验奖励，再点一次。"""
-        target_rect = settle_rect or self.LEADER_SETTLE_RECT
-        success_box = self.box_of_screen(*self.SUCCESS_BOX)
-        if not self.wait_feature(
-            'Youkai_Success',
-            threshold=0.7,
-            box=success_box,
-            raise_if_not_found=False,
-            time_out=self.BattleTime,
-            post_action=lambda: self.sleep(0.3),
-        ):
-            return False
-        self.sleep(2)
-        self.click_rect_random(target_rect)
-        if self.wait_feature(
-            'Youkai_Success',
-            threshold=0.7,
-            box=success_box,
-            raise_if_not_found=False,
-            time_out=2,
-            post_action=lambda: self.sleep(0.3),
-        ):
-            self.log_info("继续关闭结算画面")
-            self.click_rect_random(target_rect)
-        return True

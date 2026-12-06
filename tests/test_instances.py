@@ -169,6 +169,9 @@ class InstanceNamingTest(_TempConfigs):
                 self.assertEqual(self.instances.load_instance_name(1), '默认')
         self._write('instance.json', '{"name": " 主号 "}')
         self.assertEqual(self.instances.load_instance_name(1), '主号')       # 首尾空白去掉
+        self.assertIsNone(self.instances.name_error('CON'))
+        self._write('instance.json', '{"name": "CON"}')
+        self.assertEqual(self.instances.load_instance_name(1), 'CON')
         self._write('instance.json', json.dumps({'name': '一' * 16}, ensure_ascii=False))
         self.assertEqual(self.instances.load_instance_name(1), '一' * 16)    # 上限长度本身是合法的
         self._write(os.path.join('instance_3', 'instance.json'), '{"name": "小号 2"}')
@@ -253,7 +256,7 @@ class InstanceMutationTest(_TempConfigs):
         self.assertEqual(self.instances.create_instance('3区').id, 4)
 
     def test_create_rolls_back_claimed_dir_when_name_cannot_be_written(self):
-        with mock.patch.object(self.instances, 'write_json_file', side_effect=OSError('盘满')):
+        with mock.patch.object(self.instances, 'write_json_atomic', side_effect=OSError('盘满')):
             with self.assertRaises(OSError):
                 self.instances.create_instance('二号')
         self.assertEqual(sorted(os.listdir(self.root)), ['instance_2', 'instance_3'])

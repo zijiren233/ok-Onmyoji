@@ -72,3 +72,34 @@ class VerifyPageFrameTest(VisionFrameTest):
             self.assertTrue(task.verify())
         self.assertIs(task.save_frame.call_args.args[0], self.executor.frame)
         self.assertTrue(any("式神委派" in str(call) for call in task.log_info.call_args_list))
+
+    def test_capture_sensitivity_zero_saves_any_change(self):
+        from src.tasks.verify.diagnostics import VerifyCapture
+
+        self.set_frame("138")
+        first = self.executor.frame
+        changed = first.copy()
+        changed[:32, :32] = 255
+        task = self.task(VerifyCapture)
+        task.config.update({"采集秒数": 5, "变化灵敏度": 0})
+        task.next_frame = Mock(side_effect=[first, changed, changed])
+        task.shot_folder = Mock(return_value="shots")
+        task.save_frame = Mock(return_value="shots/frame.png")
+        task.sleep = Mock()
+        with patch("src.tasks.verify.diagnostics.time.monotonic", side_effect=[0, 1, 2, 3, 6]), \
+             patch("src.tasks.verify.diagnostics.BaseTask.ocr", return_value=[]):
+            self.assertTrue(task.verify())
+        self.assertEqual(task.save_frame.call_count, 2)
+
+    def test_explore_map_with_open_and_closed_toolbar(self):
+        from src.tasks.verify.navigation import VerifyEnterExplore
+
+        task = self.task(VerifyEnterExplore)
+        self.replay_wait_ocr(task)
+        task.in_home_and_back = task.click_explore_entrance = Mock(return_value=True)
+        task.Back_Home = task.back_home_checked = task.snapshot = Mock()
+        for number, expected in (('48', True), ('49', True), ('138', False)):
+            with self.subTest(frame=number):
+                self.set_frame(number)
+                task._results = []
+                self.assertEqual(task.verify(), expected)

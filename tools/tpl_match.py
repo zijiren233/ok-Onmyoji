@@ -6,6 +6,7 @@ import argparse
 import os
 import pathlib
 import re
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -24,15 +25,26 @@ def unique_image(paths, query):
     raise SystemExit(f"名称匹配到多张图片，请指定编号或完整名称：{', '.join(p.name for p in paths)}")
 
 
-def find_asset(assets, name):
+@lru_cache(maxsize=4)
+def _original_assets(assets, modified):
     # 有 _orig 的素材以该版本为准；新素材直接提供未标注的 PNG。
     originals = {}
-    for path in sorted(assets.glob("*.png")):
+    for path in sorted(pathlib.Path(assets).glob("*.png")):
         if path.stem.endswith(("_boxed", "_marked", "_标注框态")):
             continue
         key = path.stem.removesuffix("_orig")
         if key not in originals or path.stem.endswith("_orig"):
             originals[key] = path
+    return originals
+
+
+def find_asset(assets, name):
+    assets = pathlib.Path(assets).resolve()
+    try:
+        modified = assets.stat().st_mtime_ns
+    except FileNotFoundError:
+        raise SystemExit(f"找不到素材目录：{assets}") from None
+    originals = _original_assets(assets, modified)
     query = name.removesuffix(".png").removesuffix("_orig")
     if query in originals:
         return originals[query]

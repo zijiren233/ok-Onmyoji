@@ -20,8 +20,9 @@ import sys
 import time
 from dataclasses import dataclass
 
-from ok.util.file import get_relative_path, read_json_file, write_json_file
-from src.task_profiles import valid_profile_name
+from ok.util.file import get_relative_path, read_json_file
+from src.config_store import write_json_atomic
+from src.task_profiles import valid_display_name
 
 APP_NAME = 'ok-Onmyoji'
 CONFIGS_DIR = 'configs'                # 实例目录的根：与框架配置目录同根（当前工作目录相对）
@@ -82,7 +83,7 @@ def instance_dir(instance_id, configs_dir=None):
 
 def load_instance_name(instance_id, configs_dir=None):
     """实例名：instance.json 的 name；缺失、损坏、手改坏（空白/过长/带控制字符/字符集
-    不合法）都用缺省名。写入侧 name_error 已拦住坏名字，读侧再按 valid_profile_name
+    不合法）都用缺省名。写入侧 name_error 已拦住坏名字，读侧再按 valid_display_name
     白名单滤一道防手改文件：标题栏不能出现双向控制符这类显示层危险字符，列表里也
     不能有看不见名字的行（纯零宽字符）。"""
     try:
@@ -92,7 +93,7 @@ def load_instance_name(instance_id, configs_dir=None):
     name = data.get('name') if isinstance(data, dict) else None
     name = name.strip() if isinstance(name, str) else ''
     if (len(name) > MAX_NAME_LEN or any(ord(ch) < 32 for ch in name)
-            or not valid_profile_name(name)):
+            or not valid_display_name(name)):
         name = ''
     return name or default_name(instance_id)
 
@@ -121,7 +122,7 @@ def name_error(name, taken=(), instance_id=None):
         return '名字不能为空'
     if len(name) > MAX_NAME_LEN:
         return f'名字最多 {MAX_NAME_LEN} 个字'
-    if not valid_profile_name(name):   # 字符集与配置档案名同一口径（中文/字母/数字/空格/_-()），不另抄一份
+    if not valid_display_name(name):
         return '名字只能用中文、字母、数字、空格和 _ - ( )'
     if name.isdigit():
         return '名字不能是纯数字，免得和编号混淆'
@@ -156,7 +157,7 @@ def _set_name(instance_id, name, configs_dir, instances):
     fresh = [i.name for i in list_instances(configs_dir) if i.id != instance_id]
     if name.casefold() in {n.casefold() for n in fresh}:
         raise ValueError(f'已经有叫「{name}」的窗口了')
-    write_json_file(os.path.join(path, INSTANCE_META), {'name': name})
+    write_json_atomic(os.path.join(path, INSTANCE_META), {'name': name})
     return Instance(instance_id, name, path)
 
 

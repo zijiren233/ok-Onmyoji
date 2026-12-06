@@ -272,6 +272,23 @@ class StaminaQuitBranchTest(unittest.TestCase):
         self.assertTrue(t._matched_battle_loop())
         self.assertEqual(t.back_home_calls, 1)   # 退出可能仍在的陌生人房间
 
+    def test_sekiji_stamina_popup_during_matched_round_keeps_completed_count(self):
+        t = _make_task(SekijiTask, AttackNumber=2)
+        t.trigger_count = 1
+        t._lock_team = lambda: None
+        t._still_in_room = lambda: True
+        t._stamina_recent = lambda: t._round_entered
+        t._exit_matched_room = lambda: True
+
+        def blocked():
+            t._round_entered = True
+            return False
+
+        t._matched_round = blocked
+        self.assertTrue(t._matched_room_battle(match=lambda: False))
+        self.assertEqual(t.count, 1)
+        self.assertEqual(t.trigger_count, 1)
+
     def test_leader_loop_stamina_quit(self):
         t = _make_task(GoldYoukaiTask, AttackNumber=1)
         t._stamina_recent = lambda: True

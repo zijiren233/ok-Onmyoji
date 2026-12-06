@@ -5,6 +5,7 @@ import re
 from PySide6.QtCore import QObject
 
 from ok import Logger
+from src.config_store import write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -112,21 +113,17 @@ def migrate_legacy_task_names(value):
             cleaned[nk] = migrate_legacy_task_names(v)
         return cleaned
     if isinstance(value, list):
-        # 迁移结果保序去重（兼顾不可哈希元素，并区分 bool 与 int）
+        # 票数等按位置读取的设置允许重复；只合并任务名迁移产生的重名。
         result = []
-        seen = set()
+        seen_tasks = set()
         for v in value:
-            migrated = migrate_legacy_task_names(v)
-            if migrated is None:
+            if isinstance(v, str) and v in _REMOVED_TASK_NAMES:
                 continue
-            try:
-                key = (type(migrated), migrated)
-                if key in seen:
+            migrated = migrate_legacy_task_names(v)
+            if isinstance(migrated, str) and migrated in TASK_MAP:
+                if migrated in seen_tasks:
                     continue
-                seen.add(key)
-            except TypeError:
-                if migrated in result:
-                    continue
+                seen_tasks.add(migrated)
             result.append(migrated)
         return result
     return value
@@ -160,9 +157,9 @@ def _migrate_task_config(data, filename):
         changed = True
         if m:
             # 新键是整数配置，框架会重置类型不符的旧值，这里直接取整
-            data["Humanize Enable"] = bool(int(m.group(1)))
-            data["Humanize Min"] = int(round(float(m.group(2))))
-            data["Humanize Max"] = int(round(float(m.group(3))))
+            data.setdefault("Humanize Enable", bool(int(m.group(1))))
+            data.setdefault("Humanize Min", round(float(m.group(2))))
+            data.setdefault("Humanize Max", round(float(m.group(3))))
     for key in _REMOVED_CONFIG_KEYS:
         if key in data:
             del data[key]
@@ -178,7 +175,7 @@ def _migrate_task_config(data, filename):
                 parsed.append(max(0, int(part.strip())))
             except ValueError:
                 parsed.append(0)
-        data["Ap Tickets"] = (parsed + [0] * 6)[:6]
+        data.setdefault("Ap Tickets", (parsed + [0] * 6)[:6])
     return changed
 
 
@@ -206,11 +203,10 @@ def migrate_packed_task_configs(configs_dir):
                 continue
             try:
                 if _migrate_task_config(data, name):
-                    with open(path, "w", encoding="utf-8") as f:
-                        json.dump(data, f, indent=2, ensure_ascii=False)
+                    write_json_atomic(path, data)
                     migrated += 1
                     logger.info(f"任务配置迁移：{path}")
-            except (OSError, TypeError, ValueError) as e:
+            except (OSError, TypeError, ValueError, OverflowError) as e:
                 logger.warning(f"任务配置迁移失败（跳过）：{path}: {e}")
     if migrated:
         logger.info(f"打包字符串配置迁移完成，共更新 {migrated} 个文件")

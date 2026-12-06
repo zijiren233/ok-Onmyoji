@@ -162,10 +162,10 @@ class ProfileBar(QFrame):
         self.save_btn.setEnabled(ok)
         self.delete_btn.setEnabled(has)
 
-    def _on_pick(self, _index):
+    def _on_pick(self, index):
         if self._loading:
             return
-        if self.combo.currentText() == self._new_item_text():
+        if index == 0:
             self._on_save()
         self._update_buttons()   # 「另存为」取消早退后同样复位按钮态
 
@@ -177,7 +177,7 @@ class ProfileBar(QFrame):
         self._flash_timer.start(2500)
 
     def _on_save(self):
-        if self._task is None or self._profiles is None:
+        if self._task is None or self._profiles is None or self._running:
             return
         kind = '批次' if self._is_batch() else '档案'
         title = f'保存{kind}'
@@ -212,7 +212,7 @@ class ProfileBar(QFrame):
             self._flash(f'保存失败: {e}', 'danger')
 
     def _select(self, name):
-        idx = self.combo.findText(name)
+        idx = self.combo.findData(name)
         if idx >= 0:
             self.combo.setCurrentIndex(idx)
         self._update_buttons()

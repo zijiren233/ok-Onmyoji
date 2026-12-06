@@ -42,7 +42,7 @@ python tools/export_flowcharts.py --check
 
 从运行副本执行 `python deploy.py --status` 查看版本，执行 `python deploy.py --branch full-fixed` 更新分支。更新后核对部署提交并重新启动。源码检出用于开发，运行副本用于部署。
 
-GitHub Actions 的 `Build` 工作流通过 `v*` 标签或手动触发生成安装程序。分支更新可以独立部署到运行副本。
+推送 `v*` 标签会为对应提交构建安装程序。手动运行 GitHub Actions 的 `Build` 时，填写仓库里已有的版本标签。日常分支更新直接部署到运行副本。
 
 ## 素材库复验
 

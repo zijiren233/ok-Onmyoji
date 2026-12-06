@@ -5,7 +5,7 @@ import re
 import cv2
 import numpy as np
 
-_BAR_SPLIT_RE = re.compile(r'(\d{1,9})\s*[/|lI]\s*(\d{7,9})')    # 战斗顶栏主怪血条「当前/上限」
+_BAR_SPLIT_RE = re.compile(r'(?<!\d)(\d{1,9})\s*[/|lI]\s*(\d{7,9})(?!\d)')
 _BAR_FUSED_RE = re.compile(r'\d{13,}')              # 斜杠被 OCR 读成 7 后粘成的长数字串
 
 
@@ -21,10 +21,7 @@ def hp_base(card_type):
 
 
 def bar_max_hp(texts, card_type):
-    """战斗顶栏主怪血条读数 → 主怪最大血量；不是血条、或对不上该类型任何已知血量时
-    返回 None。带斜杠的「当前/上限」直接取上限；裁剪 OCR 会把斜杠读成 7 粘成一长串
-    数字（真实帧形态），这时按已知血量的数字串做后缀匹配（上限恒定、位于串尾）。
-    已知血量 = 易/普/难三档，外加不低于难 2 倍的任意值（极 = 难 ×2 × 倍率，不封顶）。"""
+    """从「当前/上限」读取主怪血量。斜杠误读为数字时，用已知上限匹配串尾。"""
     base = hp_base(card_type)
     fixed = [int(round(base * s)) for s in (0.33, 0.66, 1.0)]
     known = fixed + [int(round(base * 2 * k / 5)) for k in range(5, 26)]
@@ -34,7 +31,8 @@ def bar_max_hp(texts, card_type):
         if m:
             hp = int(m.group(2))
             ok = hp >= base * 1.95 or any(abs(hp - k) <= k * 0.015 for k in fixed)
-            return hp if ok else None
+            if ok:
+                return hp
     for t in texts:
         m = _BAR_FUSED_RE.search(t)
         if not m:
@@ -47,26 +45,33 @@ def bar_max_hp(texts, card_type):
 
 
 def seal_binary(mat):
-    """「已击败」红章搜索区预处理（Abyss_Sealed 模板同款烘焙口径）：红主导像素二值化
-    + GaussianBlur(5,5)。模板与搜索区同为模糊二值图后 TM_CCOEFF_NORMED 跨卡面稳定
-    （真图矩阵 24/24 定版：章卡 0.821-0.949 / 活卡 ≤0.352，阈值 0.7 双侧余量真实；
-    半透明红章下画透色，原色模板+mask 的 CCOEFF 不可用）。"""
-    b, g, r = mat[..., 0].astype(int), mat[..., 1].astype(int), mat[..., 2].astype(int)
+    """提取红章并平滑边缘，与 Abyss_Sealed 模板使用相同的预处理。"""
+    b, g, r = cv2.split(mat[..., :3].astype(np.int16))
     m = ((r > 110) & (r - g > 40) & (r - b > 40)).astype(np.uint8) * 255
     return cv2.cvtColor(cv2.GaussianBlur(m, (5, 5), 0), cv2.COLOR_GRAY2BGR)
 
 
+def region_label_selected(frame, center_y):
+    """战报左列的选中区名有金色描边，其他区名的描边呈白色。"""
+    height, width = frame.shape[:2]
+    label = frame[int(height * (center_y - .01)):int(height * (center_y + .01)),
+                  int(width * .082):int(width * .17)]
+    if not label.size:
+        return False
+    hsv = cv2.cvtColor(label, cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(hsv, (17, 50, 215), (37, 220, 255))
+    return cv2.countNonZero(gold) > gold.size * .09
+
+
 def hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
-    """怪物页血条红色填充占比（百分数 0-100），条上文字被特效/伤害数字遮挡致 OCR 失败时的
-    兜底；定位不到血条返回 None。真实帧实测与条上文字读数一致（误差 ≤1px；五帧
-    100.00×3/81.35%/11.50% ↔ 填充比 1.0000/0.8135/0.1149），非怪物页 15 帧恒定位不到。
-    结构（1080p）：[金芯] [暗线] [内轨 x576..1358] [暗线] [金芯]，填充右缘为 1px 竖直突变；
-    空轨 BGR≈(20,17,38)，金边 BGR≈(95,159,196)，填充色左右段色相略异（跨 0/180）。"""
+    """文字被遮挡时，用金色边框之间的红色填充估算剩余血量（0–100）。"""
     ih, iw = mat.shape[:2]
     x0, y0 = int(roi[0] * iw), int(roi[1] * ih)
     crop = mat[y0:int(roi[3] * ih), x0:int(roi[2] * iw)]
+    if not crop.size:
+        return None
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-    h, s, v = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
+    h, s, v = cv2.split(hsv)
     reddish = (h <= 5) | (h >= 172)                       # 红色跨 0/180
     red = reddish & (s >= 170) & (v >= 120)               # 填充：S188-205 V152-200
     empty = reddish & (s >= 100) & (s <= 165) & (v <= 70)  # 空轨：S141 V38
@@ -74,9 +79,8 @@ def hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
     track = red | empty
     # 中心行 = 金色横向跨度最大的那些行（容差内）的中位；最大跨度不足即没有血条
     ch, cw = crop.shape[:2]
-    # ndarray.ptp 在 numpy 2.x 已移除：用 max-min 求金色横向跨度
-    spans = np.array([(int(np.nonzero(gold[y])[0].max() - np.nonzero(gold[y])[0].min())
-                      if gold[y].any() else -1) for y in range(ch)])
+    spans = cw - 1 - gold[:, ::-1].argmax(axis=1) - gold.argmax(axis=1)
+    spans[~gold.any(axis=1)] = -1
     mx = int(spans.max())
     if mx < 40 * iw / 1920.0:
         return None
@@ -85,19 +89,18 @@ def hp_fill_ratio(mat, roi=(0.26, 0.71, 0.74, 0.79)):
     band = max(1, int(round(3 * ih / 1080.0)))
     run = max(20, int(20 * iw / 1920.0))
     ratios = []
-    for y in range(yc - band, yc + band + 1):
-        tr = np.nonzero(track[y])[0]
-        if not len(tr):
+    for y in range(max(0, yc - band), min(ch, yc + band + 1)):
+        # 仅需左侧第一段内轨，跳过装饰尖角的孤立像素。
+        start = next((x for x in np.flatnonzero(track[y]) if track[y, x:x + run].sum() >= 15), None)
+        if start is None:
             continue
-        starts = [x for x in tr if track[y, x:x + run].sum() >= 15]   # 跳过装饰尖角零星像素
-        if not starts:
+        left = np.flatnonzero(gold[y, :start])
+        right = np.flatnonzero(gold[y, start + 1:])
+        if not left.size or not right.size:
             continue
-        l0 = starts[0]
-        left = [x for x in range(l0 - 1, -1, -1) if gold[y, x]]
-        right = [x for x in range(l0 + 1, cw) if gold[y, x]]
-        if not left or not right or right[0] - left[0] < 0.5 * mx:
+        xl, xr = left[-1], start + 1 + right[0]
+        if xr - xl < max(7, 0.5 * mx):
             continue
-        xl, xr = left[0], right[0]
         # 结构校验：内轨端点须为轨道色且其外 1px 为暗线；否则内缩一位再试
         ln = xl + 3 if track[y, xl + 3] and v[y, xl + 2] < 80 else xl + 2
         en = xr - 3 if track[y, xr - 3] and v[y, xr - 2] < 80 else xr - 2

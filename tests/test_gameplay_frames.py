@@ -105,6 +105,17 @@ class GameplayFrameTest(VisionFrameTest):
         self.assertEqual(clicks, [task.READY_RECT, task.LEADER_SETTLE_RECT, task.LEADER_SETTLE_RECT])
         self.assertTrue(task._still_in_room())
 
+    def test_youkai_stuck_result_is_not_a_completed_round(self):
+        from src.tasks.GoldYoukaiTask import GoldYoukaiTask
+
+        for cls, frame in ((ExperienceYoukaiTask, '236'), (GoldYoukaiTask, '153')):
+            with self.subTest(task=cls.__name__):
+                self.set_frame(frame)
+                task = self.task(cls)
+                task.wait_until = lambda condition, **_: condition()
+                task.sleep = task.click_box = task.click_rect_random = Mock()
+                self.assertFalse(task._wait_and_click_settle())
+
     def test_create_experience_room_from_selected_lobby(self):
         task = self.task(ExperienceYoukaiTask)
         self.set_frame('189')

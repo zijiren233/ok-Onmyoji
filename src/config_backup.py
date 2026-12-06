@@ -6,11 +6,15 @@ tasks 按任务类名存用户配置，profiles 按任务显示名存命名档�
 """
 
 import datetime
+import json
 import os
+from pathlib import PureWindowsPath
 
 from ok import Logger
 from ok.util.config import Config
-from ok.util.file import read_json_file, write_json_file
+from ok.util.file import read_json_file
+
+from src.config_store import write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -23,14 +27,17 @@ def _folder(config_folder=None):
 
 def _task_config_path(cls_name, folder):
     # 类名必须是合法 Python 标识符（框架按 [模块, 类名] 加载），顺带杜绝路径穿越
-    if not str(cls_name).isidentifier():
+    if not str(cls_name).isidentifier() or PureWindowsPath(f"{cls_name}.json").is_reserved():
         raise ValueError(f"备份里的任务类名不合法：{cls_name!r}")
     return os.path.join(folder, f"{cls_name}.json")
 
 
 def _read_user_config(path):
     """读取任务的用户设置。文件缺失或损坏时返回 None。"""
-    data = read_json_file(path)
+    try:
+        data = read_json_file(path)
+    except (UnicodeError, OSError):
+        return None
     if not isinstance(data, dict):
         return None
     return {k: v for k, v in data.items() if not str(k).startswith("_")}
@@ -42,7 +49,7 @@ def _restore_task_config(cls_name, folder, cfg):
     current = read_json_file(path)
     data = current if isinstance(current, dict) else {}
     data.update({k: v for k, v in cfg.items() if not k.startswith("_")})
-    write_json_file(path, data)
+    write_json_atomic(path, data)
 
 
 def read_task_user_config(cls_name, config_folder=None):
@@ -71,6 +78,38 @@ def _default_task_index():
     """可备份任务索引 {显示名: 类}——默认取规范任务表（别名不参与，防止旧名覆盖新名）。"""
     from src.globals import ALL_TASK_NAMES, TASK_MAP
     return {name: TASK_MAP[name] for name in ALL_TASK_NAMES if name in TASK_MAP}
+
+
+def _check_table(table, keys):
+    if not isinstance(table, dict) or not any(isinstance(table.get(key), list) for key in keys):
+        raise ValueError(f"缺少有效的配置列表（{' / '.join(keys)}）")
+
+
+def _export_table(path, keys, normalize):
+    """导出时读取磁盘原件，避免把损坏的文件备份成空方案。"""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            data = json.load(stream)
+        _check_table(data, keys)
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        raise ValueError(f"{os.path.basename(path)} 无法备份：{e}") from e
+    return normalize(data)
+
+
+def _check_bundle_sections(bundle):
+    """在写入任何配置前检查备份各部分的结构，兼容省略的可选字段。"""
+    for key in ("tasks", "task_names", "profiles"):
+        if key in bundle and not isinstance(bundle[key], dict):
+            raise ValueError(f"备份中的 {key} 必须是 JSON 对象")
+    if bundle.get("kind") == "task" and (not isinstance(bundle.get("task"), str)
+                                         or not bundle["task"].strip()):
+        raise ValueError("任务备份缺少任务名称")
+    if bundle.get("schedule") is not None:
+        _check_table(bundle["schedule"], ("plans", "rows"))
+    if bundle.get("batches") is not None:
+        _check_table(bundle["batches"], ("batches",))
 
 
 def build_task_bundle(task_name, config_folder=None, task_cls=None):
@@ -138,31 +177,33 @@ def build_global_bundle(config_folder=None, task_index=None):
         "task_names": task_names,
         "tasks": tasks,
         "profiles": profiles,
-        "schedule": sm.load_schedule(use_cache=False, config_folder=folder)
-        if os.path.exists(sm.schedule_file(folder)) else None,
-        "batches": bm.load_batches(use_cache=False, config_folder=folder)
-        if os.path.exists(bm.batch_file(folder)) else None,
+        "schedule": _export_table(sm.schedule_file(folder), ("plans", "rows"), sm._normalize),
+        "batches": _export_table(bm.batch_file(folder), ("batches",), bm._normalize),
     }
 
 
 def read_bundle_file(path):
     """读备份文件；缺失/损坏/应用不符/版本不支持/kind 未知一律返回 None。"""
-    data = read_json_file(path)
+    try:
+        data = read_json_file(path)
+    except (OSError, UnicodeError):
+        return None
     if not isinstance(data, dict) or data.get("app") != "ok-Onmyoji":
         return None
     version = data.get("version")
-    if not isinstance(version, int) or not 1 <= version <= BUNDLE_VERSION:
+    if type(version) is not int or not 1 <= version <= BUNDLE_VERSION:
         return None
     if data.get("kind") not in ("task", "global"):
+        return None
+    try:
+        _check_bundle_sections(data)
+    except ValueError:
         return None
     return data
 
 
 def write_bundle_file(path, bundle):
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    import json
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(bundle, f, ensure_ascii=False, indent=2)
+    write_json_atomic(path, bundle)
 
 
 def _apply_live(task, cfg):
@@ -174,10 +215,8 @@ def _apply_live(task, cfg):
         if str(key).startswith("_") or key not in default_config:
             continue
         value = migrate_legacy_task_names(value)
-        dv = default_config.get(key)
-        if value is None and dv is not None:
-            continue
-        if isinstance(dv, bool) != isinstance(value, bool):
+        default = default_config[key]
+        if (value is None and default is not None) or isinstance(default, bool) != isinstance(value, bool):
             continue
         try:
             task.config[key] = value
@@ -202,7 +241,11 @@ def _write_profiles(profiles, folder):
     for task_name, profs in (profiles or {}).items():
         if not isinstance(profs, dict):
             continue
-        store = profile_store(str(task_name), folder)
+        try:
+            store = profile_store(task_name, folder)
+        except ValueError as e:
+            logger.warning(f"跳过无效档案目录：{task_name}：{e}")
+            continue
         for pname, data in profs.items():
             pname = str(pname).strip()
             try:
@@ -218,15 +261,15 @@ def _write_profiles(profiles, folder):
 def _restore_schedule(bundle_schedule, config_folder=None):
     """整体替换调度数据；清残留「运行中」标记 + 生效方案启用行排期从现在重算。"""
     from src import scheduler_model as sm
-    for plan in (bundle_schedule or {}).get("plans", []) or []:
-        for row in plan.get("rows", []) or []:
-            if isinstance(row, dict) and row.get("last_status") == "running":
+    data = sm._normalize(bundle_schedule)
+    for plan in data["plans"]:
+        for row in plan["rows"]:
+            if row.get("last_status") == "running":
                 row["last_status"] = ""
                 row["last_message"] = "导入备份：中断标记已清除"
-    data = sm.save_schedule(bundle_schedule, config_folder)
-    # 生效方案启用行 next_run 从现在重算（与切方案同语义）；非生效方案留待切换时重算
-    sm.set_active_plan(data["active_id"], config_folder)
-    return len(data.get("plans", []))
+    sm._recompute_active_rows(data, datetime.datetime.now())
+    sm.save_schedule(data, config_folder)
+    return len(data["plans"])
 
 
 def import_bundle(bundle, config_folder=None, live_tasks=None):
@@ -236,6 +279,7 @@ def import_bundle(bundle, config_folder=None, live_tasks=None):
     全局导入只写盘（引擎下次触发即用新配置，任务页重启后显示新值）。
     """
     from src import batch_model as bm
+    _check_bundle_sections(bundle)
     folder = _folder(config_folder)
     summary = []
     restored_tasks = 0
@@ -276,6 +320,7 @@ def import_task_bundle(bundle, task_name, task=None, config_folder=None):
     folder = _folder(config_folder)
     if bundle.get("kind") != "task" or bundle.get("task") != task_name:
         return None, [f"备份文件不属于任务「{task_name}」"]
+    _check_bundle_sections(bundle)
     summary = []
     cls_name = next((c for c, n in (bundle.get("task_names") or {}).items() if n == task_name), "")
     cfg = (bundle.get("tasks") or {}).get(cls_name or "", {})

@@ -57,15 +57,26 @@ def _app_root():
 
 
 def load_state(root):
-    """读取当前部署状态（仓库、ref、commit、更新时间），不存在或损坏时返回默认配置。"""
-    p = os.path.join(root, STATE_FILE)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {"repo": DEFAULT_REPO, "ref_type": "branch", "ref": DEFAULT_BRANCH, "updated_at": ""}
+    """读取部署位置。旧版或损坏的记录仍可打开版本页重新部署。"""
+    default = {"repo": DEFAULT_REPO, "ref_type": "branch", "ref": DEFAULT_BRANCH, "commit": "", "updated_at": ""}
+    try:
+        with open(os.path.join(root, STATE_FILE), encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return default
+    if not isinstance(state, dict):
+        return default
+    for key in ("repo", "ref"):
+        if not isinstance(state.get(key), str) or not state[key].strip():
+            return default
+    ref_type = state.get("ref_type", "branch")
+    if ref_type not in ("branch", "tag", "commit"):
+        return default
+    return {
+        "repo": state["repo"], "ref_type": ref_type, "ref": state["ref"],
+        "commit": state["commit"] if isinstance(state.get("commit"), str) else "",
+        "updated_at": state["updated_at"] if isinstance(state.get("updated_at"), str) else "",
+    }
 
 
 _load_state = load_state  # 保留旧内部名兼容外部调用
@@ -132,6 +143,7 @@ def list_remote_refs(repo, proxy=None):
 
 
 def _archive_url(repo, ref_type, ref, mirror=None):
+    ref = urllib.parse.quote(ref, safe="/")
     if ref_type == "tag":
         raw = f"https://github.com/{repo}/archive/refs/tags/{ref}.zip"
     elif ref_type == "commit":
@@ -225,7 +237,7 @@ def _stamp_version(root, ref_type, ref):
     cfg_path = os.path.join(root, "src", "config.py")
     if not os.path.exists(cfg_path):
         return
-    if os.path.isdir(os.path.join(root, ".git")):
+    if os.path.exists(os.path.join(root, ".git")):
         # git 工作树里改写 config.py 会弄脏工作区、干扰版本管理，跳过
         print("[INFO] 检测到 .git 工作树，跳过改写 src/config.py 的版本标记")
         return
@@ -233,12 +245,11 @@ def _stamp_version(root, ref_type, ref):
         with open(cfg_path, "r", encoding="utf-8") as f:
             txt = f.read()
         ver_label = ref if ref_type == "tag" else f"dev-{ref}"
-        ver_label = str(ver_label).replace('"', "")   # ref 来自命令行，防引号破坏 config.py 语法
         lines = txt.splitlines(keepends=True)
         changed = False
         for i, line in enumerate(lines):
             if line.startswith("version = "):
-                lines[i] = f'version = "{ver_label}"\n'
+                lines[i] = f'version = {json.dumps(ver_label, ensure_ascii=False)}\n'
                 changed = True
                 break
         if changed:

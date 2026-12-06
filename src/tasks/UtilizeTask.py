@@ -79,6 +79,8 @@ class UtilizeTask(BaseOmjTask):
         self._humanize_reset()
         t0 = time.time()
         try:
+            if not (self.config.get("KekkaiActivation") or self.config.get("KekkaiUtilize")):
+                return True
             if not self.in_home_and_back():
                 self.log_warning("回主页失败")
                 return False
@@ -92,8 +94,7 @@ class UtilizeTask(BaseOmjTask):
             if self.config.get("KekkaiUtilize"):
                 if not self.KekkaiUtilize():
                     return False
-            self.Back_Home()
-            return True
+            return self.Back_Home()
         finally:
             self.log_summary(t0, "结界小结")
 
@@ -207,8 +208,10 @@ class UtilizeTask(BaseOmjTask):
             features = fish + drum if priority == "斗鱼优先" else drum + fish
         feature_priority = {name: index for index, name in enumerate(features)}
 
+        searched_both = True
         for tab in tabs:
             if not self.ocr_and_click(tab, box=self.box_of_screen(0.17, 0.15, 0.35, 0.22)):
+                searched_both = False
                 self.log_warning(f"找不到「{tab}」页签，尝试下一个")
                 continue
 
@@ -244,4 +247,4 @@ class UtilizeTask(BaseOmjTask):
                                            raise_if_not_found=False, time_out=6, after_sleep=1):
                 self.log_warning("找不到返回结界的按钮")
             return True
-        return True
+        return searched_both

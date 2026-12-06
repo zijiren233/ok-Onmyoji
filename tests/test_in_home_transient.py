@@ -83,6 +83,15 @@ class InHomeTransientTest(unittest.TestCase):
         self.assertEqual(task.reset_calls, [])
         self.assertEqual(task.home_ui, 2)
 
+    def test_home_recovery_failure_does_not_run_courtyard_actions(self):
+        from unittest.mock import Mock
+
+        task = self._task([[]])
+        task.In_Home = task.Back_Home = Mock(return_value=False)
+        task.idle_at_home_anchor = Mock()
+        self.assertFalse(task.in_home_and_back())
+        task.idle_at_home_anchor.assert_not_called()
+
     def test_classic_town_with_dock_is_home(self):
         """经典庭院特征 + 底栏：常规主页判定，不触发复测。"""
         task = self._task([[('Home_Town', 600, 300)]])

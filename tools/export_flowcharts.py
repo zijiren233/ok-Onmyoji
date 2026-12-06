@@ -1,19 +1,4 @@
-# -*- coding: utf-8 -*-
-"""从任务源码重新生成全部流程图 PNG（说明 + 参考数据表 + 流程图，与 GUI「流程」页签同一渲染路径）。
-
-Usage: python tools/export_flowcharts.py [--out DIR] [--task 类名 ...] [--scale 2.0] [--check]
-
-流程图的唯一事实源是各任务类上的 FLOW_CHART（流程 DSL）、README（说明）与可选的
-FLOW_TABLES（参考数据表），都随代码提交；本工具只做「源码 → 图片」的确定性渲染，
-改了源码重跑即可再生。
-  --out DIR    输出目录（默认 docs/flowcharts）
-  --task NAME  只导出指定任务类（可重复给）
-  --scale N    导出倍率（默认 2.0）
-  --check      只校验：每个流程图都能解析并渲染，不写文件（CI/提交前用）
-渲染走 src/ui/flowchart.render_flow_png（与 GUI 页签、单测同一实现，不另写一套）。
-默认离屏渲染（offscreen）；Windows 下 offscreen 不带系统字体库，本工具会把 Qt 指到系统
-字体目录，否则文字全是方框。想与 GUI 字体度量完全一致可设 QT_QPA_PLATFORM=windows。
-"""
+"""使用界面「流程」页的渲染器检查任务说明、流程图与参考表，或将它们导出为 PNG。"""
 import argparse
 import os
 import pathlib
@@ -30,10 +15,7 @@ def _say(msg=""):
 
 
 def _setup_qt_platform():
-    """离屏渲染也得有字可画。Windows 的 offscreen 插件不挂系统字体库：不指定字体目录时
-    全部文字都画成方框（同一份源码实测——offscreen 全方框，指定系统字体目录后正常），所以
-    offscreen 下把 Qt 指到系统字体目录。调用方显式设了 QT_QPA_PLATFORM（如 windows，字体
-    度量与 GUI 一致）则不干预。"""
+    """Windows 离屏渲染时显式加载系统字体，以便导出中文。"""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     if os.environ["QT_QPA_PLATFORM"] == "offscreen" and sys.platform == "win32":
         fonts = os.path.join(os.environ.get("WINDIR") or r"C:\Windows", "Fonts")
@@ -65,11 +47,11 @@ def iter_task_classes(only):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="regenerate task flowchart PNGs from source")
-    ap.add_argument("--out", default=str(REPO / "docs" / "flowcharts"))
-    ap.add_argument("--task", action="append", default=[], help="task class name (repeatable)")
-    ap.add_argument("--scale", type=float, default=2.0)
-    ap.add_argument("--check", action="store_true", help="render only, write nothing")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", default=str(REPO / "docs" / "flowcharts"), help="输出目录，默认 docs/flowcharts")
+    ap.add_argument("--task", action="append", default=[], help="任务类名，可重复指定")
+    ap.add_argument("--scale", type=float, default=2.0, help="图片倍率，默认 2")
+    ap.add_argument("--check", action="store_true", help="渲染检查，跳过文件写入")
     args = ap.parse_args()
     _setup_qt_platform()
     _fallback_framework()
@@ -79,8 +61,14 @@ def main():
     from src.ui.flow_dsl import normalize
     from src.ui.flowchart import render_flow_png
 
+    requested = set(args.task)
+    classes = list(iter_task_classes(requested))
+    unavailable = requested - {cls.__name__ for cls in classes if vars(cls).get("FLOW_CHART") is not None}
+    if unavailable:
+        ap.error(f"找不到任务流程图：{', '.join(sorted(unavailable))}")
+
     rendered, skipped = [], []
-    for cls in iter_task_classes(set(args.task)):
+    for cls in classes:
         chart = vars(cls).get("FLOW_CHART")
         if chart is None:
             skipped.append(cls.__name__)

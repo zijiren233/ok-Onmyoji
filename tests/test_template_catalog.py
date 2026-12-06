@@ -22,7 +22,7 @@ class TemplateCatalogTest(unittest.TestCase):
             crop = re.fullmatch(r"(.+)_\d+x\d+_\d+_\d+", path.stem)
             self.assertIsNotNone(crop, path.name)
             expected.add(crop[1])
-        for width, height in ((1600, 900), (1920, 1080)):
+        for width, height in ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440)):
             engine = FeatureSet(False, str(coco), 0.002, 0.002, template_folder=str(folder))
             engine.check_size(np.zeros((height, width, 3), dtype=np.uint8))
             self.assertTrue(engine.process_data())

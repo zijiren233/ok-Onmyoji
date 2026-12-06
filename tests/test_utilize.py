@@ -34,6 +34,14 @@ class KekkaiUtilizeTest(unittest.TestCase):
         self.assertEqual(task.find_feature.call_count, 8)
         task.click.assert_not_called()
 
+    def test_failed_tab_search_is_not_an_empty_list(self):
+        task = self.make_task()
+        task.ocr_and_click.side_effect = lambda text, *a, **kw: text != '好友'
+        task.find_feature.return_value = []
+        self.assertFalse(UtilizeTask.KekkaiUtilize(task))
+        self.assertEqual(task.find_feature.call_count, 4)
+        task.click.assert_not_called()
+
 
 @requires_ok
 class KekkaiActivationTest(unittest.TestCase):

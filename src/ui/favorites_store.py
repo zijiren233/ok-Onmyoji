@@ -1,12 +1,9 @@
-"""任务收藏存取层：configs/task_favorites.json 的读/写/缓存与收藏语义判定。
-
-纯数据层（无 Qt 控件依赖），由 favorite_patch.py（UI 接入）与测试共用；
-文件按实例配置目录分放，多开 configs/instance_N 互不串扰。
-"""
+"""按实例保存和读取任务收藏。"""
 import os
 
 from ok import Logger
-from ok.util.file import read_json_file, write_json_file
+from ok.util.file import read_json_file
+from src.config_store import write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -17,7 +14,6 @@ except Exception:                                     # 框架环境未就绪时
     VERIFY_GROUP = '验证'
 
 _fav_cache = {'mtime': None, 'set': frozenset(), 'path': None}
-
 
 
 def _favorites_path():
@@ -34,27 +30,27 @@ def load_favorites():
     """读取收藏集合（按文件 mtime 缓存——过滤每行都会调用，避免反复读磁盘）。"""
     path = _favorites_path()
     try:
-        mtime = os.path.getmtime(path)
+        mtime = os.stat(path).st_mtime_ns
     except OSError:
         mtime = None
     if (mtime, path) == (_fav_cache['mtime'], _fav_cache['path']):
         return _fav_cache['set']
-    data = read_json_file(path) if mtime is not None else None
-    _fav_cache['mtime'] = mtime
-    _fav_cache['path'] = path
-    _fav_cache['set'] = frozenset(data.get('favorites', [])) if isinstance(data, dict) else frozenset()
-    return _fav_cache['set']
+    try:
+        data = read_json_file(path) if mtime is not None else None
+    except UnicodeDecodeError:
+        data = None
+    names = data.get('favorites') if isinstance(data, dict) else None
+    if not isinstance(names, list):
+        names = []
+    favorites = frozenset(name for name in names if isinstance(name, str) and name)
+    _fav_cache.update(mtime=mtime, path=path, set=favorites)
+    return favorites
 
 
 def save_favorites(favorites):
     path = _favorites_path()
-    write_json_file(path, {'favorites': sorted(favorites)})
-    try:
-        _fav_cache['mtime'] = os.path.getmtime(path)   # 记录真实 mtime，后续读可命中缓存
-    except OSError:
-        _fav_cache['mtime'] = None
-    _fav_cache['path'] = path
-    _fav_cache['set'] = frozenset(favorites)
+    write_json_atomic(path, {'favorites': sorted(favorites)})
+    _fav_cache['path'] = None
 
 
 def is_favorite(task):

@@ -6,9 +6,12 @@
 
 import os
 import re
+from pathlib import PureWindowsPath
 
 from ok import Logger
-from ok.util.file import read_json_file, write_json_file
+from ok.util.file import read_json_file
+
+from src.config_store import write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -16,8 +19,12 @@ logger = Logger.get_logger(__name__)
 _PROFILE_NAME_RE = re.compile(r'^[\w\-\(\) ]{1,40}$', re.UNICODE)
 
 
+def valid_display_name(name):
+    return isinstance(name, str) and bool(_PROFILE_NAME_RE.fullmatch(name.strip()))
+
+
 def valid_profile_name(name):
-    return bool(name) and bool(_PROFILE_NAME_RE.match(name.strip())) and name.strip() not in ('.', '..')
+    return valid_display_name(name) and not PureWindowsPath(f'{name.strip()}.json').is_reserved()
 
 
 def profiles_root(config_folder='configs'):
@@ -30,7 +37,9 @@ def task_profiles_dir(task_name, config_folder='configs'):
     名字里可能有路径非法字符（个别验证项名带 `/`），清洗防止拼出多级目录；
     所有读写都经过这里，GUI/引擎/备份不会因各自清洗口径不同而互看不到。
     """
-    safe = re.sub(r'[\\/:*?"<>|]', '_', str(task_name))
+    safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', task_name)
+    if not safe or safe.endswith((' ', '.')) or PureWindowsPath(safe).is_reserved():
+        raise ValueError('任务档案目录名无效')
     return os.path.join(profiles_root(config_folder), safe)
 
 
@@ -67,6 +76,8 @@ class ConfigProfiles:
 
     def existing_name(self, name):
         """返回已有档案的实际拼写，按当前平台的文件名规则比较。"""
+        if not isinstance(name, str):
+            return None
         key = os.path.normcase(name)
         return next((n for n in self.list() if os.path.normcase(n) == key), None)
 
@@ -76,14 +87,18 @@ class ConfigProfiles:
             raise ValueError(f'档案名不合法：{name!r}（允许中文/字母/数字/空格/_-()，≤40 字符）')
         keys = user_keys if user_keys is not None else config
         data = {k: config.get(k) for k in keys if not str(k).startswith('_')}
-        os.makedirs(self.dir, exist_ok=True)
-        write_json_file(self._path(name.strip()), data)
+        write_json_atomic(self._path(name.strip()), data)
         logger.info(f'配置档案已保存：{self.task_key} / {name.strip()}（{len(data)} 项）')
 
     def load(self, name):
         """读取一份档案，返回 dict；文件不存在/损坏/不是 JSON 对象返回 None。"""
+        if not isinstance(name, str):
+            return None
         name = name.strip()
-        data = read_json_file(self._path(name)) if valid_profile_name(name) else None
+        try:
+            data = read_json_file(self._path(name)) if valid_profile_name(name) else None
+        except (OSError, UnicodeError):
+            data = None
         if data is not None and not isinstance(data, dict):
             logger.warning(f'配置档案内容不是 JSON 对象：{self.task_key} / {name}')
             data = None
@@ -92,6 +107,8 @@ class ConfigProfiles:
         return {k: v for k, v in data.items() if not k.startswith('_')} if data is not None else None
 
     def delete(self, name):
+        if not isinstance(name, str):
+            return False
         name = name.strip()
         path = self._path(name)
         if not (valid_profile_name(name) and os.path.exists(path)):
@@ -105,6 +122,8 @@ class ConfigProfiles:
         return True
 
     def rename(self, old, new):
+        if not (isinstance(old, str) and isinstance(new, str)):
+            return False
         old, new = old.strip(), new.strip()
         if not (valid_profile_name(old) and valid_profile_name(new)):
             return False
@@ -132,14 +151,11 @@ class ConfigProfiles:
             if default_config is not None and key not in default_config:
                 skipped.append(key)
                 continue
-            dv = (default_config or {}).get(key)
-            if value is None and dv is not None:
-                skipped.append(key)
-                continue
-            # bool 是 int 的子类：开关字段（True/False）不能被旧档案里的 0/1/字符串绕过类型
-            if default_config is not None and isinstance(dv, bool) != isinstance(value, bool):
-                skipped.append(key)
-                continue
+            if default_config is not None:
+                default = default_config[key]
+                if (value is None and default is not None) or isinstance(default, bool) != isinstance(value, bool):
+                    skipped.append(key)
+                    continue
             try:
                 config[key] = value
                 if config.get(key) == value:

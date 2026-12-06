@@ -23,6 +23,9 @@ class MatchedRoomBattleMixin:
                     break
                 return False
             if not self._matched_round():
+                if self._stamina_recent():
+                    self._stamina_quit("匹配连战")
+                    break
                 if self._round_entered:
                     return False
                 if self._still_in_room():

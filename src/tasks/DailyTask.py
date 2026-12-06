@@ -28,7 +28,8 @@ class DailyTask(BaseOmjTask):
         self._humanize_reset()
         t0 = time.time()
         try:
-            self.in_home_and_back()
+            if not self.in_home_and_back():
+                return False
             if not self.Sign():
                 return False
             if not self.Gift_Shop_Sign():
@@ -142,17 +143,16 @@ class DailyTask(BaseOmjTask):
         """进礼包屋：点 Home_Store 后以 in_store 复核，未进店回主页重试一次；
         两试仍未进店留证返回 False（绝不在店外盲点「礼包」页签）。"""
         for attempt in range(2):
-            if not self.wait_click_feature('Home_Store', threshold=0.7,
+            if self.wait_click_feature('Home_Store', threshold=0.7,
                                            box=self.B('Home_Store'),
                                            raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_info("找不到Home_Store")
-            self.click_relative(0.5, 0.5, after_sleep=2)
-            self.log_info("点击中间")
+                self.click_relative(0.5, 0.5, after_sleep=2)
             if self.in_store():
                 return True
             if attempt == 0:
                 self.log_info("未确认进入礼包屋，回主页重试一次")
-                self.Back_Home()
+                if not self.Back_Home():
+                    return False
         self.snapshot('礼包屋-未能进入礼包屋')
         return False
 
@@ -164,25 +164,29 @@ class DailyTask(BaseOmjTask):
             self.log_info("找到获得奖励卷轴，点击左上空白关闭")
         elif scroll is None:
             self.log_info("未检测到获得奖励卷轴（奖励可能已直接发放）")
+        return scroll
 
     def _gift_list_claim(self, card):
         """列表层直接领取每日礼包：卡自有「领取」钮 @(0.19,0.435)，
         每天可点，平日领的是其他资源，攒够天数才领黑蛋（卡面小字为动态倒计时
         「N天后领御行达摩」，N 非固定值）；无需进详情弹窗。
         同排另三卡按钮是价格 328/12/18，须按标题列 x 收窄防误点。
-        返回 True=已点到领取；False=布局异常（标题列偏移）或没点到，回落详情弹窗兜底。"""
+        没找到列表领取按钮时返回 None，交给详情页处理。"""
         b = card[0]
         frame = getattr(self, "frame", None)
         cx = (b.x + b.width / 2) / frame.shape[1] if frame is not None else 0.19
         if abs(cx - 0.19) > 0.06:
-            return False
-        if not self.wait_click_ocr(match=re.compile('^领取$'),
-                                   box=self.box_of_screen(cx - 0.055, 0.40, cx + 0.055, 0.47),
+            return None
+        claim = re.compile('^领取$')
+        button = self.box_of_screen(cx - 0.055, 0.40, cx + 0.055, 0.47)
+        if not self.wait_click_ocr(match=claim, box=button,
                                    raise_if_not_found=False, time_out=2, after_sleep=1.2):
-            return False
+            return None
         self.log_info("礼包屋列表层直接领取每日礼包")
-        self._claim_reward_scroll()
-        return True
+        if self._claim_reward_scroll() is False:
+            return False
+        return bool(self.wait_until(lambda: not self.ocr(match=claim, box=button),
+                                    time_out=3, settle_time=0.2, raise_if_not_found=False))
 
     def _gift_modal_claim(self, card, modal_title_box):
         """详情弹窗兜底（169/137c 实测）：点卡进四档详情，先判「已領取」红印再点「免费」，
@@ -192,30 +196,32 @@ class DailyTask(BaseOmjTask):
         if not self.wait_ocr(match=re.compile('御行达摩'), box=modal_title_box,
                              raise_if_not_found=False, time_out=3):
             self.log_warning("点击「每日礼包」后未打开详情弹窗")
-            return
-        # 已领取置灰态（137c 实测）：底部仍保留「免费」字样(0.998)，必须先查首档「已領取」红印
-        # （OCR 实测读作「領取」0.967 /「已領取」0.808，137b 负样本不命中），命中直接跳过不点免费
-        # NEEDS LIVE：「免费」可点态未实测——即「免费档已領取」态（首档已有红印），
-        # 红印正则的真负样本缺失；最坏情形=红印漏读时点置灰「免费」（无效点击，无副作用）
-        if self.ocr(match=re.compile('已?[领領]取'),
-                    box=self.box_of_screen(0.18, 0.40, 0.35, 0.58)):
+            return False
+        # 免费档领过后仍显示「免费」，用卡面红印判定。
+        stamp = re.compile('已?[领領]取')
+        stamp_box = self.box_of_screen(0.18, 0.40, 0.35, 0.58)
+        if self.ocr(match=stamp, box=stamp_box):
             self.log_info("每日礼包免费档已领取，跳过")
+            claimed = True
         elif self.wait_click_ocr(match=re.compile('^免费$'),
                                  box=self.box_of_screen(0.18, 0.64, 0.35, 0.74),
                                  raise_if_not_found=False, time_out=3, after_sleep=1.5):
             self.log_info("点击每日礼包免费领取")
-            self._claim_reward_scroll()
+            scroll = self._claim_reward_scroll()
+            claimed = scroll is True or (scroll is None and bool(self.wait_ocr(
+                match=stamp, box=stamp_box, time_out=3, raise_if_not_found=False)))
         else:
             self.log_info("每日礼包详情页未找到「免费」按钮")
+            claimed = False
         for _ in range(2):
             if not self.ocr(match=re.compile('御行达摩'), box=modal_title_box):
-                break
+                return claimed
             self.click_relative(0.08, 0.50, after_sleep=0.8)
+        return claimed and not self.ocr(match=re.compile('御行达摩'), box=modal_title_box)
 
     def Gift_Shop_Sign(self):
         """礼包屋签到流程：进店 → 「礼包」→「日常」页签 → 列表层直领或详情弹窗领每日礼包。"""
-        self.in_home_and_back()
-        if not self._store_entered():
+        if not self.in_home_and_back() or not self._store_entered():
             return False
 
         self.ocr_and_click('礼包', box=self.B('Gift_Store'))
@@ -243,15 +249,14 @@ class DailyTask(BaseOmjTask):
                                      raise_if_not_found=False, time_out=3)
 
         if card:
-            if not self._gift_list_claim(card):
-                self._gift_modal_claim(card, self.box_of_screen(0.18, 0.15, 0.40, 0.33))
+            claimed = self._gift_list_claim(card)
+            if claimed is None:
+                claimed = self._gift_modal_claim(card, self.box_of_screen(0.18, 0.15, 0.40, 0.33))
         else:
             self.log_warning("礼包屋「日常」页未找到「每日礼包」入口")
+            claimed = False
 
-        if not self.wait_click_feature('Home_Button', threshold=0.7,
-                                       box=self.B('Home_Button'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=2):
-            self.log_warning("礼包屋签到后找不到返回按钮")
+        if not self.Back_Home() or not claimed:
             return False
         self.log_info("礼包屋签到完成", notify=True)
         return True

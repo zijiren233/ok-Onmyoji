@@ -1,6 +1,7 @@
 """验证下载归档与部署记录指向同一提交。"""
 
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,24 @@ import deploy
 
 
 class DeployRefTest(unittest.TestCase):
+    def test_invalid_state_can_be_reopened(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / deploy.STATE_FILE
+            default = deploy.load_state(folder)
+            for data in (None, [], {}, {"repo": 3, "ref": "main"},
+                         {"repo": "owner/project", "ref": "main", "ref_type": []}):
+                with self.subTest(data=data):
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    self.assertEqual(deploy.load_state(folder), default)
+            path.write_text('{"repo":"owner/project","ref":"stable","commit":42}', encoding="utf-8")
+            recovered = deploy.load_state(folder)
+            self.assertEqual((recovered["repo"], recovered["ref"], recovered["ref_type"], recovered["commit"]),
+                             ("owner/project", "stable", "branch", ""))
+
+    def test_branch_with_hash_keeps_its_full_archive_path(self):
+        self.assertEqual(deploy._archive_url("owner/project", "branch", "fix/issue#7"),
+                         "https://github.com/owner/project/archive/refs/heads/fix/issue%237.zip")
+
     def _deploy_branch(self, sha):
         archive = io.BytesIO()
         with ZipFile(archive, "w") as output:

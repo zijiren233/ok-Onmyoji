@@ -64,7 +64,7 @@ class DailyStateTest(unittest.TestCase):
             data = {'names': ['甲寮'], 'count': 2}
             DailyStateMixin.save_day_state(path, data, self.DAY, version=1)
             self.assertEqual(data, {'names': ['甲寮'], 'count': 2})   # 不改调用方的 dict
-            self.assertFalse(os.path.exists(path + '.tmp'))          # 原子写不留临时文件
+            self.assertEqual(os.listdir(os.path.dirname(path)), ['state.json'])
             loaded = DailyStateMixin.load_day_state(path, self.DAY, version=1)
             self.assertEqual(loaded, {'names': ['甲寮'], 'count': 2, 'day': self.DAY, 'version': 1})
             self.assertIsNone(DailyStateMixin.load_day_state(path, '2030-01-06'))     # 隔日失效
@@ -93,10 +93,12 @@ class DailyStateTest(unittest.TestCase):
         """写盘中途失败（盘满/占用）：异常照抛给调用方记告警，半截临时文件不留。"""
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, 'state.json')
-            with mock.patch('src.tasks.mixins.daily_state.json.dump', side_effect=OSError('盘满')):
+            DailyStateMixin.save_day_state(path, {'n': 0}, self.DAY)
+            with mock.patch('src.config_store.os.replace', side_effect=OSError('被占用')):
                 with self.assertRaises(OSError):
                     DailyStateMixin.save_day_state(path, {'n': 1}, self.DAY)
-            self.assertEqual(os.listdir(d), [])
+            self.assertEqual(os.listdir(d), ['state.json'])
+            self.assertEqual(DailyStateMixin.load_day_state(path, self.DAY)['n'], 0)
 
 
 @_requires_ok

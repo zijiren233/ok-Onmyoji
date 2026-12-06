@@ -5,10 +5,53 @@ class AbyssLedger:
     """逐怪记录以「暗域#卡位」索引，奖励名额按怪物类型统计。"""
 
     VERSION = 1
+    TYPES = frozenset(('elite', 'general', 'boss'))
+
+    @staticmethod
+    def _int(value, default=0):
+        if isinstance(value, bool):
+            return default
+        try:
+            value = int(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return max(0, value)
 
     def __init__(self, data=None):
-        self.data = data or {'version': self.VERSION, 'monsters': {}, 'slots': {},
-                             'p1_done': False}
+        self.data = {'version': self.VERSION, 'monsters': {}, 'slots': {}, 'p1_done': False}
+        if not isinstance(data, dict):
+            return
+        monsters = data.get('monsters')
+        self.data['p1_done'] = isinstance(monsters, dict) and data.get('p1_done') is True
+        slots = data.get('slots')
+        for key, value in (slots.items() if isinstance(slots, dict) else ()):
+            if key not in self.TYPES or not isinstance(value, dict):
+                continue
+            for field in ('used', 'total'):
+                parsed = self._int(value.get(field), None)
+                if parsed is not None:
+                    self.slots(key)[field] = parsed
+        for key, value in (monsters.items() if isinstance(monsters, dict) else ()):
+            if not isinstance(key, str) or not isinstance(value, dict):
+                continue
+            card_type = value.get('type')
+            if not isinstance(card_type, str) or card_type not in self.TYPES:
+                continue
+            record = self.rec(key, card_type)
+            for field in ('fights', 'stall'):
+                record[field] = self._int(value.get(field))
+            record['rw'] = value.get('rw') is True
+            hp = value.get('hp')
+            if type(hp) in (int, float) and 0 <= hp <= 100:
+                record['hp'] = hp
+            damage = value.get('dmg')
+            if isinstance(damage, list):
+                record['dmg'] = [n for item in damage if (n := self._int(item)) > 0]
+        for card_type in self.TYPES:
+            slot = self.slots(card_type)
+            if 'used' not in slot:
+                slot['used'] = sum(record['rw'] for record in self.monsters.values()
+                                   if record['type'] == card_type)
 
     def rec(self, key, card_type):
         monsters = self.data['monsters']
@@ -25,10 +68,11 @@ class AbyssLedger:
         return self.data['slots'].setdefault(card_type, {})
 
     def used(self, card_type):
-        return int(self.slots(card_type).get('used') or 0)
+        return self._int(self.slots(card_type).get('used'))
 
     def total_slots(self, card_type, quota):
-        return int(self.slots(card_type).get('total') or quota)
+        total = self._int(self.slots(card_type).get('total'))
+        return total or max(0, int(quota))
 
     def open_slots(self, card_type, quota):
         return max(0, self.total_slots(card_type, quota) - self.used(card_type))

@@ -23,7 +23,7 @@ def _create_engine(site_packages):
 
 
 @lru_cache(maxsize=8)
-def _load_image(path):
+def _decode_image(path, modified, size):
     import cv2
     import numpy as np
 
@@ -32,6 +32,12 @@ def _load_image(path):
     if image is None:
         raise ValueError(f'无法读取图片：{path}')
     return image
+
+
+def _load_image(path):
+    path = Path(path).resolve()
+    stat = path.stat()
+    return _decode_image(path, stat.st_mtime_ns, stat.st_size)
 
 
 def run_check(check, engine):
@@ -57,7 +63,13 @@ def run_check(check, engine):
     if check.get('mode') == 'full':
         return {**result, 'verdict': 'INFO'}
 
-    threshold = check.get('threshold') or 0.2
+    threshold = check.get('threshold', 0.2)
+    try:
+        threshold = float(threshold)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('threshold 必须是 0 到 1 之间的数字') from exc
+    if not 0 <= threshold <= 1:
+        raise ValueError('threshold 必须是 0 到 1 之间的数字')
     expect = check['expect']
     pattern = re.compile(expect)
     matches = [item for item in found if pattern.search(item['text'])]

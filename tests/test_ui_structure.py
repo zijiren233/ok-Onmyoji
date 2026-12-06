@@ -285,6 +285,16 @@ class FavoritesStoreTest(unittest.TestCase):
         self.assertFalse(store.toggle_favorite(_Task()))
         self.assertEqual(store.load_favorites(), frozenset())
 
+    def test_malformed_favorites_do_not_break_task_list(self):
+        import json
+
+        for names, expected in [(None, set()), ("签到", set()), (["签到", {}], {"签到"})]:
+            with self.subTest(names=names):
+                store = self._load_store()
+                with open(store._favorites_path(), "w", encoding="utf-8") as f:
+                    json.dump({"favorites": names}, f)
+                self.assertEqual(store.load_favorites(), expected)
+
     def test_countable_excludes_verify_group(self):
         store = self._load_store()
 
@@ -301,6 +311,32 @@ class FavoritesStoreTest(unittest.TestCase):
         store.save_favorites({"日常-签到"})
         self.assertTrue(store._countable(_Normal()))
         self.assertFalse(store._countable(None))
+
+    def test_filter_moves_only_favorite_rows_and_keeps_layout_order(self):
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from src.ui.favorite_patch import _reorder_rows
+
+        _flow_layout()
+        section = QWidget()
+        self.addCleanup(section.close)
+        section.rows_layout = QVBoxLayout(section)
+        section.rows = []
+        for name in ("签到", "秘闻", "邮件", "悬赏"):
+            row = QWidget()
+            row.task = SimpleNamespace(name=name)
+            section.rows.append(row)
+            section.rows_layout.addWidget(row)
+        section.rows_layout.addStretch()
+        section.rows[1].hide()
+        favorites = {"秘闻", "悬赏"}
+        _reorder_rows(section, favorites)
+        self.assertEqual([r.task.name for r in section.rows], ["秘闻", "悬赏", "签到", "邮件"])
+        self.assertEqual([section.rows_layout.itemAt(i).widget() for i in range(4)], section.rows)
+        self.assertTrue(section.rows[0].isHidden())
+        self.assertIsNotNone(section.rows_layout.itemAt(4).spacerItem())
+        with patch.object(section.rows_layout, "insertWidget") as insert:
+            _reorder_rows(section, favorites)
+            insert.assert_not_called()
 
 
 @_requires_ok

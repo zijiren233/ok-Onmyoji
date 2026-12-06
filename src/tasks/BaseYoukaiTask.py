@@ -82,30 +82,25 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
         self,
         settle_rect: tuple[float, float, float, float] | None = None,
     ) -> bool:
-        """点击胜利画面，第二屏仍显示同一标志时再点一次。"""
+        """关闭胜利画面及随后出现的奖励页，结算标志消失后才记一场。"""
         success_box = self.box_of_screen(*self.SUCCESS_BOX)
-        if not self.wait_click_feature(
-            'Youkai_Success',
-            threshold=0.7,
-            box=success_box,
-            raise_if_not_found=False,
-            time_out=self.BattleTime,
-            after_sleep=0.5,
-            # 结算画面整场战斗都不会出现，post_action 节流轮询（仅未命中轮生效，命中即返）
-            post_action=lambda: self.sleep(0.3),
-        ):
-            return False
-        self.sleep(2)
-        if self.wait_click_feature(
-            'Youkai_Success',
-            threshold=0.7,
-            box=success_box,
-            raise_if_not_found=False,
-            time_out=2,
-            after_sleep=0.5,
-        ):
-            self.log_info("继续关闭结算画面")
-        return True
+        settle_rect = settle_rect or self.LEADER_SETTLE_RECT
+        for first_screen in (True, False):
+            mark = self.wait_feature('Youkai_Success', threshold=0.7, box=success_box,
+                                     raise_if_not_found=False, time_out=self.BattleTime if first_screen else 2,
+                                     post_action=lambda: self.sleep(0.3))
+            if not mark:
+                return not first_screen
+            if settle_rect:
+                if first_screen:
+                    self.sleep(2)
+                self.click_rect_random(settle_rect)
+            else:
+                self.click_box(mark, after_sleep=0.5)
+                if first_screen:
+                    self.sleep(2)
+        return bool(self.wait_until(lambda: not self.find_one('Youkai_Success', threshold=0.7, box=success_box),
+                                    time_out=3, settle_time=0.3, raise_if_not_found=False))
 
     def _run_impl(self):
         self.in_home_and_back()
@@ -232,6 +227,9 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 if not self._prep_page_preset_swap():
                     return False
                 self.click_rect_random(self.READY_RECT)
+            elif self._preset_swap_team():
+                self.log_warning("未找到准备页，无法应用指定队伍")
+                return False
             self.log_info("检测是否为自动")
             self.change_auto()
 
@@ -275,6 +273,9 @@ class BaseYoukaiTask(YoukaiCardMixin, TeamHubNavigator, FriendInviterMixin, Buff
                 self.click_rect_random(self.READY_RECT)
                 self.log_info("检测是否为自动")
                 self.change_auto()
+            elif self._preset_swap_team():
+                self.log_warning("未找到准备页，无法应用指定队伍")
+                return False
 
             # 妖气副本结算画面独立，超时后返回 False 结束任务
             if self._wait_and_click_settle(self.ALONE_SETTLE_RECT):

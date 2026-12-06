@@ -19,6 +19,7 @@ import uuid
 
 from ok import Logger
 from ok.util.config import Config
+from src.config_store import repair_ids, write_json_atomic
 
 logger = Logger.get_logger(__name__)
 
@@ -38,7 +39,7 @@ def item_interval(value):
     """批次项间隔（秒）：夹取 0~3600 的整数，非法值回退 0（立即执行下一项）。"""
     try:
         return max(0, min(3600, int(float(value))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -63,25 +64,21 @@ def _normalize(raw):
         for item in batch.get("items", []) if isinstance(batch.get("items"), list) else []:
             if not isinstance(item, dict):
                 continue
-            items.append({"task": migrate_legacy_task_names(item.get("task", "")) or "",
+            task = migrate_legacy_task_names(item.get("task", ""))
+            items.append({"task": task if isinstance(task, str) else "",
                           "profile": str(item.get("profile", "")),
                           "interval": item_interval(item.get("interval"))})
-        clean.append({"id": str(batch.get("id") or f"b{uuid.uuid4().hex[:10]}"),
+        clean.append({"id": batch.get("id"),
                       "name": str(batch.get("name") or "未命名批次"),
                       "items": items})
     if not clean:
-        clean = [default_batch()]
+        clean = [{"id": "", "name": "默认批次", "items": []}]
+    repair_ids(clean, "b")
     return {"version": BATCH_VERSION, "batches": clean}
 
 
 def load_batches(use_cache=True, config_folder=None, bootstrap=True):
-    """读取批次数据并归一；文件缺失时落盘一份默认批次做引导（bootstrap=False 只读不写）。
-
-    引导落盘是必须的：默认批次的 id 是随机的，若只在不落盘的内存里 fabricate，
-    两次 load 会得到两个不同 id，面板按 id 查找批次将永远落空（按钮全部静默失效）。
-    bootstrap=False 供纯读路径（备份导出/依赖校验/只读验证项）使用，避免无文件的
-    目标目录被顺带创建文件。
-    """
+    """读取批次。文件缺失时生成默认批次；只读调用可传 bootstrap=False 跳过写盘。"""
     path = batch_file(config_folder)
     with _lock:
         try:
@@ -100,7 +97,7 @@ def load_batches(use_cache=True, config_folder=None, bootstrap=True):
             data = _normalize(None)
             if not bootstrap:
                 return data
-            return save_batches(data, config_folder)        # 引导：把默认批次写盘，id 从此稳定
+            return save_batches(data, config_folder)
         except (OSError, ValueError):
             # json.JSONDecodeError 是 ValueError 子类，一并兜住；写侧 mutate 另有解析校验
             if use_cache:
@@ -111,22 +108,8 @@ def load_batches(use_cache=True, config_folder=None, bootstrap=True):
 def save_batches(data, config_folder=None):
     path = batch_file(config_folder)
     with _lock:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        import json
-        import tempfile
-        data = _normalize(data)                # 写前再归一，保证盘上永远是合法结构
-        fd, tmp = tempfile.mkstemp(prefix="batch.", suffix=".tmp",
-                                   dir=os.path.dirname(path) or ".")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)              # 原子替换：读方只见旧文件或新文件
-        except BaseException:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            raise
+        data = _normalize(data)
+        write_json_atomic(path, data)
         _read_cache.update({"path": None, "sig": None, "data": None})
     return data
 
@@ -180,14 +163,12 @@ def add_batch(name, items=None, config_folder=None):
 
 
 def copy_batch(batch_id, name, config_folder=None):
-    """复制批次（项与顺序原样保留），返回新批次（源不存在返回 None）。"""
-    source = get_batch(batch_id, load_batches(config_folder=config_folder))
-    if source is None:
-        return None
-    batch = default_batch(str(name).strip() or f"{source['name']} 副本")
-    batch["items"] = [dict(item) for item in source["items"]]
-    mutate_batches(lambda data: data["batches"].append(batch), config_folder)
-    return batch
+    """按原顺序复制批次。名称已存在时抛 ValueError，源不存在时返回 None。"""
+    with _lock:
+        source = get_batch(batch_id, load_batches(config_folder=config_folder))
+        if source is None:
+            return None
+        return add_batch(str(name).strip() or f"{source['name']} 副本", source["items"], config_folder)
 
 
 def rename_batch(batch_id, name, config_folder=None):

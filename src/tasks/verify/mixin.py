@@ -110,7 +110,7 @@ class VerifyMixin:
         stem = re.sub(r'[\\/:*?"<>|\s]+', "_", f"{label}")
         folder = self.shot_folder()
         os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, f"{datetime.now():%m%d_%H%M%S}_{stem}.png")
+        path = os.path.join(folder, f"{datetime.now():%m%d_%H%M%S_%f}_{stem}.png")
         cv2.imencode(".png", frame)[1].tofile(path)
         self.log_info(f"📸 已保存截图: {path}")
         return path

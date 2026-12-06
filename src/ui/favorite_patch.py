@@ -1,12 +1,4 @@
-"""任务收藏功能 UI 接入（由 src/bootstrap 安装）。
-
-存取层见 src/ui/favorites_store.py；本模块负责猴子补丁接入框架：
-- 详情页：标题行加一颗心形按钮（实心=已收藏），点击切换并刷新列表；
-- 列表：刷新后把已收藏的行稳定置顶（各分区内部其余相对顺序不变），
-  「收藏」独立 tab 紧跟 All 之后（有收藏才显示），首次出现收藏时自动选中；
-- 行内 ♥ 徽标随行刷新同步显隐；验证任务不显示收藏心标、不进收藏体系；
-- 与配置档案一样以猴子补丁接入框架（ok/ 目录会被应用更新整体覆盖）。
-"""
+"""任务详情的收藏按钮、收藏分组和列表置顶。"""
 
 from PySide6.QtCore import Qt
 
@@ -22,27 +14,22 @@ KIND_ONETIME = 'onetime'
 KIND_TRIGGER = 'trigger'
 
 
-
 def _reorder_rows(section, favorites):
-    """分区行稳定置顶：收藏行挪到最前，其余相对顺序不变。
-
-    原地重排已有 widget（layout remove+insert），不走 section.set_rows——
-    那会把所有行 deleteLater 再重建（同一批对象有 deferred delete 风险，
-    且会丢掉当前过滤状态下的可见性）。布局末尾是 stretch，行要插在它前面。
-    """
-    rows = list(section.rows)
-    if not rows:
+    """移动现有收藏行，保留可见性和两组各自的顺序。"""
+    if not favorites:
         return
-    fav = [r for r in rows if _countable(r.task, favorites)]
-    if not fav:
+    pinned, others = [], []
+    for row in section.rows:
+        if _countable(row.task, favorites):
+            pinned.append(row)
+        else:
+            others.append(row)
+    if section.rows[:len(pinned)] == pinned:
         return
-    ordered = fav + [r for r in rows if r not in fav]
-    section.rows = ordered
-    layout = section.rows_layout
-    for r in ordered:
-        layout.removeWidget(r)
-    for i, r in enumerate(ordered):
-        layout.insertWidget(i, r)
+    section.rows = pinned + others
+    for i, row in enumerate(pinned):
+        section.rows_layout.removeWidget(row)
+        section.rows_layout.insertWidget(i, row)
 
 
 def install_favorite_patch():
@@ -120,6 +107,7 @@ def install_favorite_patch():
         self.favorite_badge = badge
         layout = self.layout()
         layout.insertWidget(layout.count() - 1, badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        badge.setVisible(_countable(task))
 
     def task_row_refresh_with_badge(self):
         original_task_row_refresh(self)
@@ -149,13 +137,7 @@ def install_favorite_patch():
         # 第一行（收藏置顶后的最顶部）。仅全新会话生效，绝不覆盖用户已点的选择。
         fresh = self.selected_task is None
         original_refresh_tasks(self)
-        # 收藏任务置顶：各分区内部稳定排序，行 widget 原地重排（不重建、
-        # 不动可见性——过滤状态由 _apply_filter 管理）；行内 ♥ 徽标随 refresh() 同步
         favorites = load_favorites()
-        for section in (self.onetime_section, self.trigger_section):
-            _reorder_rows(section, favorites)
-            for row in section.rows:
-                row.refresh()
         if fresh:
             first = None
             for section in (self.onetime_section, self.trigger_section):

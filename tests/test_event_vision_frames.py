@@ -103,6 +103,44 @@ class EventVisionFrameTest(VisionFrameTest):
         rows, _, _ = task._parse_clue_rows()
         self.assertEqual((rows[0]['type'], rows[0]['name'], rows[0]['qty']), ('式神碎片', '第七章(数量:14)', 14))
 
+    def test_wanted_last_page_and_reentry(self):
+        task = self.task(WantedQuestsTask)
+        task.wait_until = lambda condition, **_: condition()
+        self.set_frame('147')
+
+        def turn(x, y, **_):
+            self.assertAlmostEqual(y, .517, delta=.01)
+            self.assertAlmostEqual(x, .925 if x > .5 else .071, delta=.01)
+            self.set_frame('148' if x > .5 else '147')
+
+        task.click_relative = Mock(side_effect=turn)
+        self.assertEqual(task._turn_list_page(right=True), 4)
+        self.assertIsNone(task._turn_list_page(right=True))
+        task._wanted_page_index = 1
+        task.Back_Home = Mock(return_value=True)
+        for reopened, turns in (('147', 1), ('148', 2)):
+            with self.subTest(reopened=reopened):
+                task.click_relative.reset_mock()
+                task.wanted_page = lambda: self.set_frame(reopened) or True
+                self.assertTrue(task._back_to_wanted())
+                self.assertEqual(task.click_relative.call_count, turns)
+                self.assertIsNone(task._turn_list_page(right=True))
+        self.set_frame('147')
+        task.click_relative = Mock()
+        self.assertIs(task._turn_list_page(right=True), False)
+
+    def test_wanted_claim_requires_reward_to_close(self):
+        task = self.task(WantedQuestsTask)
+        self.replay_wait_ocr(task)
+        task.snapshot = Mock()
+        for closes in (False, True):
+            with self.subTest(closes=closes):
+                self.set_frame('85')
+                task.click_box = Mock(side_effect=lambda *a, **kw: self.set_frame('86'))
+                task.click_rect_random = Mock(side_effect=lambda *a, **kw: self.set_frame('87') if closes else None)
+                self.assertEqual(task._claim_ready(), closes)
+                task.click_box.assert_called_once()
+
     def test_invite_friends_panel_is_not_an_incoming_request(self):
         task = self.task(WantedQuestsTask)
         self.replay_wait_ocr(task)
@@ -147,6 +185,31 @@ class EventVisionFrameTest(VisionFrameTest):
         self.assertFalse(mail._claim_sign_visible())
         self.assert_ocr(mail, '182', '确定', mail.DIALOG_OK_BOX)
         self.assert_ocr(mail, '183', '获得奖励', mail.REWARD_SCROLL_BOX)
+
+    def test_gift_shop_reports_only_claimed_or_already_claimed(self):
+        daily = self.task(DailyTask)
+        self.replay_wait_ocr(daily)
+        daily.wait_until = lambda condition, **_: condition()
+        daily.in_home_and_back = daily._store_entered = daily.Back_Home = Mock(return_value=True)
+        daily.ocr_and_click = Mock()
+        daily._claim_reward_scroll = Mock(return_value=None)
+        for start, after, expected in (('168', '137b', True), ('168', '168', False),
+                                       ('137b', '137c', True), ('137a', '137a', False)):
+            with self.subTest(start=start, after=after):
+                self.set_frame(start)
+
+                def click_ocr(match, box, **_):
+                    if not daily.ocr(match=match, box=box):
+                        return False
+                    if match.pattern == '^领取$':
+                        self.set_frame(after)
+                    return True
+
+                daily.wait_click_ocr = click_ocr
+                daily.wait_click_feature = Mock(return_value=False)
+                daily.click_box = Mock(side_effect=lambda *a, **kw: self.set_frame(after))
+                daily.click_relative = Mock(side_effect=lambda *a, **kw: self.set_frame('137b'))
+                self.assertEqual(daily.Gift_Shop_Sign(), expected)
 
     def test_delegation_and_orchids_entry(self):
         delegation = self.task(DelegationTask)

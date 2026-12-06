@@ -17,13 +17,17 @@ class VerifyBackHome(VerifyTask):
 
 class VerifyEnterExplore(VerifyTask):
     ICON, SECTION, TITLE = "🧭", "导航", "进探索大地图（从主页）"
-    DESC = "从主页点探索入口（含狐栖归处/经典庭院双皮肤兜底），核对底栏页签、加成灯笼与右上角突破券。"
+    DESC = "从庭院进入探索地图，核对地图入口标记和加成灯笼，记录可见的突破券数量。"
 
     def verify(self):
         self.in_home_and_back()
         self.check("点中探索入口", self.click_explore_entrance(time_out=6))
-        self.check("探索页底栏页签可见", self.find_feature(
-            ["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"], threshold=0.75, box=self.B('bottom')))
+        tabs = self.find_feature(["Exploration_AreaBoss", "Exploration_Hero", "Exploration_Soul"],
+                                 threshold=0.75, box=self.B('bottom'))
+        chapter = tabs or self.wait_ocr(match=re.compile('二十八'), time_out=3,
+                                        box=self.box_of_screen(0.81, 0.61, 0.95, 0.70),
+                                        raise_if_not_found=False)
+        self.check("探索地图页签或章节入口可见", chapter)
         self.check("加成灯笼 Open_Buff 可见", self.find_one(
             'Open_Buff', threshold=0.8, box=self.box_of_screen(0.15, 0.01, 0.47, 0.14)))
         t = self._tickets_ocr_now()

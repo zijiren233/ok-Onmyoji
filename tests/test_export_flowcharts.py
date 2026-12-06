@@ -7,6 +7,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from importlib.util import find_spec
 from unittest import mock
@@ -83,6 +84,16 @@ class RenderedGlyphsTest(unittest.TestCase):
 
 
 class CliCheckTest(unittest.TestCase):
+    @unittest.skipUnless(QT_AVAILABLE and OK_AVAILABLE, "需要 PySide6 与 ok-script 框架")
+    def test_missing_task_rejects_export_before_writing(self):
+        script = os.path.join(REPO_ROOT, "tools", "export_flowcharts.py")
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run([sys.executable, script, "--out", folder, "--task", "DailyTask",
+                                     "--task", "UnknownTask"], capture_output=True, timeout=60)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"UnknownTask", result.stderr)
+            self.assertEqual(os.listdir(folder), [])
+
     @unittest.skipUnless(QT_AVAILABLE and OK_AVAILABLE, "需要 PySide6 与 ok-script 框架")
     def test_check_mode_renders_without_writing(self):
         """`--check` 端到端：逐任务只渲染不落盘，退出码 0。此前 None 路径被一路传进

@@ -269,6 +269,8 @@ class BatchGuardsTest(unittest.TestCase):
         other = bm.add_batch("其他批")
         with self.assertRaises(ValueError):
             bm.rename_batch(other["id"], "日常批")
+        with self.assertRaises(ValueError):
+            bm.copy_batch(other["id"], "日常批")
         data = bm.load_batches()
         names = [b["name"] for b in data["batches"]]
         self.assertEqual(names.count("日常批"), 1)
